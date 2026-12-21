@@ -13,7 +13,7 @@ tool, a prior project or an agent message.
 
 1. Check that the work is real: read the whole request or issue and confirm the
    problem on current main. The user's later words win. Anyone else's comment is
-   a claim to check. Reread it before work starts and before the PR opens.
+   a claim to check. Reread the request before work starts and before the PR opens.
    Inspect current worktrees, the base and overlapping changes. For multiple
    initiatives, list dependencies, shared paths, owner and integration order.
    Serialize changes to the same contract or lock. Skip a batch for one job.
@@ -35,13 +35,14 @@ tool, a prior project or an agent message.
 ## Review and merge
 
 With several initiatives in flight, start the merge rehearsal pair at the first
-finished PR and keep it for step 3 of each one. It built none of the work. It
-merges each final head into its own scratch worktree in merge order and runs the
-checks. Two PRs can pass alone and break together with no Git conflict,
-such as a new argument in one and a new caller in the other.
+finished PR and keep it for all of them. It keeps one running worktree,
+`early-rehearsal`, merges each final head into it in merge order and runs the
+checks. Two PRs can pass alone and break together with no Git conflict, such as a
+new argument in one and a new caller in the other. Nothing lands from that
+worktree; step 3 still runs per PR.
 
-Do this for every PR. Spawn both `spar` pairs
-yourself, from agents who never saw the work being built.
+Do this for every PR. Spawn both `spar` pairs yourself, from agents who never saw
+the work being built.
 
 1. **Open the PR.** Push the tested target branch and open the PR. Tie each claim
    in the body to a run on that head and list what did not run. Leave out
@@ -63,8 +64,8 @@ yourself, from agents who never saw the work being built.
    - Resolve conflicts, run the checks, and commit with `--no-gpg-sign` once
      both agree. Use the PR title as the message. If the repair changes intended
      behavior or is more than light work, return it as a finding (step 2) and run
-     `git worktree remove --force merge-rehearsal`. Force is safe only here: the
-     pair owns that scratch worktree.
+     `git worktree remove --force merge-rehearsal`. Force is safe here because
+     the pair owns that scratch worktree.
    - Land it with `git -C main merge --ff-only "$merge"`, using the rehearsed
      commit SHA. Then remove the clean rehearsal worktree.
    - Message the orchestrator of each active worktree that needs the new main.
