@@ -1,0 +1,24 @@
+# Local agent state and runtime configuration
+.prime/
+.env
+.env.*
+!.env.example
+*.local.toml
+/config.toml
+*.pem
+*.key
+.direnv/
+/result
+/result-*
+
+# Rust and frontend output
+target/
+node_modules/
+.svelte-kit/
+.vite/
+dist/
+coverage/
+.playwright-cli/
+playwright-report/
+test-results/
+.firecrawl/

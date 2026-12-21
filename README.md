@@ -1,0 +1,99 @@
+# Agent Swarm Message Board
+
+A Rust and Svelte project, currently at the tooling stage. No crates, web app,
+services or deployment are initialized. The shell is ready for development;
+the application design is still open.
+
+## Start here
+
+Requires Git and Nix with flakes enabled on x86-64 or ARM64 Linux. For a
+regular checkout, run `nix develop` from the checkout. For the shared Prime
+workflow, set up a bare repository once instead:
+
+```sh
+git clone --bare https://github.com/krishna-coguide/agent-swarm-message-board.git
+cd agent-swarm-message-board.git
+git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+git fetch origin
+git worktree add main main
+git -C main branch --set-upstream-to=origin/main main
+mkdir -p .prime/agent/skills
+ln -s main/AGENTS.md AGENTS.md
+ln -s ../../main/skills/compaction-instructions.md .prime/agent/
+for skill in main/skills/*/; do
+  ln -s "../../../${skill%/}" .prime/agent/skills/
+done
+```
+
+From the bare root on subsequent visits:
+
+```sh
+nix develop ./main
+prime
+```
+
+Prime starts in the current directory. The links load reviewed guidance from
+`main/`; private work stays outside all checkouts. Add a link when adding a
+skill directory. Work in a sibling worktree, not `main/`. See the
+[operating contract](AGENTS.md), [code conventions](docs/conventions.md) and
+[role skills](skills/).
+
+## Development shell
+
+- **Rust:** `nix develop` in a worktree defaults to nightly (`.#nightly`).
+  `nix develop .#stable` selects stable. Both include Cargo, Clippy, rustfmt,
+  rust-analyzer, Rust sources, cargo-audit, cargo-watch, GDB and native build tools.
+- **Frontend:** Node 24, Bun, pnpm, TypeScript, `sv`, `svelte-check`, Svelte,
+  TypeScript and Tailwind language servers, ESLint and Prettier. `sv` runs a
+  versioned CLI via Bun on demand; first use needs registry access. The app
+  will own its framework, plugins and lockfile. Use `sv create --help` to see
+  available add-ons, including Vitest, Playwright and Tailwind.
+- **Browser testing:** `playwright` and `playwright-cli` share Nix-managed
+  Chromium, Firefox and WebKit. Chromium is the default agent browser. Match
+  `@playwright/test` to `$PLAYWRIGHT_VERSION`; skip `playwright install`.
+- **External tools:** AWS CLI v2, Session Manager plugin, GitHub CLI, Prime
+  Agent and Firecrawl. Authenticate separately. No accounts, keys or provider
+  permissions are configured by this repository.
+
+### Prime and Firecrawl
+
+Outside CI, shell entry runs `tools-update`. It checks the latest Prime Agent
+release, verifies the archive against the release checksums and keeps a cached
+copy under the user's data directory. Prime is **not pinned** by the flake.
+`prime` runs on the host, not in a sandbox. Its Linux binary may need `nix-ld`
+on NixOS. For AWS login profiles, the launcher uses the AWS CLI credential
+process for Bedrock rather than copying session keys.
+
+Firecrawl targets a self-hosted service. The shell uses `FIRECRAWL_API_URL`,
+then local Git setting `firecrawl.apiUrl`, then `http://127.0.0.1:3002`.
+Set a non-secret base URL before shell entry if needed. Do not put keys in
+URLs. The [CLI build](nix/firecrawl.nix) omits cloud-only search defaults and
+disables telemetry and self-updates. It does not start a server.
+
+## Verify or update
+
+From a worktree:
+
+```sh
+nix flake check --all-systems --no-build
+nix develop -c bash -ec 'rustc -V; cargo -V; bun -v; sv --version; playwright --version'
+nix develop -c bash -ec 'prime --version; gh --version; aws --version; firecrawl --version'
+```
+
+To exercise the current Svelte stack **outside** the repository, run in the
+shell:
+
+```sh
+(
+  set -e
+  cd "$(mktemp -d)"
+  sv create smoke --template minimal --types ts --no-add-ons --install bun
+  cd smoke
+  bun run check
+  bun run build
+)
+```
+
+Update the frontend package set independently with `nix flake update web`;
+use `nix flake update rust-overlay` for Rust. Review the lockfile and rerun
+checks. The `sv` version lives in [nix/frontend.nix](nix/frontend.nix).
