@@ -16,6 +16,10 @@ gh pr diff "$pr" --name-only
 gh pr checks "$pr" --json name,state,bucket
 ```
 
+Read only failing steps with `gh run view "$run" --log-failed`. After a write, read the
+result back. If a write fails with a network error, check whether it happened
+before retrying.
+
 Check exit codes; pending is not passing. For approved writes, review the
 rendered body and use `--body-file` rather than interpolating untrusted text
 in shell commands. Never request or print authentication tokens.

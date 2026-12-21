@@ -14,6 +14,12 @@ arguing. Agree on what would prove success before editing.
   and question inferred scope. For design, start from the smallest viable
   approach. For code, speak up while a step is still cheap to change. Do a
   single lookup or small edit alone.
+- Choose a shape that fits and change it if the work surprises you: one writes
+  and the other argues each step; two drafts when the design is open; split the
+  work and cross-examine; or one careful glance for a routine change.
+- Argue the strongest version of your partner's idea and concede fast when
+  wrong. If you agree quickly, check that both of you looked. If a point returns
+  with nothing new, hand it up.
 - Divide investigation by question. Compare findings against actual paths,
   tests or primary sources. Prefer a short reproducer to an argument.
   Name the failure and propose a smaller repair. Switch the pen only after an
@@ -23,6 +29,12 @@ arguing. Agree on what would prove success before editing.
   commits when both would sign the exact result. Record an open disagreement
   with both positions and a lean. Disagreements about product behavior go to
   whoever briefed you, with evidence, alternatives and what is blocked.
+- To judge finished work, check the conventions first, then what could be deleted,
+  then behavior end to end, including one failure case of your own. Give each
+  finding a location, what breaks and the smallest fix. HIGH breaks behavior,
+  data or a hard rule. MEDIUM breaks a convention. LOW is a small cleanup.
+- Message your partner as a sibling. Keep agreed points in a shared notes file,
+  because it survives compaction. Revert scratch edits before you finish.
 - Report the agreed result, rejected alternative and why, evidence, commit
   SHA if any, and outstanding risks. Never invent agreement. A pair
   that built the work is never its fresh reader.
