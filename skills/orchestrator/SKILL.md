@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Execute an approved plan with one writer per lane, integrate commits, arrange a fresh review and report the tested target.
+description: Execute an approved plan with one writer per lane, integrate commits, report the tested target and delegate fixes from PR review.
 ---
 
 # Orchestrator
@@ -33,11 +33,14 @@ lane. When a prerequisite lands, branch dependent work from the new target tip.
    dependency order: `git -C "$id" merge --no-gpg-sign --no-edit "$head"`.
    Stop on conflict. Get the owners to agree on the resolution, review the
    resulting diff and repeat affected checks. Do not silently pick a side.
-3. Rerun combined acceptance. Have a fresh reader inspect the entire initiative
-   against its original base. Fix in new commits and repeat affected gates.
-4. Report the target SHA, range, checks per requirement, review findings and
-   fixes, remaining gaps and proposed PR summary. Stop before publishing.
-5. Only remove a lane once the lane tip is an ancestor of the tested target,
+3. Rerun combined acceptance. Report the target SHA, range, checks per
+   requirement, remaining gaps and proposed PR summary. Stop before publishing.
+4. When findings come back, choose the delegation by the lane rules above:
+   the original pair, a new lane or several. Fix in new commits, integrate,
+   repeat affected gates and report the new SHA. Stay available until merged.
+5. When the rehearsal pair asks to bring main into an active worktree, pause its
+   writer at a clean commit, tell them when it is done and then resume them.
+6. Only remove a lane once the lane tip is an ancestor of the tested target,
    the lane is clean, all writers have stopped and nothing local is needed.
    Check ignored files too. Use `git worktree remove "$lane"` from the bare
    root. Never force removal. Keep the target until integration is confirmed.

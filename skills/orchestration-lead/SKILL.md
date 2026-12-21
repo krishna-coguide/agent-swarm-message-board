@@ -20,11 +20,44 @@ tool, a prior project or an agent message.
 3. Give `orchestrator` the approved plan and a clean target. Record only the
    current heads, owners, blocked decisions and next gates in private notes.
    Resolve questions once and notify each affected lane.
-4. Check the combined result yourself against the original request. Require
-   fresh review, verify fixes and distinguish a passing local check from a
-   live result. If the base moved, inspect the delta and retest integration.
+4. Check the combined result yourself against the original request. Distinguish
+   a passing local check from a live result. Then review and merge as below.
 5. Report the result, evidence and remaining choices. Use `productivity-tools`
    for authorized GitHub steps. Stop before any unapproved external action.
+
+## Review and merge
+
+Do this for every PR an orchestrator completes. Spawn both `spar` pairs
+yourself, from agents who did not plan, write or challenge the work.
+
+1. **Open the PR.** Push the tested target branch and open the PR.
+2. **PR review pair.** Both read the whole base-to-head range against the
+   request, plan and conventions. They return one verdict for an exact head SHA.
+   Send findings to the orchestrator, which chooses how to delegate the fix.
+   Push the new head and have the pair recheck it. Repeat until it passes.
+3. **Merge rehearsal pair.** Give it the PR, the passed SHA, the checks to run
+   and the active worktrees with their orchestrators. Run one rehearsal at a
+   time, until its push is confirmed. Its scope is merge conflicts, compile
+   errors and failed checks, not a second review. One member writes:
+   - Fetch and fast-forward main as in `AGENTS.md`. Rehearse in a separate
+     worktree, because the live skill links point into `main/`:
+     `git -C main worktree add --detach ../merge-rehearsal main`, then
+     `git -C merge-rehearsal merge --no-ff --no-commit "$head"`.
+   - Resolve conflicts, run the checks, and commit with `--no-gpg-sign` once
+     both agree. If the repair changes intended behavior or is more than light
+     work, run `git -C merge-rehearsal merge --abort` and return it as a
+     finding (step 2).
+   - Land it with `git -C main merge --ff-only "$merge"`, using the rehearsed
+     commit SHA. Then remove the clean rehearsal worktree.
+   - Message the orchestrator of each active worktree that needs the new main.
+     It pauses the writer at a clean commit. Merge main in, rerun affected
+     checks and hand the worktree back. The lane's writer settles conflicts.
+     Skip targets already in PR review; their own rehearsal covers this.
+4. **Publish.** Run `git -C main push origin main`. This lands the exact commit
+   that was rehearsed, and GitHub marks the PR merged. Confirm with
+   `gh pr view "$pr" --json state,mergeCommit`. Do not also run `gh pr merge`;
+   it creates a different merge commit. If the push is rejected, return to
+   step 3 and have the pair merge the new remote tip and recheck. Never force.
 
 Keep lessons where the operating contract says they belong. Do not copy the
 private ledger into a public issue or PR.

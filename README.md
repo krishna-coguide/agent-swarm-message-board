@@ -34,7 +34,8 @@ prime
 
 Prime starts in the current directory. The links load reviewed guidance from
 `main/`; private work stays outside all checkouts. Add a link when adding a
-skill directory. Work in a sibling worktree, not `main/`. See the
+skill directory. Work in a sibling worktree, not `main/`; only reviewed
+merges land there. See the
 [operating contract](AGENTS.md), [code conventions](docs/conventions.md) and
 [role skills](skills/).
 

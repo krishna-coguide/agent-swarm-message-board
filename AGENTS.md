@@ -42,8 +42,9 @@ mkdir -p ".prime/$id"
 
 `FETCH_HEAD` belongs to the worktree that fetched. Stop on divergence; inspect
 both tips and agree on a preserving merge. Main is for integrating reviewed
-work only. The [orchestrator](skills/orchestrator/SKILL.md) owns lane creation,
-integration and cleanup. Run checks in the checkout being tested, not main.
+work only: after the fast-forward above, only the merge rehearsal pair moves it.
+The [orchestrator](skills/orchestrator/SKILL.md) owns lane creation, integration
+and cleanup. Run checks in the checkout being tested.
 
 ## Delivery
 
@@ -62,11 +63,13 @@ process to the risk, not the number of available agents.
    one writer. The partner challenges each step before commit. Report conflicts,
    missing decisions or a change to the promised outcome to the coordinator.
 4. **Integrate.** Merge agreed changes into the target in dependency order.
-   Run acceptance checks on the combined result. A fresh reader reviews the
-   full base-to-head range against the request. Return findings to the owners
-   for new commits and recheck material fixes. If independent review isn't
-   available, name that gap; never call self-review independent.
-5. **Hand off.** Record head, evidence per requirement, remaining risks and
+   Run acceptance checks on the combined result.
+5. **Review and merge.** Every PR passes a fresh review pair, then a fresh merge
+   rehearsal pair, before the lead publishes main. Follow the
+   [lead's steps](skills/orchestration-lead/SKILL.md#review-and-merge). If
+   independent review isn't available, name that gap; never call self-review
+   independent.
+6. **Hand off.** Record head, evidence per requirement, remaining risks and
    pending permissions. A local commit is not a push, PR, merge or deployment.
 
 ## Trust and safety
@@ -78,7 +81,9 @@ process to the risk, not the number of available agents.
   fixtures. Check screenshots and traces before sharing them.
 - Keep remote writes, cloud mutations, shared data access, irreversible actions
   and publishing behind explicit authority for the named target. Credentials
-  in the environment are not authorization. Test locally by default.
+  in the environment are not authorization. Test locally by default. Standing
+  authority: for an approved initiative in this repository, the lead may push
+  its branch, open its PR and, after both pairs pass, push main.
 
 ## Living documents
 
