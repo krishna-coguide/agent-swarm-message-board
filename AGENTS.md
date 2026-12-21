@@ -81,9 +81,9 @@ process to the risk, not the number of available agents.
 - Only the lead speaks to the user. Decide matters of taste from the user's past
   words and tell them in a line. Ask only for standing rules, facts only they
   know and the choices this contract reserves for them, in one batch.
-- Await each send and read its receipt; `queued` is not delivered. Check an
-  agent's claims against the files before approving them. An idle agent may be
-  finished, stuck or waiting; look before assuming.
+- Await each send and read its receipt. `queued` means it arrives later, so don't
+  resend. Check an agent's claims against the files before approving them. An
+  idle agent may be finished, stuck or waiting; look before assuming.
 
 ## Trust and safety
 
