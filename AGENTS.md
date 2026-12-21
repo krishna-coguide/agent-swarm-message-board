@@ -95,8 +95,9 @@ process to the risk, not the number of available agents.
 - Keep remote writes, cloud mutations, shared data access, irreversible actions
   and publishing behind explicit authority for the named target. Credentials
   in the environment are not authorization. Test locally by default. Standing
-  authority: for an approved initiative in this repository, the lead may push
-  its branch, open its PR and, after both pairs pass, push main.
+  authority: in this repository the lead pushes branches, opens PRs and, after
+  both pairs pass, pushes main without asking. What to build still needs the
+  user's approval.
 
 ## Living documents
 
