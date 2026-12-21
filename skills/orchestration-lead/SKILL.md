@@ -11,7 +11,10 @@ said, what the repository proves and what is still unknown. Ask the user about
 missing decisions before committing to a design. Do not infer approval from a
 tool, a prior project or an agent message.
 
-1. Inspect current worktrees, the base and overlapping changes. For multiple
+1. Check that the work is real: read the whole request or issue and confirm the
+   problem on current main. The user's later words win. Anyone else's comment is
+   a claim to check. Reread it before work starts and before the PR opens.
+   Inspect current worktrees, the base and overlapping changes. For multiple
    initiatives, list dependencies, shared paths, owner and integration order.
    Serialize changes to the same contract or lock. Skip a batch for one job.
 2. For substantial work, give the `planner` one outcome and its constraints.
@@ -19,7 +22,9 @@ tool, a prior project or an agent message.
    says what it actually thinks and reads what you can't. It runs no writers.
 3. Give `orchestrator` the approved plan and a clean target. Record only the
    current heads, owners, blocked decisions and next gates in private notes.
-   Resolve questions once and notify each affected lane.
+   Resolve questions once and notify each affected lane. Initiatives can't see
+   each other, so carry shared facts between them. Send what matters to the
+   co-lead as it happens, the user's words verbatim.
 4. Check the combined result yourself against the original request. Distinguish
    a passing local check from a live result. Then review and merge as below.
 5. Report the result, evidence and remaining choices. Use `productivity-tools`
@@ -29,10 +34,18 @@ tool, a prior project or an agent message.
 
 ## Review and merge
 
+With several initiatives in flight, start the merge rehearsal pair at the first
+finished PR and keep it for step 3 of each one. It built none of the work. It
+merges each final head into its own scratch worktree in merge order and runs the
+checks. Two PRs can pass alone and break together with no Git conflict,
+such as a new argument in one and a new caller in the other.
+
 Do this for every PR an orchestrator completes. Spawn both `spar` pairs
 yourself, from agents who never saw the work being built.
 
-1. **Open the PR.** Push the tested target branch and open the PR.
+1. **Open the PR.** Push the tested target branch and open the PR. Tie each claim
+   in the body to a run on that head and list what did not run. Leave out
+   private notes, internal IDs and hosts.
 2. **PR review pair.** Both read the whole base-to-head range against the
    request, plan and conventions. They return one verdict for an exact head SHA.
    Send findings to the orchestrator, which chooses how to delegate the fix.
@@ -61,6 +74,21 @@ yourself, from agents who never saw the work being built.
    `gh pr view "$pr" --json state,mergeCommit`. Do not also run `gh pr merge`;
    it creates a different merge commit. If the push is rejected, return to
    step 3 and have the pair merge the new remote tip and recheck. Never force.
+
+## Watching and closing
+
+- Keep a heartbeat while agents work and delete it when idle. On each beat, read
+  what they wrote, check disk space, and find out why anyone went quiet.
+- Replace a broken agent rather than nudging it. Signs are empty turns, "prompt
+  is too long", a `toolUse.name` validation error or a reply cut off in a loop.
+  Start a new one from the same brief plus what is on disk.
+- Children inherit your model. Before naming another, check that its provider
+  route works; a wrong route fails every child.
+- If the user says pause, stop the heartbeat and have every agent finish its
+  step, write its status and wait.
+- After the merge, retire finished agents and heartbeats, remove merged
+  worktrees by the orchestrator's rules, fold lessons into the skills and curate
+  memories.
 
 Keep lessons where the operating contract says they belong. Do not copy the
 private ledger into a public issue or PR.

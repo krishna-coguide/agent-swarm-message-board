@@ -29,6 +29,7 @@ Use short lowercase kebab-case names. Git cannot store `topic/card` alongside
 branch, status and recent history. Preserve all unrelated work, including
 ignored files. Never clean, reset, overwrite or force-push someone else's work.
 One active writer per worktree, including formatting, staging and generation.
+Never use `git stash`; all worktrees share it.
 
 From the bare root, with a clean main and an agreed initiative name:
 
@@ -77,13 +78,24 @@ process to the risk, not the number of available agents.
 - Reread the skills and conventions in full before the first brief. A brief says
   why the work exists, quotes the user's exact words, and names what is settled,
   what is tricky, an example to copy and what done means. Give the reason behind
-  each rule, so the agent can apply it to a case nobody foresaw.
+  each rule, so the agent can apply it to a case nobody foresaw. Say what the
+  agent may decide, what comes back and to whom, and which other work touches the
+  same files. Its first line back names the skills it read in full.
 - Only the lead speaks to the user. Decide matters of taste from the user's past
   words and tell them in a line. Ask only for standing rules, facts only they
-  know and the choices this contract reserves for them, in one batch.
+  know and the choices this contract reserves for them, in one batch. If their
+  words read two ways, ask in one line before acting.
+- Before asking anyone, check the request, the rules, past decisions and
+  precedent. If they answer it, follow them and log a line. Hand up the rest as
+  one numbered message, each point with options and your lean.
 - Await each send and read its receipt; `queued` is not delivered. Check an
   agent's claims against the files before approving them. An idle agent may be
-  finished, stuck or waiting; look before assuming.
+  finished, stuck or waiting; look before assuming. Await your own jobs before
+  ending a turn, or nothing may wake you.
+- Put briefs in files and send the path; long messages can be cut. Agents can
+  message only their parent, siblings and children. If a send to an idle sibling
+  fails, ask its parent to wake it.
+- Don't put time, turn or retry limits on agents. Look at what they produce.
 
 ## Trust and safety
 
