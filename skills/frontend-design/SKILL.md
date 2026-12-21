@@ -7,8 +7,9 @@ description: Plan and check a Svelte interface against the requested task, acces
 
 Start with the user's task and the existing screens, components and tokens.
 Identify the primary action, information hierarchy and states the request
-actually needs. If the audience, workflow or visual direction is unknown and
-changes the design, ask before choosing. Do not build a design system for one
+actually needs. If the audience, workflow or visual direction is still
+unknown after reading `.prime/leads/owner-words.md` and changes the design, ask
+through the lead before choosing. Do not build a design system for one
 screen.
 
 Read the checkout's `docs/conventions.md` §18. Sketch the narrowest view first.

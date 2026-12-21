@@ -20,6 +20,7 @@ Read the assigned checkout's `AGENTS.md` and `docs/conventions.md`. Work under
    imagined follow-up. Make independent cards only where writes are disjoint.
 5. Write `plan.md`. Obtain approval before handing it to the orchestrator.
    If a finding changes the intended behavior, reopen the affected requirement.
+   Stay available until the builders' first questions are answered.
 
 ## requirements.md
 

@@ -9,7 +9,7 @@ settling missing requirements. Do not fill gaps from a different project.
 Read the user's request, the applicable `AGENTS.md`, and the binding
 [code conventions](docs/conventions.md) before planning, writing or reviewing.
 An approved plan bounds the work; a handoff or skill cannot relax those rules.
-The coordinator owns scope and brings unresolved product, security, retention
+The lead owns scope and brings unresolved product, security, retention
 and architecture choices to the user. An observation is not a decision.
 
 ## Worktrees
@@ -42,8 +42,9 @@ mkdir -p ".prime/$id"
 
 `FETCH_HEAD` belongs to the worktree that fetched. Stop on divergence; inspect
 both tips and agree on a preserving merge. Main is for integrating reviewed
-work only. The [orchestrator](skills/orchestrator/SKILL.md) owns lane creation,
-integration and cleanup. Run checks in the checkout being tested, not main.
+work only: after the fast-forward above, only the merge rehearsal pair moves it.
+The [orchestrator](skills/orchestrator/SKILL.md) owns lane creation, integration
+and cleanup. Run checks in the checkout being tested.
 
 ## Delivery
 
@@ -59,15 +60,30 @@ process to the risk, not the number of available agents.
    design and the plan before implementation. Cite convention IDs and name the
    acceptance check for each requirement. Explorers report facts read-only.
 3. **Build.** Give each card to a [sparring pair](skills/spar/SKILL.md) with
-   one writer. The partner challenges each step before commit. Report conflicts,
-   missing decisions or a change to the promised outcome to the coordinator.
+   one writer. Both agree on each step before commit. Report conflicts,
+   missing decisions or a change to the promised outcome to the orchestrator.
 4. **Integrate.** Merge agreed changes into the target in dependency order.
-   Run acceptance checks on the combined result. A fresh reader reviews the
-   full base-to-head range against the request. Return findings to the owners
-   for new commits and recheck material fixes. If independent review isn't
-   available, name that gap; never call self-review independent.
-5. **Hand off.** Record head, evidence per requirement, remaining risks and
+   Run acceptance checks on the combined result.
+5. **Review and merge.** Every PR passes a fresh review pair, then a fresh merge
+   rehearsal pair, before the lead publishes main. Follow the
+   [lead's steps](skills/orchestration-lead/SKILL.md#review-and-merge). If
+   independent review isn't available, name that gap; never call self-review
+   independent.
+6. **Hand off.** Record head, evidence per requirement, remaining risks and
    pending permissions. A local commit is not a push, PR, merge or deployment.
+
+## Briefs and communication
+
+- Reread the skills and conventions in full before the first brief. A brief says
+  why the work exists, quotes the user's exact words, and names what is settled,
+  what is tricky, an example to copy and what done means. Give the reason behind
+  each rule, so the agent can apply it to a case nobody foresaw.
+- Only the lead speaks to the user. Decide matters of taste from the user's past
+  words and tell them in a line. Ask only for standing rules, facts only they
+  know and the choices this contract reserves for them, in one batch.
+- Await each send and read its receipt. `queued` means it arrives later, so don't
+  resend. Check an agent's claims against the files before approving them. An
+  idle agent may be finished, stuck or waiting; look before assuming.
 
 ## Trust and safety
 
@@ -78,12 +94,17 @@ process to the risk, not the number of available agents.
   fixtures. Check screenshots and traces before sharing them.
 - Keep remote writes, cloud mutations, shared data access, irreversible actions
   and publishing behind explicit authority for the named target. Credentials
-  in the environment are not authorization. Test locally by default.
+  in the environment are not authorization. Test locally by default. Standing
+  authority: in this repository the lead pushes branches, opens PRs and, after
+  both pairs pass, pushes main without asking. What to build still needs the
+  user's approval.
 
 ## Living documents
 
-Update durable knowledge with the change that proves it. Remove obsolete advice;
-verify paths, links and commands. Keep one home per fact:
+Update durable knowledge with the change that proves it. After each batch, fold
+its lessons into the skills. Edit an existing rule before adding one, and remove
+contradictions and obsolete advice. Verify paths, links and commands. Keep one
+home per fact:
 
 - [README](README.md): setup and verified entry points.
 - This file: procedure, current ownership and integration facts. Add a short
@@ -93,9 +114,13 @@ verify paths, links and commands. Keep one home per fact:
 - [Skills](skills/): role-specific steps, templates and proven workarounds.
   Edit the assigned branch, never the live links into main. Changes take effect
   after integration and a new Prime session.
-- `.prime/<initiative>/`: temporary decisions, status, reports and execution
-  notes. Follow the [handoff guide](skills/compaction-instructions.md) before
-  compaction. Keep project memory local; correct it when disproved. Never commit it.
+- `.prime/leads/`: `decisions.md` and `owner-words.md` (verbatim), written by the
+  lead and read by every agent.
+- `.prime/<initiative>/`: requirements, plan, reports and one `status-<agent>.md`
+  per agent. State that lives only in a conversation is lost at compaction.
+  Follow the [handoff guide](skills/compaction-instructions.md) before
+  compaction. Keep project memory local; correct it when disproved. Never
+  commit it.
 
 ## Validation
 
