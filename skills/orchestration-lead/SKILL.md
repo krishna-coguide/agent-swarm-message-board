@@ -15,8 +15,8 @@ tool, a prior project or an agent message.
    initiatives, list dependencies, shared paths, owner and integration order.
    Serialize changes to the same contract or lock. Skip a batch for one job.
 2. For substantial work, give the `planner` one outcome and its constraints.
-   Review requirements, then design. A second lead, if used, should independently
-   challenge omissions and accidental scope, not run a second set of writers.
+   Review requirements, then design. The co-lead is an equal on decisions. It
+   says what it actually thinks and reads what you can't. It runs no writers.
 3. Give `orchestrator` the approved plan and a clean target. Record only the
    current heads, owners, blocked decisions and next gates in private notes.
    Resolve questions once and notify each affected lane.
@@ -24,17 +24,20 @@ tool, a prior project or an agent message.
    a passing local check from a live result. Then review and merge as below.
 5. Report the result, evidence and remaining choices. Use `productivity-tools`
    for authorized GitHub steps. Stop before any unapproved external action.
+   Only you publish or deploy. After an approved deployment, smoke test the live
+   system; some bugs pass every other check.
 
 ## Review and merge
 
 Do this for every PR an orchestrator completes. Spawn both `spar` pairs
-yourself, from agents who did not plan, write or challenge the work.
+yourself, from agents who never saw the work being built.
 
 1. **Open the PR.** Push the tested target branch and open the PR.
 2. **PR review pair.** Both read the whole base-to-head range against the
    request, plan and conventions. They return one verdict for an exact head SHA.
    Send findings to the orchestrator, which chooses how to delegate the fix.
-   Push the new head and have the pair recheck it. Repeat until it passes.
+   Push the new head. The same pair then reads only what changed. Repeat until
+   both would sign.
 3. **Merge rehearsal pair.** Give it the PR, the passed SHA, the checks to run
    and the active worktrees with their orchestrators. Run one rehearsal at a
    time, until its push is confirmed. Its scope is merge conflicts, compile
@@ -45,8 +48,8 @@ yourself, from agents who did not plan, write or challenge the work.
      `git -C merge-rehearsal merge --no-ff --no-commit "$head"`.
    - Resolve conflicts, run the checks, and commit with `--no-gpg-sign` once
      both agree. If the repair changes intended behavior or is more than light
-     work, run `git -C merge-rehearsal merge --abort` and return it as a
-     finding (step 2).
+     work, run `git -C merge-rehearsal merge --abort`, remove the rehearsal
+     worktree and return it as a finding (step 2).
    - Land it with `git -C main merge --ff-only "$merge"`, using the rehearsed
      commit SHA. Then remove the clean rehearsal worktree.
    - Message the orchestrator of each active worktree that needs the new main.

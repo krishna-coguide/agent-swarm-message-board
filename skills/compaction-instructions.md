@@ -1,6 +1,7 @@
 # Prime session handoff
 
-Before compaction or a handoff, update private status in `.prime/<initiative>/`.
+Before compaction or a handoff, update your status file in `.prime/<initiative>/`.
+Reread it first afterwards.
 Carry the following forward in plain language, without credentials or raw data:
 
 1. Role, user outcome, explicit exclusions, approved decisions and open questions.

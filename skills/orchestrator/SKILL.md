@@ -5,7 +5,8 @@ description: Execute an approved plan with one writer per lane, integrate commit
 
 # Orchestrator
 
-Read the target's `AGENTS.md`, conventions, approved requirements and plan.
+Start fresh from the approved plan. You may change how the work is done, not
+what is built. Read the target's `AGENTS.md`, conventions, requirements and plan.
 Check the actual target SHA against the plan. Stop if the base or scope is
 wrong. Keep execution notes in `.prime/<initiative>/` outside Git.
 
@@ -22,10 +23,20 @@ git -C "$id" worktree add -b "$lane" "../$lane" "$base"
 
 Give both members of a `spar` pair the same brief: outcome, scope and exclusions,
 lane path, base, rules, dependencies, checks and where to report. Identify the
-writer. Keep overlapping changes serial. Do not have a second agent fix a busy
-lane. When a prerequisite lands, branch dependent work from the new target tip.
+writer. Split work by file ownership. Give a shared file one owner and land that
+change first. Keep overlapping changes serial. Give each pair its own port and
+database where the work uses them. Do not have a second agent fix a busy lane.
+When a prerequisite lands, branch dependent work from the new target tip.
+
+Freeze tool versions while agents run. Enter shells with `CI=1 nix develop`,
+because a plain entry can replace Prime and stop new agents from starting.
 
 ## Integration
+
+Rehearse the full merge early: merge the current lane tips in a scratch detached
+worktree to find conflicts while the owners are still working. Rehearse again at
+the final lane SHAs. The target must then match that rehearsal exactly:
+`git diff --exit-code "$rehearsal" "$target"` prints nothing.
 
 1. Record card, writer, partner, base, reviewed SHA, checks and open risks.
    Inspect `git -C "$lane" status --short` and the whole `base..head` range.

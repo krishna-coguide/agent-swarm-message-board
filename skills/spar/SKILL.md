@@ -1,25 +1,28 @@
 ---
 name: spar
-description: Pair a proposer and challenger on requirements, design or implementation. Use when briefing a pair or working as either member.
+description: Pair two agents with no assigned sides on requirements, design or implementation. Use when briefing a pair or working as either member.
 ---
 
 # Spar
 
-One question, two independent views, one writer. Read the same brief, base,
-`AGENTS.md` and rules. Agree on what would prove success before editing.
+One question, two independent views, one writer. Don't assign sides: a named
+challenger produces staged objections. Each agent says what it actually thinks.
+Both read the same brief, base, `AGENTS.md`, rules and relevant code before
+arguing. Agree on what would prove success before editing.
 
-- For requirements, defend the user's asks and challenge inferred scope. For
-  design, compare the smallest viable approach with its strongest objection.
-  For implementation, challenge each step while it is still cheap to change.
-  A small edit needs one careful read, not a staged debate.
+- Pair on requirements, design and code. For requirements, keep the user's asks
+  and question inferred scope. For design, start from the smallest viable
+  approach. For code, speak up while a step is still cheap to change. Do a
+  single lookup or small edit alone.
 - Divide investigation by question. Compare findings against actual paths,
   tests or primary sources. Prefer a short reproducer to an argument.
   Name the failure and propose a smaller repair. Switch the pen only after an
   explicit handoff of status, pending edits and validation.
-- The challenger reads each staged diff, checks the relevant convention IDs
-  and runs the review greps and focused checks. Both agree on the exact result
-  before the writer commits. Disagreements about product behavior go to the
+- The agent without the pen reads each staged diff, checks the relevant
+  convention IDs and runs the review greps and focused checks. The writer
+  commits when both would sign the exact result. Record an open disagreement
+  with both positions and a lean. Disagreements about product behavior go to the
   lead with evidence, alternatives and what is blocked.
 - Report the agreed result, rejected alternative and why, evidence, commit
-  SHA if any, and outstanding risks. Never invent agreement. The partner is
-  not the fresh reader for the completed series.
+  SHA if any, and outstanding risks. Never invent agreement. Neither
+  member is the fresh reader for the completed series.
