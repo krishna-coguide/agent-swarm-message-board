@@ -88,10 +88,10 @@ process to the risk, not the number of available agents.
 - Before asking anyone, check the request, the rules, past decisions and
   precedent. If they answer it, follow them and log a line. Hand up the rest as
   one numbered message, each point with options and your lean.
-- Await each send and read its receipt; `queued` is not delivered. Check an
-  agent's claims against the files before approving them. An idle agent may be
-  finished, stuck or waiting; look before assuming. Await your own jobs before
-  ending a turn, or nothing may wake you.
+- Await each send and read its receipt. `queued` means it arrives later, so don't
+  resend. Check an agent's claims against the files before approving them. An
+  idle agent may be finished, stuck or waiting; look before assuming. Await your
+  own jobs before ending a turn, or nothing may wake you.
 - Put briefs in files and send the path; long messages can be cut. Agents can
   message only their parent, siblings and children. If a send to an idle sibling
   fails, ask its parent to wake it.

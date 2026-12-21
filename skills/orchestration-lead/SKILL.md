@@ -40,7 +40,7 @@ merges each final head into its own scratch worktree in merge order and runs the
 checks. Two PRs can pass alone and break together with no Git conflict,
 such as a new argument in one and a new caller in the other.
 
-Do this for every PR an orchestrator completes. Spawn both `spar` pairs
+Do this for every PR. Spawn both `spar` pairs
 yourself, from agents who never saw the work being built.
 
 1. **Open the PR.** Push the tested target branch and open the PR. Tie each claim
@@ -48,7 +48,8 @@ yourself, from agents who never saw the work being built.
    private notes, internal IDs and hosts.
 2. **PR review pair.** Both read the whole base-to-head range against the
    request, plan and conventions. They return one verdict for an exact head SHA.
-   Send findings to the orchestrator, which chooses how to delegate the fix.
+   Send findings to the orchestrator, which chooses how to delegate the fix, or
+   to the writer if there was no orchestrator.
    Push the new head. The same pair then reads only what changed. Repeat until
    both would sign.
 3. **Merge rehearsal pair.** Give it the PR, the passed SHA, the checks to run
@@ -60,20 +61,23 @@ yourself, from agents who never saw the work being built.
      `git -C main worktree add --detach ../merge-rehearsal main`, then
      `git -C merge-rehearsal merge --no-ff --no-commit "$head"`.
    - Resolve conflicts, run the checks, and commit with `--no-gpg-sign` once
-     both agree. If the repair changes intended behavior or is more than light
-     work, run `git -C merge-rehearsal merge --abort`, remove the rehearsal
-     worktree and return it as a finding (step 2).
+     both agree. Use the PR title as the message. If the repair changes intended
+     behavior or is more than light work, return it as a finding (step 2) and run
+     `git worktree remove --force merge-rehearsal`. Force is safe only here: the
+     pair owns that scratch worktree.
    - Land it with `git -C main merge --ff-only "$merge"`, using the rehearsed
      commit SHA. Then remove the clean rehearsal worktree.
    - Message the orchestrator of each active worktree that needs the new main.
      It pauses the writer at a clean commit. Merge main in, rerun affected
-     checks and hand the worktree back. The lane's writer settles conflicts.
+     checks and hand the worktree back. The lane's writer settles conflicts, and
+     the merged main SHA becomes the base for its later review.
      Skip targets already in PR review; their own rehearsal covers this.
 4. **Publish.** Run `git -C main push origin main`. This lands the exact commit
    that was rehearsed, and GitHub marks the PR merged. Confirm with
    `gh pr view "$pr" --json state,mergeCommit`. Do not also run `gh pr merge`;
    it creates a different merge commit. If the push is rejected, return to
-   step 3 and have the pair merge the new remote tip and recheck. Never force.
+   step 3: the pair fetches, skips the fast-forward, merges `origin/main` in the
+   rehearsal worktree, rechecks and lands that. Never force.
 
 ## Watching and closing
 

@@ -1,6 +1,6 @@
 ---
 name: spar
-description: Pair two agents with no assigned sides on requirements, design or implementation. Use when briefing a pair or working as either member.
+description: Pair two agents with no assigned sides on requirements, design, implementation, PR review or merge rehearsal. Use when briefing a pair or working as either member.
 ---
 
 # Spar
@@ -27,8 +27,8 @@ arguing. Agree on what would prove success before editing.
 - The agent without the pen reads each staged diff, checks the relevant
   convention IDs and runs the review greps and focused checks. The writer
   commits when both would sign the exact result. Record an open disagreement
-  with both positions and a lean. Disagreements about product behavior go to the
-  lead with evidence, alternatives and what is blocked.
+  with both positions and a lean. Disagreements about product behavior go to
+  whoever briefed you, with evidence, alternatives and what is blocked.
 - To judge finished work, check the conventions first, then what could be deleted,
   then behavior end to end, including one failure case of your own. Give each
   finding a location, what breaks and the smallest fix. HIGH breaks behavior,
@@ -36,5 +36,5 @@ arguing. Agree on what would prove success before editing.
 - Message your partner as a sibling. Keep agreed points in a shared notes file,
   because it survives compaction. Revert scratch edits before you finish.
 - Report the agreed result, rejected alternative and why, evidence, commit
-  SHA if any, and outstanding risks. Never invent agreement. Neither
-  member is the fresh reader for the completed series.
+  SHA if any, and outstanding risks. Never invent agreement. A pair
+  that built the work is never its fresh reader.
