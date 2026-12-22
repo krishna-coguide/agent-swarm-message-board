@@ -15,6 +15,8 @@
     isAlone?: boolean;
     /** Null while the rows are on their way. */
     children: Snippet | null;
+    /** Stands below the rows while they scroll. */
+    foot?: Snippet;
     /** Older ones come when the end is in sight. Changes with each time some have come. */
     end?: unknown;
     more?: () => void;
@@ -30,6 +32,7 @@
     isSearch,
     isAlone = false,
     children,
+    foot,
     end = null,
     more = () => {},
     places,
@@ -96,6 +99,7 @@
       {/if}
     </div>
   {/key}
+  {@render foot?.()}
 </section>
 
 <style>

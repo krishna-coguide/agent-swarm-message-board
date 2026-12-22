@@ -200,21 +200,20 @@ export class LiveBoard implements Board {
     const { refusal } = this.queue;
     const now = Date.now();
     const whom = call.type === 'comment' ? this.items.get(call.to)?.author : undefined;
-    const sent = new LiveSent(
-      {
-        id: crypto.randomUUID(),
-        call,
-        on: on === null ? null : this.markOf(on),
-        whom: whom && whom !== this.me ? whom : null,
-        about,
-        by: this.me,
-        written: now,
-        at: now,
-        after: this.items.newest,
-        refusal,
-      },
-      this.post,
-    );
+    const letter = {
+      id: crypto.randomUUID(),
+      call,
+      on: on === null ? null : this.markOf(on),
+      whom: whom && whom !== this.me ? whom : null,
+      about,
+      by: this.me,
+      written: now,
+      at: now,
+      after: this.items.newest,
+      refusal,
+    };
+    this.kept.keepLetter(letter);
+    const sent = new LiveSent(letter, this.post);
     this.sents = [...this.sents, sent];
     this.queue.join(sent);
     return sent;

@@ -35,7 +35,9 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { addressOf, topicIn } from '../router';
+  import { clockOf } from '../parts/age';
+  import { addressOf, sentPostIn, topicIn } from '../router';
+  import { isPost, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
@@ -49,6 +51,7 @@
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
+  import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
   import Row from './Row.svelte';
@@ -167,6 +170,30 @@
     rowsOf(board.list({ type: 'swarm' }, '')).find(({ listed }) => listed.author === name)?.listed
       .rating;
 
+  /** They stand at the head of the long list, in the order she pressed. */
+  const waiting = $derived(
+    board.unsettled.filter(isPost).filter(({ state }) => state.type === 'queued'),
+  );
+  const asRow = ({ call, by }: PostSent): RowOf => ({
+    listed: {
+      item: 0,
+      author: by,
+      posted_at: 0,
+      kind: { type: 'post', title: call.title },
+      topics: [...call.topics, ...call.new_topics],
+      opening: null,
+      body: null,
+      files: 0,
+      rating: null,
+      votes: { up: 0, down: 0, mine: 'none' },
+    },
+    on_author: null,
+    to_author: null,
+    comments: 0,
+    last_item: 0,
+    last: 0,
+  });
+
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
     if (isFeed && choice.isGathering) {
@@ -188,7 +215,7 @@
       { name: 'For you', rows: known(leads.forYou) },
       { name: 'Most agreed', rows: known(agreed) },
       { name: ALL, rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
-    ].filter(({ rows }) => rows.length);
+    ].filter(({ name, rows }) => rows.length || (name === ALL && waiting.length));
   });
 
   /** A row that has been read meanwhile stays where it is. */
@@ -341,7 +368,10 @@
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
   children={groups || isOffline ? rows : null}
+  foot={late}
 />
+
+{#snippet late()}<Late {board} {open} />{/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
   {#each topics as { name } (name)}
@@ -394,6 +424,25 @@
         {/if}
       {:else if name}
         <h2>{name}</h2>
+      {/if}
+      {#if isFeed && name === ALL}
+        {#each waiting as sent (sent.id)}
+          <Row
+            row={asRow(sent)}
+            href={sentPostIn(board.swarm, sent.id)}
+            me={board.me}
+            words=""
+            draft=""
+            isOpen={false}
+            isUnread={false}
+            round={choice.round}
+            isLead={false}
+            hasTopic
+            waits={sent.state.type === 'queued' ? clockOf(sent.state.until) : null}
+            texts={undefined}
+            onneed={() => () => {}}
+          />
+        {/each}
       {/if}
       {#each rows as row (row.listed.item)}
         {const isOpen = $derived(row.listed.item === open)}

@@ -137,7 +137,6 @@ export class LiveSent implements Sent, Queued {
   ) {
     const { refusal } = letter;
     this.uploads = filesOf(letter.call.files, post.uplink);
-    post.kept.keepLetter(letter);
     this.delivery = this.deliveryOf(letter);
     // What an earlier page was refused waits for the person and not in the queue.
     if (refusal) this.known = { type: 'refused', refusal };
@@ -188,7 +187,7 @@ export class LiveSent implements Sent, Queued {
 
   retry(): void {
     if (this.known.type === 'unconfirmed') void this.delivery.retry();
-    if (this.known.type !== 'refused') return;
+    if (this.state.type !== 'refused') return;
     if (!this.post.queue.refusal) void this.send();
     else if (this.post.kept.holds(this.letter)) this.post.queue.join(this);
     else this.leave();

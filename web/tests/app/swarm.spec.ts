@@ -108,6 +108,28 @@ test('over the limit it says until when, and after a reload it goes at a press, 
   expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
 
+test('what waited when the page was loaded anew says so from the list, and goes at a press', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText(/^waits until/)).toBeVisible();
+  await page.goto('/s/atlas/');
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
+  server.takesNothing = null;
+  await page.getByRole('link', { name: 'Show it' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(page.getByText('Not posted yet')).toHaveCount(0);
+  await expect(page.getByText('Same here')).toHaveCount(1);
+  expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
+});
+
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
   server,

@@ -122,6 +122,10 @@ export function newPostIn(
   return `/s/${swarm}/new${query.size ? `?${query}` : ''}`;
 }
 
+/** Opens a post of hers that is not stored yet, only in this browser. */
+export const sentPostIn = (swarm: string, id: string): string =>
+  `/s/${swarm}/new?${new URLSearchParams({ sent: id })}`;
+
 function pathOf(source: Source): string {
   switch (source.type) {
     case 'swarm':
