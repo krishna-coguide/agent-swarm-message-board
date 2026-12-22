@@ -94,6 +94,25 @@ base('a server that is gone is asked less and less often', async ({ page, server
   expect(server.lines.length).toBeLessThan(28);
 });
 
+base(
+  'with too many lines it waits as long as it is told, and is not shut out',
+  async ({ page, server }) => {
+    await server.lines[0]?.route.close();
+    await page.clock.runFor(1_000);
+    await expect.poll(() => server.lines[1]?.got).toEqual([HELLO]);
+    const refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    server.say({ type: 'refused', id: null, refusal });
+    await page.clock.runFor(44_000);
+    // Nor does looking at the page help.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.runFor(900);
+    expect(server.lines).toHaveLength(2);
+    await page.clock.runFor(3_000);
+    await server.welcome(3);
+    await server.expectSaid('welcome dana', 'lost', 'welcome dana');
+  },
+);
+
 for (const [what, message, said] of [
   ['a refusal', { type: 'refused', id: null, refusal: { code: 'key_changed' } }, 'key_changed'],
   ['a message that does not fit', { type: 'new', id: 1 }, 'unexpected'],

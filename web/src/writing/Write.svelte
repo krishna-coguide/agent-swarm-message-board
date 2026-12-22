@@ -9,6 +9,7 @@
   import { intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
+  import { reasonOf } from '../parts/refusal';
   import Asked from './Asked.svelte';
   import Text from './Text.svelte';
   import { filesProblem } from './filesProblem';
@@ -147,6 +148,10 @@
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
     return null;
+  });
+  const reason = $derived.by(() => {
+    const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
+    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
   });
   const foot = $derived(
     footOf({
@@ -468,6 +473,7 @@
     <div class="bottom">
       <Foot
         {foot}
+        reason={reason ?? null}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         swarm={board.swarm}

@@ -182,7 +182,7 @@ export type Sent = {
   readonly on: number | null;
   /** The name it was sent under. */
   readonly by: string;
-  /** In ms. */
+  /** In ms. Of a refused one, when it was refused. */
   readonly at: number;
   readonly state:
     | { type: 'sending' }
