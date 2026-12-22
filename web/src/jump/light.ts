@@ -71,8 +71,9 @@ export type Light = {
 /**
  * What is lit, and where Enter leads. No answer moves the light or puts it out, in whatever order they
  * come: what fits in the open swarm is lit at once, and if nothing does, it is decided once, when all
- * that could be it have answered. An Enter before that waits, but only as long as she does nothing else:
- * the page must not jump minutes later. Asked twice it says the same.
+ * that could be it have answered. After Back that is the row she left, as long as it can still come. An
+ * Enter before that waits, but only as long as she does nothing else: the page must not jump minutes
+ * later. Asked twice it says the same.
  */
 export function follow(before: Light | null, now: Now): Light {
   const { typed, address, act } = now;
@@ -81,10 +82,13 @@ export function follow(before: Light | null, now: Now): Light {
 
   const found = stands?.found ?? (now.known && places(typed, now.known));
   const place = stands?.place ?? placeOf(found, now);
-  const first = stands?.first ?? (place === 'none' ? firstBelow(now) : place);
+  const row = whereSheStood(found ?? [], now);
+  const isRowMissing = row === undefined && !hasAll(place, now);
+  const best = place === 'none' ? firstBelow(now) : place;
+  const first = stands?.first ?? (isRowMissing ? null : best);
   let reached = stands?.reached ?? null;
   if (isNewAct && act?.type === 'reach') reached = act.goal;
-  else if (!stands?.first && first) reached ??= whereSheStood(found ?? [], now);
+  else if (!stands?.first && first) reached ??= row ?? null;
 
   const light = { typed, address, act, found, place, first, reached };
   const canWait = now.hasLine && now.isInField;
@@ -101,7 +105,7 @@ export const litIn = ({ reached, first }: Pick<Light, 'reached' | 'first'>): Goa
 
 /** One letter is only the way to the second, unless it leads nowhere. A single character of another
  * script can be a whole word. */
-export const asksPosts = ({ typed, place }: Light): boolean => {
+export const asksPosts = ({ typed, place }: Pick<Light, 'typed' | 'place'>): boolean => {
   const letters = lettersOf(typed);
   return /^[a-z]$/.test(letters) ? place === 'none' : letters !== '';
 };
@@ -110,13 +114,15 @@ export const asksPosts = ({ typed, place }: Light): boolean => {
 function placeOf(found: readonly Place[] | null, now: Now): Light['place'] {
   if (!found) return null;
   if (found[0]) return found[0];
-  const awaitsOlder = !now.hasAllTopics && answerIn(now.older, now) === undefined;
-  const awaitsNames = answerIn(now.names, now) === undefined;
-  if (now.awaitsOthers || (now.hasLine && (awaitsOlder || awaitsNames))) return null;
+  const isAsking = awaitsOlder(now) || awaitsNames(now);
+  if (now.awaitsOthers || (now.hasLine && isAsking)) return null;
   const [best] = exactFirst(now.typed, askedFor([], now));
   // Without a line nobody has been asked, so that is no decision.
-  return best ?? (awaitsOlder || awaitsNames ? null : 'none');
+  return best ?? (isAsking ? null : 'none');
 }
+
+const awaitsOlder = (now: Now) => !now.hasAllTopics && answerIn(now.older, now) === undefined;
+const awaitsNames = (now: Now) => answerIn(now.names, now) === undefined;
 
 /** What was found beside the places of the open swarm, as far as it has come. */
 function askedFor(found: readonly Place[], now: Now): Place[] {
@@ -135,12 +141,21 @@ function firstBelow(now: Now): Light['first'] {
   return below ? (below[0] ?? 'none') : null;
 }
 
-/** By its name: she may have followed something in between. */
-function whereSheStood(found: readonly Place[], now: Now): Goal | null {
+/** By its name: she may have followed something in between. Null if she comes from nowhere, and undefined
+ * if that row is not there. */
+function whereSheStood(found: readonly Place[], now: Now): Goal | null | undefined {
   const stood = answerIn(now.stood, now);
   if (!stood) return null;
   const all = [...found, ...askedFor(found, now), ...(answerIn(now.below, now) ?? [])];
-  return all.find((goal) => isSameGoal(goal, stood)) ?? null;
+  return all.find((goal) => isSameGoal(goal, stood));
+}
+
+/** No row can come any more. */
+function hasAll(place: Light['place'], now: Now): boolean {
+  if (!now.hasLine) return true;
+  const awaitsBelow =
+    asksPosts({ typed: now.typed, place }) && answerIn(now.below, now) === undefined;
+  return !(now.awaitsOthers || awaitsOlder(now) || awaitsNames(now) || awaitsBelow);
 }
 
 export function isSameGoal(a: Goal, b: Goal): boolean {

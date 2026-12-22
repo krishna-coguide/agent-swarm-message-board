@@ -19,7 +19,7 @@ const KNOWN: Known = {
 };
 
 /** Nothing has come yet. */
-const begun = (typed: string): Now => ({
+const begun = (typed: string, stood: Goal | null): Now => ({
   typed,
   address: '/s/platform/',
   act: null,
@@ -33,7 +33,7 @@ const begun = (typed: string): Now => ({
   others: [],
   awaitsOthers: true,
   below: null,
-  stood: null,
+  stood: stood && { typed, found: stood },
 });
 
 type Step = Partial<Now>;
@@ -43,6 +43,8 @@ type Case = {
   names?: string[];
   others?: string[];
   below?: Goal[];
+  /** She comes Back, and this was lit. */
+  stood?: Goal;
   /** What is lit, and where Enter leads. */
   to: Goal | null;
 };
@@ -66,8 +68,8 @@ const ordersOf = <T>(all: T[]): T[][] =>
 const insertAt = <T>(all: T[], at: number, ...more: T[]) => all.toSpliced(at, 0, ...more);
 
 /** What the page shows after each step. */
-function run(typed: string, steps: Step[]): Light[] {
-  let now = begun(typed);
+function run(typed: string, steps: Step[], stood: Goal | null = null): Light[] {
+  let now = begun(typed, stood);
   let light = follow(null, now);
   return [
     light,
@@ -126,23 +128,48 @@ const CASES: Record<string, Case> = {
     below: [{ kind: 'search' }],
     to: { kind: 'search' },
   },
+  'Back to a place': {
+    typed: 're',
+    stood: place('topic', 'refunds'),
+    to: place('topic', 'refunds'),
+  },
+  'Back to an older topic': {
+    typed: 'refund',
+    older: 'refund',
+    stood: place('topic', 'refund'),
+    to: place('topic', 'refund'),
+  },
+  'Back to a member': {
+    typed: 're',
+    names: ['reed-9'],
+    stood: place('member', 'reed-9'),
+    to: place('member', 'reed-9'),
+  },
+  'Back to a post': { typed: 're', stood: post(40), to: post(40) },
+  'Back to a topic of another swarm': {
+    typed: 're',
+    others: ['replies'],
+    stood: place('topic', 'replies', 'support'),
+    to: place('topic', 'replies', 'support'),
+  },
+  'Back to a post that is gone': { typed: 're', stood: post(7), to: RELEASES },
+  'Back to a member who is gone': { typed: 're', stood: place('member', 'reed-9'), to: RELEASES },
   nothing: { typed: 'xq', below: [], to: null },
 };
 
 for (const [name, one] of Object.entries(CASES)) {
   const goal = one.to === null ? [] : [one.to];
   const orders = ordersOf<Step>(Object.values(answersTo(one)));
+  const runs = (steps: Step[]) => run(one.typed, steps, one.stood);
   const saysOf = (steps: Step[]) => steps.map((step) => Object.keys(step)[0]).join(', ');
 
   test(`in every order the same place: ${name}`, () => {
     const wrong = orders.flatMap((steps) => {
-      const lit = run(one.typed, steps).map(litIn);
+      const lit = runs(steps).map(litIn);
       const shown = lit.filter((place, at) => place !== lit[at - 1]);
       // Once it is lit it stands.
       const isRight = isDeepStrictEqual(shown, [null, ...goal]);
-      const led = [...steps, null].map((_, at) =>
-        ledTo(run(one.typed, insertAt(steps, at, enter()))),
-      );
+      const led = [...steps, null].map((_, at) => ledTo(runs(insertAt(steps, at, enter()))));
       return isRight && led.every((to) => isDeepStrictEqual(to, goal)) ? [] : saysOf(steps);
     });
     expect(wrong).toEqual([]);
@@ -159,10 +186,10 @@ for (const [name, one] of Object.entries(CASES)) {
     const wrong = orders.flatMap((steps) =>
       [...steps, null].flatMap((_, at) => {
         const first = [...steps.slice(0, at), enter()];
-        const isWaiting = run(one.typed, first).at(-1)?.isWaiting;
+        const isWaiting = runs(first).at(-1)?.isWaiting;
         return happens.flatMap((then) => {
           const all = [...first, ...then, ...steps.slice(at)];
-          const isRight = isDeepStrictEqual(ledTo(run(one.typed, all)), isWaiting ? [] : goal);
+          const isRight = isDeepStrictEqual(ledTo(runs(all)), isWaiting ? [] : goal);
           return isRight ? [] : saysOf(all);
         });
       }),
@@ -225,6 +252,18 @@ test('Enter goes where an arrow has led, and Back finds that row again', () => {
       first: RELEASES,
     });
   }
+});
+
+test('Back waits only for a row that can still come', () => {
+  const { known, older, names, others } = answersTo({ typed: 'r' });
+  // One letter that leads somewhere asks for no posts.
+  const all = [known, older, names, others];
+  expect(run('r', all, post(40)).map(litIn).at(-1)).toEqual(RELEASES);
+  expect(run('r', [known, { hasLine: false }], post(40)).map(litIn)).toEqual([
+    null,
+    null,
+    RELEASES,
+  ]);
 });
 
 test('one letter searches no posts as long as it leads anywhere', () => {
