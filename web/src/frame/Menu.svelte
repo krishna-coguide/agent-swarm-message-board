@@ -117,9 +117,10 @@
       #000 calc(100% - var(--menu-after)),
       transparent
     );
+    /* With a time, or the build writes 0s, and it stands at its end from the start. */
     animation:
-      before linear both,
-      after linear both;
+      before 1s linear both,
+      after 1s linear both;
     animation-timeline: scroll(self block);
     animation-range:
       0 24px,
