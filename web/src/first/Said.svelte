@@ -3,15 +3,17 @@
   import { cubicInOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, fly, type TransitionConfig } from 'svelte/transition';
+  import type { Board } from '../board/board';
   import Body from '../parts/Body.svelte';
+  import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
   import type { Item, Listed } from '../wire';
   import { isOneLine, lettersFor } from './letters';
-  import { wordsOf } from './words';
+  import { spokenIn, wordsOf } from './words';
 
   type Props = {
-    swarm: string;
+    board: Board;
     now: Item | Listed;
     before: Item | undefined;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
@@ -30,7 +32,7 @@
     isPhone: boolean;
   };
   let {
-    swarm,
+    board,
     now,
     before,
     addressee,
@@ -44,11 +46,17 @@
   }: Props = $props();
 
   const REST_HEIGHT = 28;
+  // The highest one.
+  const PICTURE = 112;
+  const PICTURE_PHONE = 72;
   // Longer than this it is no sentence any more.
   const SENTENCE_CHARS = 120;
 
   const words = $derived(wordsOf(now));
-  const isLong = $derived([...words].length > SENTENCE_CHARS || words.includes('\n'));
+  const pictures = $derived('mentions' in now ? now.files.length : 0);
+  const isLong = $derived(
+    [...words].length > SENTENCE_CHARS || words.includes('\n') || pictures > 0,
+  );
   // Its first paragraph, without the marks nobody sees: they would make it look longer.
   const first = $derived(
     words.split(/\n\s*(?:\n|[-+*>#`|]|\d+[.)])/, 1)[0]?.replaceAll(/[*_`]/g, '') ?? '',
@@ -60,16 +68,26 @@
   });
   const letters = $derived(lettersFor(first, roomFor(now)));
   // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
-  const most = $derived(isPhone ? 3 * letters.line : 174);
+  const most = $derived.by(() => {
+    if (isPhone) return 3 * letters.line + (pictures ? PICTURE_PHONE + 10 : 0);
+    return pictures ? 178 : 174;
+  });
   const mostCut = $derived(isPhone ? most : most - REST_HEIGHT);
-  const rest = $derived(addressOf(swarm, { source: { type: 'swarm' }, words: '', item: now.item }));
+  const rest = $derived(
+    addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: now.item }),
+  );
 
   const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
+
+  ownFiles(
+    () => board,
+    () => ('mentions' in now ? now : null),
+  );
 
   /** From where it stood large to its place in the small line. */
   function shrink(node: HTMLElement, item: Item): TransitionConfig {
     if (isSeated) return appear(node);
-    const said = wordsOf(item);
+    const said = spokenIn(item);
     const { size, line } = lettersFor(said, roomFor(item));
     // On more than one line it cannot become the small one.
     if (!isOneLine(said, roomFor(item))) return fade(node, { delay: 150, duration: lasts(300) });
@@ -103,6 +121,12 @@
   // The text is drawn a moment later than it stands here, and anew when the room changes.
   const measure: Attachment<HTMLElement> = (text) => {
     const watch = new ResizeObserver(() => {
+      // On the wide table the birds stay, and a picture gets smaller for what is around it.
+      const sentence = text.querySelector('p:first-child:not(.files *)')?.clientHeight ?? 0;
+      const rest = text.querySelector('.files ~ *') ? REST_HEIGHT : 0;
+      const left = Math.max(48, Math.min(PICTURE, most - sentence - 12 - rest));
+      text.style.setProperty('--picture-height', `${isPhone ? PICTURE_PHONE : left}px`);
+      text.style.setProperty('--caption-lines', `${isPhone ? 2 : Math.floor((left - 17) / 28)}`);
       const { top, height } = text.getBoundingClientRect();
       if (height <= most) {
         cut = null;
@@ -110,8 +134,11 @@
       }
       const lines = document.createRange();
       lines.selectNodeContents(text);
-      const ends = [...lines.getClientRects()].map(({ bottom }) => bottom - top);
-      cut = Math.max(0, ...ends.filter((end) => end <= mostCut));
+      const figure = text.querySelector('figure')?.getBoundingClientRect();
+      const ends = [...lines.getClientRects(), figure ?? []]
+        .flat()
+        .map(({ bottom }) => bottom - top);
+      cut = Math.max(0, ...ends.filter((end) => end <= mostCut + 1));
     });
     watch.observe(text);
     return () => watch.disconnect();
@@ -124,7 +151,7 @@
     <!-- It has been spoken before. -->
     <p class="who before" aria-live="off" out:sink>
       <b in:appear>{item.author}</b>
-      <span in:shrink={item}>{wordsOf(item)}</span>
+      <span in:shrink={item}>{spokenIn(item)}</span>
     </p>
   {/each}
 </div>
@@ -166,7 +193,12 @@
           {#if item.kind.type === 'post'}
             <p>{words}</p>
           {:else if 'mentions' in item}
-            <Body body={words} mentions={item.mentions} />
+            <Body
+              body={words}
+              mentions={item.mentions}
+              swarm={item.files.length ? board.swarm : null}
+              files={item.files}
+            />
           {/if}
         </div>
       </div>
@@ -259,6 +291,48 @@
     :global(.markdown li + li) {
       margin-top: 0;
     }
+
+    /* Only the first one, and large it leads to the others. */
+    :global(.files > * ~ :not(dialog)) {
+      display: none;
+    }
+
+    :global(.markdown > p + .files) {
+      margin-top: 12px;
+    }
+
+    :global(.files > figure:first-child) {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+      margin: 0;
+    }
+
+    :global(figure .print) {
+      flex: none;
+      float: none;
+      width: min(
+        var(--wide) * 1px,
+        var(--picture-width, 214px),
+        var(--picture-height) * var(--wide) / var(--high)
+      );
+      max-width: none;
+      margin: 0;
+    }
+
+    :global(figcaption) {
+      margin-top: -5px;
+      color: var(--text-1);
+    }
+
+    :global(figcaption p:not(.small)) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: var(--caption-lines);
+      line-clamp: var(--caption-lines);
+      overflow: hidden;
+      text-wrap: pretty;
+    }
   }
 
   a {
@@ -300,6 +374,39 @@
 
       &.alone {
         margin-top: 4px;
+      }
+
+      &:has(:global(figure)) {
+        margin-top: 5px;
+      }
+
+      --picture-width: 138px;
+
+      :global(.markdown > p + .files) {
+        margin-top: 10px;
+      }
+
+      :global(.files > figure:first-child) {
+        gap: 14px;
+      }
+
+      :global(figure:not(.few) .print) {
+        width: min(
+          var(--wide) * 1px,
+          var(--picture-width),
+          var(--picture-height) * var(--wide) / var(--high)
+        );
+        margin: 0;
+        border-radius: 7px;
+      }
+
+      :global(figcaption p:not(.small)) {
+        line-height: 24px;
+      }
+
+      :global(figcaption .small) {
+        margin-top: 2px;
+        line-height: 20px;
       }
     }
   }

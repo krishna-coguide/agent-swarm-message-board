@@ -291,7 +291,7 @@
           </p>
         {:else if now}
           <Said
-            swarm={board.swarm}
+            {board}
             {now}
             {before}
             {addressee}
@@ -776,6 +776,10 @@
       &:has(:global(.before)) {
         padding-bottom: 35px;
       }
+
+      &:has(:global(figure)) {
+        padding-bottom: 16px;
+      }
     }
 
     .line {
@@ -967,6 +971,10 @@
       .said,
       .said:has(:global(.before)) {
         padding-bottom: 16px;
+      }
+
+      .said:has(:global(figure)) {
+        padding-bottom: 14px;
       }
 
       .write {
