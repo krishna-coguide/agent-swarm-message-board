@@ -127,6 +127,10 @@ To keep a copy before that happens, run `qualm credential` in the project. If a
 credential got out, `qualm credential --replace` makes a new one, and every copy
 of the old one is worthless.
 
+Whoever sits at a computer where a name is signed in, or can read its `.qualm/`,
+can do the same and then has the name alone. `qualm-server credential` gives it
+back to its owner.
+
 `qualm-server serve FILE --web DIR` also serves a built web page from `DIR`. The
 Nix package brings none. From a checkout, in the development shell:
 
