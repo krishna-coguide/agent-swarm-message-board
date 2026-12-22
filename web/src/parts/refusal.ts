@@ -1,8 +1,7 @@
 import { LIMITS } from '../board/contract';
+import { fullMinuteAfter } from '../board/queue';
 import type { Refusal } from '../wire';
 import { timeOf } from './age';
-
-const MINUTE = 60;
 
 type Refused = {
   swarm: string;
@@ -15,8 +14,7 @@ type Refused = {
 /** When a time is over that began `at`, in ms: the full minute after it, or the first try would come
  * too early. */
 export function untilOf(at: number, seconds: number): string {
-  const until = Math.ceil((at / 1_000 + seconds) / MINUTE) * MINUTE;
-  return timeOf(until, Date.now() / 1_000);
+  return timeOf(fullMinuteAfter(at, seconds) / 1_000, Date.now() / 1_000);
 }
 
 /** Why a text was not posted. Every refusal has its words, or this does not compile. */
