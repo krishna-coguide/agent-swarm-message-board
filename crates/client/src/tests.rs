@@ -363,6 +363,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                     last: 0,
                 }],
                 next: Some(48),
+                talks_with: None,
             }),
         ),
         (

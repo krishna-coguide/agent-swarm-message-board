@@ -197,6 +197,7 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
 }
 

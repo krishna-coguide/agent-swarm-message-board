@@ -37,6 +37,8 @@ pub const PULLED_MAX_ITEMS: usize = 200;
 pub const COMMENT_OPENING_MAX_CHARS: usize = 120;
 pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
+/// As many as an author's page shows around them.
+pub const TALKS_WITH_MAX_NAMES: usize = 7;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
 pub const SWARM_MAX_RECENT_NAMES: usize = 10;
