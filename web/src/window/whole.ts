@@ -32,25 +32,38 @@ function measure(lines: Element[]): void {
   fit(broken);
 }
 
-const lineOf = new WeakMap<Element, Element>();
-
-// One observer for all rows, so that a hundred of them are measured at once and laid out once.
-const observer = new ResizeObserver((entries) => {
-  const lines = [...new Set(entries.map(({ target }) => lineOf.get(target) ?? target))];
+// Neither of the two says what the measuring itself does to a line, or it would run in a circle. One
+// for all rows, so that a hundred of them are measured at once and laid out once.
+const byWidth = new ResizeObserver((entries) => {
+  const lines = entries.map(({ target }) => target);
   measure(lines);
   // The first rows stand there before their typeface, and a line is as wide with it as without.
   if (document.fonts.status === 'loading') void document.fonts.ready.then(() => measure(lines));
 });
 
+/** A part gets tighter also when only a number beside it grows. */
+const byWords = new MutationObserver((changes) => {
+  const lines = changes.map(({ target }) => lineAround(target));
+  measure([...new Set(lines)].filter((line) => line !== undefined));
+});
+
+const watched = new WeakSet<Node>();
+
+function lineAround(node: Node | null): Element | undefined {
+  while (node && !watched.has(node)) node = node.parentNode;
+  return node instanceof Element ? node : undefined;
+}
+
 /** In a line of this kind a part with `data-whole` stands whole or not at all. One with `last` goes
  * only if there is too little room even without the others. If a name with `data-breaks` is cut even
- * then, the line gets `data-broken`, and may take two. */
+ * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
+ * keeps its size. */
 export const whole: Attachment = (line) => {
-  // A part gets tighter also when only a number beside it grows.
-  const watched = [line, ...partsIn(line), ...line.querySelectorAll('[data-breaks]')];
-  for (const element of watched) {
-    lineOf.set(element, line);
-    observer.observe(element);
-  }
-  return () => watched.forEach((element) => observer.unobserve(element));
+  watched.add(line);
+  byWidth.observe(line);
+  byWords.observe(line, { childList: true, characterData: true, subtree: true });
+  return () => {
+    byWidth.unobserve(line);
+    watched.delete(line);
+  };
 };

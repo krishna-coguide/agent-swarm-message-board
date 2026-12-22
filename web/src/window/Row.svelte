@@ -317,6 +317,8 @@
     display: grid;
     grid-template-columns: minmax(0, max-content) max-content 1fr;
     gap: 0 var(--gap);
+    height: 36px;
+    padding-bottom: 18px;
 
     > .about,
     > .counts {

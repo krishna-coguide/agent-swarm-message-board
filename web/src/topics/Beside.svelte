@@ -45,6 +45,8 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    /* The same without a button in it: `whole` may hide the last one. */
+    height: 32px;
     color: var(--text-3);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
