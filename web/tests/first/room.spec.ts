@@ -230,6 +230,18 @@ test('a post with a text never goes out from here without it', async ({ dana, pa
   expect(await texts()).toEqual(['', 'Two tests failed.']);
 });
 
+test('lines she writes under each other stay so', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana', 'heron']) });
+  await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
+  await expect(page.getByText('Where do I start?')).toBeVisible();
+  await page.keyboard.type('Two things.\nThe build\nand the nightly');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(dana.line).toHaveValue('Two things.  \nThe buildand the nightly');
+  await page.keyboard.press('Control+z');
+  await expect(dana.line).toHaveValue('Two things.  \nThe build  \nand the nightly');
+});
+
 test('of a long answer the table shows the beginning and the way to the rest', async ({
   dana,
   page,

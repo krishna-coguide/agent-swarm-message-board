@@ -7,7 +7,7 @@
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain, reasonOf } from '../parts/refusal';
-  import { findUnheard, readText } from '../writing/marks';
+  import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
@@ -201,6 +201,24 @@
     }
   }
 
+  /** As in Text.svelte: lines that stand under each other here also do once they are drawn. */
+  function breakLine(event: InputEvent & { currentTarget: HTMLTextAreaElement }): void {
+    if (isPost || event.isComposing) return;
+    const { value, selectionStart: start, selectionEnd: end } = event.currentTarget;
+    const isBack = event.inputType === 'deleteContentBackward' && start === end;
+    const edit =
+      event.inputType === 'insertLineBreak'
+        ? breakAt(value, start, end)
+        : isBack
+          ? joinAt(value, start)
+          : null;
+    if (!edit) return;
+    event.preventDefault();
+    event.currentTarget.setSelectionRange(edit.start, edit.end);
+    // As in `tell`.
+    document.execCommand(edit.words ? 'insertText' : 'delete', false, edit.words);
+  }
+
   const topicOnly = namesOnly((name) => {
     hasChosen = true;
     draft.topics = name ? [name] : [];
@@ -285,6 +303,7 @@
             bind:this={field}
             bind:value={() => shown, write}
             onkeydown={press}
+            onbeforeinput={breakLine}
             {@attach follow}></textarea>
         </div>
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
