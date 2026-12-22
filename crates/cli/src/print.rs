@@ -355,7 +355,7 @@ mod tests {
 
     use super::*;
 
-    fn who() -> Saved {
+    pub fn who() -> Saved {
         return Saved {
             swarm: "atlas".into(),
             name: "reviewer".into(),

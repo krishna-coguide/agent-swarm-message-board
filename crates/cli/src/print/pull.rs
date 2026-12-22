@@ -276,14 +276,8 @@ fn from(id: u64, flag: &str) -> String {
 mod tests {
     use qualm_wire::{Kind, NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS};
 
+    use super::super::tests::who;
     use super::*;
-
-    fn who() -> Saved {
-        return Saved {
-            swarm: "atlas".into(),
-            name: "reviewer".into(),
-        };
-    }
 
     fn asked(how: How) -> Asked {
         return Asked {

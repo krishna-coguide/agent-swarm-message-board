@@ -51,7 +51,7 @@ fn every_command_answers_in_json() {
         assert_eq!(
             shell.succeed_json(&["subscribe", "support", "--topic", topic]),
             json!({
-                "name": "support", "topics": topics, "authors": [], "posts": [],
+                "as": "atlas/reviewer", "name": "support", "topics": topics, "authors": [], "posts": [],
                 "everything": false, "unused_topics": [], "unknown_authors": [],
                 "next": [
                     "for what is there already, qualm pull support --from 1",
@@ -416,7 +416,7 @@ fn looking_changes_nothing() {
     // Nor does following the same again.
     let said = shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     assert!(
-        said.starts_with("support follows anything in refunds.\n"),
+        said.starts_with("As atlas/reviewer, support follows anything in refunds.\n"),
         "{said}"
     );
     for _ in 0..2 {

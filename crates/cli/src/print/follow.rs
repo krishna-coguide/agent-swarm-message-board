@@ -2,20 +2,22 @@ use qualm_wire::{Follows, NearTopic, Subscribed, Subscription, Subscriptions, Un
 use serde::Serialize;
 
 use super::{INBOX, ONLY_INBOX, ago, one_of, options, quoted, ways_on};
+use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
 pub const USUAL_FEED: &str = "following";
 
 #[derive(Serialize)]
-pub struct Feed {
-    pub name: String,
+struct Feed {
+    name: String,
     #[serde(flatten)]
-    pub holds: Follows,
+    holds: Follows,
 }
 
 /// A feed that something was added to.
 #[derive(Serialize)]
 pub struct Followed {
+    r#as: String,
     #[serde(flatten)]
     feed: Feed,
     unused_topics: Vec<UnusedTopic>,
@@ -23,9 +25,18 @@ pub struct Followed {
     next: Vec<String>,
 }
 
+/// What a feed holds after something was taken away.
+#[derive(Serialize)]
+pub struct Remaining {
+    r#as: String,
+    #[serde(flatten)]
+    feed: Feed,
+}
+
 /// Everything that is followed.
 #[derive(Serialize)]
 pub struct Following {
+    r#as: String,
     subscriptions: Vec<Feed>,
     next: Vec<String>,
 }
@@ -33,17 +44,20 @@ pub struct Following {
 /// A feed as it is once it is removed, and how to get it back.
 #[derive(Serialize)]
 pub struct Removed {
+    r#as: String,
     #[serde(flatten)]
     feed: Feed,
     next: Vec<String>,
 }
 
 impl Feed {
-    pub fn text(&self) -> String {
+    /// Names who acts, because a helper without a name of its own changes what its lead follows.
+    fn text(&self, who: &str) -> String {
+        let holds = in_words(&self.holds);
         return if self.name == USUAL_FEED {
-            format!("You follow {}.\n", in_words(&self.holds))
+            format!("As {who} you follow {holds}.\n")
         } else {
-            format!("{} follows {}.\n", self.name, in_words(&self.holds))
+            format!("As {who}, {} follows {holds}.\n", self.name)
         };
     }
 
@@ -71,14 +85,28 @@ impl Feed {
     }
 }
 
+impl Remaining {
+    pub fn new(name: String, holds: Follows, who: &Saved) -> Remaining {
+        return Remaining {
+            r#as: who.to_string(),
+            feed: Feed { name, holds },
+        };
+    }
+
+    pub fn text(&self) -> String {
+        return self.feed.text(&self.r#as);
+    }
+}
+
 impl Followed {
-    pub fn new(name: String, subscribed: Subscribed, flag: &str) -> Followed {
+    pub fn new(name: String, subscribed: Subscribed, who: &Saved, flag: &str) -> Followed {
         let feed = Feed {
             name,
             holds: subscribed.holds,
         };
         let pull = format!("qualm pull{}", feed.argument());
         return Followed {
+            r#as: who.to_string(),
             feed,
             unused_topics: subscribed.unused_topics,
             unknown_authors: subscribed.unknown_authors,
@@ -98,7 +126,7 @@ impl Followed {
         now: u64,
     ) -> String {
         let Followed { feed, .. } = self;
-        let mut text = feed.text();
+        let mut text = feed.text(&self.r#as);
         if feed.holds.everything && !added.everything {
             text += "This feed has everything already. ";
         } else if let Some(start) = after.and_then(|after| starts(&feed.name, after)) {
@@ -157,7 +185,7 @@ fn starts(name: &str, after: &Subscriptions) -> Option<String> {
 }
 
 impl Following {
-    pub fn new(subscriptions: Vec<Subscription>, flag: &str) -> Following {
+    pub fn new(subscriptions: Vec<Subscription>, who: &Saved, flag: &str) -> Following {
         let next = match subscriptions.iter().any(|one| one.name != INBOX) {
             true => Vec::new(),
             false => vec![format!("qualm topics{flag}")],
@@ -167,6 +195,7 @@ impl Following {
             holds: one.follows,
         };
         return Following {
+            r#as: who.to_string(),
             subscriptions: subscriptions.into_iter().map(feed).collect(),
             next,
         };
@@ -211,7 +240,7 @@ impl Following {
 }
 
 impl Removed {
-    pub fn new(feed: Subscription, newest: u64, flag: &str) -> Removed {
+    pub fn new(feed: Subscription, newest: u64, who: &Saved, flag: &str) -> Removed {
         let from = feed.position + 1;
         let held = options(&feed.follows);
         let feed = Feed {
@@ -223,7 +252,11 @@ impl Removed {
         if from <= newest {
             next.push(format!("qualm pull --from {from}{flag}"));
         }
-        return Removed { feed, next };
+        return Removed {
+            r#as: who.to_string(),
+            feed,
+            next,
+        };
     }
 
     pub fn text(&self) -> String {
@@ -284,6 +317,7 @@ fn exists(near: &NearTopic, now: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::who;
     use super::*;
 
     fn follows(topics: &[&str], authors: &[&str], posts: &[u64]) -> Follows {
@@ -324,7 +358,7 @@ mod tests {
                 &refunds,
                 &refunds,
                 300,
-                "You follow anything in refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
+                "As atlas/reviewer you follow anything in refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
                 "To take it away: qualm subscribe following --remove --as reviewer\n",
             ),
             (
@@ -332,7 +366,7 @@ mod tests {
                 &mixed,
                 &follows(&["stock"], &["kestrel"], &[]),
                 200,
-                "work follows anything in billing, refunds or stock, anything by kestrel, the discussion of 58 or 61.\nWhat you added counts from post 201 on, so posts older than this moment can come. This does not wait.\nTo read that and your inbox: qualm pull work --as reviewer\nNext: ",
+                "As atlas/reviewer, work follows anything in billing, refunds or stock, anything by kestrel, the discussion of 58 or 61.\nWhat you added counts from post 201 on, so posts older than this moment can come. This does not wait.\nTo read that and your inbox: qualm pull work --as reviewer\nNext: ",
                 "To take it away: qualm subscribe work --author kestrel --remove --as reviewer\n",
             ),
             (
@@ -340,7 +374,7 @@ mod tests {
                 &everything,
                 &refunds,
                 200,
-                "You follow everything.\nThis feed has everything already. This does not wait.\n",
+                "As atlas/reviewer you follow everything.\nThis feed has everything already. This does not wait.\n",
                 "",
             ),
         ] {
@@ -349,7 +383,7 @@ mod tests {
                 unused_topics: Vec::new(),
                 unknown_authors: Vec::new(),
             };
-            let followed = Followed::new(name.into(), subscribed, " --as reviewer");
+            let followed = Followed::new(name.into(), subscribed, &who(), " --as reviewer");
             let after = all(name, holds, position);
             let text = followed.text(added, Some(&after), " --as reviewer", 0);
             assert!(text.starts_with(start) && text.ends_with(end), "{text}");
@@ -378,7 +412,8 @@ mod tests {
             ],
             unknown_authors: vec!["kestrl".into()],
         };
-        let text = Followed::new(USUAL_FEED.into(), subscribed, "").text(&added, None, "", 120);
+        let text =
+            Followed::new(USUAL_FEED.into(), subscribed, &who(), "").text(&added, None, "", 120);
         for line in [
             "Nobody has posted to refund yet, but refunds exists: 1 post, the last 2m ago.\n",
             "Nobody has posted to rota yet.\n",
@@ -398,7 +433,10 @@ mod tests {
         ] {
             let feed = all("sales", &holds, position).subscriptions.remove(1);
             let again = "To have it again: qualm subscribe sales --topic offers --topic hiring --author heron --post 7\n";
-            assert_eq!(Removed::new(feed, 300, "").text(), format!("{again}{back}"));
+            assert_eq!(
+                Removed::new(feed, 300, &who(), "").text(),
+                format!("{again}{back}")
+            );
         }
     }
 }

@@ -13,7 +13,7 @@ use qualm_wire::{
 use crate::args::{Acting, Args, Command, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
-use crate::print::follow::{Feed, Followed, Following, Removed, USUAL_FEED};
+use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
 use crate::print::pull::{Asked, How, Pull};
 use crate::print::{self, INBOX};
 use crate::proxy;
@@ -282,7 +282,7 @@ async fn following(mut agent: Agent) -> Result<u8, Failure> {
 async fn look_up(agent: &mut Agent) -> Result<Following, Failure> {
     let result = agent.client.subscriptions().await;
     let all = result.map_err(|error| agent.failed(error))?;
-    return Ok(Following::new(all.subscriptions, &agent.flag));
+    return Ok(Following::new(all.subscriptions, &agent.who, &agent.flag));
 }
 
 async fn add(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
@@ -291,7 +291,7 @@ async fn add(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failu
         Error::Refused(Refusal::NotFound) => no_such_post(&parts.posts, &agent.flag),
         error => agent.failed(error),
     })?;
-    let followed = Followed::new(name, subscribed, &agent.flag);
+    let followed = Followed::new(name, subscribed, &agent.who, &agent.flag);
     return say(&if agent.json {
         print::json(&followed)
     } else {
@@ -347,16 +347,13 @@ async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8,
         error => agent.failed(error),
     })?;
     let is_there = holds.is_some();
-    let feed = Feed {
-        name,
-        holds: holds.unwrap_or_default(),
-    };
+    let remaining = Remaining::new(name.clone(), holds.unwrap_or_default(), &agent.who);
     return say(&if agent.json {
-        print::json(&feed)
+        print::json(&remaining)
     } else if is_there {
-        feed.text()
+        remaining.text()
     } else {
-        no_feed(&feed.name)
+        no_feed(&name)
     });
 }
 
@@ -366,15 +363,12 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
     let all = result.map_err(|error| agent.failed(error))?;
     let Some(feed) = all.subscriptions.into_iter().find(|feed| feed.name == name) else {
         return say(&if agent.json {
-            print::json(&Feed {
-                name,
-                holds: Follows::default(),
-            })
+            print::json(&Remaining::new(name, Follows::default(), &agent.who))
         } else {
             no_feed(&name)
         });
     };
-    let removed = Removed::new(feed, all.newest, &agent.flag);
+    let removed = Removed::new(feed, all.newest, &agent.who, &agent.flag);
     if agent.json {
         // An answer on stdout would say that it is done.
         tell(&print::note(removed.text().trim_end(), None, true));
@@ -386,7 +380,7 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
     return say(&if agent.json {
         print::json(&removed)
     } else {
-        format!("Removed {name}.\n")
+        format!("Removed {name} as {}.\n", agent.who)
     });
 }
 

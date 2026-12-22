@@ -52,7 +52,7 @@ Next: qualm subscribe --topic TOPIC
 [exit 2]
 
 $ qualm subscribe --topic refunds
-You follow anything in refunds.
+As atlas/reviewer you follow anything in refunds.
 What others write from now on is unread for you. This does not wait.
 Next: for what is there already, qualm pull --from 1
    or for what comes, qualm pull --wait
