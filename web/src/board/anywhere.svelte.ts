@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
-import { ANYWHERE, isSame, type Remembered, swarms } from '../remembered';
+import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';
 import { type Begun, begun, type Found, isIn, placed } from './begun';
 import type { Placeless } from './board';
 import { hold } from './connection';
@@ -68,6 +68,26 @@ export class Anywhere implements Shelf, Moving {
     this.unkept.delete(id);
   }
 
+  /** Whether signing out of everything would lose one. */
+  get isBegun(): boolean {
+    return hasAnywhere() || this.all().length > 0;
+  }
+
+  /** The files, in every text of hers, that only the servers of these swarms have. `bare`: those on view
+   * that this page has no bytes of. Of another text it never has any. */
+  onlyIn(leaving: readonly string[], bare: readonly string[]): string[] {
+    const files = this.all().flatMap(({ id, text, homes }) =>
+      text.files
+        .filter(({ name }) => id !== this.id || bare.includes(name))
+        .filter(({ file }) => {
+          const known = hereOf(homes, file);
+          return known.length > 0 && known.every((home) => leaving.includes(home));
+        }),
+    );
+    const names = files.map(({ name }) => name);
+    return names.filter((name, at) => names.indexOf(name) === at);
+  }
+
   /** She has signed out there. In the browser it is done already, for all tabs. */
   handOn(left: Remembered): void {
     const next = swarms().find(({ swarm }) => swarm !== left.swarm);
@@ -92,8 +112,7 @@ export class Anywhere implements Shelf, Moving {
   }
 
   homesOf(file: string | null): readonly string[] {
-    const homes = (file && this.homes[file]) || [];
-    return homes.filter((home) => swarms().some(({ swarm }) => swarm === home));
+    return hereOf(this.homes, file);
   }
 
   async fetch(file: string): Promise<Blob | null> {
@@ -144,6 +163,12 @@ export class Anywhere implements Shelf, Moving {
       this.unkept.set(id, found);
     }
   }
+}
+
+/** Those that she is still signed in to. */
+function hereOf(homes: Begun['homes'], file: string | null): readonly string[] {
+  const all = (file && homes[file]) || [];
+  return all.filter((home) => swarms().some(({ swarm }) => swarm === home));
 }
 
 export class LivePlaceless extends LiveDraft implements Placeless {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { forget, remember } from '../../src/remembered';
+import { forget, hasAnywhere, remember } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -298,12 +298,11 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
   localStorage.setItem('anywhere/b', begun({ swarm: 'atlas', name: 'moss' }));
   localStorage.setItem('anywhere/d', begun({ swarm: 'atlas', name: 'heron' }));
   localStorage.setItem('anywhere/c', 'of a page that nobody knows');
-  expect(stakeIn(support, null)).toBe('nothing');
   // By the time of the answer somebody else is in.
   remember({ swarm: 'support', name: 'moss' });
   forget(support);
   expect(JSON.parse(localStorage.getItem('anywhere/a') ?? '')).toMatchObject({ place: null });
-  expect(stakeIn(atlas, null)).toBe('begun');
+  expect(hasAnywhere()).toBe(true);
   remember({ swarm: 'atlas', name: 'heron' });
   forget(atlas);
   const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));

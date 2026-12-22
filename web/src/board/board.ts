@@ -13,6 +13,7 @@ import type {
 } from '../wire';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
+import type { Stake } from './stake';
 import type { SentUploads, Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
@@ -62,8 +63,10 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** Files of `draft` that would be lost by signing out of this swarm, though its words stay. */
-  filesOnlyIn(swarm: string): readonly string[];
+  /** What signing out of these swarms would lose. `draft` goes only with the last. If its words stay,
+   * `files` names those that would not: no server of the others has them, nor this page. Asked at the
+   * press and not kept, because another tab may have written since. */
+  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
   /** Closing the page would lose something of hers, in whatever swarm. */
   readonly hasUnkept: boolean;
   /** She has signed out of it here, and the server knows. */

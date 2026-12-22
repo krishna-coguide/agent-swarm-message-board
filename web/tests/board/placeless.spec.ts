@@ -183,6 +183,42 @@ test('she empties one while another lies there: the next words are a new one', a
   expect(await shown(page)).toEqual(RELEASE);
 });
 
+test('another name comes in in this tab: what she wrote is gone from it', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  platform.name = 'moss';
+  // The door does it, and no tab hears of what it has written itself.
+  await page.evaluate(() => localStorage.setItem('name/platform', 'moss'));
+  await platform.cut();
+  await page.clock.runFor(1_000);
+  await expect(page.getByText('moss in platform')).toBeVisible();
+  await expect.poll(() => shown(page)).toEqual(EMPTY);
+});
+
+test('she empties it before the swarms are there: it stays empty when they come', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await page.evaluate(() => {
+    const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+    localStorage.setItem('anywhere/other', localStorage.getItem(key) ?? '');
+  });
+  const { promise, resolve } = Promise.withResolvers<null>();
+  for (const server of [platform, support]) server.onHello = () => promise;
+  await page.reload();
+  expect(await shown(page)).toEqual(RELEASE);
+  await write(page, { title: '', body: '' });
+  resolve(null);
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(() => window.together.session('support').board?.ask({ type: 'topics' }));
+  expect(await shown(page)).toEqual(EMPTY);
+});
+
 test('another name comes in at its place: it goes nowhere under that one', async ({
   page,
   swarms: { support },
@@ -278,6 +314,46 @@ test('no room, signed out of all: whoever comes in then does not see it', async 
   });
   expect(await shown(page)).toEqual(EMPTY);
   expect(await page.evaluate(() => window.together.hasUnkept)).toBe(false);
+});
+
+test('what signing out would lose: this one only with the last, also from both at once', async ({
+  page,
+}) => {
+  await open(page);
+  const stake = (...swarms: string[]) =>
+    page.evaluate((swarms) => window.together.stake(swarms).stake, swarms);
+  expect(await stake('platform', 'support')).toBe('nothing');
+  await write(page, RELEASE_WORDS);
+  expect(await stake('platform')).toBe('nothing');
+  expect(await stake('support')).toBe('nothing');
+  expect(await stake('platform', 'support')).toBe('begun');
+  await write(page, { title: '', body: '' });
+  await page.evaluate(() => localStorage.setItem('anywhere/a', 'of a page that nobody knows'));
+  expect(await stake('platform', 'support')).toBe('begun');
+  await page.evaluate(() => localStorage.removeItem('anywhere/a'));
+  await fill(page);
+  await write(page, RELEASE_WORDS);
+  expect(await lies(page)).toEqual([]);
+  expect(await stake('platform', 'support')).toBe('begun');
+  await page.evaluate(() => {
+    const draft = window.together.session('support').board?.draft(null);
+    if (draft) draft.body = 'In support';
+  });
+  expect(await stake('platform')).toBe('nothing');
+  expect(await stake('support')).toBe('begun');
+});
+
+test('the last swarm is closed: signing out at its door would lose it', async ({
+  page,
+  swarms: { support },
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  support.turnOut({ code: 'key_changed' });
+  await expect(silent(page)).toHaveText(/^support/);
+  await expect(silent(page)).not.toContainText('with words of hers');
+  await signOut(page, 'platform');
+  await expect(silent(page)).toContainText('with words of hers');
 });
 
 test('the browser is full: nothing goes', async ({ page }) => {
@@ -426,7 +502,7 @@ test.describe('its files', () => {
   const sent = ({ calls }: Server) =>
     calls.filter((call) => call.type === 'send_part' && call.bytes).length;
   const onlyIn = (page: Page, swarm: string) =>
-    page.evaluate((swarm) => window.together.filesOnlyIn(swarm), swarm);
+    page.evaluate((swarm) => window.together.stake([swarm]).files, swarm);
 
   test.beforeEach(async ({ page, swarms }) => {
     for (const [swarm, server] of Object.entries(swarms))
@@ -447,6 +523,8 @@ test.describe('its files', () => {
     expect(await states(page)).toBe('waiting');
     expect(await page.evaluate(() => window.together.hasUnkept)).toBe(true);
     await expect.poll(() => states(other)).toBe('waiting');
+    // It is in no swarm yet, so signing out takes nothing from it.
+    expect(await onlyIn(other, 'support')).toEqual([]);
     await choose(other, 'support', 'release');
     for (const tab of [page, other]) await expect.poll(() => states(tab)).toBe('there');
     expect([...support.files]).toEqual([HASH]);
@@ -573,6 +651,42 @@ test.describe('its files', () => {
     await support.cut();
     await page.clock.runFor(1_000);
     await expect.poll(() => states(page)).toBe('there');
+  });
+
+  test('two lie there: the other one is asked too, by the servers that have its files', async ({
+    page,
+  }) => {
+    await add(page);
+    await choose(page, 'support', 'release');
+    await expect.poll(() => states(page)).toBe('there');
+    await page.evaluate((hash) => {
+      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+      const text = (localStorage.getItem(key) ?? '').replaceAll('hours.txt', 'later.txt');
+      const begun = JSON.parse(text);
+      begun.text.changedAt += 5;
+      begun.homes = { [hash]: ['platform'] };
+      localStorage.setItem('anywhere/later', JSON.stringify(begun));
+    }, HASH);
+    // On view is the first, and this page has its bytes.
+    expect(await onlyIn(page, 'support')).toEqual([]);
+    expect(await onlyIn(page, 'platform')).toEqual(['later.txt']);
+    await page.reload();
+    // Now it is the later one, and by now both swarms have its file.
+    await expect.poll(() => states(page)).toBe('there');
+    expect(await onlyIn(page, 'support')).toEqual(['hours.txt']);
+    expect(await onlyIn(page, 'platform')).toEqual([]);
+  });
+
+  test('three lie there with a file of one name: it is named once', async ({ page }) => {
+    await add(page);
+    await choose(page, 'support', 'release');
+    await expect.poll(() => states(page)).toBe('there');
+    await page.evaluate(() => {
+      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+      const text = localStorage.getItem(key) ?? '';
+      for (const other of ['one', 'two']) localStorage.setItem(`anywhere/${other}`, text);
+    });
+    expect(await onlyIn(page, 'support')).toEqual(['hours.txt']);
   });
 
   test('two lie there: each is taken over with its own', async ({ page, swarms }) => {

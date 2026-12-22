@@ -51,6 +51,3 @@ export function placed(found: Found): Found {
   const text = { ...found.text, topics: [], new_topics: [], about: null };
   return { ...found, place: null, text };
 }
-
-/** Whether signing out of the last swarm would lose such a text. */
-export const hasBegun = () => begun().length > 0;

@@ -1,5 +1,4 @@
-import { type Remembered, swarms } from '../remembered';
-import { hasBegun } from './begun';
+import type { Remembered } from '../remembered';
 import type { Session } from './board';
 import { Kept } from './kept';
 
@@ -16,8 +15,5 @@ export function stakeIn({ swarm, name }: Remembered, writing: Session['writing']
     kept.letters().some(({ refusal }) => !refusal) ||
     sents.some(({ state }) => state.type !== 'refused' && state.type !== 'queued');
   if (isUnconfirmed) return 'unconfirmed';
-  // It belongs to no swarm, and goes with the last.
-  const isLast = swarms().every((other) => other.swarm === swarm);
-  const isBegun = kept.hasTexts || sents.length > 0 || writing?.unkept || (isLast && hasBegun());
-  return isBegun ? 'begun' : 'nothing';
+  return kept.hasTexts || sents.length > 0 || writing?.unkept ? 'begun' : 'nothing';
 }

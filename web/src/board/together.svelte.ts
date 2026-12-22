@@ -4,14 +4,14 @@ import { forget, onRemembered, type Remembered, swarms } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
-import type { DraftFile, MergedBest, MergedList, PlacedRow, Together } from './board';
+import type { MergedBest, MergedList, PlacedRow, Together } from './board';
 import type { Held } from './held.svelte';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
 import { isInside, Presence } from './presence.svelte';
 import { LiveSession } from './session.svelte';
 import { Registry } from './shared';
-import { stakeIn } from './stake';
+import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
@@ -45,7 +45,7 @@ export class LiveTogether implements Together {
       const session = this.sessions.get(swarm);
       const silence = session?.silence;
       if (!silence) return [];
-      const hasWords = stakeIn({ swarm, name }, session.writing) !== 'nothing';
+      const hasWords = this.stake([swarm]).stake !== 'nothing';
       return [{ swarm, name, silence, hasWords }];
     });
   });
@@ -84,7 +84,12 @@ export class LiveTogether implements Together {
       $effect(() => {
         for (const { mine } of this.known) void mine;
         void this.draft.place;
-        untrack(() => this.look());
+        untrack(() => {
+          // Another name that comes in here in this tab is heard of nowhere else. What she has just
+          // emptied stays empty.
+          this.draft.catchUp();
+          this.bringFiles();
+        });
       });
     });
   }
@@ -124,17 +129,16 @@ export class LiveTogether implements Together {
     this.look();
   }
 
-  filesOnlyIn(swarm: string): readonly string[] {
-    // With the last one its words go too.
-    if (swarms().every((other) => other.swarm === swarm)) return [];
-    const isOnlyThere = ({ file }: DraftFile) => {
-      const homes = this.anywhere.homesOf(file);
-      return homes.length === 1 && homes[0] === swarm;
-    };
-    const { bare } = this.uploads;
-    return this.draft.files
-      .filter((file) => bare.includes(file.name) && isOnlyThere(file))
-      .map(({ name }) => name);
+  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
+    const all = swarms();
+    const stakes = all
+      .filter(({ swarm }) => leaving.includes(swarm))
+      .map((who) => stakeIn(who, this.sessions.get(who.swarm)?.writing ?? null));
+    const isAll = all.every(({ swarm }) => leaving.includes(swarm));
+    if (isAll && this.anywhere.isBegun) stakes.push('begun');
+    const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
+    const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare);
+    return { stake: stake ?? 'nothing', files };
   }
 
   get hasUnkept(): boolean {
@@ -142,9 +146,13 @@ export class LiveTogether implements Together {
     return isUnkept || this.anywhere.hasUnkept || this.uploads.isOnlyHere;
   }
 
-  /** Another tab may have written it, posted it, or signed out, or another name has come in. */
+  /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
     this.draft.look();
+    this.bringFiles();
+  }
+
+  private bringFiles(): void {
     const { place } = this.anywhere;
     const board = place && this.sessions.get(place.swarm)?.mine;
     this.uploads.goTo(board && board.me === place.name ? board.uplink : null);

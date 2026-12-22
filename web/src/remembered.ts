@@ -59,22 +59,29 @@ function handOn(left: Remembered): void {
   // Without whoever has signed in there by now.
   const others = swarms().filter(({ swarm }) => swarm !== left.swarm);
   const [next] = others;
-  for (const key of Object.keys(localStorage).filter((key) => key.startsWith(ANYWHERE))) {
-    const begun = parsed(localStorage.getItem(key));
-    const owner = begun?.owner as Partial<Remembered> | undefined;
-    const isHers = [left, ...others].some((who) => isSame(who, owner));
-    // Of somebody else who will come back, as whatever is kept under another name.
-    if (owner && !isHers) continue;
+  for (const { key, begun } of begunBy([left, ...others])) {
     if (!next) localStorage.removeItem(key);
     if (!next || !begun) continue;
     const place = isSame(left, begun.place) ? null : begun.place;
+    const owner = isSame(left, begun.owner) ? next : begun.owner;
     try {
-      const text = JSON.stringify({ ...begun, owner: isSame(left, owner) ? next : owner, place });
+      const text = JSON.stringify({ ...begun, owner, place });
       localStorage.setItem(key, text);
     } catch {
       // The browser has no room, and the old one stays.
     }
   }
+}
+
+/** Whether signing out of everything would lose such a post, also one that this page cannot read. */
+export const hasAnywhere = () => begunBy(swarms()).length > 0;
+
+/** Not of somebody else who will come back, as whatever is kept under another name. */
+function begunBy(names: readonly Remembered[]) {
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(ANYWHERE))
+    .map((key) => ({ key, begun: parsed(localStorage.getItem(key)) }))
+    .filter(({ begun }) => !begun?.owner || names.some((who) => isSame(who, begun.owner)));
 }
 
 export function isSame({ swarm, name }: Remembered, other: unknown): boolean {
