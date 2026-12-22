@@ -18,6 +18,8 @@ every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
 | `look`     | Colours and typefaces                                                                                   |
 | `parts`    | Small pieces that several of these use                                                                  |
 
+What a new element has to look like is in [`docs/design.md`](../docs/design.md).
+
 Run everything from this directory, inside the development shell (`nix develop`).
 
 ```sh

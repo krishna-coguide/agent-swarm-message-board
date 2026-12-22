@@ -215,7 +215,7 @@ fn line_of(message: &impl Serialize) -> String {
     return line;
 }
 
-// ponytail: reads every text, once for each question. Keep a sum in memory if that gets slow.
+// Reads every text, once for each question. Keep a sum in memory if that gets slow.
 async fn served(context: &Context) -> Result<Vec<Served>, String> {
     let mut served = Vec::new();
     let rooms = context.rooms.borrow().clone();

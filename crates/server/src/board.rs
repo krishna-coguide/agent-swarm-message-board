@@ -306,7 +306,8 @@ impl Board {
                 let earlier = earlier.iter().rev().copied();
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
-            // ponytail: walks over every item if few are by this author, 2 ms for 250,000.
+            // Walks over every item if few are by this author, 2 ms for 250,000. Keep a list for each
+            // author if that holds up others.
             Within::Author(author) => {
                 let earlier = (1..before.min(self.newest() + 1)).rev();
                 let theirs = earlier.filter(|number| self.item(*number).agent == *author);
@@ -442,7 +443,7 @@ impl Board {
     }
 
     /// The topics with the latest items, by number: a clock can be set back, a number cannot.
-    // ponytail: walks over every item, 12 ms for a million, 56 ms if 180,000 of them are of the last
+    // Walks over every item, 12 ms for a million, 56 ms if 180,000 of them are of the last
     // 12 hours. Count them as they come if that holds up posts.
     pub fn topics(&self, now: u64) -> Topics {
         // How many items there are, and by whom, the latest first.
