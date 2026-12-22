@@ -8,7 +8,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
-  import { commentProblem } from './limits';
+  import { commentProblem } from '../parts/limits';
 
   type Props = {
     board: Board;
