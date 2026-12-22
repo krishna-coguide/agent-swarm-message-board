@@ -266,9 +266,13 @@ impl Pull {
     fn hint(&self, asked: &Asked) -> String {
         let mut feeds = self.feeds.iter().flatten();
         let is_behind = feeds.any(|feed| feed.name != INBOX && feed.left > BACKLOG);
+        let mut feeds = self.feeds.iter().flatten();
+        let is_to_you = feeds.any(|feed| feed.name == INBOX && !feed.items.is_empty());
         return match asked.how {
             How::From(_) | How::Again(_) => String::new(),
             _ if is_behind => too_much(&asked.feeds, &asked.flag),
+            // Most of the inbox ends a wait at once, also one that gathers.
+            _ if is_to_you => String::new(),
             _ => asked.gather.as_ref().map_or(String::new(), |gather| {
                 format!(
                     "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\n{gather}\n"
@@ -610,13 +614,17 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             // One hint is enough, and the backlog is why this wait was short.
             (How::Wait, "", 0, 201, skip("", "your feeds")),
             (How::Wait, "", 201, 200, gather.into()),
+            (How::Wait, " inbox", 0, 0, String::new()),
         ] {
             let asked = Asked {
                 feeds: feeds.into(),
                 gather: (how == How::Wait).then(|| "qualm pull --gathering".into()),
                 ..asked(how)
             };
-            let parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
+            let mut parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
+            if feeds == " inbox" {
+                parts = [part("inbox", inbox, &[4]), part("work", left, &[])];
+            }
             let pull = Pull::new(vec![post(4, None)], &parts, &who(), &asked);
             assert_eq!(pull.hint(&asked), expected);
             assert!(pull.ending(&asked, true).starts_with(&expected));
