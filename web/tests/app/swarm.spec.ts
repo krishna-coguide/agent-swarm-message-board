@@ -285,7 +285,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await goOut(2);
   server.takesNothing = null;
   letIn();
-  await expect.poll(async () => (await seen()).at(-1)).toBe('stored');
+  await expect(page.getByRole('article', { name: 'Comment by dana' })).toBeVisible();
+  expect(await seen()).toEqual([both, 'stored']);
 });
 
 test('a file that the server lets go while its text waits goes up once more with it', async ({
