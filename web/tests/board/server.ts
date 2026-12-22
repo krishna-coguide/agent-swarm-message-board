@@ -36,6 +36,8 @@ export class Server {
   refusal: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
+  /** The hashes of what has gone up. The kinds are no matter here. */
+  readonly files = new Set<string>();
   /** Instead of deleting a file that is taken back. */
   deletesNothing = false;
   /** Before anybody is let in. False: the line breaks. */
@@ -183,6 +185,8 @@ export class Server {
       }
       case 'comment': {
         if (this.takesNothing) return this.takesNothing;
+        const files = call.files.map(({ file }) => file).filter((file) => !this.files.has(file));
+        if (files.length) return { code: 'files_missing', files };
         const known = this.items.find(
           ({ author, kind, body }) =>
             author === this.name &&
@@ -201,6 +205,9 @@ export class Server {
         item.votes = { up: count('up'), down: count('down'), mine: call.vote };
         return { type: 'voted', ...item.votes };
       }
+      case 'send_part':
+        if (call.bytes) this.files.add(call.file);
+        return { type: 'has', has: this.files.has(call.file) ? call.size : 0 };
       case 'take_back':
         return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {

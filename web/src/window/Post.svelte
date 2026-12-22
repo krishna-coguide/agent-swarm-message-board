@@ -26,7 +26,9 @@
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { HERS } from './Late.svelte';
   import Told from './Told.svelte';
+  import Until from './Until.svelte';
   import Unfold from './Unfold.svelte';
   import Votes, { balanceOf } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
@@ -271,14 +273,8 @@
   }
 
   function retry(sent: Sent) {
-    if (sent.state.type !== 'refused') {
-      own = [...own, sent];
-      sent.retry();
-      return;
-    }
-    // Dropped last, so that it is never nowhere.
-    own = [...own, board.send(sent.call, sent.on)];
-    sent.throwAway();
+    own = [...own, sent];
+    sent.retry();
   }
 
   function takeBack(sent: Sent) {
@@ -395,6 +391,8 @@
   /** Before its text is drawn it is too low to be scrolled there. */
   const atItsPlace: Attachment = (comments) => {
     const box = comments.parentElement;
+    // She came for her own words, which stand at the end.
+    if (location.hash === HERS) return goToEnd();
     const wanted = untrack(() => (isComment ? 0 : top));
     if (!box || wanted === 0) return;
     const watcher = new ResizeObserver(() => {
@@ -607,6 +605,7 @@
   {/if}
 </div>
 {#if post}
+  <Until swarm={board.swarm} sents={unsettled} />
   <Reply
     bind:this={reply}
     {board}

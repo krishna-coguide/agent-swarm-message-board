@@ -87,26 +87,61 @@ test('a file that goes while its post is open says so once somebody wants it', a
   await expect(open.getByText('At noon.')).toBeVisible();
 });
 
-test('over the limit it says until when, and after a reload it goes at a press, once', async ({
+test('over the limit two answers to different posts wait, and go out in their order', async ({
   page,
   server,
 }) => {
-  await page.clock.setFixedTime('2026-12-17T14:00:30');
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
+  const reason = page.getByText('dana has posted 240 times this hour. New ones wait until 14:15.');
+  await expect(reason).toBeVisible();
+  await page.getByRole('link', { name: /Night 20/ }).click();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(reason).toHaveCount(0);
+  await reply(page).fill('Quiet');
+  await reply(page).press('Control+Enter');
+  await expect(reason).toBeVisible();
   await expect(page.getByText('waits until 14:15')).toBeVisible();
-  await page.clock.setFixedTime('2026-12-17T14:10:00');
-  await page.reload();
-  const late = page.getByText('Not posted yet');
-  await expect(late).toBeVisible();
   server.takesNothing = null;
-  await page.getByRole('button', { name: 'Post', exact: true }).click();
-  await expect(late).toHaveCount(0);
-  await expect(page.getByText('Same here')).toHaveCount(1);
-  expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
+  await page.clock.fastForward(15 * 60_000);
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(reason).toHaveCount(0);
+  }).toPass();
+  await expect(page.getByText('Quiet')).toHaveCount(1);
+  expect(server.items.slice(21).map(({ body }) => body)).toEqual(['Same here', 'Quiet']);
+});
+
+test('a file that the server lets go while its text waits goes up once more with it', async ({
+  page,
+  server,
+}) => {
+  const sent = () => server.calls.filter(({ type }) => type === 'comment').length;
+  await page.clock.install();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const log = { name: 'night.log', mimeType: 'text/plain', buffer: Buffer.from('Two tests fail') };
+  await page.locator('input[type=file]').first().setInputFiles(log);
+  await expect.poll(() => server.files.size).toBe(1);
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 60 };
+  await reply(page).first().press('Control+Enter');
+  await expect(page.getByText(/^waits until/)).toBeVisible();
+  server.files.clear();
+  server.takesNothing = null;
+  await page.clock.fastForward(120_000);
+  // The line has dropped meanwhile, and the page needs a moment for the next.
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    expect(server.items.at(-1)?.body).toContain('night.log');
+  }).toPass();
+  await expect(page.getByText(/^waits until/)).toHaveCount(0);
+  // Refused for the hour, then for the file, and then taken.
+  expect(sent()).toBe(3);
+  expect(server.files.size).toBe(1);
 });
 
 test('what waited when the page was loaded anew says so from the list, and goes at a press', async ({
@@ -118,7 +153,7 @@ test('what waited when the page was loaded anew says so from the list, and goes 
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
-  await expect(page.getByText(/^waits until/)).toBeVisible();
+  await expect(page.getByText(/^atlas is very busy\. Everybody waits until/)).toBeVisible();
   await page.goto('/s/atlas/');
   await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
   server.takesNothing = null;
