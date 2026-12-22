@@ -210,6 +210,9 @@ test('starting over without an answer: another name gets another password, the k
   server.answers = [{ status: 503 }, { status: 503 }, { status: 503 }];
   await join(page, 'dnaa');
   await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
+  await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
+  await page.getByRole('button', { name: 'Start over' }).click();
   await expect(keyField(page)).toHaveValue(KEY);
   await keyField(page).press('Enter');
   await page.getByRole('button', { name: 'Start over' }).click();

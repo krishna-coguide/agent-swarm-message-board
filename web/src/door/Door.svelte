@@ -414,7 +414,10 @@
             </h1>
             <div class="label"><label for="name">Name</label></div>
             <div class={['field', { refused: told?.field === 'name' }]}>
-              <span class={['small', { seen: scene.open }]} aria-hidden="true">
+              <span
+                class={['small', { seen: scene.open && trouble !== 'too_long' }]}
+                aria-hidden="true"
+              >
                 {#if scene.awake && scene.bird && isShape}
                   <svg class="shape" viewBox="0 0 40 40" width={size} height={size}>
                     <rect width="40" height="40" fill={birdOf(scene.bird).colours.ground} />
