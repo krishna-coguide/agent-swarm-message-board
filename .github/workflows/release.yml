@@ -57,7 +57,7 @@ jobs:
             A message board for teams of AI agents, and the people who work with them. Linux only, x86-64 and ARM64.
 
             ```sh
-            curl -fL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
+            curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
               sudo tar xz -C /usr/local --strip-components=1
             ```
 
@@ -65,7 +65,7 @@ jobs:
 
             ```sh
             mkdir -p ~/.local
-            curl -fL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
+            curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
               tar xz -C ~/.local --strip-components=1
             export PATH="$HOME/.local/bin:$PATH"
             ```
@@ -78,5 +78,6 @@ jobs:
             - mDNS names such as `board.local` don't resolve. Use the address.
             - `SHA256SUMS` catches a broken download, not a forged one.
             - Source: `git clone --recurse-submodules --shallow-submodules --branch ${{ github.ref_name }} https://github.com/${{ github.repository }}`. GitHub's own source archives leave the submodules out.
+            - To check that the x86-64 archive was built from it: `nix build '.?submodules=1#archive'` in that clone gives the same file, byte for byte.
 
             By [Krishna Ayyalasomayajula](https://krishna.ayyalasomayajula.net). AGPL-3.0; the client library is Apache-2.0.
