@@ -5,10 +5,12 @@
   type Props = {
     gap: Gap;
     where: 'earlier' | 'between' | 'later';
+    /** Who wrote the comment somebody came for. */
+    asker: string | undefined;
     /** The steps whose line runs past it, as in a comment. */
     lines: number[];
   };
-  let { gap, where, lines }: Props = $props();
+  let { gap, where, asker, lines }: Props = $props();
 
   // One press brings so many at most.
   const NEAREST = 20;
@@ -20,7 +22,7 @@
   });
 </script>
 
-<div class={{ between: where === 'between' }}>
+<div class={{ between: where === 'between', answered: gap.answers && !words }}>
   {#each lines as line (line)}<i style:--line={line}></i>{/each}
   {#if words}
     <span class="reading" role="status">{words}</span>
@@ -29,6 +31,12 @@
       <span class={{ turned: where === 'earlier' }}><Icon name="unfold" size={15} /></span>
       {gap.count}
       {where}
+    </button>
+  {/if}
+  {#if gap.answers && !words}
+    <button type="button" class="answers" onclick={gap.answers.show}>
+      {gap.answers.count} of them {gap.answers.count === 1 ? 'answers' : 'answer'}
+      {asker}
     </button>
   {/if}
   <hr />
@@ -77,6 +85,7 @@
     transform: rotate(180deg);
   }
 
+  .answers,
   .newest {
     padding: 0 8px;
     color: var(--text-2);
@@ -137,6 +146,21 @@
 
     i {
       display: none;
+    }
+
+    /* What answers her has a row of its own. */
+    .answered {
+      flex-wrap: wrap;
+      row-gap: 0;
+      height: auto;
+    }
+
+    .answers {
+      order: 1;
+      flex-basis: 100%;
+      height: 24px;
+      margin-top: -4px;
+      padding-left: 27px;
     }
   }
 </style>

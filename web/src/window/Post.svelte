@@ -249,7 +249,12 @@
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
           {#if index === parts.length - 1}{@render sending()}{/if}
-          <Gap gap={part} where={whereIs(index)} lines={linesAt(steps, index)} />
+          <Gap
+            gap={part}
+            where={whereIs(index)}
+            asker={found?.author}
+            lines={linesAt(steps, index)}
+          />
         {:else}
           <div {@attach readOnceSeen(part)}>
             <Comment
@@ -291,6 +296,7 @@
     <Body
       body={post.body}
       mentions={post.mentions}
+      opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
     />
     <div class="acts">

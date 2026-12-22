@@ -26,11 +26,11 @@
     view={page.view}
     {go}
     swarms={['platform', 'support', 'office']}
-    signOut={() => {}}
+    signOut={async () => false}
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >
-    {#snippet children(room)}<Window {board} view={page.view} {go} {...room} />{/snippet}
+    {#snippet children(room)}<Window {board} view={page.view} {go} {room} />{/snippet}
   </Frame>
 {/if}
 
