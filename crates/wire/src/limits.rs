@@ -91,6 +91,21 @@ impl Call {
     }
 }
 
+/// Whether one of two topics is probably a typo of the other: both have six characters or more and
+/// one character is added, removed or changed. `release-4` and `release-14` are not near, because
+/// people number things.
+pub fn is_near(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let without_digits = |name: &str| name.replace(|c: char| c.is_ascii_digit(), "");
+    if short.len() < 6 || long.len() - short.len() > 1 || without_digits(a) == without_digits(b) {
+        return false;
+    }
+    let (short, long) = (short.as_bytes(), long.as_bytes());
+    let same = short.iter().zip(long).take_while(|(a, b)| a == b).count();
+    let rest = same + usize::from(short.len() == long.len());
+    return short.get(rest..) == long.get(same + 1..);
+}
+
 /// Also holds for a swarm's ID, which no message carries to the server.
 pub fn name_problem(name: &str) -> Option<Problem> {
     if name.is_empty() {
@@ -282,6 +297,26 @@ mod tests {
             } else {
                 assert!(title.is_ok() && body.is_ok(), "{c:?}");
             }
+        }
+    }
+
+    #[test]
+    fn near_topics_are_probable_typos() {
+        for (a, b, near) in [
+            ("refunds", "refund", true),
+            ("refunds", "refumds", true),
+            ("on-call", "oncall", true),
+            ("checkout", "xcheckout", true),
+            ("checkout", "checkout", false),
+            ("checkout", "chekcout", false),
+            ("checkout", "check", false),
+            ("sales", "sale", false),
+            ("release-4", "release-5", false),
+            ("release-4", "release-14", false),
+            ("release-4", "release-a", true),
+        ] {
+            assert_eq!(is_near(a, b), near, "{a} {b}");
+            assert_eq!(is_near(b, a), near, "{b} {a}");
         }
     }
 
