@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount, untrack } from 'svelte';
   import Icon from '../parts/Icon.svelte';
   import { lay } from '../parts/over';
+  import { onGround } from './ground';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import { getOwner, lineOf, type Shown } from './shown';
@@ -13,26 +15,32 @@
     motion: Motion | null;
     /** By how many pictures. */
     step: (by: 1 | -1) => void;
+    /** Where she pressed a very wide one, from 0 to 1. */
+    at: number;
     author?: string;
     readAgain?: () => void;
     onclose: () => void;
   };
-  let { shown, motion, step, author, readAgain, onclose }: Props = $props();
+  let { shown, motion, step, at, author, readAgain, onclose }: Props = $props();
 
   const owner = getOwner();
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
+  /** Whole, nobody could read them. So they stand at their own size, and one goes along them. */
+  const isTall = $derived(size !== null && size.height > 3 * size.width);
+  const isWide = $derived(size !== null && size.width > 3 * size.height);
   let lost = $state<string | null>(null);
   const isLost = $derived(lost === shown.address || motion?.isLost);
+  const canRun = $derived(motion && !motion.source && !isLost);
   // It covers the list and the post, and the side stays.
   let room = $state.raw<DOMRect>();
   let dialog: HTMLDialogElement;
   let close: HTMLButtonElement;
+  let roll = $state<HTMLElement>();
 
   function open(element: HTMLDialogElement) {
     dialog = element;
     measure();
     element.showModal();
-    close.focus();
     const lift = lay(() => element.close());
     return () => {
       lift();
@@ -41,11 +49,28 @@
     };
   }
 
+  /** The keys go along a long picture at once. */
+  const first = () => ((isTall || isWide) && !isLost && roll) || close;
+  onMount(() => {
+    toPressed();
+    first().focus();
+  });
+  /** What she has pressed comes into the middle. An `<img>` has no width before it is loaded. */
+  function toPressed() {
+    if (roll) roll.scrollLeft = at * roll.scrollWidth - roll.clientWidth / 2;
+  }
   // What had the focus may have gone with the picture before.
   $effect(() => {
-    void [shown, isLost];
-    if (!dialog.contains(document.activeElement)) close.focus();
+    void [shown.file.name, isLost];
+    untrack(() => {
+      if (first() === roll || !dialog.contains(document.activeElement)) first().focus();
+    });
   });
+
+  /** Only what scrolls takes the keys. */
+  function takesKeys(box: HTMLElement) {
+    if (untrack(() => isTall || isWide)) box.tabIndex = 0;
+  }
 
   function lose() {
     lost = shown.address;
@@ -59,8 +84,40 @@
   function press(event: KeyboardEvent) {
     // The keys of the window rest.
     event.stopPropagation();
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === ' ' && event.target !== roll) return;
+    const by = wayOf(event);
+    if (by && roll) {
+      event.preventDefault();
+      const before = [roll.scrollLeft, roll.scrollTop];
+      if (isWide) roll.scrollLeft += by;
+      else roll.scrollTop += by;
+      if (before[0] !== roll.scrollLeft || before[1] !== roll.scrollTop) return;
+    }
+    // At the end of a wide one a new press leads on, and not the one that is still held.
+    if (isWide && event.repeat) return;
     if (event.key === 'ArrowRight') step(1);
     if (event.key === 'ArrowLeft') step(-1);
+  }
+
+  /** How far a key goes along a long picture, in px. */
+  function wayOf({ key, shiftKey }: KeyboardEvent): number {
+    if (!roll || !(isTall || isWide)) return 0;
+    const page = 0.85 * (isWide ? roll.clientWidth : roll.clientHeight);
+    if (key === ' ') return shiftKey ? -page : page;
+    const ways: Record<string, number> = {
+      ...{ ArrowDown: 80, ArrowUp: -80, PageDown: page, PageUp: -page },
+      ...(isWide && { ArrowRight: 120, ArrowLeft: -120 }),
+    };
+    return ways[key] ?? 0;
+  }
+
+  /** There is nothing else it could mean beside a wide one, wherever the pointer is. */
+  function turn({ deltaX, deltaY, deltaMode, ctrlKey }: WheelEvent) {
+    const LINE_PX = 16;
+    // With Ctrl it makes the page larger.
+    if (!isWide || !roll || ctrlKey || Math.abs(deltaX) > Math.abs(deltaY)) return;
+    roll.scrollLeft += deltaMode === WheelEvent.DOM_DELTA_LINE ? deltaY * LINE_PX : deltaY;
   }
 
   function pressBeside({ target }: MouseEvent) {
@@ -77,6 +134,7 @@
   aria-label={shown.sentence || shown.file.name}
   onkeydown={press}
   onclick={pressBeside}
+  onwheel={turn}
   style:--x="{room?.x}px"
   style:--y="{room?.y}px"
   style:--width="{room?.width}px"
@@ -86,14 +144,16 @@
     {#if author}<b>{author}</b>{/if}
     {#if shown.file.state === 'there'}
       <span>{shown.file.name}</span>
-      <a
-        href={shown.address}
-        download={shown.file.name}
-        aria-label="Save {shown.file.name}"
-        onclick={readAgain}
-      >
-        <Icon name="save" size={17} />
-      </a>
+      {#if shown.address}
+        <a
+          href={shown.address}
+          download={shown.file.name}
+          aria-label="Save {shown.file.name}"
+          onclick={readAgain}
+        >
+          <Icon name="save" size={17} />
+        </a>
+      {/if}
     {:else}
       <span>{lineOf(shown.file)}</span>
     {/if}
@@ -101,17 +161,39 @@
       <Icon name="close" size={17} />
     </button>
   </header>
-  <figure style:--wide={size?.width} style:--high={size?.height}>
+  <figure
+    class={{ tall: isTall, wide: isWide }}
+    style:--wide={size?.width}
+    style:--high={size?.height}
+  >
     {#if isLost}
       <p role="status">This picture did not load.</p>
-    {:else if motion && size}
-      <Still {motion} width={size.width} height={size.height} alt="" />
     {:else}
-      <img src={shown.address} alt="" onerror={lose} />
+      {#key shown.file.name}
+        <div
+          class="roll"
+          role="group"
+          aria-label={shown.file.name}
+          bind:this={roll}
+          {@attach takesKeys}
+        >
+          {#if motion && size}
+            <Still {motion} width={size.width} height={size.height} alt="" />
+          {:else}
+            <img
+              src={shown.address}
+              alt=""
+              onload={toPressed}
+              onerror={lose}
+              {@attach onGround(shown.file.name)}
+            />
+          {/if}
+        </div>
+      {/key}
     {/if}
-    {#if shown.sentence || (motion && !isLost) || owner?.takeBack}
+    {#if shown.sentence || canRun || owner?.takeBack}
       <figcaption class={{ roomy: owner?.takeBack }}>
-        {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
+        {#if motion && canRun}<p class="small"><Play {motion} /></p>{/if}
         {shown.sentence}
         {#key shown.file.name}
           <div class="taking"><Taking file={shown.file} hasSentence={shown.sentence !== ''} /></div>
@@ -201,8 +283,11 @@
   }
 
   /* Never larger than it is. Below a long sentence it keeps half of the room, and one scrolls. */
-  figure > :global(canvas),
-  figure > img {
+  .roll {
+    display: contents;
+  }
+
+  .roll > :global(:is(canvas, img)) {
     flex: 0 1 auto;
     min-height: min(50cqh, var(--high) * 1px, 100cqw * var(--high) / var(--wide));
     max-width: min(100%, var(--wide) * 1px);
@@ -210,6 +295,113 @@
     box-shadow: 0 0 0 1px var(--edge-strong);
     object-fit: contain;
     object-position: left top;
+  }
+
+  /* A soft edge wherever something follows. It grows with the first 48 one moves, and goes with the
+   * last. The fine line lies inside and fades too. */
+  :is(.tall, .wide) .roll {
+    --large-before: 0px;
+    --large-after: 0px;
+
+    display: block;
+    outline: 0;
+    scrollbar-width: thin;
+    animation:
+      before linear both,
+      after linear both;
+    animation-range:
+      0 48px,
+      calc(100% - 48px) 100%;
+
+    > :global(:is(canvas, img)) {
+      display: block;
+      min-height: 0;
+      max-width: none;
+      border: 1px solid var(--edge-strong);
+      box-shadow: none;
+    }
+  }
+
+  .tall {
+    flex-direction: row;
+    gap: 24px;
+    padding-bottom: 0;
+    overflow: hidden;
+
+    .roll {
+      flex: 0 1 calc(var(--wide) * 1px);
+      height: 100%;
+      min-width: 0;
+      overflow: hidden auto;
+      mask-image: linear-gradient(
+        transparent,
+        #000 var(--large-before),
+        #000 calc(100% - var(--large-after)),
+        transparent
+      );
+      animation-timeline: scroll(self block);
+
+      > :global(:is(canvas, img)) {
+        width: 100%;
+        height: auto;
+      }
+    }
+
+    figcaption {
+      flex: 1 1 0;
+      min-width: 240px;
+      max-width: 460px;
+      padding-top: 0;
+    }
+  }
+
+  .wide {
+    padding-right: 0;
+
+    .roll {
+      flex: 0 1 auto;
+      width: 100%;
+      min-height: 0;
+      overflow: auto hidden;
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--large-before),
+        #000 calc(100% - var(--large-after)),
+        transparent
+      );
+      animation-timeline: scroll(self inline);
+
+      > :global(:is(canvas, img)) {
+        width: auto;
+        height: min(var(--high) * 1px, 100cqh - 60px);
+        aspect-ratio: var(--wide) / var(--high);
+      }
+    }
+  }
+
+  @property --large-before {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @property --large-after {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @keyframes before {
+    to {
+      --large-before: 48px;
+    }
+  }
+
+  @keyframes after {
+    from {
+      --large-after: 48px;
+    }
   }
 
   [role='status'] {
@@ -264,10 +456,40 @@
       padding: 0;
     }
 
-    figure > :global(canvas),
-    figure > img {
+    .roll > :global(:is(canvas, img)) {
+      align-self: center;
+      border: 1px solid var(--edge-strong);
       border-radius: 0;
       box-shadow: none;
+    }
+
+    .roll {
+      width: 100%;
+    }
+
+    /* The sentence above it, or it would be a metre away. */
+    .tall {
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 0;
+
+      .roll {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 0;
+
+        > :global(:is(canvas, img)) {
+          width: min(100%, var(--wide) * 1px);
+          margin: 0 auto;
+        }
+      }
+
+      figcaption {
+        order: -1;
+        flex: none;
+        max-width: none;
+        padding: 4px 18px 16px;
+      }
     }
 
     [role='status'] {

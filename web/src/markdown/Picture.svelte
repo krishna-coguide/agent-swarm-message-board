@@ -23,7 +23,7 @@
 
 <!-- Another site learns who reads if its picture is loaded. So nothing is asked of it before the
      click, and then once: the same element waits out of sight and is shown when it is whole. -->
-<figure class={{ across: width > 3 * height }}>
+<figure class={{ across: width > 3 * height }} style:--wide={width} style:--high={height}>
   {#if stage === 'loading' || stage === 'open'}
     <a
       hidden={stage === 'loading'}
@@ -69,6 +69,7 @@
 <style>
   figure {
     display: flow-root;
+    container-type: inline-size;
   }
 
   figure + :global(figure) {
@@ -77,10 +78,20 @@
 
   /* The sentence stands beside it, and a long one runs on below. */
   img {
+    --print: min(
+      var(--wide) * 1px,
+      var(--picture-width, 320px),
+      var(--picture-height, 220px) * var(--wide) / var(--high)
+    );
+
     float: left;
     max-width: min(var(--picture-width, 320px), 100%);
     max-height: var(--picture-height, 220px);
     margin: 4px 20px 10px 0;
+    /* As beside a picture that came with the post: less than 200 is no room for a sentence. */
+    margin-right: clamp(20px, (220px + var(--print) - 100cqw) * 999, 100cqw - var(--print));
+    /* Nobody can look whether it has see-through places. */
+    background: #fff;
     border-radius: 8px;
     box-shadow: 0 0 0 1px var(--edge-strong);
   }

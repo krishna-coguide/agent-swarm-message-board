@@ -141,6 +141,7 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
+  let foldedFiles = $state(0);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
   /** Not even its beginning has room above a comment that answers it. */
   let isHeadOnly = $state(false);
@@ -643,27 +644,32 @@
       folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
       {isOpened}
       onhidden={(count) => hiddenIn.set(post.item, count)}
+      onfolded={(files) => (foldedFiles = files)}
       onfound={onunfold}
     />
     <div class="acts">
-      {#if post.author !== board.me}
-        <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
-      {:else if balanceOf(post.votes).count}
-        <span class="tally">
-          <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
-        </span>
-      {/if}
-      {#if post.votes.up && post.votes.down}
-        <span class="split">{post.votes.up} up, {post.votes.down} down</span>
-      {/if}
-      {#if count}
-        <span class="count">
-          <Icon name="talk" />{count}
-          {count === 1 ? 'comment' : 'comments'}
-        </span>
+      {#if post.author !== board.me || post.votes.up || post.votes.down || count}
+        <div class="numbers">
+          {#if post.author !== board.me}
+            <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
+          {:else if balanceOf(post.votes).count}
+            <span class="tally">
+              <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
+            </span>
+          {/if}
+          {#if post.votes.up && post.votes.down}
+            <span class="split">{post.votes.up} up, {post.votes.down} down</span>
+          {/if}
+          {#if count}
+            <span class="count">
+              <Icon name="talk" />{count}
+              <span>{count === 1 ? 'comment' : 'comments'}</span>
+            </span>
+          {/if}
+        </div>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
-          <Unfold onclick={onunfold} />
+          <Unfold files={foldedFiles} onclick={onunfold} />
         </span>{/if}
       {@render word()}
     </div>
@@ -751,8 +757,7 @@
     }
   }
 
-  .follow,
-  .unfold {
+  .follow {
     margin-left: auto;
   }
 
@@ -848,13 +853,23 @@
 
   .acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
+    gap: 0 20px;
     min-height: 51px;
     margin-top: 14px;
     padding-bottom: 18px;
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
+
+    /* At the right, and at the left if it has a line of its own. */
+    > :has(+ .unfold) {
+      margin-right: auto;
+    }
+
+    > .unfold:first-child {
+      margin-left: auto;
+    }
 
     /* Her own post, on which nobody has said anything yet. */
     &:not(:has(> :not(.unfold))) {
@@ -865,6 +880,17 @@
       > .unfold {
         padding-bottom: 18px;
       }
+    }
+  }
+
+  .numbers {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-width: 0;
+
+    > :global(*) {
+      flex: none;
     }
   }
 
@@ -879,6 +905,28 @@
   .tally {
     gap: 4px;
     color: var(--text-2);
+  }
+
+  /* Where it gets tight only the word gives way: it wraps out of sight. */
+  .numbers > .count {
+    flex: 0 1 auto;
+    min-width: 0;
+
+    > span {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      min-width: 0;
+      height: 1lh;
+      margin-left: -2px;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+    }
   }
 
   .split {
@@ -969,9 +1017,20 @@
     }
 
     .acts {
-      flex-wrap: wrap;
-      /* At 360 px its three parts have room with a smaller gap. */
-      gap: 0 clamp(8px, 100vw - 350px, 14px);
+      /* At 360 px all three stand in one line with a smaller gap. */
+      column-gap: clamp(8px, 100vw - 350px, 14px);
+    }
+
+    .numbers {
+      column-gap: inherit;
+
+      &:has(.split) {
+        column-gap: 14px;
+      }
+    }
+
+    .split {
+      margin-inline: -2px;
     }
 
     .hidden {

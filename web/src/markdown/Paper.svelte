@@ -89,7 +89,9 @@
     title = heading ? wordsOf([heading]) : null;
     if (mayHide(text)) onhidden?.(countInTree({ blocks }));
     // Said already, as the title.
-    const all = blocks[0] === heading ? blocks.slice(1) : blocks;
+    const isSaid = ({ kind }: Block, at: number) =>
+      kind === 'heading' && (at === 0 || (at === 1 && isFront(blocks[0])));
+    const all = blocks.filter((block, at) => !isSaid(block, at));
 
     let at = 0;
     let size = LEAST_BLOCKS;
@@ -123,6 +125,8 @@
     }
     isWhole = true;
   }
+
+  const isFront = (block?: Block) => block?.kind === 'code' && block.isFront === true;
 
   function show(next: Step[], element: HTMLElement): void {
     flushSync(() => (steps = next));

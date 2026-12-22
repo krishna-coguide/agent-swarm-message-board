@@ -53,6 +53,7 @@
   const LONG_CHARS = 400;
 
   let isUnfolded = $state(false);
+  let foldedFiles = $state(0);
   const isOpen = $derived(isUnfolded || isOpened);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
@@ -124,10 +125,11 @@
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
+      onfolded={(files) => (foldedFiles = files)}
       onfound={() => (isUnfolded = true)}
     />
     {#if isLong && !isOpen && !isFound}
-      <div class="rest"><Unfold onclick={() => (isUnfolded = true)} /></div>
+      <div class="rest"><Unfold files={foldedFiles} onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
 </article>
@@ -216,8 +218,14 @@
     color: var(--text-1);
   }
 
+  /* Behind it, or it would tint the pictures. */
+  .found {
+    isolation: isolate;
+  }
+
   .found::after {
     position: absolute;
+    z-index: -1;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);

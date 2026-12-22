@@ -418,6 +418,14 @@ fn exchanges() -> Vec<(Call, Answer)> {
             },
             Answer::TakenBack { also_in: vec![31] },
         ),
+        (
+            // As in the examples of `wire`.
+            Call::Swap {
+                credential_sha256:
+                    "c47d44289e33b5933f82e0477d696b32a48e8db668c98750eb75ba9dc1a63ad5".into(),
+            },
+            Answer::Swapped,
+        ),
     ];
 }
 
@@ -490,6 +498,10 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
             .take_back(52, "3f".repeat(32))
             .await
             .map(|also_in| Answer::TakenBack { also_in }),
+        client
+            .swap(&Credential::from_random([0x5f; 32]))
+            .await
+            .map(|()| Answer::Swapped),
     ];
 }
 
@@ -659,9 +671,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         results = every_call(&mut client) => results,
         () = losing => unreachable!(),
     };
+    assert_eq!(start.elapsed().as_secs(), 30 * results.len() as u64);
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    let calls = exchanges().len() as u64;
-    assert_eq!(start.elapsed().as_secs(), 30 * calls);
 }
 
 #[tokio::test(start_paused = true)]

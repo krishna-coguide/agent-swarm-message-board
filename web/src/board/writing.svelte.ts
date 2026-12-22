@@ -200,6 +200,11 @@ export class LiveSent implements Sent {
 
   private hear(state: Exclude<Sent['state'], { type: 'waiting' }>): void {
     this.known = state;
+    if (state.type === 'refused' && state.refusal.code === 'files_missing') {
+      const { files } = state.refusal;
+      for (const { upload } of this.uploads.list)
+        if (upload.hash && files.includes(upload.hash)) upload.stage = 'gone';
+    }
     if (state.type !== 'stored') return this.post.kept.keepLetter(this.letter);
     this.post.kept.dropLetter(this.letter);
     this.post.forgetFiles(this);

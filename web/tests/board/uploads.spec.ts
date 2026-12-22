@@ -106,11 +106,14 @@ const test = base.extend<{ server: FileServer }>({
 
 test('a file goes up in parts, whole, and the line is closed after it', async ({ server }) => {
   expect(server.lines.size).toBe(0);
-  await server.add({ 'readings.csv': 2 * PART + 5, 'notes.md': 7 });
-  await expect.poll(() => server.states()).toBe('readings.csv there, notes.md there');
+  await server.add({ 'readings.csv': 2 * PART + 5, 'Notes.MarkDown': 7 });
+  await expect.poll(() => server.states()).toBe('readings.csv there, Notes.MarkDown there');
   expect(server.parts.map(({ from }) => from)).toEqual([0, PART, 2 * PART, 0]);
   const attached = await server.page.evaluate(() => window.uploads.attached);
-  expect(attached.map(({ name }) => name)).toEqual(['readings.csv', 'notes.md']);
+  expect(attached.map(({ name, kind }) => [name, kind?.type])).toEqual([
+    ['readings.csv', 'other'],
+    ['Notes.MarkDown', 'markdown'],
+  ]);
   for (const { file } of attached) expect(sha256(server.files.get(file) as Buffer)).toBe(file);
   await expect.poll(() => server.lines.size).toBe(0);
 });
@@ -200,11 +203,11 @@ test('the page is closed while the first file goes up: each comes back, as one t
   await server.page.reload();
   server.onPart = () => true;
   await server.page.evaluate((kept) => window.openUploads(kept), kept);
-  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt gone, nothing.txt gone');
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt gone, nothing.txt empty');
   await server.page.evaluate(() => {
     window.uploads.again('two.txt', new File(['here it is'], 'two.txt'));
   });
-  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt there, nothing.txt gone');
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt there, nothing.txt empty');
 });
 
 test('a line cut and pasted back finds its file, and a new one gets another name', async ({
@@ -219,6 +222,9 @@ test('a line cut and pasted back finds its file, and a new one gets another name
   await server.keep(['hours-2.txt', 'hours.txt']);
   await expect.poll(() => server.states()).toBe('hours-2.txt there, hours.txt there');
   expect(server.parts.length).toBe(length + 1);
+  await server.keep(['hours.txt']);
+  await server.page.evaluate(() => window.uploads.takeOut('hours-2.txt'));
+  expect(await server.add({ 'hours.txt': 60 })).toEqual(['hours-2.txt']);
 });
 
 test('one that is gone is added again under its name', async ({ server }) => {

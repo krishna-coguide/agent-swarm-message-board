@@ -84,12 +84,14 @@
   const isLoaded = $derived(list.rows !== null);
 
   // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
-  // and Best, then New post becomes its sign, then the name takes two lines, then the word of Follow
-  // goes. Each with the gap before it; "Following" also while she does not follow, or a press on it
-  // would move the others.
+  // and Best, then New post becomes its sign, then the name takes two lines if it has a hyphen, then
+  // the word of Follow goes, and last the word of what is new. Each with the gap before it;
+  // "Following" also while she does not follow, or a press on it would move the others.
   const FOLLOW_PX = 100;
+  const BELL_PX = 39;
   const NEW_POST_PX = 112;
   const SIGN_PX = 37;
+  const ARROW_PX = 56;
   const freshPx = $derived(list.waiting === 'many' ? 92 : 80);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
@@ -99,15 +101,31 @@
   const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - FOLLOW_PX : Infinity);
   const isFreshBelow = $derived(hasOrders && left < NEW_POST_PX + freshPx);
   // Never because something new came: without the line of Newest and Best its place is kept.
-  const isSign = $derived(left < NEW_POST_PX + (isLoaded && !hasOrders ? 80 : 0));
-  const isBroken = $derived(left < SIGN_PX);
-  const hasWord = $derived(!isBroken || roomWidth - brokenWidth - FOLLOW_PX >= SIGN_PX);
+  const isFreshKept = $derived(isLoaded && !hasOrders);
+  const isSign = $derived(left < NEW_POST_PX + (isFreshKept ? 80 : 0));
+  const needed = $derived(SIGN_PX + (isFreshKept ? 80 : 0));
+  const least = $derived(SIGN_PX + (isFreshKept ? ARROW_PX : 0));
+  const isBroken = $derived.by(() => {
+    if (view.source.type !== 'topic' || left >= needed) return false;
+    return hyphensIn(view.source.name).length > 0 || roomWidth - nameWidth - BELL_PX < least;
+  });
+  /** Beside the name, on as many lines as it takes. */
+  const beyond = $derived(
+    left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
+  );
+  const hasWord = $derived(beyond - FOLLOW_PX >= needed);
+  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
 
-  /** The hyphen nearest to the middle, or the middle. No line ends before a digit. */
+  /** Where a name may break. No line ends before a digit. */
+  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
+
+  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
+   * the middle itself. */
   function halvesOf(name: string): [string, string] {
     const middle = Math.ceil(name.length / 2);
-    const hyphens = [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
-    const [at = middle] = hyphens.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    const [at = middle] = hyphensIn(name).sort(
+      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
+    );
     return [name.slice(0, at), name.slice(at)];
   }
   // Changes when the list is opened and when new rows are let in, and only then.
@@ -281,7 +299,7 @@
 
 {#snippet fresh()}
   {#if groups && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} />
+    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
   {/if}
 {/snippet}
 
@@ -289,7 +307,9 @@
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
-    <span class={{ bell: !hasWord }}><Follow {board} source={view.source} look="word" /></span>
+    <span class={{ follow: true, bell: !hasWord }}>
+      <Follow {board} source={view.source} look="word" />
+    </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
       <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
@@ -489,8 +509,22 @@
     inset-inline: 20px 14px;
   }
 
-  :global([data-width='phone']) .room {
-    display: none;
+  :global([data-width='phone']) {
+    .room {
+      display: none;
+    }
+
+    /* The word goes before the name is cut. Down to the bell with its margins. */
+    .follow {
+      display: flex;
+      flex: 0 9999 auto;
+      min-width: 27px;
+
+      > :global(button) {
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+    }
   }
 
   /* Its right edge stands under that of New post. The line keeps its height. */

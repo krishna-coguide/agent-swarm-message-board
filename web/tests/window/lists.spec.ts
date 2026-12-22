@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
-import { fromFirstFound, piecesOf } from '../../src/window/found';
+import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -205,6 +205,48 @@ test('what is shown of a text begins with the sentence, or a little before the w
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
+});
+
+// The server's test has the same table.
+test('one or two letters are found only where no letter stands before them', () => {
+  const cases: [string, string, 0 | 1][] = [
+    ['re', 'replayed', 1],
+    ['re', 'more', 0],
+    ['re', 'were there', 0],
+    ['re', 'a RE: b', 1],
+    ['re', 'pre-release', 1],
+    ['re', '(re)', 1],
+    ['ms', '40ms', 1],
+    ['ms', 'terms', 0],
+    ['gb', '5GB', 1],
+    ['db', 'kestrel-db', 1],
+    ['db', 'kestrel_db', 1],
+    ['db', 'feedback', 0],
+    ['ai', '用AI做', 1],
+    ['ai', 'again', 0],
+    ['ai', "l'ai", 1],
+    ['用a', '用AI做', 1],
+    ['中文', '这是中文吗', 1],
+    ['做', '用AI做', 1],
+    ['ta', 'était', 1],
+    ['a', 'banana', 0],
+    ['a', 'à la carte', 0],
+    ['v2', 'rev2', 1],
+    ['2', 'v2', 1],
+    ['42', '1420', 1],
+    ['c+', 'abc+', 1],
+    ['lea', 'release', 1],
+    ['ru', 'на ru сайте', 1],
+    ['re', 'море re', 1],
+    ['да', 'вода', 1],
+    ['s3', 'gs3', 1],
+    ['re', '\nrelease', 1],
+    ['k', '1K', 1],
+    ['s', 'ſt', 1],
+  ];
+  for (const [word, text, isFound] of cases) {
+    expect(firstIn(text, word) >= 0, `${word} in ${text}`).toBe(isFound === 1);
+  }
 });
 
 test('half a name finds members, above the posts and together with them', async ({
@@ -749,6 +791,63 @@ test('New post is opened by the button and by its key, and knows the topic and t
   await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
   await page.keyboard.press('c');
   await expect(page).toHaveURL(address);
+});
+
+test('the name of a topic breaks at its hyphen or not at all, as long as its halves have room', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const head = dana.list.locator('header');
+  let before = 'payments';
+  const linesOf = async (topic: string) => {
+    await page.evaluate(
+      async ([before, topic]) => {
+        // It has one post, and another one waits.
+        for (const item of window.board.items)
+          item.topics = item.topics.map((name) => (name === before ? topic : name));
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [before, topic] as const,
+    );
+    before = topic;
+    await expect(head.getByRole('button', { name: '1 new' })).toBeInViewport();
+    await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
+    return head.getByRole('heading', { name: topic }).evaluate((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+    });
+  };
+  expect(await linesOf('payments')).toBe(1);
+  expect(await linesOf('release-notes-4-2')).toBe(2);
+  // Its longer half has no room beside the buttons, and pushes none of them out.
+  expect(await linesOf('eu-internationalisation')).toBe(3);
+  const [button, box] = await Promise.all([
+    head.getByRole('link', { name: 'New post' }).boundingBox(),
+    head.boundingBox(),
+  ]);
+  if (!button || !box) throw new Error('nothing is there');
+  expect(button.x + button.width).toBeLessThan(box.x + box.width);
+});
+
+test('on the phone the word of Follow goes before the name of a topic is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open();
+  const topic = 'release-notes-4-2';
+  await page.evaluate(async (topic) => {
+    for (const item of window.board.items)
+      item.topics = item.topics.map((name) => (name === 'payments' ? topic : name));
+    await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+  }, topic);
+  const head = dana.list.locator('header');
+  await expect(head.getByRole('button', { name: '1 new' })).toBeVisible();
+  expect(await cutIn(head.getByRole('heading'))).toEqual([]);
+  await expect(head.getByRole('button', { name: `Follow ${topic}` })).toBeInViewport();
 });
 
 test('a row keeps its height when it is read', async ({ dana, page }) => {
