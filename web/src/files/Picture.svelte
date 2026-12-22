@@ -3,6 +3,7 @@
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import type { File } from '../wire';
+  import { onGround } from './ground';
   import { getOwner } from './shown';
   import Still from './Still.svelte';
   import Taking from './Taking.svelte';
@@ -60,6 +61,7 @@
 </script>
 
 <figure
+  data-file
   class={{ across: width > 3 * height, few: isSmall }}
   style:--wide={width}
   style:--high={height}
@@ -77,7 +79,15 @@
       {#if motion}
         <Still {motion} {width} {height} {alt} fills />
       {:else}
-        <img src={address} {width} {height} loading="lazy" {alt} onerror={lose} />
+        <img
+          src={address}
+          {width}
+          {height}
+          loading="lazy"
+          {alt}
+          onerror={lose}
+          {@attach onGround(file.name)}
+        />
       {/if}
     </button>
   {/if}
@@ -107,19 +117,28 @@
   figure {
     display: flow-root;
     min-width: 0;
+
+    &:not(.few) {
+      container-type: inline-size;
+    }
   }
 
   /* The sentence stands beside it, and a long one runs on below. Never larger than it is. */
   .print {
-    float: left;
-    width: min(
+    --print: min(
       var(--wide) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide) / var(--high)
     );
+
+    position: relative;
+    float: left;
+    width: var(--print);
     max-width: 100%;
     aspect-ratio: var(--wide) / var(--high);
     margin: 4px 20px 10px 0;
+    /* With less than 200 beside it nothing stands there, and the sentence begins below. */
+    margin-right: clamp(20px, (220px + var(--print) - 100cqw) * 999, 100cqw - var(--print));
     border-radius: 8px;
     box-shadow: 0 0 0 1px var(--edge-strong);
     cursor: zoom-in;
@@ -147,6 +166,17 @@
     height: 76px;
     margin: 0;
     border-radius: 6px;
+
+    /* A finger hits a very tall one too, and never the one beside it. */
+    &::after {
+      position: absolute;
+      inset: 0 min(0px, 76px * var(--wide) / var(--high) - 44px) 0 0;
+      content: '';
+    }
+  }
+
+  .few {
+    min-width: 44px;
   }
 
   .unsaid {

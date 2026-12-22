@@ -3,6 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
+  import { groundOf, onGround } from '../files/ground';
   import { addressOf, endingOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
@@ -89,6 +90,7 @@
             const pen = canvas.getContext('2d');
             if (pen) pen.imageSmoothingQuality = 'high';
             pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+            canvas.style.background = groundOf(picture);
           }
           picture.close();
         },
@@ -138,7 +140,7 @@
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
         {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" />
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}
       </div>

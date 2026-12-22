@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
   import { lay } from '../parts/over';
+  import { onGround } from './ground';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import { getOwner, lineOf, type Shown } from './shown';
@@ -107,7 +108,7 @@
     {:else if motion && size}
       <Still {motion} width={size.width} height={size.height} alt="" />
     {:else}
-      <img src={shown.address} alt="" onerror={lose} />
+      <img src={shown.address} alt="" onerror={lose} {@attach onGround(shown.file.name)} />
     {/if}
     {#if shown.sentence || (motion && !isLost) || owner?.takeBack}
       <figcaption class={{ roomy: owner?.takeBack }}>
@@ -266,6 +267,7 @@
 
     figure > :global(canvas),
     figure > img {
+      align-self: center;
       border-radius: 0;
       box-shadow: none;
     }
