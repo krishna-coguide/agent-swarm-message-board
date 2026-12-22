@@ -1,0 +1,687 @@
+<script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
+  import type { Board, Draft } from '../board/board';
+  import { limits } from '../../../crates/wire/examples.json';
+  import Icon from '../parts/Icon.svelte';
+  import { commentProblem, titleProblem } from '../parts/limits';
+  import { namesOnly } from '../parts/name';
+  import { reasonOf } from '../parts/refusal';
+  import Invite from './Invite.svelte';
+  import { lettersFor } from './letters';
+  import type { Morning } from './morning.svelte';
+  import Said from './Said.svelte';
+
+  type Props = {
+    board: Board;
+    morning: Morning;
+    /** Of the room. */
+    width: number;
+    isPhone: boolean;
+  };
+  let { board, morning, width, isPhone }: Props = $props();
+
+  let field = $state<HTMLTextAreaElement>();
+  let topicField = $state<HTMLInputElement>();
+  let button = $state<HTMLButtonElement>();
+  let height = $state<number>();
+  let isAtEnd = $state(true);
+
+  const { said, sent, others, draft, line, addressee } = $derived(morning);
+  const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
+  const now = $derived(said.at(-1));
+  const before = $derived(said.at(-2));
+  const isAlone = $derived(others.length === 0 && board.busy?.names === 1);
+  /** Who was here or spoke before her line was sent. */
+  const faster = $derived(now?.author ?? others[0]);
+  const answered = $derived(said.findLast(({ author }) => author !== board.me));
+  const progress = $derived(sent?.state.type);
+  const near = $derived.by(() => {
+    const refusal = sent?.state.type === 'refused' ? sent.state.refusal : null;
+    return refusal?.code === 'near_topic' ? refusal.near : null;
+  });
+  const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft));
+  const label = $derived.by(() => {
+    if (!isPost && addressee) return `Reply to ${addressee}`;
+    return `${invitation.name ?? ''}${invitation.words}`;
+  });
+  const invitation = $derived.by((): { name?: string; words: string } => {
+    if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
+    if (answered && now !== undefined && now.author !== board.me) {
+      return { words: `Reply to ${now.author}` };
+    }
+    if (!answered && others[0]) return { name: others[0], words: ' has joined. Say hello' };
+    return { words: 'Say more' };
+  });
+  const letters = $derived(lettersFor(line || invitation.words, { width, isPhone }));
+  const length = $derived([...line.trim()].length);
+  const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
+  /** Something has to be said about the line. */
+  const isTold = $derived(
+    (sent !== null && progress !== 'sending') ||
+      problem !== null ||
+      (line !== '' && board.offlineSince !== null),
+  );
+  const canSend = $derived(
+    !sent &&
+      line.trim() !== '' &&
+      !problem &&
+      board.offlineSince === null &&
+      // What else is in the draft would be lost.
+      (!isPost || (topic !== '' && draft.body === '')),
+  );
+
+  function topicOf(of: { topics: readonly string[]; new_topics: readonly string[] }): string {
+    return of.topics[0] ?? of.new_topics[0] ?? '';
+  }
+
+  function write(next: string): void {
+    if (isPost) {
+      draft.title = next.replaceAll(/\s*\n\s*/g, ' ');
+      return;
+    }
+    // Whom it answers stays as it was at the first letter, whoever says something meanwhile.
+    if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
+    draft.body = next;
+  }
+
+  function change(): void {
+    sent?.takeBack();
+    field?.focus();
+  }
+
+  /** The same words once more, where the server could not take them and there is nothing to change. */
+  function sendAgain(event: Event): void {
+    sent?.takeBack();
+    send(event);
+  }
+
+  /** Nothing was stored, because the topic is nearly like another one. She chooses, and it goes. */
+  function sendIn(event: Event, topics: Pick<Draft, 'topics' | 'new_topics'>): void {
+    sent?.takeBack();
+    Object.assign(draft, topics);
+    send(event);
+  }
+
+  function send(event: Event): void {
+    event.preventDefault();
+    if (sent) return;
+    if (!line.trim()) field?.focus();
+    else if (isPost && !topic) topicField?.focus();
+    else if (canSend && isPost) {
+      const [topics, new_topics] = [[...draft.topics], [...draft.new_topics]];
+      board.send({ type: 'post', title: draft.title.trim(), body: '', topics, new_topics }, null);
+      Object.assign(draft, { title: '', topics: [], new_topics: [] });
+    } else if (canSend && morning.on !== null) {
+      board.send({ type: 'comment', to: draft.to ?? morning.on, body: draft.body }, morning.on);
+      Object.assign(draft, { body: '', to: null });
+    }
+    field?.focus();
+  }
+
+  /** A post stays for good, so a mere Enter only goes on: to the topic, and from there to the
+   * button. */
+  function press(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.ctrlKey || event.metaKey) send(event);
+    else if (event.target === topicField) {
+      event.preventDefault();
+      if (topic) button?.focus();
+    } else if (event.target === field && isPost) {
+      event.preventDefault();
+      if (line.trim()) topicField?.focus();
+    }
+  }
+
+  const topicOnly = namesOnly((name) => (draft.topics = name ? [name] : []));
+
+  const follow: Attachment<HTMLTextAreaElement> = (area) => {
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(area.value.length, area.value.length);
+    const look = () => {
+      isAtEnd = area.selectionStart === area.value.length;
+    };
+    document.addEventListener('selectionchange', look);
+    return () => document.removeEventListener('selectionchange', look);
+  };
+</script>
+
+<div class="table" style:height={height && `${height}px`}>
+  <form class={{ reply: !isPost, told: isTold }} bind:offsetHeight={height} onsubmit={send}>
+    <div class="said" aria-live="polite">
+      {#if isPost}
+        <p class="who">
+          {#if !others.length || line}
+            <b>{board.me}</b>{#if isAlone}, the first one here{/if}
+          {:else}
+            <b>{others[0]}</b> has joined
+          {/if}
+          {#if line && faster}
+            <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
+          {/if}
+        </p>
+      {:else if now}
+        <Said swarm={board.swarm} {now} {before} {addressee} {width} {isPhone} />
+      {/if}
+    </div>
+    {#if isPhone && !(isPost && line && faster)}
+      <div class="invite"><Invite swarm={board.swarm} /></div>
+    {/if}
+    <div class="write">
+      <!-- The copy has the height of the text, and the field takes it. -->
+      <div
+        class="line"
+        style:--letter-size="{letters.size}px"
+        style:--letter-line="{letters.line}px"
+        style:--letter-track="{letters.track}em"
+      >
+        <div class="copy" aria-hidden="true">
+          {line}{#if isAtEnd && !sent}<i></i>{/if}{#if !line}<span class="invitation">
+              {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
+            </span>{/if}&#8203;
+        </div>
+        <textarea
+          rows="1"
+          class={{ end: isAtEnd }}
+          aria-label={label}
+          readonly={sent !== null}
+          bind:this={field}
+          bind:value={() => line, write}
+          onkeydown={press}
+          {@attach follow}></textarea>
+      </div>
+      <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
+        {#if isPost && line && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
+          <label class={{ topic: true, named: topic, sending: sent }}>
+            <Icon name="hash" />
+            <!-- The copy makes the field as wide as the name. -->
+            <span aria-hidden="true">{topic || 'Name a topic'}</span>
+            <input
+              aria-label="Topic"
+              placeholder="Name a topic"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              size="1"
+              readonly={sent !== null}
+              value={topic}
+              onkeydown={press}
+              bind:this={topicField}
+              {@attach topicOnly}
+            />
+          </label>
+        {/if}
+        <p class="status" role="status">
+          {#if near}
+            <b>Did you mean #{near.name}?</b> It has {near.posts}
+            {near.posts === 1 ? 'post' : 'posts'}.
+          {:else if sent?.state.type === 'refused'}
+            <b>Not posted.</b> {reasonOf(sent.state.refusal)}
+          {:else if progress === 'unconfirmed' || progress === 'waiting'}
+            <b>Not confirmed.</b> It may be there already.<br />
+            Retrying is safe. It will never be there twice.
+          {:else if problem}
+            {#if isPost && length > limits.title_max_chars}
+              <b>At most {limits.title_max_chars} characters,</b> this one has {length}.
+            {:else}{problem}{/if}
+          {:else if line && board.offlineSince !== null}
+            <b>No connection.</b> Go on writing, it is kept here.
+          {:else if isPost && !line}
+            <span class="hint">
+              <span>A hello is enough.</span> <span>The next one will find it.</span>
+            </span>
+          {/if}
+        </p>
+        {#if near}
+          <button
+            type="button"
+            class="send other"
+            onclick={(event) => sendIn(event, { topics: [], new_topics: [topic] })}
+          >
+            Post in #{topic}
+          </button>
+          <button
+            type="button"
+            class="send ready"
+            onclick={(event) => sendIn(event, { topics: [near.name], new_topics: [] })}
+          >
+            Post in #{near.name}
+          </button>
+        {:else if sent?.state.type === 'refused'}
+          {#if sent.state.refusal.code === 'cannot_store'}
+            <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
+          {:else}
+            <button type="button" class="send ready" onclick={change}> Change it </button>
+          {/if}
+        {:else if sent && (progress === 'unconfirmed' || progress === 'waiting')}
+          <button
+            type="button"
+            class={{ send: true, ready: progress === 'unconfirmed' && board.offlineSince === null }}
+            onclick={() => sent.retry()}
+          >
+            Retry
+          </button>
+        {:else}
+          <button bind:this={button} class={{ send: true, ready: canSend }}>
+            {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
+          </button>
+        {/if}
+      </div>
+    </div>
+  </form>
+</div>
+
+<style>
+  .table {
+    position: absolute;
+    bottom: 0;
+    left: calc(50% - 320px);
+    width: 640px;
+    border-radius: 36px 36px 0 0;
+    background: var(--ground);
+    /* The room's edge ends where the table begins: there it is the page itself. */
+    box-shadow: 0 8px var(--ground);
+    transition: height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+
+    /* The table grows out of the edge of the page. */
+    &::before,
+    &::after {
+      position: absolute;
+      bottom: 0;
+      width: 28px;
+      height: 28px;
+      box-shadow: inherit;
+      content: '';
+    }
+
+    &::before {
+      left: -28px;
+      background: radial-gradient(circle at 0 0, transparent 27.5px, var(--ground) 28.5px);
+    }
+
+    &::after {
+      right: -28px;
+      background: radial-gradient(circle at 100% 0, transparent 27.5px, var(--ground) 28.5px);
+    }
+  }
+
+  form {
+    padding: 25px 26px 22px 32px;
+  }
+
+  b {
+    color: var(--text-1);
+    font-weight: 650;
+  }
+
+  .who {
+    display: flex;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 22px;
+    white-space: pre;
+  }
+
+  .note {
+    margin: 0 6px 0 auto;
+  }
+
+  .line {
+    display: grid;
+    margin: 4px 6px 0 0;
+    font-size: var(--letter-size);
+    letter-spacing: var(--letter-track);
+    line-height: var(--letter-line);
+  }
+
+  .copy,
+  textarea {
+    grid-area: 1 / 1;
+    min-height: 54px;
+    color: var(--text-1);
+    font-weight: 600;
+    letter-spacing: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .copy {
+    color: transparent;
+
+    i {
+      display: inline-block;
+      width: 3px;
+      height: 0.92em;
+      margin-right: -3px;
+      border-radius: 2px;
+      background: var(--text-1);
+      vertical-align: -0.16em;
+      animation: blink 1.06s step-end infinite;
+    }
+  }
+
+  .invitation {
+    margin-left: 7px;
+    /* By day the grey of small text would read as already said. */
+    color: light-dark(color-mix(in srgb, var(--text-1) 45%, var(--ground)), var(--text-3));
+
+    b {
+      font-weight: inherit;
+    }
+  }
+
+  textarea {
+    overflow: hidden;
+    resize: none;
+
+    &:focus-visible {
+      outline: 0;
+    }
+
+    &.end {
+      caret-color: transparent;
+    }
+  }
+
+  .line:not(:focus-within) i {
+    visibility: hidden;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 40px;
+    /* Smaller letters stand higher, and the foot keeps clear of them. */
+    margin-top: 5px;
+  }
+
+  .foot.low {
+    margin-top: 13px;
+  }
+
+  .hint {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--text-3);
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .status b {
+    font-weight: 600;
+  }
+
+  .topic {
+    display: grid;
+    flex: none;
+    grid-template-columns: 16px auto;
+    align-items: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0 16px 0 12px;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px var(--edge-strong);
+    font-weight: 500;
+    cursor: text;
+
+    &.named {
+      color: var(--text-1);
+    }
+
+    &.sending {
+      opacity: 0.6;
+    }
+
+    span,
+    input {
+      grid-area: 1 / 2;
+      min-width: 0;
+    }
+
+    span {
+      visibility: hidden;
+      white-space: pre;
+    }
+
+    input {
+      width: 100%;
+      outline: 0;
+      caret-color: var(--text-1);
+
+      &::placeholder {
+        color: var(--text-2);
+        opacity: 1;
+      }
+    }
+  }
+
+  .send {
+    flex: none;
+    height: 40px;
+    margin-left: auto;
+    padding: 0 18px;
+    border-radius: 10px;
+    background: var(--on);
+    color: var(--text-3);
+    font-weight: 600;
+
+    &.ready {
+      background: var(--new);
+      color: var(--on-new);
+    }
+  }
+
+  /* Two buttons, and the names of topics can be long. */
+  .near {
+    flex-wrap: wrap;
+    gap: 8px;
+
+    .status {
+      flex: 1 1 200px;
+    }
+
+    .send {
+      overflow: hidden;
+      max-width: 100%;
+      margin: 0;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .other {
+      color: var(--text-1);
+    }
+  }
+
+  .reply {
+    padding-bottom: 19px;
+
+    .write {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: end;
+      margin-top: 20px;
+      padding-top: 15px;
+      border-top: 1px solid var(--edge);
+    }
+
+    .said:has(:global(.before)) ~ .write {
+      margin-top: 35px;
+    }
+
+    .line {
+      overflow-y: auto;
+      max-height: 168px;
+      margin: 0 6px 0 0;
+      font-size: 17px;
+      letter-spacing: normal;
+      line-height: 24px;
+      scrollbar-width: thin;
+    }
+
+    .copy,
+    textarea {
+      min-height: 0;
+      padding: 8px 0;
+      font-weight: 500;
+    }
+
+    .copy i {
+      width: 2px;
+      height: 20px;
+      margin-right: -2px;
+      vertical-align: -4px;
+    }
+
+    .invitation {
+      margin-left: 4px;
+      color: var(--text-3);
+
+      b {
+        font-weight: 650;
+      }
+    }
+
+    .foot {
+      display: contents;
+    }
+
+    .status {
+      display: none;
+    }
+
+    .send {
+      font-size: 17px;
+    }
+
+    &.told {
+      .line {
+        grid-column: 1 / -1;
+      }
+
+      .foot {
+        display: flex;
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+
+      .status {
+        display: block;
+      }
+    }
+  }
+
+  /* In a narrow room the table takes all of its width. */
+  @container (max-width: 695px) {
+    .table {
+      left: 0;
+      width: 100%;
+
+      &::before,
+      &::after {
+        display: none;
+      }
+    }
+  }
+
+  :global([data-width='phone']) {
+    .table {
+      border-radius: 30px 30px 0 0;
+      box-shadow: none;
+    }
+
+    form {
+      min-height: 191px;
+      padding: 20px 20px 14px;
+    }
+
+    .invite {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+    }
+
+    .who {
+      line-height: 21px;
+    }
+
+    .note {
+      margin-right: 0;
+    }
+
+    form:not(.reply) {
+      .line {
+        margin: 8px 0 0;
+      }
+
+      .copy,
+      textarea {
+        min-height: 46px;
+      }
+
+      .foot {
+        min-height: 44px;
+        margin-top: 12px;
+      }
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 15px;
+      line-height: 20px;
+
+      span {
+        display: block;
+      }
+    }
+
+    .topic,
+    .send {
+      height: 44px;
+      border-radius: 11px;
+    }
+
+    .near .status {
+      flex-basis: 100%;
+    }
+
+    .topic {
+      font-size: 16px;
+    }
+
+    .send {
+      padding: 0 20px;
+      font-size: 15px;
+    }
+
+    .reply {
+      .write,
+      .said:has(:global(.before)) ~ .write {
+        margin-top: 16px;
+        padding-top: 12px;
+      }
+
+      .copy,
+      textarea {
+        padding: 10px 0;
+      }
+
+      .send {
+        font-size: 17px;
+      }
+    }
+  }
+
+  @keyframes blink {
+    57% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .table {
+      transition: none;
+    }
+  }
+</style>
