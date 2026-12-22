@@ -2,6 +2,8 @@
   import { type Snippet, tick } from 'svelte';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
+  import { unturned } from '../markdown/hidden';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import { onGround } from './ground';
   import { getOwner, isVeryTall } from './shown';
@@ -60,13 +62,13 @@
 
   let print = $state<HTMLButtonElement>();
 
-  // The button goes, and the focus with it to the picture.
+  // The button goes, and the focus with it to the picture. Not from her words, if she is writing.
   async function ask() {
     isAsked = true;
     didFail = false;
     void motion?.load();
     await tick();
-    print?.focus();
+    if (document.activeElement === document.body) print?.focus();
   }
 
   /** She may be writing, and goes on there once the large one is closed. The keyboard comes back here. */
@@ -123,7 +125,9 @@
   {/if}
   {#if !isSmall || isLost}
     <figcaption>
-      <p {id} class={{ unsaid: !sentence }}>{sentence || file.name}</p>
+      <p {id} class={{ unsaid: !sentence, loose: isLoose(sentence) }}>
+        {sentence || unturned(file.name)}
+      </p>
       <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
         {#if isLost}
           <span role="status">This picture did not load.</span>

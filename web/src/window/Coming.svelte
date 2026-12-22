@@ -13,8 +13,10 @@
     /** What they scroll in. */
     box: HTMLElement | undefined;
     onletin: () => void;
+    /** She has pressed for them. */
+    onpress: () => void;
   };
-  let { board, comments, box, onletin }: Props = $props();
+  let { board, comments, box, onletin, onpress }: Props = $props();
 
   // Once some wait, the later ones wait as well, so that the order stays.
   let isWaiting = $state(false);
@@ -31,7 +33,7 @@
 </script>
 
 {#if isWaiting}
-  <Waiting count={comments.length} onclick={onletin} />
+  <Waiting count={comments.length} onclick={onpress} />
 {:else}
   {#key comments}
     <div class="trial" inert {@attach tries}>

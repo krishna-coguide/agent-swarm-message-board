@@ -2,6 +2,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { voicesOf } from '../frame/voices';
+  import { unturned } from '../markdown/hidden';
   import { addressOf } from '../router';
   import type { Said } from './made.svelte';
   import Piece from './Piece.svelte';
@@ -27,7 +28,9 @@
   /** Without whoever wrote the post, if that is one of them. */
   const others = $derived(voices - Number(topic.recent_authors.includes(row?.listed.author ?? '')));
   const size = $derived(birdSize(voices, isPhone));
-  const beginning = $derived(isPhone ? '' : beginningOf(row?.listed.opening ?? null, voices));
+  const beginning = $derived(
+    isPhone ? '' : unturned(beginningOf(row?.listed.opening ?? null, voices)),
+  );
   /** The phone has no side that shows who is there. */
   const birds = $derived(
     isPhone && isFirst && voices >= CROWD

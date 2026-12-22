@@ -17,7 +17,7 @@
 
 <div>
   <button type="button" class="back" onclick={way.go}>
-    <Icon name="back" size={20} />{way.label}
+    <Icon name="back" size={20} /><span>{way.label}</span>
   </button>
   {#if isNamed}
     <button type="button" class="up" aria-label="{name}, to the top" onclick={onup}>
@@ -44,12 +44,21 @@
     height: 48px;
   }
 
+  /* Where it has no room beside his name, the place goes as a whole, into a line out of sight. */
   .back {
-    flex: none;
-    gap: 4px;
+    flex: 0 9999 auto;
+    flex-wrap: wrap;
+    gap: 0 4px;
+    overflow: hidden;
+    min-width: 48px;
     padding: 0 18px 0 10px;
     color: var(--text-2);
     font-weight: 500;
+
+    > :global(*) {
+      height: 48px;
+      line-height: 48px;
+    }
   }
 
   .up {

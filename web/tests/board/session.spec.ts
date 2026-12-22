@@ -366,3 +366,29 @@ test('a file the server could not delete is asked for again with each connection
   await expect.poll(marks).toEqual([]);
   expect(asked()).toEqual([post.item, post.item]);
 });
+
+test('of a file she takes back and then sends once more nothing says that it is gone', async ({
+  page,
+  server,
+}) => {
+  const [post] = server.items as [Item];
+  server.files.add('abc');
+  const taking = () => page.evaluate((on) => window.session.board?.takings.of(on, 'abc'), post);
+  await page.evaluate((on) => window.session.board?.takings.take(on, 'abc'), post);
+  expect(await taking()).toBe('gone');
+  await page.evaluate(() => {
+    const files = [{ name: 'a.csv', file: 'abc', size: 9, kind: null, remarks: [] }];
+    window.session.board?.send({ type: 'comment', to: 1, body: 'Once more', files }, 1);
+  });
+  await expect(comments(page)).toHaveText(['Since noon', 'Once more']);
+  expect(await taking()).toBe('twice');
+});
+
+test('marks that would swap the numbers of a title do not reach its row', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, 'Pay \u2067100 - 1\u2069 euros');
+  await press(page, '1 new');
+  await expect(posts(page).first()).toContainText('Pay 100 - 1 euros');
+});

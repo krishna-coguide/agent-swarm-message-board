@@ -4,6 +4,52 @@ export const SEND_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl
 export const isInSearch = ({ target, isComposing }: KeyboardEvent) =>
   !isComposing && target instanceof Element && target.matches('search input');
 
-/** Single keys rest while somebody types, also while an input method puts a letter together. */
-export const isTyping = ({ target, isComposing }: KeyboardEvent) =>
-  isComposing || (target instanceof Element && target.matches('input, textarea, select'));
+const isField = (target: EventTarget | null) =>
+  target instanceof Element && target.matches('input, textarea, select');
+
+/** The last thing she did was to write in a field. If it goes away under her hands, the rest of her
+ * word would be single keys, and vote: so they rest until she does something else herself. */
+let isWriting = false;
+for (const type of ['pointerdown', 'click', 'popstate'])
+  addEventListener(type, () => (isWriting = false), true);
+addEventListener(
+  'keydown',
+  ({ key, target, ctrlKey, metaKey }) => {
+    // Where a text has lines, Enter and the arrows belong to writing it.
+    const hasLines = target instanceof HTMLTextAreaElement;
+    const isLeaving =
+      ['Escape', 'Tab'].includes(key) ||
+      (key.startsWith('Arrow') && !hasLines) ||
+      (key === 'Enter' && (hasLines ? ctrlKey || metaKey : isField(target)));
+    if (isLeaving) isWriting = false;
+    else if (isField(target)) isWriting = true;
+  },
+  true,
+);
+
+/** She has asked for a field that is not there yet, and her letters belong to it already. */
+export function awaitField(): void {
+  isWriting = true;
+}
+
+/** Not if she has done something else by now, or writes elsewhere. */
+export const isFieldAwaited = () => isWriting && !isField(document.activeElement);
+
+/** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
+const READ = '[data-part="text"].reading:not([inert] *)';
+
+/** Ctrl Enter is meant for what she reads in `hers`. A link, a button or a field outside of it does
+ * something itself on Enter. */
+export const isForRead = ({ target }: KeyboardEvent, hers: string) =>
+  document.querySelector(`${hers} ${READ}`) !== null &&
+  !(target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`));
+
+/** Under 'Read it' stands what she has not sent yet, and she may think that she still writes. Space
+ * and the keys with longer names go on turning pages and leading out. */
+const isLetterOverHers = (key: string) =>
+  key.length === 1 && key !== ' ' && document.querySelector(READ) !== null;
+
+/** Single keys rest while somebody types, also while an input method puts a letter together, and
+ * letters while she reads her own words. */
+export const isTyping = ({ key, target, isComposing }: KeyboardEvent) =>
+  isComposing || isField(target) || isWriting || isLetterOverHers(key);

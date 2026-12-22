@@ -2,75 +2,128 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
+  import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
   import { clockOf } from '../parts/age';
-  import { whole } from './whole';
+  import Branch from './Branch.svelte';
+  import { whole, widthOf } from './whole';
 
   type Props = {
     board: Board;
     sent: Sent;
     /** Whom it answers, if that is a comment. */
     answers: string | null;
+    /** Both as they will be once it is stored. */
+    step: number;
+    lines: number[];
     onretry: () => void;
     ontakeback: () => void;
     onthrowaway: () => void;
   };
-  let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
+  let { board, sent, answers, step, lines, onretry, ontakeback, onthrowaway }: Props = $props();
+
+  setUnsentOwner(() => sent.uploads);
 
   const isLate = $derived(
     sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
   );
 
-  /** Anew with each state: what had no room beside two buttons has it beside one. */
+  // One line, if there is room for her whole name, what became of it and what can be done. Otherwise
+  // what became of it stands below the name. What can be done stays beside the name, or comes last if
+  // it has no room there either. Whom she answers gives way to a word or two, but a whole sentence
+  // can as well stand alone.
+  const GAPS_PX = 8 + 4 + 8;
+  const ARROW_PX = 8 + 14 + 6;
+  let width = $state(0);
+  let nameWidth = $state(0);
+  let answersWidth = $state(0);
+  let stateWidth = $state(0);
+  let waysWidth = $state(0);
+  const isSentence = $derived(
+    sent.state.type === 'unconfirmed' || (sent.state.type === 'refused' && !isLate),
+  );
+  const besides = $derived(nameWidth + waysWidth + GAPS_PX);
+  const isLong = $derived(besides + (isSentence ? answersWidth : 0) + stateWidth > width);
+  const isBelow = $derived(besides > width);
+
+  const measuring: Attachment<HTMLElement> = (who) => {
+    void answers;
+    const measure = () => {
+      const [name, whom] = who.querySelectorAll<HTMLElement>('b, .whom');
+      nameWidth = name ? widthOf(name) : 0;
+      if (!whom) return void (answersWidth = 0);
+      const { hidden } = whom;
+      whom.hidden = false;
+      answersWidth = ARROW_PX + widthOf(whom);
+      whom.hidden = hidden;
+    };
+    measure();
+    // The row can stand there before its typeface, as after loading anew.
+    void document.fonts.ready.then(measure);
+  };
   const fitting: Attachment = (head) => {
-    void sent.state.type;
+    void [isLong, isBelow];
     return whole(head);
   };
 </script>
 
 <article
   class={{ quiet: isLate || sent.state.type === 'queued' }}
+  style:--step={step}
   aria-label="Your comment, not posted yet"
 >
+  <Branch {step} {lines} />
   <Bird name={sent.by} size={32} />
-  <div>
-    <header {@attach fitting}>
-      <b>{sent.by}</b>
-      {#if answers}
-        <span class="to">
-          <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
-          <span class="whom" data-whole>{answers}</span>
-          <span class="spoken">{answers}</span>
+  <div class="said">
+    <header class={{ long: isLong, below: isBelow }} bind:clientWidth={width} {@attach fitting}>
+      <span class="who" {@attach measuring}>
+        <b>{sent.by}</b>
+        {#if answers}
+          <span class="to">
+            <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
+            <span class="whom" data-whole>{answers}</span>
+            <span class="spoken">{answers}</span>
+          </span>
+        {/if}
+      </span>
+      <span class="state {sent.state.type}">
+        <span bind:offsetWidth={stateWidth}>
+          {#if sent.state.type === 'sending'}
+            Replying
+          {:else if sent.state.type === 'waiting'}
+            Not confirmed yet
+          {:else if sent.state.type === 'queued'}
+            Waits until {clockOf(sent.state.until)}
+          {:else if isLate}
+            Not posted yet
+          {:else if sent.state.type === 'refused'}
+            Not posted. {reasonOf(sent.state.refusal, board.swarm, sent)}
+          {:else if sent.by !== board.me}
+            Not confirmed as {sent.by}
+          {:else}
+            Not confirmed. Retrying is safe.
+          {/if}
         </span>
-      {/if}
-      {#if sent.state.type === 'sending'}
-        <span class="late">Replying</span>
-      {:else if sent.state.type === 'waiting'}
-        <span class="waiting">Not confirmed yet</span>
-      {:else if sent.state.type === 'queued'}
-        <span class="now">Waits until {clockOf(sent.state.until)}</span>
-        <button type="button" class="back" onclick={ontakeback}>Take back</button>
-      {:else if isLate}
-        <span class="now">Not posted yet</span>
-        <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>Post</button>
-        <button type="button" class="back" onclick={ontakeback}>Take back</button>
-      {:else if sent.state.type === 'refused'}
-        {const { refusal } = $derived(sent.state)}
-        <span class="lost">
-          Not posted. {reasonOf(refusal, board.swarm, sent)}
-        </span>
-        <button type="button" onclick={ontakeback}>Change it</button>
-        <button type="button" onclick={onthrowaway}>Throw it away</button>
-      {:else if sent.by !== board.me}
-        <span class="lost">Not confirmed as {sent.by}</span>
-      {:else}
-        <span class="lost">Not confirmed. Retrying is safe.</span>
-        <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-          Retry
-        </button>
-      {/if}
+      </span>
+      <span class="ways" bind:offsetWidth={waysWidth}>
+        {#if isLate}
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Post
+          </button>
+        {/if}
+        {#if isLate || sent.state.type === 'queued'}
+          <button type="button" class="back" onclick={ontakeback}>Take back</button>
+        {:else if sent.state.type === 'refused'}
+          <button type="button" onclick={ontakeback}>Change it</button>
+          <button type="button" onclick={onthrowaway}>Throw it away</button>
+        {:else if sent.state.type === 'unconfirmed' && sent.by === board.me}
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Retry
+          </button>
+        {/if}
+      </span>
     </header>
     <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
   </div>
@@ -78,15 +131,25 @@
 
 <style>
   article {
+    --step-width: 46px;
+
+    position: relative;
     display: grid;
     grid-template-columns: 32px 1fr;
     gap: 0 14px;
+    margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
   }
 
   div {
+    --picture-width: 260px;
+    --picture-height: 180px;
+
     min-width: 0;
-    container-type: inline-size;
+  }
+
+  .said :global(.markdown > * + *) {
+    margin-top: 9px;
   }
 
   div :global(.body) {
@@ -104,8 +167,8 @@
     white-space: nowrap;
   }
 
-  /* As in Comment.svelte: whom she answers gives way first, then the arrow, and then her name is cut.
-   * What has become of it stands whole. */
+  /* As in Comment.svelte: whom she answers gives way first, then the arrow. Her name is cut only if it
+   * is longer than the whole line. */
   b {
     overflow: hidden;
     color: var(--text-1);
@@ -137,12 +200,42 @@
     display: none;
   }
 
-  header > :not(b, .to) {
+  .who {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .state,
+  .ways {
     flex: none;
   }
 
+  .state {
+    color: var(--text-1);
+    font-weight: 500;
+
+    /* As wide as its words, also on a line of its own. */
+    > span {
+      display: inline-block;
+    }
+  }
+
+  /* A sentence of its own, not one about whom she answers. */
+  .who:has(.to) + .state {
+    margin-left: 4px;
+  }
+
+  .waiting {
+    color: var(--text-2);
+    font-weight: 400;
+  }
+
   /* Said only if it takes a while. */
-  .late {
+  .sending {
+    color: var(--text-3);
+    font-weight: 400;
     animation: 0s 0.5s both show;
   }
 
@@ -152,33 +245,19 @@
     }
   }
 
-  /* A sentence of its own, not one about whom she answers. */
-  .to + span:not(.lost) {
-    margin-left: 4px;
-  }
-
-  .waiting {
-    color: var(--text-2);
-  }
-
-  .now,
-  .lost {
-    color: var(--text-1);
-    font-weight: 500;
-  }
-
   .quiet {
     --text-body: var(--text-3);
   }
 
-  /* The first of them. */
-  span + button {
+  .ways {
+    display: flex;
+    gap: 8px;
     margin-left: auto;
   }
 
   button {
     height: 26px;
-    margin-right: -7px;
+    margin: -3px -7px -3px 0;
     padding: 0 7px;
     border-radius: 7px;
     color: var(--text-1);
@@ -194,7 +273,7 @@
     }
   }
 
-  .now ~ button {
+  .quiet button {
     opacity: 0.9;
 
     &:not(:last-child) {
@@ -211,38 +290,43 @@
     font-weight: 400;
   }
 
-  /* Why it is not there has no room beside the buttons, and stands below them. */
-  @container (max-width: 640px) {
-    header:has(.lost) {
-      flex-wrap: wrap;
-      height: auto;
-      min-height: 20px;
-      row-gap: 0;
+  /* It is there for a moment, and for that no line comes and goes. */
+  .long .sending {
+    position: absolute;
+    visibility: hidden;
+  }
 
-      b {
-        max-width: calc(100% - 60px);
-      }
+  .long:not(:has(.sending)) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
 
-      &:has(button ~ button) b {
-        max-width: calc(100% - 190px);
-      }
-
-      /* It takes what is left, and never a line of its own. */
-      .to {
-        flex: 1 1 0;
-      }
+    .who {
+      flex: 1 1 0;
+      height: 20px;
     }
 
-    .lost {
+    .state {
       order: 1;
       width: 100%;
-      line-height: 20px;
+      margin-left: 0;
+      line-height: 18px;
       text-wrap: balance;
       white-space: normal;
     }
   }
 
+  .below .ways:has(button) {
+    order: 2;
+    /* The words stand at the edges of the text, not the ground behind them. */
+    margin: 3px 0 3px -7px;
+  }
+
   :global([data-width='phone']) {
+    article {
+      --step-width: 22px;
+    }
+
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;

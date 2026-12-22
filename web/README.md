@@ -29,18 +29,20 @@ bun run build          # the application, into dist
 bun run test           # builds, then Chromium; what browsers do differently also in the others
 ```
 
+Whoever changes `bun.lock` also changes `outputHash` in [`nix/qualm.nix`](../nix/qualm.nix), in the
+same commit: `nix build .#page` fails with the old one and prints the new one after `got:`.
+
 Tests open the application, or pages of their own under `tests/`, which `vite build --mode tests`
 puts into `tests/dist`. One browser or one file: `bunx playwright test --project=webkit seen`,
 after both builds.
 Tests that only read a post open no browser. No test measures time. Each run serves the build of its
 checkout on a free port. Vite allows only one at a time in a checkout.
 
-Most tests speak to a scripted server. Only `server`, `once` and `renew` in `app/` start the
-real one and build it with Cargo first. For that the submodules have to be there:
-`git submodule update --init --depth 1`. Without them these three fail, and the others pass.
+Most tests speak to a scripted server. Only `server`, `once`, `deep` and `renew` in `app/`
+start the real one and build it with Cargo first. For that the submodules have to be there:
+`git submodule update --init --depth 1`. Without them these four fail, and the others pass.
 
-Firefox and WebKit are the ones that Playwright brings, on Linux. Safari itself and a real phone
-have not been tried.
+Firefox and WebKit are the ones that Playwright brings, on Linux.
 
 WebKit draws no frame for what cannot be seen, and without a frame it reports no size: so nothing
 may stay hidden until a `ResizeObserver` speaks. `src/window/drawn.ts` says when a text is drawn.

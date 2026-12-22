@@ -1,6 +1,7 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
+  import { unturned } from '../markdown/hidden';
   import Hidden from '../markdown/Opened.svelte';
   import Paper from '../markdown/Paper.svelte';
   import Age from '../parts/Age.svelte';
@@ -89,11 +90,11 @@
   </div>
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
-      <span class="late">{file.name}</span>
+      <span class="late">{unturned(file.name)}</span>
     {:else if title && !isTooMuch}
-      {#if isOpened}<Hidden text={title} />{:else}{title}{/if}
+      {#if isOpened}<Hidden text={title} />{:else}{unturned(title)}{/if}
     {:else}
-      {file.name}
+      {unturned(file.name)}
     {/if}
   </h1>
   <div class="by">
@@ -186,6 +187,8 @@
     letter-spacing: -0.016em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+    /* As the text below it, for marks piled on a letter. */
+    clip-path: inset(-4px);
 
     &:focus-visible {
       outline: 0;

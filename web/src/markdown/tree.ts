@@ -1,6 +1,9 @@
 // What a post can be drawn as. A post cannot do what these types cannot say.
 
-export type Text = { kind: 'text'; text: string };
+// `drawn` stands on the page instead, if something in the text would turn the reading.
+type Written = { text: string; drawn?: string };
+
+export type Text = { kind: 'text' } & Written;
 
 export type Phrase =
   | Text
@@ -33,7 +36,7 @@ export type Inline =
       children: LinkText[];
     } & Hiding)
   // A whole block as it was written, because a browser could not lay out what it says in time.
-  | { kind: 'unbroken'; text: string }
+  | ({ kind: 'unbroken' } & Written)
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
   // its name. `isOnly`: it stands nowhere else before, nor anywhere by itself.
   | ({

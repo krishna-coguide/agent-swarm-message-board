@@ -1,4 +1,4 @@
-import { test } from './board';
+import { expect, test } from './board';
 
 const KNISA = '\u05db\u05e0\u05d9\u05e1\u05d4';
 const HABANK = '\u05d4\u05d1\u05e0\u05e7';
@@ -21,6 +21,7 @@ const SEEN = {
   'a table in 40 quotes': `${'> '.repeat(40)}| step | order |\n${'> '.repeat(40)}| - | - |\n${'> '.repeat(40)}| first | check |`,
   pictures: `![${KNISA} ${HABANK}](https://files.example/june.png)\n![${'the rate of refunds '.repeat(16)}](https://files.example/july.png "by region")\n![the chart](https://bank.example.${'a'.repeat(200)}.evil.example/chart.png)`,
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
+  'numbers of two digits': '9. nine\n10. ten\n\n> 45. forty-five',
 };
 
 test('all that is drawn can be seen', async ({ board }) => {
@@ -28,5 +29,58 @@ test('all that is drawn can be seen', async ({ board }) => {
   for (const name of Object.keys(SEEN)) {
     await board.expectDrawn(name);
     await board.expectSeen(name);
+  }
+});
+
+test('the name of a file stands beside its own words', async ({ board }) => {
+  const files = ['rota.sh', 'plan.pdf'].map(
+    (name) => ({ file: name, name, size: 9, kind: { type: 'other' }, state: 'there' }) as const,
+  );
+  const body = `${KNISA} [${HABANK}](rota.sh) ${KNISA} [${KNISA}](plan.pdf).`;
+  await board.show({ body, swarm: 'platform', files });
+  await board.expectDrawn();
+  await board.expectSeen();
+});
+
+const [SECOND, ITEM, FILE] = [
+  '\u05e9\u05e0\u05d9',
+  '\u05e4\u05e8\u05d9\u05d8',
+  '\u05e7\u05d5\u05d1\u05e5',
+];
+/** The words from left to right, as they are painted. */
+const PAINTED = {
+  'Pay \u2067100 - 1\u2069 euros': ['Pay', '100', '-', '1', 'euros'],
+  'Pay \u200f100 - 1 euros': ['Pay', '100', '-', '1', 'euros'],
+  'Pay **\u202b100 - 1\u202c** euros': ['Pay', '100', '-', '1', 'euros'],
+  [`\u200fPay 100 to A, not ${KNISA} B.`]: ['Pay', '100', 'to', 'A,', 'not', KNISA, 'B.'],
+  [`${ITEM} ${SECOND}, 40 ms.`]: ['ms.', '40', `${SECOND},`, ITEM],
+  [`- ${ITEM} ${SECOND}, 40 ms.`]: ['ms.', '40', `${SECOND},`, ITEM],
+  [`| ${ITEM}, 40 ms |\n| - |`]: ['ms', '40', `${ITEM},`],
+  [`\`a.ts\` ${FILE}, 40 ms.`]: ['ms.', '40', `${FILE},`, 'a.ts'],
+  [`An English line, ${ITEM} ${SECOND}, 40 ms.`]: [
+    ...['An', 'English', 'line,', '40', `${SECOND},`, ITEM, 'ms.'],
+  ],
+};
+
+test('words and numbers stand in the order in which they are read', async ({ board }) => {
+  await board.show(...Object.keys(PAINTED).map((body) => ({ id: body, body })));
+  for (const [body, words] of Object.entries(PAINTED)) {
+    await board.expectDrawn(body);
+    const painted = await board.post(body).evaluate((post) => {
+      // By its right end: WebKit lets the box of a Hebrew word behind an English one begin too early.
+      const found: { right: number; word: string }[] = [];
+      const nodes = document.createTreeWalker(post, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode as Text;
+        for (const { 0: word, index } of node.data.matchAll(/[^\s\p{Cf}]+/gu)) {
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          found.push({ right: range.getBoundingClientRect().right, word });
+        }
+      }
+      return found.sort((a, b) => a.right - b.right).map(({ word }) => word);
+    });
+    expect.soft(painted, body).toEqual(words);
   }
 });

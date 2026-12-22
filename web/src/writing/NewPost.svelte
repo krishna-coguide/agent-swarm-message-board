@@ -138,13 +138,19 @@
   {#if last && answer}
     <Posted
       {board}
-      item={answer.item}
-      told={answer.told}
       sent={{
-        title: last.call.title,
+        item: answer.item,
+        posted_at: answer.posted_at,
+        author: board.me,
+        kind: { type: 'post', title: last.call.title },
         body: last.call.body,
         topics: [...last.call.topics, ...last.call.new_topics],
+        mentions: answer.told,
+        files: last.uploads.shown,
+        rating: null,
+        votes: { up: 0, down: 0, mine: 'none' },
       }}
+      told={answer.told}
       {size}
       asker={lastAsker}
       arrive={stood && arrive}
