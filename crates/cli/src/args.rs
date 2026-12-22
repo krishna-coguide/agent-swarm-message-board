@@ -171,7 +171,7 @@ pub enum Command {
         #[arg(long, value_name = "ID", value_parser = clap::value_parser!(u64).range(1..))]
         from: Option<u64>,
         #[command(flatten)]
-        acting: Acting,
+        readers: Readers,
     },
     /// Read a post with its comments, or a comment and everything said after it
     ///
@@ -290,6 +290,15 @@ impl FromStr for More {
             _ => Err(wrong),
         };
     }
+}
+
+/// For what can read several swarms at once.
+#[derive(clap::Args)]
+pub struct Readers {
+    /// Read as this name. Needed when several are saved here, and QUALM_AS does the same. Repeat it
+    /// to read as up to four at once
+    #[arg(long = "as", value_name = "NAME")]
+    pub names: Vec<String>,
 }
 
 /// Which pull to show again: whichever was the last, or only one that holds this item.

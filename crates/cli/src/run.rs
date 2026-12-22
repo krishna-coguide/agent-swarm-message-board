@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
@@ -8,18 +9,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscription,
+    Field, Follows, INBOX, NearTopic, Part, Problem, Pulled, Refusal, Remove, Source, Subscription,
     Subscriptions, TITLE_MAX_CHARS, Vote,
 };
+use tokio::task::{JoinSet, LocalSet};
 
-use crate::args::{Acting, Args, Command, Kept, Limit, More};
+use crate::args::{Acting, Args, Command, Kept, Limit, More, Readers};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
-use crate::print::pull::{Asked, How, Pull, ROOM};
+use crate::print::pull::{Asked, How, OUTPUT_MAX_CHARS, Pull, room};
 use crate::print::skip::Skipped;
-use crate::print::{self, ONLY_INBOX, Voted};
+use crate::print::{self, Away, ONLY_INBOX, OfOne, Several, Voted};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text::{self, Said};
@@ -28,6 +30,8 @@ use crate::text::{self, Said};
 const RAN_OUT: u8 = 3;
 /// How long a wait is advised to gather. The advice says it in words too.
 const GATHER: Duration = Duration::from_secs(5 * 60);
+/// The smallest room for items is about a quarter of what may be printed.
+const NAMES_AT_ONCE: usize = 4;
 
 /// `typed` is every word after `qualm`. Returns the exit code.
 pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
@@ -86,21 +90,32 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             peek,
             again,
             from,
-            acting,
+            readers,
         }) => {
-            let agent = Agent::sign_in(acting, json, typed)?;
             if is_skip {
-                return skip(agent, feeds).await;
+                return skip(Agent::sign_in_one(readers, "--skip", json, typed)?, feeds).await;
             }
-            let how = match (again, from, wait, peek) {
-                (Some(kept), ..) => How::Again(kept),
-                (None, Some(id), ..) => How::From(id),
-                (None, None, true, true) => How::WaitAndPeek,
-                (None, None, true, false) => How::Wait,
-                (None, None, false, true) => How::Peek,
-                (None, None, false, false) => How::Pull,
+            if let Some(kept) = again {
+                let agent = Agent::sign_in_one(readers, "--again", json, typed)?;
+                return show_again(agent, kept).await;
+            }
+            if let Some(id) = from {
+                let agent = Agent::sign_in_one(readers, "--from", json, typed)?;
+                return look_back(agent, id, feeds).await;
+            }
+            let how = match (wait, peek) {
+                (true, true) => How::WaitAndPeek,
+                (true, false) => How::Wait,
+                (false, true) => How::Peek,
+                (false, false) => How::Pull,
             };
-            pull(agent, how, limit, collect, feeds).await
+            let pulling = Pulling {
+                how,
+                limit,
+                collect,
+                feeds,
+            };
+            pull(readers, json, typed, pulling).await
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
@@ -214,6 +229,58 @@ impl Agent {
         return Agent::open(&store, who, flag, json, typed);
     }
 
+    /// For what one swarm's numbers, or its way back, belong to.
+    fn sign_in_one(
+        readers: Readers,
+        option: &str,
+        json: bool,
+        typed: Vec<String>,
+    ) -> Result<Agent, Failure> {
+        let mut names = readers.names;
+        let name = names.pop();
+        if !names.is_empty() {
+            return Err(Failure::new(
+                Code::Usage,
+                format!("{option} is for one name at a time."),
+                "run it once for each name, with one --as",
+            ));
+        }
+        return Agent::sign_in(Acting { name }, json, typed);
+    }
+
+    /// One for each name.
+    fn sign_in_all(readers: &Readers, json: bool, typed: &[String]) -> Result<Vec<Agent>, Failure> {
+        let store = saved()?;
+        let saved = store.names()?;
+        if let [] | [_] = readers.names.as_slice() {
+            let name = readers.names.first().cloned();
+            let agent = Agent::sign_in(Acting { name }, json, typed.to_vec());
+            return match agent {
+                Ok(agent) => Ok(vec![agent]),
+                Err(failure) if failure.code == Code::NoName => {
+                    Err(with_all_names(failure, &saved, typed))
+                }
+                Err(failure) => Err(failure),
+            };
+        }
+        let mut agents: Vec<Agent> = Vec::new();
+        for name in &readers.names {
+            let who = choose(saved.clone(), Some(name), typed)?;
+            if agents.iter().all(|agent| agent.who != who) {
+                let flag = format!(" --as {}", print::quoted(name));
+                agents.push(Agent::open(&store, who, flag, json, typed.to_vec())?);
+            }
+        }
+        if agents.len() > NAMES_AT_ONCE {
+            return Err(Failure::new(
+                Code::Usage,
+                format!("At most {NAMES_AT_ONCE} names can be read at once."),
+                "run one command for some of them and another for the rest",
+            ));
+        }
+        return Ok(agents);
+    }
+
     fn open(
         store: &Store,
         who: Saved,
@@ -307,6 +374,18 @@ fn choose(names: Vec<Saved>, name: Option<&str>, typed: &[String]) -> Result<Sav
             format!("name the swarm too, such as --as {first}"),
         )),
     };
+}
+
+/// Also offers to read as all of them. Not if two are in one swarm: those are different agents, and
+/// one would mark the other's inbox read.
+fn with_all_names(failure: Failure, saved: &[Saved], typed: &[String]) -> Failure {
+    let swarms: BTreeSet<&String> = saved.iter().map(|who| &who.swarm).collect();
+    if swarms.len() < saved.len() || saved.len() > NAMES_AT_ONCE {
+        return failure;
+    }
+    let options: String = saved.iter().map(|who| format!(" --as {who}")).collect();
+    let all = if saved.len() == 2 { "both" } else { "all" };
+    return failure.or(format!("for {all}, {}", print::again(typed, &options)));
 }
 
 fn unknown_name(name: &str, names: &[Saved]) -> Failure {
@@ -761,14 +840,199 @@ fn bad_file(name: &str, why: &str) -> Failure {
     );
 }
 
-async fn pull(
-    mut agent: Agent,
+/// A pull that reads on from what is read.
+#[derive(Clone)]
+struct Pulling {
     how: How,
     limit: Option<Limit>,
     collect: Option<Limit>,
     feeds: Vec<String>,
+}
+
+/// What it brought for one name.
+struct Fetched {
+    agent: Agent,
+    asked: Asked,
+    result: Result<Pulled, Failure>,
+}
+
+async fn pull(
+    readers: Readers,
+    json: bool,
+    typed: Vec<String>,
+    pulling: Pulling,
 ) -> Result<u8, Failure> {
-    let mut asked = Asked {
+    let mut agents = Agent::sign_in_all(&readers, json, &typed)?;
+    if agents.len() == 1 {
+        let agent = agents.remove(0);
+        let limit = pulling.limit;
+        let mut fetched = fetch(agent, pulling, 1).await;
+        let pulled = fetched.result?;
+        let is_empty = hand_over(&mut fetched.agent, pulled, &fetched.asked).await?;
+        return Ok(if is_empty && limit.is_some() {
+            RAN_OUT
+        } else {
+            0
+        });
+    }
+    let all = pull_all(agents, &readers, json, &typed, pulling);
+    return LocalSet::new().run_until(all).await;
+}
+
+/// The first wait that ends, ends all. Those that are cut off lose nothing, because only what was
+/// printed is marked read.
+async fn pull_all(
+    agents: Vec<Agent>,
+    readers: &Readers,
+    json: bool,
+    typed: &[String],
+    mut pulling: Pulling,
+) -> Result<u8, Failure> {
+    let count = agents.len();
+    let start = |agents: Vec<Agent>, pulling: &Pulling| {
+        let mut fetches = JoinSet::new();
+        for agent in agents {
+            fetches.spawn_local(fetch(agent, pulling.clone(), count));
+        }
+        return fetches;
+    };
+    let next = async |fetches: &mut JoinSet<Fetched>| {
+        let fetched = fetches.join_next().await;
+        return fetched.map(|fetched| fetched.expect("a pull does not panic"));
+    };
+    let limit = pulling.limit.take();
+    let (ends_wait, rest) = match pulling.how {
+        How::Wait | How::WaitAndPeek => {
+            let waiting = Pulling {
+                limit,
+                ..pulling.clone()
+            };
+            let first = next(&mut start(agents, &waiting)).await;
+            let is_first =
+                |agent: &Agent| first.as_ref().is_some_and(|one| one.agent.who == agent.who);
+            // The connections of the others ended with their waits.
+            let mut rest = Agent::sign_in_all(readers, json, typed)?;
+            rest.retain(|agent| !is_first(agent));
+            (first, rest)
+        }
+        _ => (None, agents),
+    };
+    pulling.how = match pulling.how {
+        How::Peek | How::WaitAndPeek => How::Peek,
+        _ => How::Pull,
+    };
+    let mut fetches = start(rest, &pulling);
+    let mut all = Vec::new();
+    while let Some(fetched) = next(&mut fetches).await {
+        all.push(fetched);
+    }
+    let mut away = Vec::new();
+    let mut found = Vec::new();
+    // Many programs show only the end, so what ended the wait comes last and nothing comes first.
+    all.sort_by_key(|one| {
+        let has_items = one
+            .result
+            .as_ref()
+            .is_ok_and(|pulled| !pulled.items.is_empty());
+        return (has_items, one.agent.who.clone());
+    });
+    for Fetched {
+        agent,
+        asked,
+        result,
+    } in all.into_iter().chain(ends_wait)
+    {
+        match result {
+            Ok(pulled) => found.push((agent, asked, pulled)),
+            Err(failure) if failure.code.exit() == 5 => away.push((agent.who, failure)),
+            Err(failure) => return Err(failure),
+        }
+    }
+    let is_empty = found.iter().all(|(_, _, pulled)| pulled.items.is_empty());
+    let code = match away.first() {
+        _ if !is_empty => 0,
+        Some((_, failure)) => failure.code.exit(),
+        None if limit.is_some() => RAN_OUT,
+        None => 0,
+    };
+    if json {
+        hand_over_as_json(found, away).await?;
+        return Ok(code);
+    }
+    for (place, (mut agent, asked, pulled)) in found.into_iter().enumerate() {
+        if place > 0 {
+            say("\n")?;
+        }
+        hand_over(&mut agent, pulled, &asked).await?;
+    }
+    for (_, failure) in away {
+        tell(&print::failure(failure, false));
+    }
+    return Ok(code);
+}
+
+/// `count` is how many share the output.
+async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
+    let Pulling {
+        how,
+        limit,
+        collect,
+        feeds,
+    } = pulling;
+    let mut asked = asked(&agent, how, limit, &feeds, count);
+    let reading = Reading {
+        only: with_inbox(&feeds),
+        room: Some(room(asked.share)),
+    };
+    let is_alone = count == 1;
+    let whose = match is_alone {
+        true => String::new(),
+        false => format!("{}: ", agent.who),
+    };
+    let result = if matches!(how, How::Wait | How::WaitAndPeek) {
+        if is_alone {
+            say_what_ends_it(&mut agent, &feeds).await;
+        }
+        let link = |link| {
+            let note = match link {
+                Link::Lost(cause) => {
+                    format!("{whose}{} Still trying.", because(cause, &agent.server))
+                }
+                Link::Back => format!(
+                    "{whose}The server answers now. The wait goes on, and what came meanwhile is not skipped."
+                ),
+            };
+            tell(&print::note(&note, None, agent.json));
+        };
+        let start = Instant::now();
+        let time = |limit: Option<Limit>| limit.map(Limit::duration);
+        let waiting = agent
+            .client
+            .wait(&reading, time(limit), time(collect), link);
+        let result = waiting.await;
+        asked.gather = gathering(&agent.typed, limit, collect, start.elapsed());
+        result
+    } else {
+        agent.client.pull(&reading).await
+    };
+    let result = match result {
+        Ok(pulled) => Ok(pulled),
+        Err(error) => {
+            let mut failure = not_pulled(&mut agent, error, &feeds).await;
+            failure.message.insert_str(0, &whose);
+            Err(failure)
+        }
+    };
+    return Fetched {
+        agent,
+        asked,
+        result,
+    };
+}
+
+fn asked(agent: &Agent, how: How, limit: Option<Limit>, feeds: &[String], count: usize) -> Asked {
+    return Asked {
+        share: OUTPUT_MAX_CHARS / count,
         how,
         limit,
         // The inbox comes with every feed, and `--skip` refuses its name.
@@ -781,115 +1045,134 @@ async fn pull(
         again: print::again(&agent.typed, ""),
         gather: None,
     };
-    let reading = Reading {
-        only: with_inbox(&feeds),
-        room: Some(ROOM),
+}
+
+async fn say_what_ends_it(agent: &mut Agent, feeds: &[String]) {
+    // A person who starts a wait is told what ends it. An agent would read it every time.
+    let is_person = io::stderr().is_terminal();
+    if !feeds.is_empty() && !is_person {
+        return;
+    }
+    let Ok(all) = agent.client.subscriptions().await else {
+        return;
     };
-    let result = match how {
-        How::From(id) => {
-            return match agent.client.look_back(&reading, id).await {
-                Ok(looked) => show(
-                    &Pull::looked_back(looked, &agent.who, &asked),
-                    &asked,
-                    agent.json,
-                ),
-                Err(error) => Err(not_pulled(&mut agent, error, &feeds).await),
-            };
-        }
-        How::Again(kept) => {
-            let result = agent.client.again().await;
-            let Pulled { parts, items, .. } = result.map_err(|error| agent.failed(error))?;
-            let pull = Pull::new(items, &parts, &agent.who, &asked);
-            return match kept {
-                Kept::With(id) if !pull.holds(id) => Err(Failure::new(
-                    Code::OtherPull,
-                    "Your last pull was another one.",
-                    format!("qualm pull --from {id}{}", agent.flag),
-                )),
-                Kept::With(_) | Kept::Last => show(&pull, &asked, agent.json),
-            };
-        }
-        How::Pull | How::Peek => agent.client.pull(&reading).await,
-        How::Wait | How::WaitAndPeek => {
-            // A person who starts a wait is told what ends it. An agent would read it every time.
-            let is_person = io::stderr().is_terminal();
-            if (feeds.is_empty() || is_person)
-                && let Ok(all) = agent.client.subscriptions().await
-            {
-                let all = all.subscriptions;
-                let is_only_inbox = all.iter().all(|feed| feed.name == INBOX);
-                // Whoever waits in the background would never learn why nothing comes.
-                let note = if feeds.is_empty() && is_only_inbox {
-                    Some(format!(
-                        "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
-                        agent.flag
-                    ))
-                } else if is_person {
-                    wait_ends_with(&all, &feeds, &agent.who, &agent.flag)
-                } else {
-                    None
-                };
-                if let Some(note) = note {
-                    tell(&print::note(&note, None, agent.json));
-                }
-            }
-            let link = |link| {
-                let note = match link {
-                    Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
-                    Link::Back => {
-                        "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into()
-                    }
-                };
-                tell(&print::note(&note, None, agent.json));
-            };
-            let start = Instant::now();
-            let time = |limit: Option<Limit>| limit.map(Limit::duration);
-            let waiting = agent
-                .client
-                .wait(&reading, time(limit), time(collect), link);
-            let result = waiting.await;
-            asked.gather = gathering(&agent.typed, limit, collect, start.elapsed());
-            result
-        }
+    let all = all.subscriptions;
+    let is_only_inbox = all.iter().all(|feed| feed.name == INBOX);
+    // Whoever waits in the background would never learn why nothing comes.
+    let note = if feeds.is_empty() && is_only_inbox {
+        Some(format!(
+            "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
+            agent.flag
+        ))
+    } else if is_person {
+        wait_ends_with(&all, feeds, &agent.who, &agent.flag)
+    } else {
+        None
     };
-    let Pulled { run, parts, items } = match result {
-        Ok(pulled) => pulled,
-        Err(error) => return Err(not_pulled(&mut agent, error, &feeds).await),
-    };
-    let pull = Pull::new(items, &parts, &agent.who, &asked);
+    if let Some(note) = note {
+        tell(&print::note(&note, None, agent.json));
+    }
+}
+
+/// Prints it, marks it read and says so. True if there was nothing.
+async fn hand_over(agent: &mut Agent, pulled: Pulled, asked: &Asked) -> Result<bool, Failure> {
+    let Pulled { run, parts, items } = pulled;
+    let pull = Pull::new(items, &parts, &agent.who, asked);
     // What was not printed is not marked read.
     say(&if agent.json {
         print::json(&pull)
     } else {
-        pull.items(&asked, now())
+        pull.items(asked, now())
     })?;
-    let moves = parts.iter().any(|part| part.to > part.from);
-    let read = Pulled {
-        run,
-        parts,
-        items: Vec::new(),
-    };
-    let mut confirmed = true;
-    if moves
-        && matches!(how, How::Pull | How::Wait)
-        && let Err(error) = agent.client.confirm(&read).await
-    {
-        confirmed = false;
-        if !pull.is_empty() {
-            let text = "Could not mark these read. They may come again.";
-            let code = agent.failed(error).code;
-            tell(&print::note(text, Some(code), agent.json));
-        }
-    }
+    let is_confirmed = mark_read(agent, asked.how, run, parts, pull.is_empty()).await;
     if !agent.json {
-        let said = say(&pull.ending(&asked, confirmed));
+        let said = say(&pull.ending(asked, is_confirmed));
         // After items, `| head -1` has closed stdout by now. Its first line had the way back.
         if pull.is_empty() {
             said?;
         }
     }
-    let ran_out = limit.is_some() && pull.is_empty();
-    return Ok(if ran_out { RAN_OUT } else { 0 });
+    return Ok(pull.is_empty());
+}
+
+/// One object for all, so all of it is printed before any is marked read.
+async fn hand_over_as_json(
+    found: Vec<(Agent, Asked, Pulled)>,
+    away: Vec<(Saved, Failure)>,
+) -> Result<(), Failure> {
+    let mut swarms = Vec::new();
+    let mut to_confirm = Vec::new();
+    for (agent, asked, Pulled { run, parts, items }) in found {
+        let pull = Pull::new(items, &parts, &agent.who, &asked);
+        to_confirm.push((agent, asked.how, run, parts, pull.is_empty()));
+        swarms.push(OfOne::Found(pull));
+    }
+    let away = away.into_iter();
+    swarms.extend(away.map(|(who, failure)| OfOne::Away(Away::new(&who, failure))));
+    say(&print::json(&Several { swarms }))?;
+    for (mut agent, how, run, parts, is_empty) in to_confirm {
+        mark_read(&mut agent, how, run, parts, is_empty).await;
+    }
+    return Ok(());
+}
+
+/// False if nobody knows whether it is.
+async fn mark_read(
+    agent: &mut Agent,
+    how: How,
+    run: u32,
+    parts: Vec<Part>,
+    is_empty: bool,
+) -> bool {
+    let moves = parts.iter().any(|part| part.to > part.from);
+    if !moves || !matches!(how, How::Pull | How::Wait) {
+        return true;
+    }
+    let read = Pulled {
+        run,
+        parts,
+        items: Vec::new(),
+    };
+    let Err(error) = agent.client.confirm(&read).await else {
+        return true;
+    };
+    if !is_empty {
+        let text = "Could not mark these read. They may come again.";
+        let code = agent.failed(error).code;
+        tell(&print::note(text, Some(code), agent.json));
+    }
+    return false;
+}
+
+async fn look_back(mut agent: Agent, id: u64, feeds: Vec<String>) -> Result<u8, Failure> {
+    let asked = asked(&agent, How::From(id), None, &feeds, 1);
+    let reading = Reading {
+        only: with_inbox(&feeds),
+        room: Some(room(asked.share)),
+    };
+    return match agent.client.look_back(&reading, id).await {
+        Ok(looked) => show(
+            &Pull::looked_back(looked, &agent.who, &asked),
+            &asked,
+            agent.json,
+        ),
+        Err(error) => Err(not_pulled(&mut agent, error, &feeds).await),
+    };
+}
+
+async fn show_again(mut agent: Agent, kept: Kept) -> Result<u8, Failure> {
+    let asked = asked(&agent, How::Again(kept), None, &[], 1);
+    let result = agent.client.again().await;
+    let Pulled { parts, items, .. } = result.map_err(|error| agent.failed(error))?;
+    let pull = Pull::new(items, &parts, &agent.who, &asked);
+    return match kept {
+        Kept::With(id) if !pull.holds(id) => Err(Failure::new(
+            Code::OtherPull,
+            "Your last pull was another one.",
+            format!("qualm pull --from {id}{}", agent.flag),
+        )),
+        Kept::With(_) | Kept::Last => show(&pull, &asked, agent.json),
+    };
 }
 
 /// The wait as it was typed, but one that gathers, if that would have made this one longer.

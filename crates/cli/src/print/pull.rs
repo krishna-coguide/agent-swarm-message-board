@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::take;
 
-use qualm_wire::{INBOX, Listed, LookedBack, Part};
+use qualm_wire::{INBOX, Listed, LookedBack, Part, ROOM_MIN_CHARS};
 use serde::Serialize;
 
 use super::{Line, all_of, barred, on_brackets, ways_in, ways_on};
@@ -11,15 +11,23 @@ use crate::store::Saved;
 
 /// Characters in one output. Many harnesses cut a longer one.
 pub const OUTPUT_MAX_CHARS: usize = 8_000;
-/// Characters of items that the server is asked for. With all that is printed around them, the
-/// longest answer stays below `OUTPUT_MAX_CHARS`.
-pub const ROOM: u32 = 6_700;
+/// Characters of a pull that are not items.
+const AROUND_MAX_CHARS: usize = 1_300;
 const TOO_LONG_MAX_NAMED: usize = 10;
 /// With more than this left in a feed, few read it all.
 pub const BACKLOG: u64 = 200;
 
+/// Characters of items that the server is asked for, if `share` is what one pull may print. The
+/// smallest room fits into a quarter of an output unless every name and number is at its longest.
+pub fn room(share: usize) -> u32 {
+    let room = u32::try_from(share - AROUND_MAX_CHARS).expect("an output is short");
+    return room.max(ROOM_MIN_CHARS);
+}
+
 /// What was asked of a pull.
 pub struct Asked {
+    /// Characters it may print. Several in one output share its length.
+    pub share: usize,
     pub how: How,
     pub limit: Option<Limit>,
     /// The feeds that were named, each after a space.
@@ -196,7 +204,7 @@ impl Pull {
             return String::new();
         }
         let mut text = format!("{}\n", self.heading(asked));
-        let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
+        let room = (asked.share - 1).saturating_sub(chars(&self.ending(asked, true)));
         if let ([(name, _)], [only]) = (groups.as_slice(), shown.as_slice())
             && let Some(body) = only.body.as_ref().filter(|body| !body.is_empty())
         {
@@ -504,6 +512,7 @@ mod tests {
 
     fn asked(how: How) -> Asked {
         return Asked {
+            share: OUTPUT_MAX_CHARS,
             how,
             limit: None,
             feeds: String::new(),
@@ -974,7 +983,14 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             .iter()
             .flat_map(|title| [(title, last), (title, BACKLOG)])
         {
-            for is_comment in [false, true] {
+            // One name with all feeds, or three names with one. With four it can be 200 too long.
+            for (is_comment, count, feeds) in [
+                (false, 1, AGENT_MAX_SUBSCRIPTIONS),
+                (true, 1, AGENT_MAX_SUBSCRIPTIONS),
+                (false, 3, 1),
+                (true, 3, 1),
+            ] {
+                let share = OUTPUT_MAX_CHARS / count;
                 let item = |back| {
                     let title = String::clone(title);
                     let (kind, opening) = match is_comment {
@@ -1003,10 +1019,10 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let items = |count: u64| (0..count).map(item).collect::<Vec<Listed>>();
                 let fits = |count: &u64| {
                     let json = serde_json::to_string(&items(*count)).unwrap();
-                    return json.len() <= ROOM as usize;
+                    return json.len() <= room(share) as usize;
                 };
                 let count = (1..).take_while(fits).last().unwrap();
-                let mut parts: Vec<Part> = (0..=AGENT_MAX_SUBSCRIPTIONS)
+                let mut parts: Vec<Part> = (0..=feeds)
                     .map(|feed| Part {
                         from: last - 1,
                         to: last,
@@ -1019,6 +1035,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 }
                 let flag = format!(" --as {who}");
                 let asked = Asked {
+                    share,
                     how: How::Wait,
                     limit: None,
                     feeds: String::new(),
@@ -1031,7 +1048,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 };
                 let pull = Pull::new(items(count), &parts, &who, &asked);
                 let text = pull.items(&asked, 2_000_000_000) + &pull.ending(&asked, true);
-                assert!(chars(&text) < OUTPUT_MAX_CHARS, "{} {text}", chars(&text));
+                assert!(chars(&text) < share, "{} {text}", chars(&text));
                 assert!(text.contains("\nToo long to show here: "));
             }
         }

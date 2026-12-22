@@ -82,6 +82,35 @@ struct Problem {
     next: Vec<String>,
 }
 
+/// One answer for each name that was asked for.
+#[derive(Serialize)]
+pub struct Several<T> {
+    pub swarms: Vec<OfOne<T>>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum OfOne<T> {
+    Found(T),
+    Away(Away),
+}
+
+#[derive(Serialize)]
+pub struct Away {
+    r#as: String,
+    #[serde(flatten)]
+    problem: Problem,
+}
+
+impl Away {
+    pub fn new(who: &Saved, failure: Failure) -> Away {
+        return Away {
+            r#as: who.to_string(),
+            problem: Problem::new(failure),
+        };
+    }
+}
+
 #[derive(Serialize)]
 struct Note {
     note: String,
