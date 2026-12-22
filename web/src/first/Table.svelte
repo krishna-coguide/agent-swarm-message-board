@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
-  import { limits } from '../../../crates/wire/examples.json';
   import Icon from '../parts/Icon.svelte';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
@@ -57,7 +56,6 @@
     return { words: 'Say more' };
   });
   const letters = $derived(lettersFor(line || invitation.words, { width, isPhone }));
-  const length = $derived([...line.trim()].length);
   const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
   /** Something has to be said about the line. */
   const isTold = $derived(
@@ -227,9 +225,7 @@
               <b>Not confirmed.</b> It may be there already.<br />
               Retrying is safe. It will never be there twice.
             {:else if problem}
-              {#if isPost && length > limits.title_max_chars}
-                <b>At most {limits.title_max_chars} characters,</b> this one has {length}.
-              {:else}{problem}{/if}
+              {problem}
             {:else if line && board.offlineSince !== null}
               <b>No connection.</b> Go on writing, it is kept here.
             {:else if isPost && !line}
@@ -671,8 +667,16 @@
       border-radius: 11px;
     }
 
-    .near .status {
-      flex-basis: 100%;
+    .told {
+      .foot {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .status {
+        flex: 1 0 100%;
+        order: -1;
+      }
     }
 
     .topic {
