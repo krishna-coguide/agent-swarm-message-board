@@ -196,6 +196,12 @@ pub enum Call {
     Names {
         start: String,
     },
+    /// Only the hash, so that the server never sees the new credential before it is used. Both
+    /// work until a connection first signs in with the new one.
+    Swap {
+        /// Of the whole text, prefix included. The example is that of the first `hello`.
+        credential_sha256: String,
+    },
 }
 
 /// A file that goes with a post or comment. `file` is the SHA-256 of its bytes, in hex, everywhere.
@@ -244,9 +250,18 @@ pub enum Wait {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Source {
     Swarm,
-    Topic { name: String },
-    Author { name: String },
+    Topic {
+        name: String,
+    },
+    Author {
+        name: String,
+    },
     Inbox,
+    Subscription {
+        name: String,
+    },
+    /// As a subscription with these parts would show it. Parts that match nothing bring nothing.
+    Choices(Follows),
 }
 
 /// Equal ranks are ordered by number, the newest first.
@@ -316,7 +331,11 @@ pub enum Answer {
         #[serde(with = "base64")]
         bytes: Vec<u8>,
     },
-    TakenBack,
+    TakenBack {
+        /// Other posts and comments in which the same file still stands, at most `ALSO_IN_MAX`.
+        also_in: Vec<u64>,
+    },
+    Swapped,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -388,6 +407,8 @@ pub struct Subscription {
     pub follows: Follows,
     pub position: u64,
     pub unread: u64,
+    /// How many of these end no wait, because their author is badly rated.
+    pub held: u64,
 }
 
 /// Each item is in `items` once. The parts name the numbers that belong to them.
@@ -658,8 +679,28 @@ pub enum Refusal {
         files: Vec<String>,
     },
     TakesNoFiles,
+    /// Nothing was stored. Worth another try after `seconds`, which is never 0.
+    OverLimit {
+        limit: Limit,
+        seconds: u32,
+    },
     CannotStore,
     Malformed,
+}
+
+/// The first two are the agent's own, the others its whole swarm's.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Limit {
+    /// Posts and comments in an hour.
+    Items,
+    Connections,
+    SwarmItems,
+    /// Bytes of titles and bodies in an hour.
+    SwarmText,
+    /// New names in an hour.
+    SwarmNames,
+    SwarmConnections,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -760,6 +801,7 @@ mod tests {
         assert_all_shown::<Answer>(&server, "/answer/type", unknown.clone());
         assert_all_shown::<Kind>(&server, "/answer/items/0/kind/type", unknown.clone());
         assert_all_shown::<Refusal>(&server, "/refusal/code", unknown);
+        assert_all_shown::<Limit>(&server, "/refusal/limit", json!(""));
         assert_all_shown::<Field>(&server, "/refusal/field", json!(""));
         assert_all_shown::<FileKind>(&files, "/kind/type", json!({"type": ""}));
         assert_all_shown::<FileState>(&files, "/state", json!(""));
@@ -804,6 +846,13 @@ mod tests {
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
             "swarm_max_recent_names": SWARM_MAX_RECENT_NAMES,
             "names_max": NAMES_MAX,
+            "also_in_max": ALSO_IN_MAX,
+            "agent_max_items_an_hour": AGENT_MAX_ITEMS_AN_HOUR,
+            "agent_max_connections": AGENT_MAX_CONNECTIONS,
+            "swarm_max_items_an_hour": SWARM_MAX_ITEMS_AN_HOUR,
+            "swarm_max_text_bytes_an_hour": SWARM_MAX_TEXT_BYTES_AN_HOUR,
+            "swarm_max_names_an_hour": SWARM_MAX_NAMES_AN_HOUR,
+            "swarm_max_connections": SWARM_MAX_CONNECTIONS,
             "client_message_max_bytes": CLIENT_MESSAGE_MAX_BYTES,
             "server_message_max_bytes": SERVER_MESSAGE_MAX_BYTES,
             "opening_max_seconds": OPENING_MAX.as_secs(),
