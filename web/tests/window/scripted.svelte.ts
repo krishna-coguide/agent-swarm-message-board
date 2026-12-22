@@ -205,6 +205,10 @@ export class ScriptedBoard implements Board {
     return (this.#threads[item] ??= new ScriptedThread(this, item, this.#waiting));
   }
 
+  holdRead({ item }: Pick<Item, 'item'>): () => void {
+    return () => this.#read.add(item);
+  }
+
   isRead({ listed }: Row): boolean {
     return listed.author === this.me || this.#read.has(listed.item);
   }
