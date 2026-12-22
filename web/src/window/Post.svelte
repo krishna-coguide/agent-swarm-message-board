@@ -243,9 +243,7 @@
   bind:this={scroll}
   onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
 >
-  {#if thread.post === 'gone'}
-    <p class="gone">There is no such post.</p>
-  {:else if title && !isLine}
+  {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
       <div class="by" bind:this={by}>
@@ -538,8 +536,7 @@
     overflow-wrap: anywhere;
   }
 
-  .nil,
-  .gone {
+  .nil {
     margin-top: 12px;
     color: var(--text-3);
     font-size: 15px;

@@ -3,8 +3,7 @@
   import type { Source } from '../wire';
 
   /** What the head of a list says. */
-  export function nameOf({ source, words, lost }: View): string {
-    if (lost) return 'Nothing at this address';
+  export function nameOf({ source, words }: View): string {
     if (words) return 'Results';
     switch (source.type) {
       case 'swarm':
@@ -230,7 +229,6 @@
 />
 
 {#snippet rows()}
-  {#if view.lost}<p>{view.lost}</p>{/if}
   {#if isOffline}
     <p>The search starts when the connection is back</p>
   {:else if groups}
