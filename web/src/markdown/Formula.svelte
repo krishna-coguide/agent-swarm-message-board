@@ -19,7 +19,11 @@
       // So few plain characters are never wide, and thousands of boxes take WebKit seconds.
       return inSpan(/^[ -~]{0,10}$/.test(formula.text) ? 'formula-row fits' : 'formula-row', line);
     });
-    const rest = inSpan('formula-rest', ...others);
+    // Between two parts a line may end, and nowhere else.
+    const parts = formula.isApart
+      ? others
+      : others.flatMap((part) => [document.createElement('wbr'), part]);
+    const rest = inSpan('formula-rest', ...parts);
     element.replaceChildren(...(first ? [first] : []), rest);
   };
 
@@ -151,12 +155,15 @@
     }
   }
 
-  /* No higher than what stands in it. As narrow as Firefox makes it, it would break behind an accent
-     or a large sign with something below. */
+  /* Firefox would break it before the bracket of f(x), and behind an accent. */
+  .formula :global(.formula-line) {
+    white-space: nowrap;
+  }
+
+  /* No higher than what stands in it. */
   .apart :global(.formula-line),
   .formula :global(.formula-row:not(.fits) > .formula-line) {
     line-height: 0;
-    white-space: nowrap;
   }
 
   /* A new line begins under the first relation. */
