@@ -4,20 +4,21 @@
   import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
   import Row from './Row.svelte';
-  import { getOwner, inPieces, isReadable, type Shown, sizeOf } from './shown';
+  import { getOwner, inPieces, isReadable, lineOf, type Shown } from './shown';
 
   /** Files that stand directly after one another. */
   let { shown }: { shown: Shown[] } = $props();
 
   const owner = getOwner();
-  /** It stays, even if it expires while somebody looks at it. */
-  let large = $state.raw<Shown | null>(null);
+  /** Its name. It stays, even if it goes while somebody looks at it. */
+  let opened = $state<string | null>(null);
+  const large = $derived(shown.find(({ file }) => file.name === opened));
 
   function step(by: 1 | -1) {
-    const at = shown.findIndex(({ file }) => file.name === large?.file.name);
+    const at = shown.findIndex(({ file }) => file.name === opened);
     const others = by === 1 ? shown.slice(at + 1) : shown.slice(0, at).reverse();
     const next = others.find(({ file }) => file.kind.type === 'picture' && file.state === 'there');
-    large = next ?? large;
+    opened = next?.file.name ?? opened;
   }
 
   const motions: Record<string, Motion> = {};
@@ -26,15 +27,13 @@
     return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
   }
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
-
-  const GONE = { expired: 'no longer kept', taken_back: 'taken back' };
 </script>
 
 {#snippet one(it: Shown, isSmall = false)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
       {#if it.sentence}<p>{it.sentence}</p>{/if}
-      <p class="small">{it.file.name}, {sizeOf(it.file.size)}, {GONE[it.file.state]}</p>
+      <p class="small">{lineOf(it.file)}</p>
     </div>
   {:else if it.file.kind.type === 'picture'}
     <Picture
@@ -46,7 +45,7 @@
       {isSmall}
       waits={it.waits}
       motion={motionOf(it)}
-      onlarge={() => (large = it)}
+      onlarge={() => (opened = it.file.name)}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -56,6 +55,7 @@
       size={it.file.size}
       isTooLarge={it.file.kind.type === 'too_large'}
       opens={isReadable(it.file) ? owner?.pageOf?.(it.file) : undefined}
+      onsave={owner?.readAgain}
     />
   {/if}
 {/snippet}
@@ -79,7 +79,8 @@
     motion={motionOf(large)}
     {step}
     author={owner?.author}
-    onclose={() => (large = null)}
+    readAgain={owner?.readAgain}
+    onclose={() => (opened = null)}
   />
 {/if}
 

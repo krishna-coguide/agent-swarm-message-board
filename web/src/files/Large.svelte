@@ -3,7 +3,7 @@
   import { lay } from '../parts/over';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
-  import type { Shown } from './shown';
+  import { lineOf, type Shown } from './shown';
   import Still from './Still.svelte';
 
   type Props = {
@@ -13,9 +13,10 @@
     /** By how many pictures. */
     step: (by: 1 | -1) => void;
     author?: string;
+    readAgain?: () => void;
     onclose: () => void;
   };
-  let { shown, motion, step, author, onclose }: Props = $props();
+  let { shown, motion, step, author, readAgain, onclose }: Props = $props();
 
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   let lost = $state<string | null>(null);
@@ -38,6 +39,11 @@
     void [shown, isLost];
     if (!dialog.contains(document.activeElement)) close.focus();
   });
+
+  function lose() {
+    lost = shown.address;
+    readAgain?.();
+  }
 
   function measure() {
     room = dialog.parentElement?.closest('main')?.getBoundingClientRect();
@@ -71,10 +77,19 @@
 >
   <header>
     {#if author}<b>{author}</b>{/if}
-    <span>{shown.file.name}</span>
-    <a href={shown.address} download={shown.file.name} aria-label="Save {shown.file.name}">
-      <Icon name="save" size={17} />
-    </a>
+    {#if shown.file.state === 'there'}
+      <span>{shown.file.name}</span>
+      <a
+        href={shown.address}
+        download={shown.file.name}
+        aria-label="Save {shown.file.name}"
+        onclick={readAgain}
+      >
+        <Icon name="save" size={17} />
+      </a>
+    {:else}
+      <span>{lineOf(shown.file)}</span>
+    {/if}
     <button type="button" aria-label="Close" bind:this={close} onclick={() => dialog.close()}>
       <Icon name="close" size={17} />
     </button>
@@ -85,7 +100,7 @@
     {:else if motion && size}
       <Still {motion} width={size.width} height={size.height} alt="" />
     {:else}
-      <img src={shown.address} alt="" onerror={() => (lost = shown.address)} />
+      <img src={shown.address} alt="" onerror={lose} />
     {/if}
     {#if shown.sentence || (motion && !isLost)}
       <figcaption>
@@ -156,7 +171,8 @@
     }
   }
 
-  a {
+  a,
+  span + button {
     margin-left: auto;
   }
 
