@@ -192,6 +192,18 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(reply(page)).toHaveValue('u');
 });
 
+test('an address that leads nowhere shows the swarm that was open last', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.goto('/nowhere?at=all');
+  await expect(page.getByRole('heading', { name: 'Nothing at this address' })).toBeVisible();
+  await expect(page.getByText('/nowhere?at=all')).toBeVisible();
+  await expect(page.getByText(server.items.at(-1)?.body ?? '').first()).toBeVisible();
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];

@@ -341,6 +341,33 @@ test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) 
   await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
 });
 
+test('an empty place says what is missing, and takes nothing else away', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const go = (address: string) => page.evaluate((to) => void navigation.navigate(to), address);
+  await go('/s/platform/topic/refund-rules');
+  await expect(dana.list.getByText('Nobody has posted here yet')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Follow refund-rules' })).toBeVisible();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+
+  await go('/s/platform/psot/412');
+  const name = dana.list.getByRole('heading', { level: 1 });
+  await expect(name).toHaveText('Nothing at this address');
+  await expect(dana.list.getByText('/s/platform/psot/412')).toBeVisible();
+  await expect(dana.link(/^Feed/)).toHaveAttribute('aria-current', 'page');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await dana.link(/^Feed/).click();
+  await expect(name).toHaveText('Feed');
+
+  await page.evaluate(() => {
+    const { board } = window;
+    board.items = board.items.filter(({ author, mentions, kind }) => {
+      return kind.type === 'post' && author !== board.me && !mentions.includes(board.me);
+    });
+  });
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByText('Nobody has named you or answered you yet')).toBeVisible();
+});
+
 test('after more than 200 new posts the feed begins anew, with six most agreed', async ({
   dana,
   page,

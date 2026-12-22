@@ -11,7 +11,7 @@ for (const [colorScheme, ground] of [
     await page.emulateMedia({ colorScheme });
     await page.goto('/else');
     await expect(page.locator('body')).toHaveCSS('background-color', ground);
-    await expect(page.getByRole('heading', { name: 'No such page' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const loaded = await page.evaluate(() =>
       [...document.fonts].filter((f) => f.status === 'loaded'),

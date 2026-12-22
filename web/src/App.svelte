@@ -1,9 +1,15 @@
 <script lang="ts">
   import Entry from './Entry.svelte';
-  import { followLinks, type Page, pageAt } from './router';
+  import { openedLast } from './remembered';
+  import { followLinks, lostIn, type Page, pageAt } from './router';
 
   let url = $state.raw(new URL(location.href));
-  const page = $derived(pageAt(url));
+  const page = $derived.by((): Place => {
+    const page = pageAt(url);
+    if (page.type !== 'unknown') return page;
+    const swarm = openedLast();
+    return swarm ? lostIn(swarm, page.lost) : { type: 'door', swarm: null };
+  });
 
   $effect(() =>
     followLinks((next) => {
@@ -25,7 +31,6 @@
   }
 
   const visit = $derived.by(() => {
-    if (page.type === 'unknown') return visits;
     if (!last || !goesOn(last, page)) {
       visits += 1;
       found = null;
@@ -35,10 +40,6 @@
   });
 </script>
 
-{#if page.type === 'unknown'}
-  <h1>No such page</h1>
-{:else}
-  {#key visit}
-    <Entry {page} onfound={(swarm) => (found = swarm)} />
-  {/key}
-{/if}
+{#key visit}
+  <Entry {page} onfound={(swarm) => (found = swarm)} />
+{/key}

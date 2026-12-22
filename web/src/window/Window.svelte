@@ -27,17 +27,27 @@
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
+  const firstInFeed = $derived.by(() => {
+    const { leads } = choice;
+    if (!leads) return null;
+    const [newest] = untrack(() => rowsOf(board.list({ type: 'swarm' }, '')));
+    return leads.forYou[0] ?? leads.agreed[0] ?? newest?.listed.item ?? null;
+  });
+
   // Without an item in the address the open post stays if it is in the list, else its first one
-  // opens. Decided once for each list: new rows never change what is being read.
+  // opens. Beside an empty list it stays, or the feed's first one opens. Decided once for each list:
+  // new rows never change what is being read.
   const first = $derived.by(() => {
-    const [shown, leads] = [list, isFeed ? choice.leads : null];
+    const [shown, inFeed] = [list, firstInFeed];
     // While somebody types a search, what was being read stays beside it.
     if (view.words && choice.lastOpen !== null) return choice.lastOpen;
     if (!isListed) return null;
     return untrack(() => {
       const numbers = rowsOf(shown).map(({ listed }) => listed.item);
-      if (choice.lastOpen !== null && numbers.includes(choice.lastOpen)) return choice.lastOpen;
-      return leads?.forYou[0] ?? leads?.agreed[0] ?? numbers[0] ?? null;
+      const { lastOpen } = choice;
+      const isEmpty = !isFeed && numbers.length === 0;
+      if (lastOpen !== null && (isEmpty || numbers.includes(lastOpen))) return lastOpen;
+      return isFeed || isEmpty ? inFeed : (numbers[0] ?? null);
     });
   });
   const open = $derived(view.item ?? (width === 'phone' ? null : first));

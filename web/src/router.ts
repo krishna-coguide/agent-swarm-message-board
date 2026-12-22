@@ -7,6 +7,8 @@ export type View = {
   words: string;
   /** A post or a comment. */
   item: number | null;
+  /** An address that leads nowhere, as it was typed. The feed stands below it. */
+  lost?: string;
 };
 
 export type Page =
@@ -17,12 +19,14 @@ export type Page =
   | { type: 'topics'; swarm: string }
   /** `about` is the post that was open, for the topics it is on. */
   | { type: 'new'; swarm: string; about: number | null }
-  | { type: 'unknown' };
+  /** Not even a swarm. */
+  | { type: 'unknown'; lost: string };
 
 /** `push` makes a step for Back. */
 export type Go = (view: View, history: 'push' | 'replace') => void;
 
 const NAME = '[a-z0-9-]+';
+const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const WINDOW = new RegExp(
@@ -50,8 +54,17 @@ export function pageAt(url: URL): Page {
     };
   }
   const door = DOOR.exec(url.pathname);
-  return door ? { type: 'door', swarm: door.groups?.swarm ?? null } : { type: 'unknown' };
+  if (door) return { type: 'door', swarm: door.groups?.swarm ?? null };
+  const lost = `${url.host}${url.pathname}${url.search}`;
+  const swarm = IN_SWARM.exec(url.pathname)?.groups?.swarm;
+  return swarm ? lostIn(swarm, lost) : { type: 'unknown', lost };
 }
+
+export const lostIn = (swarm: string, lost: string): Extract<Page, { type: 'window' }> => ({
+  type: 'window',
+  swarm,
+  view: { source: { type: 'swarm' }, words: '', item: null, lost },
+});
 
 function sourceOf(groups: Record<string, string | undefined>): Source {
   if (groups.inbox) return { type: 'inbox' };

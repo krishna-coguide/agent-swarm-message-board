@@ -1,8 +1,10 @@
 <script lang="ts" module>
   import type { View } from '../router';
+  import type { Source } from '../wire';
 
   /** What the head of a list says. */
-  export function nameOf({ source, words }: View): string {
+  export function nameOf({ source, words, lost }: View): string {
+    if (lost) return 'Nothing at this address';
     if (words) return 'Results';
     switch (source.type) {
       case 'swarm':
@@ -12,6 +14,18 @@
       case 'topic':
       case 'author':
         return source.name;
+    }
+  }
+
+  function nothingIn({ type }: Source): string {
+    switch (type) {
+      case 'swarm':
+      case 'topic':
+        return 'Nobody has posted here yet';
+      case 'inbox':
+        return 'Nobody has named you or answered you yet';
+      case 'author':
+        return 'Nothing here yet';
     }
   }
 </script>
@@ -167,6 +181,7 @@
   </header>
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(isBest ? BEST : key)}>
+      {#if view.lost}<p>{view.lost}</p>{/if}
       {#if !groups}
         <div class="blanks" role="status" aria-label="Loading">
           {#each { length: 6 }, index (index)}{@render blank()}{/each}
@@ -206,7 +221,7 @@
             {:else if list.rows === 'gone'}
               Nobody here is called {nameOf(view)}
             {:else}
-              Nothing here yet
+              {nothingIn(view.source)}
             {/if}
           </p>
         {/each}
@@ -318,8 +333,10 @@
   }
 
   p {
-    padding: 24px 14px;
+    padding: 2px 14px 5px;
     color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
     overflow-wrap: anywhere;
   }
 
@@ -428,7 +445,7 @@
     }
 
     p {
-      padding: 24px 18px;
+      padding-inline: 18px;
     }
   }
 </style>

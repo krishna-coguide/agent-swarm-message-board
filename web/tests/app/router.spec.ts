@@ -27,7 +27,12 @@ test('the doors, and what is no page', () => {
   expect(at('/')).toEqual({ type: 'door', swarm: null });
   expect(at('/enter')).toEqual({ type: 'door', swarm: null });
   expect(at('/s/atlas/enter')).toEqual({ type: 'door', swarm: 'atlas' });
-  for (const address of ['/s/Atlas/', '/s/atlas', '/s/atlas/topic/', '/s//', '/else', '/s/a/b/c'])
-    expect(at(address), address).toEqual({ type: 'unknown' });
+  for (const address of ['/s/Atlas/', '/s/atlas', '/s//', '/else?at=1'])
+    expect(at(address), address).toEqual({ type: 'unknown', lost: `localhost${address}` });
+  const feed = { source: { type: 'swarm' }, words: '', item: null };
+  for (const address of ['/s/atlas/topic/', '/s/atlas/b/c']) {
+    const view = { ...feed, lost: `localhost${address}` };
+    expect(at(address), address).toEqual({ type: 'window', swarm: 'atlas', view });
+  }
   expect(at('/s/atlas/?item=1e3')).toMatchObject({ view: { item: null } });
 });
