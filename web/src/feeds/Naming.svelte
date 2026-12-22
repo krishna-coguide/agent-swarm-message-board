@@ -28,31 +28,24 @@
   /** By a press and not by pointing, as a finger does. */
   const isAsked = $derived(isSaid && !isHere);
 
-  /** The line had not said so yet when the pointer went down. A hand that trembles makes it say so in the
-   * middle of the press. */
-  let isTooEarly = false;
-
   const nameOnly = namesOnly((typed, isOdd) => shaping.type(typed, isOdd));
 
   function point(isOn: boolean): void {
     if (button === 'ends' && name !== null) shaping.point(isOn ? { type: 'ends', name } : null);
   }
 
-  function press(): void {
-    const isAnswer = isSaid && !isTooEarly;
-    isTooEarly = false;
+  function press(wasSaid: boolean): void {
     if (button === 'keeps') void shaping.keep();
     if (name === null || isResting) return;
     if (button === 'bringsBack') void shaping.bringBack(name);
     if (button !== 'ends') return;
     // Whatever she presses with: it never ends before the line has said so.
-    if (isAnswer) void shaping.end(name);
+    if (wasSaid) void shaping.end(name);
     else point(true);
   }
 
   function onpointerdown({ target, pointerType }: PointerEvent): void {
     if (target instanceof Node && spot?.contains(target)) {
-      isTooEarly = !isSaid;
       if (pointerType === 'touch') isHere = false;
     } else if (isAsked) point(false);
   }
@@ -106,6 +99,7 @@
         <Spot
           word={isAsked ? 'End it' : WORDS[button]}
           {isResting}
+          {isSaid}
           onpress={press}
           onpoint={(isOn) => {
             isHere = isOn;
