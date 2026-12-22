@@ -2,4 +2,5 @@
 
 mod board;
 mod common;
+mod doors;
 mod process;

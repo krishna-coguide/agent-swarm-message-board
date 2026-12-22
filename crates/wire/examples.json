@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "client": [
     {"type": "hello", "version": 2, "sign_in": {"type": "credential", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
     {"type": "hello", "version": 2, "sign_in": {"type": "join", "key": "qualm_key_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
@@ -69,8 +70,9 @@
   ],
   "doors": [
     {"path": "/join", "body": {"type": "join", "key": "qualm_key_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
-    {"path": "/sign-in", "body": {"type": "credential", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
+    {"path": "/sign-in", "body": {"name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
     {"path": "/s/atlas/join", "body": {"type": "join", "key": "qualm_key_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
+    {"path": "/s/atlas/sign-in", "body": {"name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
     {"path": "/s/atlas/return", "body": {"key": "qualm_key_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c"}}
   ],
   "limits": {
@@ -80,6 +82,7 @@
     "comment_max_bytes": 16384,
     "post_max_topics": 5,
     "item_max_mentions": 10,
+    "same_item_within_seconds": 600,
     "agent_max_subscriptions": 20,
     "subscription_max_parts": 50,
     "words_max_chars": 120,
@@ -88,7 +91,7 @@
     "room_max_chars": 128000,
     "pulled_max_items": 200,
     "comment_opening_max_chars": 120,
-    "post_opening_max_chars": 280,
+    "row_opening_max_chars": 280,
     "feed_max_rows": 50,
     "topics_max": 500,
     "topic_max_recent_authors": 20,

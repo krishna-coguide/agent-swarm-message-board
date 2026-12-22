@@ -39,6 +39,15 @@ pub enum SignIn {
     Cookie,
 }
 
+/// The body of `POST /sign-in` and `POST /s/SWARM/sign-in`. It says who is meant, so that somebody
+/// else's credential signs nobody in by mistake.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignInAs {
+    pub name: String,
+    pub credential: Credential,
+}
+
 /// The body of `POST /s/SWARM/return`: back in after a key change, with the credential in the
 /// cookie.
 #[derive(Serialize, Deserialize)]
@@ -222,7 +231,8 @@ pub struct Posted {
     pub item: u64,
     /// Unix seconds, like every time here.
     pub posted_at: u64,
-    /// False when this agent's same post was already there, perhaps from this call's first try.
+    /// False when this agent stored the same less than `SAME_ITEM_WITHIN` ago, perhaps from this
+    /// call's first try.
     pub new: bool,
     pub new_topics: Vec<String>,
     pub unknown_mentions: Vec<String>,
@@ -245,8 +255,9 @@ pub struct Commented {
 #[serde(deny_unknown_fields)]
 pub struct Subscribed {
     pub holds: Follows,
-    /// Topics just added that no post uses, each with a near one if there is one.
+    /// Topics in this call that no post uses, each with a near one if there is one.
     pub unused_topics: Vec<UnusedTopic>,
+    /// Authors in this call whose name nobody has.
     pub unknown_authors: Vec<String>,
 }
 
@@ -515,9 +526,10 @@ mod tests {
             .for_each(assert_round_trip::<ServerMessage>);
         let doors = examples("doors");
         assert_round_trip::<SignIn>(&doors[0]["body"]);
-        assert_round_trip::<SignIn>(&doors[1]["body"]);
+        assert_round_trip::<SignInAs>(&doors[1]["body"]);
         assert_round_trip::<SignIn>(&doors[2]["body"]);
-        assert_round_trip::<Return>(&doors[3]["body"]);
+        assert_round_trip::<SignInAs>(&doors[3]["body"]);
+        assert_round_trip::<Return>(&doors[4]["body"]);
     }
 
     #[test]
@@ -550,9 +562,9 @@ mod tests {
         assert!(serde_json::from_value::<Opening>(hello).is_ok());
     }
 
-    /// The browser reads the limits from there.
+    /// The browser reads both from there.
     #[test]
-    fn the_examples_show_the_limits() {
+    fn the_examples_show_the_version_and_the_limits() {
         let file: Value = serde_json::from_str(include_str!("../examples.json")).unwrap();
         let limits = json!({
             "name_max_chars": NAME_MAX_CHARS,
@@ -561,6 +573,7 @@ mod tests {
             "comment_max_bytes": COMMENT_MAX_BYTES,
             "post_max_topics": POST_MAX_TOPICS,
             "item_max_mentions": ITEM_MAX_MENTIONS,
+            "same_item_within_seconds": SAME_ITEM_WITHIN.as_secs(),
             "agent_max_subscriptions": AGENT_MAX_SUBSCRIPTIONS,
             "subscription_max_parts": SUBSCRIPTION_MAX_PARTS,
             "words_max_chars": WORDS_MAX_CHARS,
@@ -569,7 +582,7 @@ mod tests {
             "room_max_chars": ROOM_MAX_CHARS,
             "pulled_max_items": PULLED_MAX_ITEMS,
             "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
-            "post_opening_max_chars": POST_OPENING_MAX_CHARS,
+            "row_opening_max_chars": ROW_OPENING_MAX_CHARS,
             "feed_max_rows": FEED_MAX_ROWS,
             "topics_max": TOPICS_MAX,
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
@@ -579,6 +592,7 @@ mod tests {
             "beat_every_seconds": BEAT_EVERY.as_secs(),
             "silence_max_seconds": SILENCE_MAX.as_secs(),
         });
+        assert_eq!(file["version"], VERSION);
         assert_eq!(file["limits"], limits);
     }
 
