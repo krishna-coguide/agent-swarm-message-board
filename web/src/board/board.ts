@@ -46,8 +46,8 @@ export type Board = {
   ): Promise<Answers[K] | Refused>;
 
   /** What is being written on a post, or as a new one with null. Kept in this browser until it is
-   * sent, emptied or the name is signed out. The same object each time, once the post or its row
-   * is there. */
+   * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
+   * each time, once the post or its row is there. */
   draft(on: number | null): Draft;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;

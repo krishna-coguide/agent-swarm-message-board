@@ -29,6 +29,24 @@ export type Text = {
   changedAt: number;
 };
 
+// An older page may have kept a text without a field of today. It gets the value from here, because
+// a text that counts as nothing is overwritten by the next letter. What has no honest empty value
+// is left out.
+export const NOTHING: Text = {
+  title: '',
+  body: '',
+  topics: [],
+  new_topics: [],
+  to: null,
+  about: null,
+  changedAt: 0,
+};
+const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'at'> = { on: null, after: 0, refusal: null };
+const POST: Omit<Extract<Sent['call'], { type: 'post' }>, 'type' | 'title' | 'body'> = {
+  topics: [],
+  new_topics: [],
+};
+
 /** Numbers rise, except after a power cut or from a backup. Then the time is later. */
 export const isNewer = (row: Mark, mark: Mark) =>
   row.item > mark.item || row.posted_at > mark.posted_at;
@@ -91,7 +109,7 @@ export class Kept {
     const start = this.key('sent/');
     return Object.keys(localStorage)
       .filter((key) => key.startsWith(start))
-      .map((key) => read(key, isLetter))
+      .map((key) => read(key, isLetter, wholeLetter))
       .filter((letter) => letter !== null)
       .sort((a, b) => a.at - b.at);
   }
@@ -106,7 +124,7 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText);
+    return read(this.draftKey(on), isText, (value) => ({ ...NOTHING, ...value }));
   }
 
   keepDraft(on: Mark | null, text: Text | null): void {
@@ -196,9 +214,24 @@ export class Kept {
 
 const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...other])];
 
-function read<T>(key: string, check: Check<T>): T | null {
+type Fields = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
+
+function wholeLetter(letter: Fields): Fields {
+  const { call } = letter;
+  const isPost = isObject(call) && call.type === 'post';
+  return { ...LETTER, ...letter, call: isPost ? { ...POST, ...call } : call };
+}
+
+function read<T>(
+  key: string,
+  check: Check<T>,
+  whole: (value: Fields) => Fields = (value) => value,
+): T | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const value = isObject(kept) && !Array.isArray(kept) ? whole(kept) : kept;
     return check(value) ? value : null;
   } catch {
     return null;

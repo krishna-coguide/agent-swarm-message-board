@@ -77,6 +77,35 @@ test('texts come back as they were, and none of them for another name', () => {
   expect(Object.keys(localStorage).join()).not.toContain('dana');
 });
 
+// Written out, not made by today's code: this is what lies in the browsers of the first users. Never
+// change a line of it, only add what a later page writes.
+const KEPT_BY_THE_FIRST_PAGE = {
+  'of/atlas/dana/draft/52/1797902000':
+    '{"title":"","body":"Since noon, and","topics":[],"new_topics":[],"to":55,"about":null,"changedAt":1797902100000}',
+  'of/atlas/dana/sent/one':
+    '{"id":"one","call":{"type":"post","title":"Refunds fail","body":"Since noon","topics":["refunds"],"new_topics":[]},"on":null,"by":"dana","at":1797902100000,"after":52,"refusal":null}',
+  'of/atlas/dana/sent/two':
+    '{"id":"two","call":{"type":"comment","to":55,"body":"Same here"},"on":{"item":52,"posted_at":1797902000},"by":"dana","at":1797902200000,"after":55,"refusal":{"code":"cannot_store"}}',
+};
+
+test('what the first page kept is still there in every later one', () => {
+  Object.assign(localStorage, KEPT_BY_THE_FIRST_PAGE);
+  const kept = new Kept('atlas', 'dana');
+  expect(kept.draft({ item: 52, posted_at: 1_797_902_000 })?.body).toBe('Since noon, and');
+  expect(kept.letters().map(({ call }) => call.body)).toEqual(['Since noon', 'Same here']);
+});
+
+test('a text without a field that came later gets an empty one', () => {
+  localStorage.setItem('of/atlas/dana/draft/new', '{"title":"Refunds","body":"Since"}');
+  localStorage.setItem(
+    'of/atlas/dana/sent/one',
+    '{"id":"one","call":{"type":"post","title":"a","body":"b"},"by":"dana","at":7}',
+  );
+  const kept = new Kept('atlas', 'dana');
+  expect(kept.draft(null)).toEqual({ ...EMPTY, title: 'Refunds', body: 'Since', changedAt: 0 });
+  expect(kept.letters()).toMatchObject([{ call: { topics: [], new_topics: [] }, on: null }]);
+});
+
 test('a refused comment is lost nowhere: not to a new text, a reload or a second tab', () => {
   const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
   const on = { item: 52, posted_at: 1 };
