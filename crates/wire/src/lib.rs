@@ -562,9 +562,9 @@ mod tests {
         assert!(serde_json::from_value::<Opening>(hello).is_ok());
     }
 
-    /// The browser reads the limits from there.
+    /// The browser reads both from there.
     #[test]
-    fn the_examples_show_the_limits() {
+    fn the_examples_show_the_version_and_the_limits() {
         let file: Value = serde_json::from_str(include_str!("../examples.json")).unwrap();
         let limits = json!({
             "name_max_chars": NAME_MAX_CHARS,
@@ -592,6 +592,7 @@ mod tests {
             "beat_every_seconds": BEAT_EVERY.as_secs(),
             "silence_max_seconds": SILENCE_MAX.as_secs(),
         });
+        assert_eq!(file["version"], VERSION);
         assert_eq!(file["limits"], limits);
     }
 
