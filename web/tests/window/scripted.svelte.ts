@@ -199,8 +199,15 @@ export class ScriptedBoard implements Board {
         await this.#answered.promise;
         return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
       case 'feed': {
-        const rows = this.#found(call.source, '').map((item) => this.#toRow(item));
-        return { type: 'feed', rows: rows.slice(0, 50), next: null };
+        const { source, before } = call;
+        const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
+        const rows = found.slice(0, 50).map((item) => this.#toRow(item));
+        return { type: 'feed', rows, next: null };
+      }
+      case 'read': {
+        const item = this.items.find((one) => one.item === call.item);
+        if (!item) return { type: 'refused', refusal: { code: 'not_found' } };
+        return { type: 'read', item, earlier: 0, comments: [], left: 0, next: null };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));

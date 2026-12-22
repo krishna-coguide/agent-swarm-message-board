@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   beginningOf,
   found,
+  lettersIn,
   lettersOf,
   planOf,
   postOf,
@@ -54,9 +55,9 @@ test('a topic shows the post something was last said on, and never one of a badl
   const old = post(1, 'heron', ['payments'], { comments: 1, last: NOW + 90 });
   const unanswered = post(50, 'moss', ['payments']);
   const loop = badly(post(60, 'teal', ['payments'], { comments: 9, last: NOW + 99 }));
-  expect(postOf([loop, unanswered, old], new Set())).toBe(old);
-  expect(postOf([loop, unanswered, old], new Set([1]))).toBe(unanswered);
-  expect(postOf([loop], new Set())).toBe(null);
+  expect(postOf([loop, unanswered, old], [])).toBe(old);
+  expect(postOf([loop, unanswered, old], [1])).toBe(unanswered);
+  expect(postOf([loop], [])).toBe(null);
 });
 
 test('one voice does not make a morning, two do', () => {
@@ -122,18 +123,18 @@ test('every topic stands once in the list', () => {
   expect(all.flatMap(({ topics }) => names(topics))).toEqual(names(SILENT));
 });
 
-test('where somebody has spoken since, but not where it was she', () => {
+test('where somebody else has spoken since', () => {
   const [accounts, api, ...rest] = SILENT;
   if (!accounts || !api) throw new Error('there are seven');
   const now = [
-    { ...accounts, last_item: 70 },
+    { ...accounts, last_item: 70, recent_authors: ['dana', 'heron'] },
     // A number given out again.
     { ...api, last: api.last + 5 },
     ...rest,
     topic('new', 1, 71),
   ];
-  expect(spokenSince(SILENT, now, (item) => item === 70)).toBe(2);
-  expect(spokenSince(SILENT, SILENT, never)).toBe(0);
+  expect(spokenSince(SILENT, now, 'dana')).toBe(2);
+  expect(spokenSince(SILENT, SILENT, 'dana')).toBe(0);
 });
 
 test('how long nobody has spoken', () => {
@@ -151,6 +152,13 @@ test('typing finds the exact name first, then those that begin so', () => {
   expect(hear('nd')).toEqual(['refunds']);
   expect(hear('invoicing')).toEqual([]);
   expect(hear(' ')).toEqual([]);
+});
+
+test('the letters found are marked where a word begins with them', () => {
+  expect(lettersIn('uploads-load', 'load')).toEqual(['uploads-', 'load', '']);
+  expect(lettersIn('uploads', 'LOAD ')).toEqual(['up', 'load', 's']);
+  expect(lettersIn('refunds', 'load')).toEqual(['refunds', '', '']);
+  expect(lettersIn('refunds', '')).toEqual(['refunds', '', '']);
 });
 
 test('a post begins in whole sentences, and with more of them the more people talk', () => {

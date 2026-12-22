@@ -1,0 +1,206 @@
+<script lang="ts">
+  import type { Board } from '../board/board';
+  import { voicesOf } from '../frame/voices';
+  import { addressOf } from '../router';
+  import type { Topic } from '../wire';
+  import Name from './Name.svelte';
+  import { lettersOf } from './places';
+  import type { Typing } from './typing.svelte';
+
+  /** Every topic from A to Z. The column of the letters is as wide as `--axis`. */
+  type Props = {
+    board: Board;
+    topics: readonly Topic[];
+    /** How many there are, also those the server did not send. */
+    total: number;
+    /** Those that speak on this page. Of another one that speaks nothing is said here either. */
+    talking: readonly Topic[];
+    typing: Typing;
+    isPhone: boolean;
+  };
+  let { board, topics, total, talking, typing, isPhone }: Props = $props();
+
+  const isFollowed = (name: string) => board.following?.topics.includes(name) ?? false;
+  const isTyped = $derived(typing.words.trim() !== '');
+
+  const letters = $derived(
+    lettersOf(topics).map(({ letter, topics }) => ({
+      letter,
+      topics: topics.map(({ name }) => ({ name, news: newsIn(name), voices: voicesIn(name) })),
+    })),
+  );
+
+  function hrefOf(name: string): string {
+    return addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
+  }
+
+  function newsIn(name: string): string {
+    if (!isFollowed(name)) return '';
+    const { news } = board.list({ type: 'topic', name }, '');
+    return news ? `${news === 'many' ? '50+' : news} new` : '';
+  }
+
+  /** On the phone the keyboard covers the place where it speaks. */
+  function voicesIn(name: string): number {
+    const topic = isPhone && typing.hits.includes(name) && talking.find((one) => one.name === name);
+    return topic ? voicesOf(topic) : 0;
+  }
+</script>
+
+<div class={{ register: true, phone: isPhone, typed: isTyped }}>
+  {#each letters as { letter, topics } (letter)}
+    <section>
+      <h2>{letter}</h2>
+      <ul>
+        {#each topics as { name, news, voices } (name)}
+          <li>
+            <a
+              class={{ news, best: typing.best === name }}
+              href={hrefOf(name)}
+              data-topic={name}
+              aria-label={[name, voices && `${voices} talking`, news].filter(Boolean).join(', ')}
+            >
+              <Name {name} {typing} />
+              {#if voices}
+                <span class="voices">{voices}</span>
+              {:else if news}
+                <span class="count">{news}</span>
+              {/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/each}
+  {#if total > topics.length}
+    <p>The {topics.length} used last. Type a full name to find an older one.</p>
+  {/if}
+</div>
+
+<style>
+  section {
+    display: grid;
+    grid-template-columns: var(--axis) 1fr;
+    gap: 0 20px;
+    margin-bottom: 16px;
+  }
+
+  h2 {
+    color: var(--text-3);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 26px;
+    text-align: right;
+    text-transform: uppercase;
+  }
+
+  /* Read down, then across, and no longer than it must be. */
+  ul {
+    columns: 5 150px;
+    column-gap: 0;
+    min-width: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    min-height: 26px;
+    padding-right: 16px;
+    break-inside: avoid;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: 15px;
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+
+  .news {
+    color: var(--text-1);
+    font-weight: 500;
+  }
+
+  .count,
+  .voices {
+    flex: none;
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .voices {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+
+  :not(.phone) > section a:hover > :global(.name) {
+    background: var(--hover);
+    box-shadow:
+      -6px 0 var(--hover),
+      6px 0 var(--hover);
+    color: var(--text-1);
+  }
+
+  p {
+    margin-left: calc(var(--axis) + 20px);
+    color: var(--text-3);
+    font-size: 13px;
+  }
+
+  .typed {
+    h2,
+    a,
+    p,
+    .count {
+      color: var(--silent);
+    }
+  }
+
+  .phone {
+    section {
+      gap: 0 14px;
+      margin-bottom: 12px;
+    }
+
+    h2 {
+      line-height: 40px;
+    }
+
+    ul {
+      columns: 2;
+    }
+
+    li {
+      min-height: 40px;
+      padding-right: 8px;
+    }
+
+    a {
+      margin-left: -9px;
+      padding: 0 0 0 9px;
+      border-radius: 9px;
+      font-size: 16px;
+    }
+
+    /* A place for a thumb: the ground lies under the whole row. */
+    .best {
+      flex: 1;
+      background: var(--edge-strong);
+
+      > :global(.name) {
+        background: none;
+        box-shadow: none;
+      }
+    }
+
+    p {
+      margin-left: calc(var(--axis) + 14px);
+    }
+  }
+</style>

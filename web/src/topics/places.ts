@@ -4,8 +4,8 @@ import type { Row, Topic } from '../wire';
 /** Up to so many topics no list repeats them. */
 const FEW = 6;
 const LAST_SAID = 4;
-/** For somebody who follows nothing: up to six new ones and two that are read. */
-const LAST_SAID_TO_ALL = 8;
+/** When nothing is new in what she follows. */
+const LAST_SAID_ALONE = 6;
 const TITLES = 3;
 
 /** A list behind a number under Following. */
@@ -52,7 +52,7 @@ export function planOf(
   // A topic stands once.
   const stands = news.map(({ topic }) => ({ name: topic }));
   const talking = moving.filter(({ name }) => !stands.some((other) => other.name === name));
-  const most = following.topics.length + following.lists.length ? LAST_SAID : LAST_SAID_TO_ALL;
+  const most = news.length ? LAST_SAID : LAST_SAID_ALONE;
   return {
     type: 'quiet',
     talking,
@@ -60,7 +60,10 @@ export function planOf(
     count: following.lists.some((list) => list.news === 'many')
       ? 'many'
       : news.reduce((sum, { count }) => sum + Number(count), 0),
-    last: without([...stands, ...talking]).slice(0, most),
+    // What was said last can stand in two topics, and once is enough.
+    last: without([...stands, ...talking])
+      .filter(({ last_item }, at, all) => all[at - 1]?.last_item !== last_item)
+      .slice(0, most),
   };
 }
 
@@ -97,13 +100,19 @@ function newsOf(
     .map(({ topic, count, shown, rest }) => ({ topic, count, shown, rest }));
 }
 
+/** When something was last said on a post. */
+export const saidLast = ({ listed, last }: Row) => Math.max(listed.posted_at, last);
+
+/** Whether what was last said in the topic was said on one of these posts. */
+export const isSaidIn = (rows: readonly Row[], { last }: Topic) =>
+  rows.some((row) => saidLast(row) >= last);
+
 /** The post something was last said on, of those that do not stand on the page yet. `rows` is the
  * first page of the topic. */
-export function postOf(rows: readonly Row[], standing: ReadonlySet<number>): Row | null {
-  const saidLast = ({ listed, last }: Row) => Math.max(listed.posted_at, last);
+export function postOf(rows: readonly Row[], standing: readonly number[]): Row | null {
   const [first] = rows
     .filter((row) => row.listed.kind.type === 'post' && isTrusted(row))
-    .filter(({ listed }) => !standing.has(listed.item))
+    .filter(({ listed }) => !standing.includes(listed.item))
     .sort((a, b) => saidLast(b) - saidLast(a) || b.listed.item - a.listed.item);
   return first ?? null;
 }
@@ -112,16 +121,12 @@ const isTrusted = ({ listed }: Row) => !listed.rating?.badly;
 
 /** In how many topics somebody else has spoken since. Numbers are given out again after a power
  * cut, so the time counts too. */
-export function spokenSince(
-  then: readonly Topic[],
-  now: readonly Topic[],
-  isHers: (item: number) => boolean,
-): number {
+export function spokenSince(then: readonly Topic[], now: readonly Topic[], me: string): number {
   const known = new Map(then.map((topic) => [topic.name, topic]));
-  return now.filter(({ name, last_item, last }) => {
+  return now.filter(({ name, last_item, last, recent_authors }) => {
     const before = known.get(name);
     const isSame = before?.last_item === last_item && before.last === last;
-    return !isSame && !isHers(last_item);
+    return !isSame && recent_authors[0] !== me;
   }).length;
 }
 
@@ -157,6 +162,16 @@ export function found(
   );
 }
 
+/** Cut round the letters that were typed. They are marked where a word begins with them, if one does. */
+export function lettersIn(name: string, typed: string): [string, string, string] {
+  const words = typed.trim().toLowerCase();
+  const later = name.indexOf(`-${words}`) + 1;
+  const start = name.startsWith(words) ? 0 : later || name.indexOf(words);
+  if (!words || start < 0) return [name, '', ''];
+  const end = start + words.length;
+  return [name.slice(0, start), name.slice(start, end), name.slice(end)];
+}
+
 const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 
 /** How a post begins, in whole sentences: the more voices, the more of it. */
@@ -173,6 +188,13 @@ export function beginningOf(opening: string | null, voices: number): string {
     if (!isLoud) break;
   }
   return beginning.trim();
+}
+
+/** The more voices, the larger the bird. In pixels. */
+export function birdSize(voices: number, isPhone: boolean): number {
+  if (voices < 4) return 36;
+  const [least, each] = isPhone ? [28, 2.83] : [30, 4.6];
+  return Math.round(least + each * Math.min(voices, 17));
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : Number(a > b));
