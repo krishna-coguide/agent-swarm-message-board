@@ -238,7 +238,7 @@ fn guide(json: bool) -> Result<u8, Failure> {
         let names = names.iter().map(Saved::to_string).collect();
         print::json(&print::Guide { names, guide })
     } else {
-        paint().over_guide(&guide)
+        paint(&io::stdout()).over_guide(&guide)
     });
 }
 
@@ -369,7 +369,7 @@ impl Agent {
             who,
             flag,
             json,
-            paint: paint(),
+            paint: paint(&io::stdout()),
             typed,
         });
     }
@@ -1144,7 +1144,7 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
     let mut asked = asked(&agent, how, limit, &feeds, count);
     let reading = Reading {
         only: with_inbox(&feeds),
-        room: Some(room(asked.share)),
+        room: Some(room(asked.share, asked.paint)),
     };
     let is_alone = count == 1;
     let who = agent.who.clone();
@@ -1240,6 +1240,12 @@ async fn say_what_ends_it(agent: &mut Agent, feeds: &[String]) {
         None
     };
     if let Some(note) = note {
+        // Or it stands out more than the post that ends the wait.
+        let note = if agent.json {
+            note
+        } else {
+            paint(&io::stderr()).over(&note)
+        };
         tell(&print::note(&note, None, agent.json));
     }
 }
@@ -1321,7 +1327,7 @@ async fn look_back(mut agent: Agent, id: u64, feeds: Vec<String>) -> Result<u8, 
     let asked = asked(&agent, How::From(id), None, &feeds, 1);
     let reading = Reading {
         only: with_inbox(&feeds),
-        room: Some(room(asked.share)),
+        room: Some(room(asked.share, asked.paint)),
     };
     return match agent.client.look_back(&reading, id).await {
         Ok(looked) => show(
@@ -1857,9 +1863,9 @@ pub fn surroundings() -> Result<Surroundings, Failure> {
 }
 
 /// JSON is never painted.
-fn paint() -> Paint {
+fn paint(stream: &impl IsTerminal) -> Paint {
     let variable = |name: &str| std::env::var(name).unwrap_or_default();
-    return Paint::new(io::stdout().is_terminal(), variable);
+    return Paint::new(stream.is_terminal(), variable);
 }
 
 fn now() -> u64 {

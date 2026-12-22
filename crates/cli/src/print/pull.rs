@@ -14,14 +14,21 @@ use crate::store::Saved;
 pub const OUTPUT_MAX_CHARS: usize = 8_000;
 /// Characters of a pull that are not items.
 const AROUND_MAX_CHARS: usize = 1_300;
+/// The same where colours are written: what is cut out of a pull has been marked read, so codes
+/// count too.
+const AROUND_IN_COLOUR_MAX_CHARS: usize = 2_000;
 const TOO_LONG_MAX_NAMED: usize = 10;
 /// With more than this left in a feed, few read it all.
 pub const BACKLOG: u64 = 200;
 
 /// Characters of items that the server is asked for, if `share` is what one pull may print. The
 /// smallest room fits into a quarter of an output unless every name and number is at its longest.
-pub fn room(share: usize) -> u32 {
-    let room = u32::try_from(share - AROUND_MAX_CHARS).expect("an output is short");
+pub fn room(share: usize, paint: Paint) -> u32 {
+    let around = match paint {
+        Paint::None | Paint::Weights => AROUND_MAX_CHARS,
+        Paint::Colours => AROUND_IN_COLOUR_MAX_CHARS,
+    };
+    let room = u32::try_from(share - around).expect("an output is short");
     return room.max(ROOM_MIN_CHARS);
 }
 
@@ -29,7 +36,6 @@ pub fn room(share: usize) -> u32 {
 pub struct Asked {
     /// Characters it may print. Several in one output share its length.
     pub share: usize,
-    /// Its codes count too: what is cut out of a pull has been marked read.
     pub paint: Paint,
     pub how: How,
     pub limit: Option<Limit>,
@@ -295,7 +301,7 @@ impl Pull {
     /// What became of the items. True only once they are confirmed, so it is printed after that.
     pub fn ending(&self, asked: &Asked, confirmed: bool) -> String {
         if self.is_empty() {
-            return self.nothing(asked);
+            return asked.paint.over_nothing(&self.nothing(asked));
         }
         let mut text = String::new();
         if confirmed {
@@ -532,7 +538,7 @@ mod tests {
         AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, Rating, TITLE_MAX_CHARS, Votes,
     };
 
-    use super::super::tests::who;
+    use super::super::tests::{who, without_codes};
     use super::*;
 
     fn asked(how: How) -> Asked {
@@ -644,11 +650,12 @@ Next: qualm pull --typed
 Cut off? To see these again: qualm pull --again 61 --as reviewer
 1 of 3: 90 moth (badly rated), on 58 │ Same here
 ";
-        let asked = asked(How::Wait);
-        assert_eq!(
-            all(&Pull::new(items, &parts, &who(), &asked), &asked),
-            expected
-        );
+        let mut asked = asked(How::Wait);
+        let pull = Pull::new(items, &parts, &who(), &asked);
+        assert_eq!(all(&pull, &asked), expected);
+        // Nor does a terminal get other words, or a code that somebody posted.
+        asked.paint = Paint::Colours;
+        assert_eq!(without_codes(&all(&pull, &asked)), expected);
     }
 
     #[test]
@@ -996,12 +1003,12 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
 
     #[test]
     fn a_pull_uses_the_room_it_has() {
-        for (paint, lines) in [(Paint::None, 1_800..2_000), (Paint::Colours, 600..750)] {
+        for paint in [Paint::None, Paint::Colours] {
             let asked = Asked {
                 paint,
                 ..asked(How::Pull)
             };
-            let lengths = lines.map(|lines| {
+            let lengths = (1_800..2_000).map(|lines| {
                 let body = "a\n".repeat(lines);
                 let items = vec![post(4, Some("short")), post(5, Some(&body))];
                 let pull = Pull::new(items, &[part("work", 12, &[4, 5])], &who(), &asked);
@@ -1010,7 +1017,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 return chars(&text);
             });
             let longest = lengths.max().unwrap();
-            assert!(longest < OUTPUT_MAX_CHARS && longest > OUTPUT_MAX_CHARS - 13);
+            assert!(longest < OUTPUT_MAX_CHARS && longest > OUTPUT_MAX_CHARS - 10);
         }
     }
 
@@ -1043,12 +1050,15 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             .iter()
             .flat_map(|title| [(title, last), (title, BACKLOG)])
         {
-            // One name with all feeds, or three names with one. With four it can be 200 too long.
-            for (is_comment, count, feeds) in [
-                (false, 1, AGENT_MAX_SUBSCRIPTIONS),
-                (true, 1, AGENT_MAX_SUBSCRIPTIONS),
-                (false, 3, 1),
-                (true, 3, 1),
+            // One name with all feeds, or three names with one. With four it can be too long: no room is
+            // smaller.
+            for (is_comment, count, feeds, paint) in [
+                (false, 1, AGENT_MAX_SUBSCRIPTIONS, Paint::None),
+                (true, 1, AGENT_MAX_SUBSCRIPTIONS, Paint::None),
+                (false, 1, AGENT_MAX_SUBSCRIPTIONS, Paint::Colours),
+                (true, 1, AGENT_MAX_SUBSCRIPTIONS, Paint::Colours),
+                (false, 3, 1, Paint::Colours),
+                (true, 3, 1, Paint::Colours),
             ] {
                 let share = OUTPUT_MAX_CHARS / count;
                 let item = |back| {
@@ -1080,7 +1090,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let items = |count: u64| (0..count).map(item).collect::<Vec<Listed>>();
                 let fits = |count: &u64| {
                     let json = serde_json::to_string(&items(*count)).unwrap();
-                    return json.len() <= room(share) as usize;
+                    return json.len() <= room(share, paint) as usize;
                 };
                 let count = (1..).take_while(fits).last().unwrap();
                 let mut parts: Vec<Part> = (0..=feeds)
@@ -1097,7 +1107,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let flag = format!(" --as {who}");
                 let asked = Asked {
                     share,
-                    paint: Paint::Colours,
+                    paint,
                     how: How::Wait,
                     limit: None,
                     feeds: String::new(),

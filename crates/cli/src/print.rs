@@ -599,9 +599,10 @@ impl Line {
     /// Where the numbers of a rating have no place, its warning still has one.
     fn number_and_author(&self) -> String {
         let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
-        let warning = match is_badly_rated {
-            true => format!(" ({BADLY_RATED})"),
-            false => String::new(),
+        let warning = if is_badly_rated {
+            format!(" ({BADLY_RATED})")
+        } else {
+            String::new()
         };
         return format!("{} {}{warning}", self.id, self.author);
     }
@@ -879,6 +880,14 @@ mod tests {
             swarm: "atlas".into(),
             name: "reviewer".into(),
         };
+    }
+
+    /// Only the codes that `paint` writes.
+    pub fn without_codes(text: &str) -> String {
+        let codes = ["1", "", "38;5;243", "38;5;166"];
+        return codes.iter().fold(text.into(), |text: String, code| {
+            return text.replace(&format!("\u{1b}[{code}m"), "");
+        });
     }
 
     #[test]
