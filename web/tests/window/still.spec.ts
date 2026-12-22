@@ -28,3 +28,50 @@ test('new posts wait until they are let in, and what is being read does not move
   expect(await dana.authors()).toContain('pip');
   expect(await text.boundingBox()).toEqual(before);
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  // Too low for the whole conversation.
+  [1000, 420],
+] as const) {
+  test(`the comment somebody came for is in sight and stays there, ${width} wide`, async ({
+    dana,
+    page,
+  }) => {
+    // Else the focus would still be scrolling.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await dana.open('?later&item=4185');
+    const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+    await expect(comment).toBeInViewport({ ratio: 0.9 });
+    await expect(dana.post.locator('.source')).toHaveCount(0);
+    const earlier = dana.post.getByRole('button', { name: '9 earlier' });
+    await earlier.focus();
+    const before = await comment.boundingBox();
+
+    await earlier.press('Enter');
+    await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+    await expect(dana.post.locator('.source')).toHaveCount(0);
+    expect(await comment.boundingBox()).toEqual(before);
+  });
+}
+
+test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await dana.open('?item=4159');
+  await dana.post.getByRole('button', { name: '3 later' }).click();
+  await dana.post.getByRole('button', { name: '1 earlier' }).click();
+  await expect(dana.post.getByRole('article')).toHaveCount(6);
+  await dana.post.getByRole('textbox').fill('Then I wait for tonight.');
+  await dana.post.getByRole('button', { name: 'Send' }).click();
+  const sent = page.getByRole('article').filter({ hasText: 'Then I wait for tonight.' });
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  // Nothing but the usual margin below it, once the post is read from its beginning.
+  await dana.post.getByRole('button', { name: /Read the post/ }).click();
+  const rest = await dana.post.locator('.comments').evaluate((comments: HTMLElement) => {
+    const box = comments.parentElement as HTMLElement;
+    return box.scrollHeight - comments.offsetTop - comments.offsetHeight + box.offsetTop;
+  });
+  expect(rest).toBeLessThan(60);
+});

@@ -13,6 +13,10 @@ export type Page =
   /** Without a swarm at the server's bare address. */
   | { type: 'door'; swarm: string | null }
   | { type: 'window'; swarm: string; view: View }
+  /** Every topic of the swarm. */
+  | { type: 'topics'; swarm: string }
+  /** `about` is the post that was open, for the topics it is on. */
+  | { type: 'new'; swarm: string; about: number | null }
   | { type: 'unknown' };
 
 /** `push` makes a step for Back. */
@@ -20,21 +24,28 @@ export type Go = (view: View, history: 'push' | 'replace') => void;
 
 const NAME = '[a-z0-9-]+';
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
+const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const WINDOW = new RegExp(
   `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
 );
 
 export function pageAt(url: URL): Page {
+  const asked = url.searchParams.get('item');
+  const item = asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
+  const beside = BESIDE.exec(url.pathname)?.groups;
+  if (beside?.swarm) {
+    const { swarm, topics } = beside;
+    return topics ? { type: 'topics', swarm } : { type: 'new', swarm, about: item };
+  }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {
-    const item = url.searchParams.get('item');
     return {
       type: 'window',
       swarm: window.swarm,
       view: {
         source: sourceOf(window),
         words: url.searchParams.get('words') ?? '',
-        item: item && /^[1-9]\d{0,15}$/.test(item) ? Number(item) : null,
+        item,
       },
     };
   }
@@ -55,6 +66,11 @@ export function addressOf(swarm: string, { source, words, item }: View): string 
   if (item) query.set('item', String(item));
   return `/s/${swarm}/${pathOf(source)}${query.size ? `?${query}` : ''}`;
 }
+
+export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
+
+export const newPostIn = (swarm: string, about: number | null) =>
+  `/s/${swarm}/new${about ? `?item=${about}` : ''}`;
 
 function pathOf(source: Source): string {
   switch (source.type) {
