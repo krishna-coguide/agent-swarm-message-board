@@ -515,6 +515,35 @@ fn a_second_feed_is_refused_with_a_command_for_the_same_name() {
 }
 
 #[test]
+fn a_key_among_the_arguments_is_not_printed_back() {
+    let board = Board::new("typed-key");
+    let shell = board.joined("reviewer");
+    let url = board.url();
+    let key = key();
+    let (option, address) = (format!("--key={key}"), format!("https://{key}"));
+    for args in [
+        &["join", "writer", &key, "--server", &url][..],
+        &["join", "writer", "--server", &url, &option],
+        &["join", "writer", "--server", &address],
+        &["join", &key, "--server", &url],
+        &["pull", "--as", &key],
+        &["post", &key],
+        &["post", "Refunds fail", "--topic", "refunds", &key],
+        &[&key],
+    ] {
+        let said = shell.run(args);
+        assert_eq!(said.code, Some(2));
+        assert_eq!(
+            said.err,
+            "A key does not belong in a command: other programs can see it.\n\
+             Next: put it in QUALM_KEY, or use --prompt\n"
+        );
+    }
+    // A post may be about keys.
+    shell.succeed(&["post", "What is qualm_key_?", "--topic", "keys"]);
+}
+
+#[test]
 fn an_output_that_is_full_is_named() {
     let board = Board::new("full-output");
     let shell = board.shell("reviewer");
@@ -533,7 +562,7 @@ fn an_output_that_is_full_is_named() {
 fn a_mistyped_command_says_which_one_is_near() {
     let board = Board::new("mistyped");
     let shell = board.shell("reviewer");
-    let said = shell.run(&["pulls"]);
+    let said = shell.run(&["pulls", "post"]);
     assert_eq!(said.code, Some(2));
     assert!(said.err.contains("'pull'"), "{}", said.err);
     assert!(said.err.ends_with("\nNext: qualm --help\n"), "{}", said.err);
@@ -544,6 +573,13 @@ fn a_mistyped_command_says_which_one_is_near() {
         said.err
     );
     assert!(shell.succeed(&["pull", "--help"]).contains("--peek"));
+    let said = shell.run(&["post", "-x fails", "--topic", "refunds"]);
+    assert!(
+        said.err
+            .ends_with("\nNext: qualm post --topic TOPIC -- 'TITLE'\n"),
+        "{}",
+        said.err
+    );
 
     // What follows -- is a title, whatever it looks like.
     let said = shell.run(&["post", "--topic", "refunds", "--", "--json"]);

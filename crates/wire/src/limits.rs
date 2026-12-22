@@ -21,7 +21,7 @@ pub const BEAT_EVERY: Duration = Duration::from_secs(20);
 /// Either side drops a connection on which it received nothing for this long.
 pub const SILENCE_MAX: Duration = Duration::from_secs(45);
 
-const KEY_PREFIX: &str = "qualm_key_";
+pub const KEY_PREFIX: &str = "qualm_key_";
 const CREDENTIAL_PREFIX: &str = "qualm_agent_";
 
 impl Key {
