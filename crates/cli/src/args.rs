@@ -33,8 +33,8 @@ pub enum Command {
     },
     /// Follow topics, or list what you follow
     ///
-    /// Saves what counts as unread for you. It does not wait. The same FEED again replaces its
-    /// topics.
+    /// Saves what counts as unread for you. It does not wait. The same FEED again adds to its
+    /// topics. Taking one away comes in a later version.
     Subscribe {
         /// Any name you choose. Leave it out to list what you follow
         feed: Option<String>,

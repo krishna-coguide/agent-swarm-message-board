@@ -1,4 +1,6 @@
-use qualm_wire::{Answer, Listed, PULLED_MAX_CHARS, Part, Refusal, ServerMessage};
+use qualm_wire::{
+    Follows, Listed, PULLED_MAX_ITEMS, Part, Pulled, Refusal, Subscription, Subscriptions,
+};
 use serde::Serialize;
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use turso::{Connection, Database};
@@ -7,41 +9,104 @@ use crate::socket::Member;
 use crate::store::{Fault, connect, listed, newest, subscriptions, unanswered, unread};
 use crate::writer::News;
 
-/// The shortest entry of a list, so no list has more than `PULLED_MAX_CHARS` divided by this.
-const LISTED_MIN_CHARS: usize = 70;
+/// What a call asks of the agent's one subscription.
+pub struct Asked {
+    /// Every subscription that the call names.
+    pub names: Vec<String>,
+    /// Begins there, and without it at the saved position.
+    pub after: Option<u64>,
+    pub waits: bool,
+    /// Characters of JSON in `items`.
+    pub room: u32,
+}
 
 struct Look {
     topics: Vec<String>,
     position: u64,
     newest: u64,
     part: Part,
+    items: Vec<Listed>,
 }
 
-/// Lists what is unread after `after`, or after the saved position. With `wait` it answers once
-/// there is something.
+/// Lists what is unread. If it waits, it answers once there is something, and at once to an agent
+/// that follows nothing.
 pub async fn pull(
     database: &Database,
     member: &Member,
     run: u32,
-    after: Option<u64>,
-    wait: bool,
-) -> Result<Part, Fault> {
+    asked: &Asked,
+) -> Result<Pulled, Fault> {
     // Listen before looking, or a post stored in between wakes nobody.
     let mut news = member.news.subscribe();
-    let mut last = look(&one_moment(database).await?, member, run, after).await?;
+    let first = look(
+        &one_moment(database).await?,
+        member,
+        asked.after,
+        asked.room,
+    )
+    .await?;
+    let present = first.as_ref().map(|look| &look.part.subscription);
+    if let Some(name) = asked.names.iter().find(|name| Some(*name) != present) {
+        return Err(Fault::Refused(match name.as_str() {
+            // It is not gone. Nobody has one yet.
+            "inbox" => Refusal::Malformed,
+            _ => Refusal::SubscriptionGone { name: name.clone() },
+        }));
+    }
+    let Some(mut last) = first else {
+        return Ok(Pulled {
+            run,
+            parts: Vec::new(),
+            items: Vec::new(),
+        });
+    };
     let from = last.part.from;
     // A wait begins at the saved position, which only moves forward unless the server lost data.
-    if from > last.newest || (wait && from > last.position) {
+    if from > last.newest || (asked.waits && from > last.position) {
         return Err(Fault::Refused(Refusal::PositionUnknown {
+            subscription: last.part.subscription,
             position: last.position,
             newest: last.newest,
         }));
     }
-    while wait && last.part.items.is_empty() {
+    while asked.waits && last.items.is_empty() {
         concerned(&mut news, member, &last).await?;
-        last = look(&one_moment(database).await?, member, run, Some(from)).await?;
+        let next = look(&one_moment(database).await?, member, Some(from), asked.room).await?;
+        last = next.expect("nothing removes a subscription");
     }
-    return Ok(last.part);
+    return Ok(Pulled {
+        run,
+        parts: vec![last.part],
+        items: last.items,
+    });
+}
+
+/// What an agent follows, and how much of it is unread.
+pub async fn overview(
+    database: &Database,
+    member: &Member,
+    run: u32,
+) -> Result<Subscriptions, Fault> {
+    let moment = one_moment(database).await?;
+    let newest = newest(&moment, &member.swarm).await?;
+    let mut found = Vec::new();
+    for followed in subscriptions(&moment, member.agent).await? {
+        let numbers = unread(&moment, member, &followed.topics, followed.position, newest).await?;
+        found.push(Subscription {
+            name: followed.name,
+            follows: Follows {
+                topics: followed.topics,
+                ..Follows::default()
+            },
+            position: followed.position,
+            unread: count(numbers.len()),
+        });
+    }
+    return Ok(Subscriptions {
+        run,
+        newest,
+        subscriptions: found,
+    });
 }
 
 /// Returns when something was stored or changed that the last look may not have seen.
@@ -78,47 +143,45 @@ async fn one_moment(database: &Database) -> Result<Connection, Fault> {
     return Ok(connection);
 }
 
+/// None if the agent follows nothing.
 async fn look(
     moment: &Connection,
     member: &Member,
-    run: u32,
     after: Option<u64>,
-) -> Result<Look, Fault> {
-    let Some(subscription) = subscriptions(moment, member.agent).await?.pop() else {
-        return Err(Fault::Refused(Refusal::NoSubscription));
+    room: u32,
+) -> Result<Option<Look>, Fault> {
+    let Some(followed) = subscriptions(moment, member.agent).await?.pop() else {
+        return Ok(None);
     };
-    let position = subscription.position;
-    let from = after.unwrap_or(position);
+    let from = after.unwrap_or(followed.position);
     let newest = newest(moment, &member.swarm).await?;
     // ponytail: reads every unread number. Keep a count if someone has a million.
-    let numbers = unread(moment, member, &subscription.topics, from, newest).await?;
+    let numbers = unread(moment, member, &followed.topics, from, newest).await?;
     let mut candidates = Vec::new();
-    for number in numbers.iter().take(PULLED_MAX_CHARS / LISTED_MIN_CHARS) {
-        candidates.extend(listed(moment, &member.swarm, *number).await?);
+    for number in numbers.iter().take(PULLED_MAX_ITEMS) {
+        candidates.extend(listed(moment, &member.swarm, *number, room).await?);
     }
     let nothing_listed = Part {
-        subscription: subscription.name,
-        run,
+        subscription: followed.name,
         from,
         to: newest,
-        left: u64::try_from(numbers.len()).expect("a count fits"),
+        left: count(numbers.len()),
         items: Vec::new(),
     };
-    return Ok(Look {
-        topics: subscription.topics,
-        position,
+    let (part, items) = fill(nothing_listed, candidates, room);
+    return Ok(Some(Look {
+        topics: followed.topics,
+        position: followed.position,
         newest,
-        part: fill(nothing_listed, candidates),
-    });
+        part,
+        items,
+    }));
 }
 
 /// Lists as many of the unread items as fit, then adds each body that still fits whole.
-fn fill(mut part: Part, unread: Vec<Listed>) -> Part {
-    let around = ServerMessage::Answer {
-        id: u32::MAX,
-        answer: Answer::Pulled { parts: Vec::new() },
-    };
-    let mut room = PULLED_MAX_CHARS - chars(&around) - chars(&part);
+fn fill(mut part: Part, unread: Vec<Listed>, room: u32) -> (Part, Vec<Listed>) {
+    let mut room = usize::try_from(room).expect("32 bits fit") - "[]".len();
+    let mut items = Vec::new();
     let mut bodies = Vec::new();
     for mut listed in unread {
         let body = listed.body.take();
@@ -128,10 +191,11 @@ fn fill(mut part: Part, unread: Vec<Listed>) -> Part {
         }
         room -= size;
         part.left -= 1;
-        part.items.push(listed);
+        part.items.push(listed.item);
+        items.push(listed);
         bodies.push(body);
     }
-    for (listed, body) in part.items.iter_mut().zip(bodies) {
+    for (listed, body) in items.iter_mut().zip(bodies) {
         let size = chars(&body).saturating_sub("null".len());
         if size <= room {
             room -= size;
@@ -139,9 +203,13 @@ fn fill(mut part: Part, unread: Vec<Listed>) -> Part {
         }
     }
     if part.left > 0 {
-        part.to = part.items.last().map_or(part.from, |last| last.item);
+        part.to = part.items.last().copied().unwrap_or(part.from);
     }
-    return part;
+    return (part, items);
+}
+
+fn count(length: usize) -> u64 {
+    return u64::try_from(length).expect("a count fits");
 }
 
 fn chars(value: &impl Serialize) -> usize {
@@ -151,6 +219,7 @@ fn chars(value: &impl Serialize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use qualm_wire::{Kind, ROOM_DEFAULT_CHARS, ROOM_MIN_CHARS};
     use tokio::join;
     use tokio::sync::{broadcast, mpsc};
 
@@ -162,7 +231,6 @@ mod tests {
     fn unread_items(titles: &[&str], body: &str) -> (Part, Vec<Listed>) {
         let part = Part {
             subscription: "helpdesk".into(),
-            run: u32::MAX,
             from: 0,
             to: 1_000,
             left: titles.len() as u64,
@@ -172,17 +240,13 @@ mod tests {
             item,
             author: "a".into(),
             posted_at: 1_797_902_000,
-            title: (*title).into(),
+            kind: Kind::Post {
+                title: (*title).into(),
+            },
+            opening: None,
             body: Some(body.into()),
         };
         return (part, (1..).zip(titles).map(listed).collect());
-    }
-
-    fn size(part: Part) -> usize {
-        return chars(&ServerMessage::Answer {
-            id: u32::MAX,
-            answer: Answer::Pulled { parts: vec![part] },
-        });
     }
 
     #[test]
@@ -197,40 +261,35 @@ mod tests {
             (
                 vec![&*quotes; 200],
                 "The paper tray on floor 2 is empty.",
-                22,
+                20,
                 0,
-                22,
+                20,
             ),
         ] {
             let (part, unread) = unread_items(&titles, body);
             let count = unread.len();
-            let part = fill(part, unread);
-            assert_eq!(part.items.len(), listed);
-            let whole = part.items.iter().filter(|item| item.body.is_some());
+            let (part, items) = fill(part, unread, ROOM_DEFAULT_CHARS);
+            assert_eq!((part.items.len(), items.len()), (listed, listed));
+            let whole = items.iter().filter(|item| item.body.is_some());
             assert_eq!(whole.count(), bodies);
             assert_eq!((part.left as usize, part.to), (count - listed, to));
-            assert!(size(part) <= PULLED_MAX_CHARS);
+            assert!(chars(&items) <= ROOM_DEFAULT_CHARS as usize);
         }
     }
 
     #[test]
     fn a_body_fits_whole_or_not_at_all() {
-        let filled = |length| {
-            let (part, unread) = unread_items(&["Printer"], &"b".repeat(length));
-            return fill(part, unread);
-        };
-        let longest = (0..PULLED_MAX_CHARS)
-            .rfind(|length| filled(*length).items[0].body.is_some())
-            .unwrap();
-        // One is kept for the comma that a second item would need.
-        assert_eq!(size(filled(longest)), PULLED_MAX_CHARS - 1);
-    }
-
-    #[test]
-    fn no_list_has_room_for_more_than_is_read() {
-        let (_, mut unread) = unread_items(&["P"], "");
-        unread[0].body = None;
-        assert!(chars(&unread[0]) + ",".len() >= LISTED_MIN_CHARS);
+        for room in [ROOM_MIN_CHARS, ROOM_DEFAULT_CHARS] {
+            let filled = |length| {
+                let (part, unread) = unread_items(&["Printer"], &"b".repeat(length));
+                return fill(part, unread, room).1;
+            };
+            let longest = (0..room as usize)
+                .rfind(|length| filled(*length)[0].body.is_some())
+                .unwrap();
+            // One is kept for the comma that a second item would need.
+            assert_eq!(chars(&filled(longest)), room as usize - 1);
+        }
     }
 
     #[tokio::test]
@@ -267,6 +326,7 @@ mod tests {
                 position: 0,
                 newest: 5,
                 part: unread_items(&[], "").0,
+                items: Vec::new(),
             };
             let woken = concerned(&mut receiver, &heron, &last).await;
             assert_eq!(woken.is_ok(), wakes);
@@ -323,18 +383,24 @@ mod tests {
                 reply,
             })
             .await?;
-            let now = pull(&database, heron, 1, None, false).await?;
-            assert_eq!((now.from, now.to, now.items.len()), (0, 1, 1));
+            let asked = Asked {
+                names: Vec::new(),
+                after: None,
+                waits: false,
+                room: ROOM_DEFAULT_CHARS,
+            };
+            let now = pull(&database, heron, 1, &asked).await?;
+            let part = &now.parts[0];
+            assert_eq!((part.from, part.to, now.items.len()), (0, 1, 1));
             written(&writes, |reply| Write::Confirm {
                 member: heron.clone(),
-                name: now.subscription,
                 same_run: true,
-                from: now.from,
-                to: now.to,
+                parts: now.parts,
                 reply,
             })
             .await?;
-            let then = look(&moment, heron, 1, None).await?.part;
+            let then = look(&moment, heron, None, ROOM_DEFAULT_CHARS).await?;
+            let then = then.expect("heron follows something").part;
             assert_eq!((then.from, then.to, then.items.len()), (0, 0, 0));
             drop(writes);
             return Ok::<(), Fault>(());
