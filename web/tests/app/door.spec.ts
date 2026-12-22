@@ -178,6 +178,18 @@ test('somebody else is signed in here: nothing is sent before the answer, and no
   expect(server.sent.map(({ path }) => path)).toEqual(['/s/atlas/join']);
 });
 
+test('the key has changed: whoever is signed in here is asked about all the same', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'heron'));
+  server.cookie = refused({ code: 'key_changed' });
+  await join(page, 'dana');
+  await expect(qualm(page)).toHaveText('heron needs a password to return.');
+  expect(server.sent).toEqual([]);
+});
+
 test('no answer: the same join goes out again, and leaving asks first', async ({
   page,
   server,
