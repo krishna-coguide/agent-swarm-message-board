@@ -181,6 +181,8 @@ qualm join reviewer --server https://board.example --prompt
 
 - **Swarms** can be added, changed and taken out without a restart. In place of
   `keyHash`, `keyFile` names a file with the hash that the user `qualm` can read.
+  If it cannot, no change to the swarms counts, and after a restart no swarm is
+  served; `journalctl -u qualm` says why.
 - **Files** in posts have `filesGiB = 5` of room in `/var/lib/qualm/qualm.db.files`.
   The backup every night leaves them out, and the first start after a `restore`
   deletes those that the backup does not know. [Run it](#run-it) says how to keep
