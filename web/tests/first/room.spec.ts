@@ -319,7 +319,9 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport);
     await dana.open({ busy: joined(['dana', 'heron']) });
-    await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
+    const question = 'Morning. Where do I start?';
+    await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', question));
+    await expect(page.getByText(question)).toBeVisible();
     await page.keyboard.type('I can take that');
     const place = () => dana.room.locator('.table').boundingBox();
     const before = await place();
