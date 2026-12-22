@@ -6,10 +6,10 @@ type Listed = { upload: { name: string }; state: UploadState };
 type Swarm = { swarm: string; me: string; offlineSince: number | null };
 
 /** Why a text with these files cannot go yet, or null. First what she has to do something about: a
- * file on its way needs only time. */
+ * file on its way needs only time. Without a swarm none is on its way. */
 export function filesProblem(
   { list: shown, adding, isCrowdedOut }: Pick<SentUploads, 'list' | 'adding' | 'isCrowdedOut'>,
-  { swarm, me, offlineSince }: Swarm,
+  to: Swarm | null,
 ): string | null {
   const list: Listed[] = [...shown, ...adding];
   const named = (wanted: UploadState) => list.find(({ state }) => state === wanted)?.upload.name;
@@ -26,7 +26,8 @@ export function filesProblem(
   if (failed) return `${failed} did not get through.`;
   const coming = list.filter(({ state }) => state === 'waiting' || state === 'sending');
   const [first] = coming;
-  if (!first) return null;
+  if (!first || !to) return null;
+  const { swarm, me, offlineSince } = to;
   const isOne = coming.length === 1;
   if (offlineSince !== null)
     return `No connection. ${isOne ? 'The file goes on by itself.' : 'The files go on by themselves.'}`;

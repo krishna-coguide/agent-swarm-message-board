@@ -17,6 +17,8 @@ export type Foot =
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
   | { says: 'thrown away' }
+  /** Nobody is let in where it is to go, or it is not known yet. */
+  | { says: 'waits' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
@@ -34,6 +36,8 @@ export type Facts = {
   sent: Sent['state'] | null;
   isLeft: boolean;
   isThrownAway: boolean;
+  /** She has chosen where it goes, and nothing can go there now. */
+  isShut: boolean;
   isOffline: boolean;
   /** Of what is written: its first sentence says it. */
   problem: string | null;
@@ -75,6 +79,7 @@ export function footOf(facts: Facts): Foot {
   if (facts.isLeft)
     return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : 'Add a topic') };
   if (facts.isThrownAway) return { says: 'thrown away' };
+  if (facts.isShut) return { says: 'waits' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };

@@ -75,6 +75,9 @@ export type Together = {
   /** What she has written there and not posted, the latest first, also while nobody is let in. Without
    * a text that this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
+  /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
+   * one with this ID, or with null any that was begun while no swarm was open. */
+  isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */

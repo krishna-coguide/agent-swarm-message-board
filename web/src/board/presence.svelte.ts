@@ -2,7 +2,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { LiveSession } from './session.svelte';
 
 /** A swarm that has not answered by then is late, and the others go on without it. */
-const LATE_MS = 1_000;
+export const LATE_MS = 1_000;
 
 /** It has something in a list, or soon will. */
 export const isInside = ({ board, refusal, isAway, hasLine }: LiveSession) =>

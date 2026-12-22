@@ -21,7 +21,8 @@
     file: FileLine;
     upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
-    swarm: string;
+    /** Null as long as the text has none. */
+    swarm: string | null;
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
@@ -139,7 +140,7 @@
       >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
-        {:else if upload.hash}
+        {:else if upload.hash && swarm !== null}
           <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}

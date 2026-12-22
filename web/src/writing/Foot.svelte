@@ -3,7 +3,6 @@
   import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { clockOf } from '../parts/age';
-  import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
@@ -16,8 +15,10 @@
     offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
     topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
-    swarm: string;
-    me: string;
+    /** Null as long as she has not said where it goes. */
+    swarm: string | null;
+    /** What a post waits for, and until when. */
+    wait: readonly [why: string, until: string] | null;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
     /** There is something to read. */
@@ -46,7 +47,7 @@
     offer,
     topics = null,
     swarm,
-    me,
+    wait,
     note,
     hasText,
     hasFiles,
@@ -102,12 +103,11 @@
         <b>Not confirmed.</b>
         {reason ?? 'It may be there already.'}
       {:else if foot.says === 'queued'}
-        {const [why, until] = $derived(waitOf(foot.wait, { swarm, by: me }))}
-        <b>{why}</b>
-        {until}
+        <b>{wait?.[0]}</b>
+        {wait?.[1]}
       {:else if foot.says === 'late'}
         <b>Not posted yet.</b>
-        {lateOf(foot.limit, { swarm, by: me })}
+        {reason}
       {:else if foot.says === 'near'}
         <b>Did you mean #{foot.near.name}?</b>
         It has {foot.near.posts}
@@ -120,6 +120,8 @@
         {#if !hasFiles}Only this browser has it.{/if}
       {:else if foot.says === 'thrown away'}
         <b>Thrown away.</b>
+      {:else if foot.says === 'waits'}
+        <!-- Nothing is known that could be said. -->
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
       {:else if foot.says === 'problem' || foot.says === 'left'}
@@ -256,7 +258,7 @@
       onkeydown={ignoreHeld}
     >
       <!-- It keeps its width whatever it says. -->
-      <span>Post to {swarm}</span>
+      <span>Post{swarm === null ? '' : ` to ${swarm}`}</span>
       {#if isRetry}<b>Retry</b>{:else if foot.says === 'posting'}<b>Posting</b>{/if}
     </button>
   {/if}

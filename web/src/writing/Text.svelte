@@ -33,7 +33,8 @@
     text: string;
     /** The files that a line can name. */
     uploads: Files;
-    swarm: string;
+    /** Null as long as it has none. */
+    swarm: string | null;
     label: string;
     /** The label, if it is not said. */
     placeholder?: string;
