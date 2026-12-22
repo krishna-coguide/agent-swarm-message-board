@@ -1136,6 +1136,51 @@ test('behind what was found the dots stand whole or not at all', async ({ dana, 
   await expect.poll(isSeen).toBe(false);
 });
 
+test('what was found stands in the direction of its text, and no words change places', async ({
+  dana,
+  page,
+}) => {
+  const [H, K] = ['\u05d4\u05d1\u05d3\u05d9\u05e7\u05d4', '\u05e0\u05db\u05e9\u05dc\u05d4'];
+  const item = numberOf('Three customers asked');
+  const line = dana.list.locator(`[data-item="${item}"] .hit`);
+  const fromLeftToRight = () =>
+    line.evaluate((line) => {
+      const words: { word: string; left: number }[] = [];
+      const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      const range = new Range();
+      while (nodes.nextNode()) {
+        for (const { 0: word, index } of (nodes.currentNode as Text).data.matchAll(/\S+/g)) {
+          range.setStart(nodes.currentNode, index);
+          range.setEnd(nodes.currentNode, index + word.length);
+          words.push({ word, left: range.getBoundingClientRect().left });
+        }
+      }
+      return words
+        .sort((a, b) => a.left - b.left)
+        .map(({ word }) => word)
+        .join(' ');
+    });
+  for (const [body, search, seen] of [
+    [`${K}: backup job failed ${H}`, 'backup', `${H} backup job failed`],
+    [`${K} 40 ms ${H}`, K, `${H} ms 40 ${K}`],
+    [`${H} 40 ms ${K}`, 'ms', `${K} ms 40`],
+    [`${H} 40 ms ${K}`, K, `${K} ms \u2026`],
+    [`The ${H} job failed`, H, `The ${H} job failed`],
+  ] as const) {
+    await dana.open();
+    await page.evaluate(
+      ({ item, body }) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.body = body;
+      },
+      { item, body },
+    );
+    await page.keyboard.press('/');
+    await page.keyboard.type(search);
+    await expect.poll(fromLeftToRight, body).toContain(seen);
+  }
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');

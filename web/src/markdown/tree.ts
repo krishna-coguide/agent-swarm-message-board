@@ -32,6 +32,10 @@ export interface Turning<Child> {
 // out of them, because it could part a link from its site.
 type Hiding = { hidden?: string | undefined };
 
+// A line could end behind the box of a link. `sign` is the full stop or the like that would then stand
+// alone on the next one, and it is drawn in the box.
+type Signed = { sign?: string };
+
 // A link inside a link is not valid, so the text of a link has a type without links.
 export type LinkText = Phrase | Styled<LinkText> | Turning<LinkText>;
 
@@ -46,7 +50,8 @@ export type Inline =
       isLong: boolean;
       title: string;
       children: LinkText[];
-    } & Hiding)
+    } & Hiding &
+      Signed)
   // A whole block as it was written, because a browser could not lay out what it says in time.
   | ({ kind: 'unbroken' } & Written)
   | Formula
@@ -58,7 +63,8 @@ export type Inline =
       isNamed: boolean;
       isOnly?: boolean;
       children: LinkText[];
-    } & Hiding);
+    } & Hiding &
+      Signed);
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
 export type Picture = {
@@ -98,7 +104,8 @@ export type Block =
   | { kind: 'written'; children: Inline[] }
   | { kind: 'heading'; level: number; children: Inline[] }
   | { kind: 'list'; items: Block[][] }
-  | { kind: 'numbered'; items: { number: number; children: Block[] }[] }
+  /** `digits`: of its longest number, also where only a part of a long list is drawn. */
+  | { kind: 'numbered'; digits: number; items: { number: number; children: Block[] }[] }
   | { kind: 'quote'; children: Block[] }
   | { kind: 'table'; head: Cell[]; rows: Cell[][] }
   | Code

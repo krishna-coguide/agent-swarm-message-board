@@ -39,7 +39,7 @@
       </span>
     {/if}
     {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
-    <span class="on">{kind.on_title}</span>
+    <bdi class="on">{kind.on_title}</bdi>
   {:else if topics[0]}
     <span># {topics[0]}</span>
   {/if}

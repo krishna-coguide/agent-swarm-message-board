@@ -8,7 +8,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Cell } from './tree';
-  import { wordsOf } from './words';
+  import { isWordy, wordsOf } from './words';
 
   /** One long block, as far as it is there. */
   let { block, pieces }: { block: Long; pieces: Long[] } = $props();
@@ -42,11 +42,6 @@
   // Several tables that are one for a screen reader. Inside of what is no table to it, a row is a
   // row only if it says so.
   const ROLES = { group: 'rowgroup', row: 'row' } as const;
-
-  // Decided for all of it, or the pieces would begin at two places.
-  const isFlat = $derived(
-    block.kind === 'numbered' && block.items.some(({ number }) => number > 99),
-  );
 </script>
 
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
@@ -90,7 +85,7 @@
               {#if at === 0 && !widths}
                 <tr aria-hidden="true">
                   {#each longest as words, column (column)}
-                    <td class="longest"><div>{words}</div></td>
+                    <td class={{ longest: true, wordy: isWordy(words) }}><div>{words}</div></td>
                   {/each}
                 </tr>
               {/if}
@@ -110,7 +105,7 @@
   </ScrollBox>
 {:else}
   <div class="items">
-    {#each pieces as piece (piece)}<Blocks blocks={[piece]} depth={isFlat ? 3 : 0} />{/each}
+    {#each pieces as piece (piece)}<Blocks blocks={[piece]} />{/each}
   </div>
 {/if}
 

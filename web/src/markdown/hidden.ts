@@ -79,6 +79,10 @@ const PAIRED = /[\u202a-\u202e\u2066-\u2069]/;
 const IN_PAIRS = new RegExp(PAIRED, 'g');
 const HAS_RTL = new RegExp(RTL_LETTER, 'u');
 export const isRightToLeft = (text: string) => HAS_RTL.test(text);
+export const firstRightToLeft = (text: string) => text.search(HAS_RTL);
+/** By its first letter, as a browser decides it. */
+export const directionOf = (text: string) =>
+  isRightToLeft(/\p{L}/u.exec(text)?.[0] ?? '') ? 'rtl' : 'ltr';
 
 /** Quick, also for a long text. */
 export const mayTurn = (text: string) => text.search(TURNS) >= 0;

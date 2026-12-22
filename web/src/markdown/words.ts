@@ -70,11 +70,16 @@ function inPhrase(inline: Inline, asDrawn: boolean): string {
     case 'break':
       return ' ';
     case 'link':
-      return inLine(inline.children, asDrawn) + (asDrawn ? inline.title : '');
+      return inLine(inline.children, asDrawn) + (asDrawn ? inline.title : '') + (inline.sign ?? '');
+    case 'file':
+      return inLine(inline.children, asDrawn) + (inline.sign ?? '');
     default:
       return inLine(inline.children, asDrawn);
   }
 }
+
+/** So many that a narrow page would break them into a line for each word. Such a cell keeps a width. */
+export const isWordy = (words: string) => words.length > 20;
 
 /** Whether WebKit would need seconds to make its lines end evenly. More than a third are signs and
  * spaces, `-----` or `a - a`, but no prose in any language; or it is long and can turn; or it has
