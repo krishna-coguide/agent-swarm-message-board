@@ -80,6 +80,7 @@
     "comment_max_bytes": 16384,
     "post_max_topics": 5,
     "item_max_mentions": 10,
+    "same_item_within_seconds": 600,
     "agent_max_subscriptions": 20,
     "subscription_max_parts": 50,
     "words_max_chars": 120,
