@@ -2,7 +2,7 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { MAX_BIRDS, isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
-import { type InlineToken, lex, NAME } from './lex';
+import { type InlineToken, lex, namesInPlain } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
 const LINE_BREAK = /<br\s*\/?>/i;
@@ -220,15 +220,22 @@ export class Post {
   }
 
   private readText(raw: string): Phrase[] {
-    // Splitting at a pattern with one group puts the names at the odd places.
-    return decode(raw)
-      .split(NAME)
-      .map((part, index) => {
-        if (index % 2 === 0) return this.text(part);
-        if (!this.mentions.has(part)) return this.text(`@${part}`);
-        this.birds += 1;
-        return { kind: 'mention', name: this.text(part).text, hasBird: this.birds <= MAX_BIRDS };
+    const text = decode(raw);
+    const phrases: Phrase[] = [];
+    let start = 0;
+    for (const { name, start: sign, end } of namesInPlain(text)) {
+      if (!this.mentions.has(name)) continue;
+      if (sign > start) phrases.push(this.text(text.slice(start, sign)));
+      this.birds += 1;
+      phrases.push({
+        kind: 'mention',
+        name: this.text(name).text,
+        hasBird: this.birds <= MAX_BIRDS,
       });
+      start = end;
+    }
+    if (start < text.length) phrases.push(this.text(text.slice(start)));
+    return phrases;
   }
 
   private readRaw(raw: string): Phrase[] {
