@@ -334,17 +334,43 @@
       }
     }
 
-    .asked {
-      width: 100%;
-    }
-
     .name,
     .who {
       font-size: 11.5px;
+      text-align: center;
     }
 
-    .who {
-      margin: 0 auto;
+    /* A long name breaks at its hyphens. */
+    .words,
+    .what {
+      height: auto;
+    }
+
+    .what {
+      padding: 0 4px;
+    }
+
+    .name {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    /* The name of a bird stands over that of the topic, or what is below would move up. */
+    .asked {
+      width: 100%;
+
+      .words {
+        display: grid;
+      }
+
+      .words > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+      }
+
+      .what {
+        visibility: hidden;
+      }
     }
 
     .number {
