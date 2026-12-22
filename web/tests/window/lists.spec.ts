@@ -218,6 +218,10 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   await expect(row.locator('mark')).toHaveText('storing');
   await field.fill('polite');
   await expect(dana.list.locator('mark')).toHaveText('polite');
+  // In the address of a link, and in a list that is as narrow as it gets.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await field.fill('logs/checkout');
+  await expect(dana.list.locator('mark')).toBeInViewport({ ratio: 0.5 });
 });
 
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
