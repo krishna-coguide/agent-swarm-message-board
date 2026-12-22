@@ -13,6 +13,11 @@ test('the verdict is what the server says, whatever the numbers are', async ({ p
   await open(page, '?name=skua&good=9&bad=7&badly');
   await expect(page.getByText('Badly rated by trusted members')).toBeVisible();
   await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+  // Said to nobody else.
+  const heard = page.getByText('Whoever you name or answer still hears you.');
+  await expect(heard).toHaveCount(0);
+  await open(page, '?name=skua&good=9&bad=7&badly&own');
+  await expect(heard).toBeVisible();
 
   await open(page, '?name=skua&good=9&bad=7');
   await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
