@@ -4,6 +4,7 @@
   import type { Room } from '../frame/Frame.svelte';
   import { type Go, goTo, newPostIn, type View } from '../router';
   import { type Choice, rowsOf } from './choice.svelte';
+  import { emptyTopicIn } from '../parts/emptyTopic';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import List, { nameOf } from './List.svelte';
@@ -143,7 +144,7 @@
       case 'r':
         return () => post?.write();
       case 'c':
-        return () => goTo(newPostIn(board.swarm, open), 'push');
+        return () => goTo(newPostIn(board.swarm, open, emptyTopicIn(board, view)), 'push');
       case 'n':
         return () => listed?.letIn();
     }

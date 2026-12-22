@@ -37,6 +37,7 @@
       <NewPost
         {board}
         about={page.about}
+        topic={page.topic}
         width={room.width}
         onclose={() => go(feed(page.about), 'push')}
         onopen={(item) => go(feed(item), 'push')}

@@ -17,8 +17,9 @@ export type Page =
   | { type: 'window'; swarm: string; view: View }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
-  /** `about` is the post that was open, for the topics it is on. */
-  | { type: 'new'; swarm: string; about: number | null }
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in, if
+   * nobody has posted there. */
+  | { type: 'new'; swarm: string; about: number | null; topic: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -26,6 +27,7 @@ export type Page =
 export type Go = (view: View, history: 'push' | 'replace') => void;
 
 const NAME = '[a-z0-9-]+';
+const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
@@ -39,7 +41,10 @@ export function pageAt(url: URL): Page {
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
     const { swarm, topics } = beside;
-    return topics ? { type: 'topics', swarm } : { type: 'new', swarm, about: item };
+    if (topics) return { type: 'topics', swarm };
+    const topic = url.searchParams.get('topic');
+    const isName = topic !== null && IS_NAME.test(topic);
+    return { type: 'new', swarm, about: item, topic: isName ? topic : null };
   }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {
@@ -82,8 +87,16 @@ export function addressOf(swarm: string, { source, words, item }: View): string 
 
 export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
 
-export const newPostIn = (swarm: string, about: number | null) =>
-  `/s/${swarm}/new${about ? `?item=${about}` : ''}`;
+export function newPostIn(
+  swarm: string,
+  about: number | null,
+  topic: string | null = null,
+): string {
+  const query = new URLSearchParams();
+  if (about) query.set('item', String(about));
+  if (topic) query.set('topic', topic);
+  return `/s/${swarm}/new${query.size ? `?${query}` : ''}`;
+}
 
 function pathOf(source: Source): string {
   switch (source.type) {

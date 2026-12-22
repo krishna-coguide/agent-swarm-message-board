@@ -38,6 +38,7 @@
   import { apartOf } from './apart';
   import type { Row as RowOf } from '../wire';
   import { BEST, type Choice, isUnread, rowsOf } from './choice.svelte';
+  import { emptyTopicIn } from '../parts/emptyTopic';
   import Icon from '../parts/Icon.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
@@ -219,7 +220,12 @@
       </button>
     {/if}
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} about={open} isPale={!groups && !isWaiting} />
+    <NewPostLink
+      swarm={board.swarm}
+      about={open}
+      topic={emptyTopicIn(board, view)}
+      isPale={!groups && !isWaiting}
+    />
   </header>
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(isBest ? BEST : key)}>

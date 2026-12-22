@@ -417,6 +417,10 @@ test('an empty place says what is missing, and takes nothing else away', async (
   await go('/s/platform/topic/refund-rules');
   await expect(dana.list.getByText('Nobody has posted here yet')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Follow refund-rules' })).toBeVisible();
+  await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute(
+    'href',
+    `/s/platform/new?item=${CHECKOUT}&topic=refund-rules`,
+  );
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
   await go('/s/platform/psot/412');

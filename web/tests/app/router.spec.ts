@@ -20,7 +20,10 @@ test('every place has one address, and the address leads back to it', () => {
   }
   expect(at(topicsOf('atlas'))).toEqual({ type: 'topics', swarm: 'atlas' });
   for (const about of [null, 52])
-    expect(at(newPostIn('atlas', about))).toEqual({ type: 'new', swarm: 'atlas', about });
+    for (const topic of [null, 'refund-rules']) {
+      const page = { type: 'new', swarm: 'atlas', about, topic };
+      expect(at(newPostIn('atlas', about, topic))).toEqual(page);
+    }
 });
 
 test('the doors, and what is no page', () => {
