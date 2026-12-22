@@ -188,6 +188,7 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         create(path)
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
+        info!("there was no database here, so this is a new, empty board");
     }
     // Not once Turso has it open: closing the file would end Turso's lock on it.
     let file = File::open(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
