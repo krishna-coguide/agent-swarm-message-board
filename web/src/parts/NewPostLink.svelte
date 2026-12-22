@@ -13,7 +13,7 @@
 </script>
 
 <!-- On the phone it stands in the bar at the bottom. -->
-<a class={{ pale: isPale }} href={newPostIn(swarm, about)} aria-label="New post">
+<a data-key="c" class={{ pale: isPale }} href={newPostIn(swarm, about)} aria-label="New post">
   <Icon name="pen" /><span>New post</span>
 </a>
 

@@ -106,6 +106,7 @@
 </script>
 
 <form
+  data-key="r"
   class={{ left, high: draft.body !== '' || thrownAway }}
   onsubmit={(event) => {
     event.preventDefault();
