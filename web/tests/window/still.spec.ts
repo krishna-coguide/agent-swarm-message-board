@@ -508,7 +508,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1440, height: 560 });
+  await page.setViewportSize({ width: 390, height: 800 });
   await dana.open(`?item=${numberOf('@dana the customer')}`);
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
   const box = dana.post.locator('.scroll');
@@ -532,9 +532,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   await press(2);
   await expect(dana.post.getByText('I have it too.')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByText('And since this morning')).toBeInViewport({ ratio: 1 });
-  await expect(dana.post.getByRole('button', { name: 'Read the rest' }).last()).toBeInViewport({
-    ratio: 1,
-  });
+  await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
 
   await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
   await press(1);
