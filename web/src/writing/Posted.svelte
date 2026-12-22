@@ -84,6 +84,8 @@
   let isArriving = $state(false);
 
   onMount(async () => {
+    // The button she pressed is gone.
+    if (document.activeElement === document.body) title.focus({ preventScroll: true });
     if (arrive) await comeHere(arrive);
     onsit(board.me, sent.topics);
   });
@@ -243,7 +245,7 @@
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
     <div class="words" bind:this={words}>
-      <h1 bind:this={title}><WholeNames text={post.title} /></h1>
+      <h1 tabindex="-1" bind:this={title}><WholeNames text={post.title} /></h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
@@ -460,6 +462,7 @@
   }
 
   h1 {
+    outline: 0;
     color: var(--text-1);
     font-size: 26px;
     font-weight: 650;
