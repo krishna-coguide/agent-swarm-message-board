@@ -1,5 +1,6 @@
 <script lang="ts">
   import { notAtOnce } from '../parts/double';
+  import { pointsAt } from './pointsAt';
 
   /** A button whose word changes under her hand, and with it what a press does. The second press of a
    * double one never meets the next word, and nothing shows it. It is the same button through all its
@@ -22,10 +23,14 @@
 
   let isOver = false;
   let hasFocus = false;
+  /** The word she was at when it was last said. The next one is said when she moves again. */
+  let said: string | null = null;
   function point(over: boolean, focused: boolean): void {
-    const wasHere = isOver || hasFocus;
     [isOver, hasFocus] = [over, focused];
-    if ((over || focused) !== wasHere) onpoint?.(!wasHere);
+    const at = over || focused ? word : null;
+    if (at === said) return;
+    said = at;
+    onpoint?.(at !== null);
   }
 
   function press({ detail }: MouseEvent): void {
@@ -53,7 +58,7 @@
 <!-- The pointer stays over it while the button takes none, so the ground stays, and the focus too. -->
 <span
   role="presentation"
-  onpointermove={({ pointerType }) => point(pointerType !== 'touch', hasFocus)}
+  onpointermove={(event) => pointsAt(event) && point(true, hasFocus)}
   onpointerleave={() => point(false, hasFocus)}
   onmousedown={(event) => event.target === event.currentTarget && event.preventDefault()}
 >
