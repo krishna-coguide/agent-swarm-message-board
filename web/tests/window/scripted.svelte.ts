@@ -50,6 +50,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  hasUnkept = $state(false);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
