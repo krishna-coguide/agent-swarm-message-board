@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Queued, Sent } from '../board/board';
+import type { SilenceWord } from '../parts/silence';
 import type { Limit, NearTopic, Refusal } from '../wire';
+
+/** Why nobody is let in there. A line that has only dropped stops her as in a single swarm. */
+export type Shut = Exclude<SilenceWord, 'no connection'>;
 
 /** What stands beside the button of a new post. One thing at a time, and first what stops her. */
 export type Foot =
@@ -20,13 +24,17 @@ export type Foot =
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
   | { says: 'thrown away' }
+  /** Nobody is let in where it is to go. */
+  | { says: 'shut'; why: Shut }
+  /** The same, and nothing is known of it yet. */
+  | { says: 'waits' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
   | { says: 'no files'; canPost: boolean }
   /** A topic is begun, and she has pressed Post. */
   | { says: 'unfinished'; topic: string }
-  | { says: 'no topic' }
+  | { says: 'no topic'; ask: string }
   | { says: 'nobody'; names: string[] }
   /** Null: nobody is named, and the page cannot know who is meant. */
   | { says: 'may miss'; name: string | null }
@@ -37,12 +45,16 @@ export type Facts = {
   sent: Sent['state'] | null;
   isLeft: boolean;
   isThrownAway: boolean;
+  /** She has chosen where it goes, and nothing can go there now. */
+  shut: Shut | 'unknown' | null;
   isOffline: boolean;
   /** Of what is written: its first sentence says it. */
   problem: string | null;
   isFileRefused: boolean;
   unfinished: string | null;
   topics: number;
+  /** The topic also says in which swarm. */
+  isPlaceOpen: boolean;
   /** As in `Told`. */
   told: string[];
   nobody: string[];
@@ -75,14 +87,17 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal, isOffline };
     }
   }
+  const ask = facts.isPlaceOpen ? 'Where? Add a topic' : 'Add a topic';
   if (facts.isLeft)
-    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : 'Add a topic') };
+    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
   if (facts.isThrownAway) return { says: 'thrown away' };
+  if (facts.shut === 'unknown') return { says: 'waits' };
+  if (facts.shut) return { says: 'shut', why: facts.shut };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
   if (facts.isFileRefused) return { says: 'no files', canPost: facts.topics > 0 };
-  if (facts.topics === 0) return { says: 'no topic' };
+  if (facts.topics === 0) return { says: 'no topic', ask };
   if (nobody.length > 0) return { says: 'nobody', names: nobody };
   if (above && !told.includes(above)) return { says: 'may miss', name: above };
   if (missed[0]) return { says: 'may miss', name: missed[0] };

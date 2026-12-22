@@ -1,0 +1,430 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
+<script lang="ts">
+  import type { ComponentProps } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { innerHeight } from 'svelte/reactivity/window';
+  import type { Together } from '../board/board';
+  import { LIMITS } from '../board/contract';
+  import { LATE_MS } from '../board/presence.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { intoWords, keepFocus } from '../parts/intoWords';
+  import { namesOnly } from '../parts/name';
+  import AddFile from './AddFile.svelte';
+  import { knownIn } from './known';
+  import { type Place, type Places, placesFor } from './places';
+  import type WhereRow from './WhereRow.svelte';
+
+  type Props = {
+    together: Together;
+    /** There is no room for the list. */
+    isOfferOutside: boolean;
+    onchoose: (place: Place) => void;
+    /** Missing if the server takes no files. */
+    onfiles?: ((chosen: File[]) => void) | undefined;
+    /** From here on into the text. */
+    onenter: () => void;
+    onsend: () => void;
+  };
+  let { together, isOfferOutside, onchoose, onfiles, onenter, onsend }: Props = $props();
+
+  let line = $state<HTMLInputElement>();
+  const id = $props.id();
+
+  let isOpen = $state(false);
+  /** The caret is in it. */
+  let isHere = $state(false);
+  let typed = $state('');
+  /** Post was pressed while a word stands here that is no topic yet. */
+  let isAskedFor = $state(false);
+  /** She has taken the offers away: it is this word and no longer one. */
+  let isExact = $state(false);
+  /** Where an arrow has led her. */
+  let at = $state.raw<Place | null>(null);
+  /** So many topics of each swarm have no room. */
+  let less = $state(0);
+
+  const NOTHING_YET: Places = { groups: [], lit: null, isNew: false, isHers: true };
+
+  const now = $derived(knownIn(together));
+  const isLoaded = $derived(now.every((one) => one.isLoaded));
+  let isLate = $state(false);
+  // Asked as soon as the line stands there, and shown all at once: what comes later would push away what
+  // she is about to press.
+  $effect(() => void now);
+  $effect(() => {
+    const late = setTimeout(() => (isLate = true), LATE_MS);
+    return () => clearTimeout(late);
+  });
+
+  let stood: typeof now | null = null;
+  /** Once all is there it stays as it is while the list is open: a press must not meet another topic. Only
+   * where she is let in no more, or again, that is seen at once. */
+  const known = $derived.by(() => {
+    if (isHere && isLoaded) stood ??= now;
+    return (
+      stood?.flatMap((one) => {
+        const next = now.find(({ swarm }) => swarm === one.swarm);
+        return next?.word === one.word ? one : (next ?? []);
+      }) ?? now
+    );
+  });
+  const places = $derived(
+    isLoaded || isLate ? placesFor(known, typed, isExact, less) : NOTHING_YET,
+  );
+  const all = $derived(
+    places.groups.flatMap(({ swarm, topics }) => topics.map((topic): Place => ({ swarm, topic }))),
+  );
+  const isSame = (one: Place | null, other: Place) =>
+    one?.swarm === other.swarm && one.topic === other.topic;
+  /** What Enter takes. */
+  const taken = $derived(all.find((place) => isSame(at, place)) ?? places.lit);
+  const isNew = $derived(isHere && places.isNew);
+  /** Where no list opens, her word itself says what Enter takes. */
+  const whole = $derived(isOfferOutside && taken?.topic.startsWith(typed) && typed ? taken : null);
+
+  function mean(word: string, exactly = false): void {
+    [typed, isExact, at, less] = [word, exactly, null, 0];
+  }
+
+  const nameOnly = namesOnly((name) => {
+    mean(name);
+    if (!name) isAskedFor = false;
+  });
+
+  /** What stands above the keyboard of a phone. Null while she chooses nothing. */
+  export function offers(): ComponentProps<typeof WhereRow> | null {
+    return isHere ? { groups: places.groups, taken, take, focus } : null;
+  }
+
+  /** True if a word stands here that is no topic yet. It is not left out in silence. */
+  export function leadsBack(): boolean {
+    if (!isOpen || typed === '') return false;
+    isAskedFor = true;
+    line?.focus();
+    return true;
+  }
+
+  /** The word that keeps the post back, once she has pressed Post. */
+  export function unfinished(): string | null {
+    return isAskedFor ? typed : null;
+  }
+
+  /** Nothing is offered over the text while she reads it. */
+  export function rest(): void {
+    line?.blur();
+  }
+
+  export function focus(): void {
+    isOpen = true;
+    line?.focus();
+  }
+
+  function take(place: Place): void {
+    leave();
+    onchoose(place);
+  }
+
+  function leave(): void {
+    mean('');
+    [isOpen, isAskedFor] = [false, false];
+    onenter();
+  }
+
+  /** The first one after a letter takes the offers away and no letter. On the event of the field, because
+   * the keyboard of a phone tells no key. */
+  function onbeforeinput(event: InputEvent): void {
+    if (event.inputType !== 'deleteContentBackward' || places.isHers || !typed) return;
+    const { selectionStart, selectionEnd } = event.currentTarget as HTMLInputElement;
+    if (selectionStart !== selectionEnd) return;
+    event.preventDefault();
+    mean(typed, true);
+  }
+
+  function onkeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
+    const does = actionOf(event);
+    if (!does) return;
+    event.preventDefault();
+    does();
+  }
+
+  function actionOf({ key, ctrlKey, metaKey, shiftKey }: KeyboardEvent): (() => void) | undefined {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (step && all.length > 0) {
+      const from = all.findIndex((place) => isSame(taken, place));
+      const next = from < 0 && step < 0 ? all.length - 1 : (from + step + all.length) % all.length;
+      return () => (at = all[next] ?? null);
+    }
+    if (key === 'Escape') return leave;
+    if (key === 'Enter' && (ctrlKey || metaKey)) return onsend;
+    const place = taken;
+    if (place && (key === 'Enter' || (key === 'Tab' && !shiftKey))) return () => take(place);
+    // It does not guess.
+    if (key === 'Enter') return typed ? () => {} : leave;
+    return undefined;
+  }
+
+  /** It ends above the edge of the window. All swarms get shorter by the same, and if one topic each is
+   * still too much it scrolls. */
+  const fit: Attachment<HTMLElement> = (list) => {
+    const most = Math.max(...places.groups.map(({ topics }) => topics.length));
+    const room = (innerHeight.current ?? 0) - list.getBoundingClientRect().top - EDGE_PX;
+    list.style.maxHeight = `${room}px`;
+    if (list.scrollHeight > room && most > 1) less += 1;
+  };
+  const EDGE_PX = 16;
+  const keepInSight: Attachment<HTMLElement> = (row) => row.scrollIntoView({ block: 'nearest' });
+</script>
+
+<svelte:window onresize={() => (less = 0)} />
+
+<div class="line">
+  {#if isOpen}
+    <span class="word">
+      <span class="typed">
+        <span aria-hidden="true">{typed || 'Where?'}</span><input
+          bind:this={line}
+          value={typed}
+          maxlength={LIMITS.name_max_chars}
+          placeholder="Where?"
+          role="combobox"
+          aria-label="Topic"
+          aria-autocomplete="list"
+          aria-expanded={isHere && !isOfferOutside}
+          aria-controls="{id}-places"
+          autocapitalize="none"
+          autocomplete="off"
+          spellcheck="false"
+          {onkeydown}
+          {onbeforeinput}
+          onfocus={() => {
+            stood = null;
+            isHere = true;
+          }}
+          onblur={() => {
+            isHere = false;
+            at = null;
+            if (!typed) isOpen = false;
+          }}
+          {@attach (input) => input.focus({ preventScroll: true })}
+          {@attach nameOnly}
+        />
+      </span>{#if whole}<span class="rest" aria-hidden="true">
+          {whole.topic.slice(typed.length)}
+        </span>
+        <span class="swarm" aria-hidden="true">
+          <Icon name="swarm" size={12} />{whole.swarm}
+        </span>{/if}
+      {#if isNew}<span class="note">Nobody has spoken here yet</span>{/if}
+    </span>
+    {#if isHere && !isOfferOutside && places.groups.length > 0}
+      <div
+        class="places"
+        id="{id}-places"
+        role="group"
+        aria-label="Where?"
+        {@attach keepFocus}
+        {@attach intoWords(() => line?.focus())}
+      >
+        <div {@attach fit}>
+          {#each places.groups as { swarm, word, topics } (swarm)}
+            <p class={{ shut: word }}>
+              <Icon name="swarm" size={14} />{swarm}
+              {#if word}<span>{word}</span>{/if}
+            </p>
+            {#each topics as topic (topic)}
+              {const place = $derived({ swarm, topic })}
+              {const isLit = $derived(isSame(taken, place))}
+              <button
+                type="button"
+                tabindex="-1"
+                class={{ lit: isLit }}
+                aria-label="{topic} in {swarm}"
+                onclick={() => take(place)}
+                {@attach isLit && keepInSight}
+              >
+                <Icon name="hash" />{topic}
+              </button>
+            {/each}
+          {/each}
+        </div>
+      </div>
+    {/if}
+    <span class="spoken" role="status">
+      {taken ? `${taken.topic} in ${taken.swarm}, Enter takes it` : ''}
+    </span>
+  {:else}
+    <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
+    <button
+      type="button"
+      class="add"
+      data-part="leaves"
+      onfocus={({ currentTarget }) => {
+        if (currentTarget.matches(':focus-visible')) isOpen = true;
+      }}
+      onclick={() => (isOpen = true)}
+    >
+      <Icon name="plus" size={15} />Topic
+    </button>
+  {/if}
+  {#if onfiles && !isHere}<AddFile {onfiles} />{/if}
+</div>
+
+<style>
+  .line {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .add {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+
+    &:hover {
+      color: var(--text-1);
+    }
+  }
+
+  .word {
+    display: flex;
+  }
+
+  .note,
+  .swarm {
+    margin-left: 14px;
+  }
+
+  .rest {
+    color: var(--text-2);
+  }
+
+  .swarm {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* As wide as what is typed, and the caret behind it. */
+  .typed {
+    position: relative;
+    color: var(--text-1);
+    white-space: pre;
+
+    > span {
+      visibility: hidden;
+    }
+  }
+
+  input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% + 8px);
+    caret-color: var(--text-1);
+
+    &:focus-visible {
+      outline: 0;
+    }
+
+    &::placeholder {
+      color: var(--text-3);
+      text-indent: 5px;
+    }
+  }
+
+  /* It lies over the text and the foot, and moves neither. */
+  .places {
+    position: absolute;
+    z-index: 2;
+    top: 28px;
+    left: -14px;
+    width: 264px;
+    border-radius: 12px;
+    background: var(--field);
+    box-shadow:
+      0 0 0 1px var(--edge-strong),
+      0 12px 34px light-dark(#0000001f, #0006);
+    color: var(--text-1);
+
+    > div {
+      --fade: 0px;
+
+      padding: 8px 6px;
+      overflow: hidden auto;
+      scrollbar-width: thin;
+      mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+      /* As long as something follows below. Without anything to scroll it does not run. The time counts
+         for nothing, but the build may write 0s for none, and then the last row stays faded. */
+      animation: end 1s linear both;
+      animation-timeline: scroll(self);
+      animation-range: calc(100% - 40px) 100%;
+    }
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      height: 30px;
+      /* The name of its swarm above it, and below it nothing of the soft edge. */
+      scroll-margin: 32px 0 40px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+
+      &:is(:hover, .lit) {
+        background: var(--on);
+      }
+
+      > :global(svg) {
+        color: var(--text-3);
+      }
+    }
+  }
+
+  @property --fade {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @keyframes end {
+    from {
+      --fade: 40px;
+    }
+  }
+
+  p {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 10px 4px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 16px;
+
+    &:first-child {
+      padding-top: 3px;
+    }
+
+    > span {
+      margin-left: auto;
+      font-weight: 400;
+    }
+  }
+
+  .shut {
+    padding-bottom: 8px;
+  }
+</style>

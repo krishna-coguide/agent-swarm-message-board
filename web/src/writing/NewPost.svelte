@@ -15,16 +15,29 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import type { Board } from '../board/board';
+  import type { Board, Together } from '../board/board';
   import type { Width } from '../frame/width';
+  import { amongAll, inSwarm } from './desk';
   import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
-  import { firstIn, type PostSent } from './sent';
+  import { type Own, ownAmong, ownIn } from './sent';
   import { sheetPath, type Step } from './sheet';
   import Write from './Write.svelte';
 
-  type Props = {
-    board: Board;
+  type Where =
+    | { board: Board }
+    /** No swarm is open, and the topic says which one it is for. */
+    | {
+        board: null;
+        together: Together;
+        /** Her name until then. */
+        me: string;
+        /** The board of what was open. */
+        askedIn: Board | null;
+        /** To where that swarm lets her in again. New post opens with the same words afterwards. */
+        ondoor: (swarm: string) => void;
+      };
+  type Props = Where & {
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
     /** The topic she stood in. */
@@ -39,12 +52,11 @@
     /** From the finished post. */
     onfeed: () => void;
     /** Shows a post or a comment in the window. */
-    onopen: (item: number) => void;
+    onopen: (item: number, board: Board) => void;
     /** Somebody has spoken in these topics, and sits down there in the side. */
-    onsit: (name: string, topics: readonly string[]) => void;
+    onsit: (name: string, topics: readonly string[], board: Board) => void;
   };
   let {
-    board,
     about,
     topic,
     opened = null,
@@ -54,23 +66,33 @@
     onfeed,
     onopen,
     onsit,
+    ...where
   }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
 
   /** What this page has shown on its way, also from before a crash. */
-  let last = $state.raw(untrack(() => firstIn(board, opened)));
+  let last = $state.raw(
+    untrack(() =>
+      where.board ? ownIn(where.board, opened) : ownAmong(where.together.boards, opened),
+    ),
+  );
+  /** One that was sent from a swarm's own New post is written on there. */
+  const desk = untrack(() => {
+    if (where.board) return inSwarm(where.board);
+    return last?.sent.from === null ? inSwarm(last.board) : amongAll(where.together, where.me);
+  });
   let lastAsker = $state.raw<string | null>(null);
-  const answer = $derived(last?.state.type === 'stored' ? last.state.answer : null);
+  const answer = $derived(last?.sent.state.type === 'stored' ? last.sent.state.answer : null);
   const posted = $derived(answer?.item ?? null);
 
   export function isPosted(): boolean {
     return posted !== null;
   }
 
-  function follow(sent: PostSent, asker: string | null): void {
-    last = sent;
+  function follow(own: Own, asker: string | null): void {
+    last = own;
     lastAsker = asker;
   }
 
@@ -139,17 +161,18 @@
     </svg>
   {/if}
   {#if last && answer}
+    {const { board, sent } = $derived(last)}
     <Posted
       {board}
       sent={{
         item: answer.item,
         posted_at: answer.posted_at,
         author: board.me,
-        kind: { type: 'post', title: last.call.title },
-        body: last.call.body,
-        topics: [...last.call.topics, ...last.call.new_topics],
+        kind: { type: 'post', title: sent.call.title },
+        body: sent.call.body,
+        topics: [...sent.call.topics, ...sent.call.new_topics],
         mentions: answer.told,
-        files: last.uploads.shown,
+        files: sent.uploads.shown,
         rating: null,
         votes: { up: 0, down: 0, mine: 'none' },
       }}
@@ -157,21 +180,23 @@
       {size}
       asker={lastAsker}
       arrive={stood && arrive}
-      {onsit}
+      onsit={(name, topics) => onsit(name, topics, board)}
       {onfeed}
-      {onopen}
+      onopen={(item) => onopen(item, board)}
     />
   {:else}
     <Write
       {goesOn}
-      {board}
+      {desk}
+      first={last}
       {about}
+      askedIn={where.board ?? where.askedIn}
       {topic}
-      {opened}
       isPhone={size === 'phone'}
       {outline}
       {onclose}
       onsent={follow}
+      ondoor={where.board ? null : where.ondoor}
     />
   {/if}
 </section>

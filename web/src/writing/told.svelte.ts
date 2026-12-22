@@ -68,7 +68,7 @@ export type Told = {
 };
 
 /** Whom a text will tell, while it is being written, and which names nobody has. */
-export function followTold(names: Names, written: () => Written): Told {
+export function followTold(names: Pick<Names, 'exists' | 'askFor'>, written: () => Written): Told {
   const title = $derived(readText(written().title).names);
   const named = $derived([...title, ...written().named.filter((name) => !title.includes(name))]);
   const isFinished = (name: string) => name !== written().unfinished || names.exists(name);

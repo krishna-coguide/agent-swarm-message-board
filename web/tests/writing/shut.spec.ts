@@ -1,0 +1,183 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Refusal } from '../../src/wire';
+import { Server } from '../board/server';
+import { test } from '../board/swarms';
+
+// She has chosen where it goes, and then nobody is let in there any more, or she has another name there.
+
+const text = (page: Page) => page.getByRole('textbox', { name: 'Text' });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const place = (page: Page) => page.evaluate(() => window.together.draft.place);
+
+async function write(page: Page, swarm = 'support'): Promise<void> {
+  await page.goto('/where/');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Two schools');
+  await text(page).fill('I call them.');
+  await expect.poll(() => page.evaluate(() => window.together.boards.length)).toBeGreaterThan(1);
+  await page.evaluate((swarm) => window.together.draft.choose(swarm, ['schools'], []), swarm);
+  await expect(page.getByRole('button', { name: /^Post/ })).toBeEnabled();
+}
+
+const TEN: Refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+
+for (const [refusal, word, says, way] of [
+  [{ code: 'key_changed' }, 'new key', 'support has a new key.', 'Go in'],
+  [{ code: 'bad_credential' }, 'signed out', 'support needs your password again.', 'Sign in'],
+] as [Refusal, string, string, string][])
+  test(`${word}: her words stay, and the foot leads to the door`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await write(page);
+    support.turnOut(refusal);
+    await expect(page.getByText(says)).toBeVisible();
+    await expect(page.getByText(word, { exact: true })).toBeVisible();
+    await expect(button(page, 'Post to support')).toBeDisabled();
+    await expect(button(page, 'Topic')).toHaveCount(0);
+    await button(page, way).click();
+    await expect(page.getByRole('note')).toHaveText('the door of support');
+
+    // Loaded anew it is no dropped line either, as soon as she goes on.
+    await page.reload();
+    await text(page).click();
+    await expect(page.getByText(says)).toBeVisible();
+    await expect(text(page)).toHaveValue('I call them.');
+    support.refusal = null;
+    await page.evaluate(() => void window.together.session('support').connect());
+    await expect(page.getByText(says)).toHaveCount(0);
+    await expect(button(page, 'Post to support')).toBeEnabled();
+  });
+
+test('closed: she chooses another topic', async ({ page, swarms: { platform, support } }) => {
+  platform.store('heron', null, 'releases', ['releases']);
+  await write(page);
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(page.getByText('support is closed.')).toBeVisible();
+  await button(page, 'Choose another topic').click();
+  await button(page, 'releases in platform').click();
+  expect(await place(page)).toBe('platform');
+  await expect(text(page)).toHaveValue('I call them.');
+  await expect(button(page, 'Post to platform')).toBeEnabled();
+});
+
+test('its file waits too, and still she hears why nothing goes', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'File').click();
+  await (
+    await chooser
+  ).setFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('ten') });
+  await expect(button(page, 'Post to support')).toBeEnabled();
+  support.onHello = () => false;
+  await support.cut();
+  await page.reload();
+  await page.clock.runFor(2_000);
+  await text(page).first().click();
+  await expect(page.getByText('No connection.')).toBeVisible();
+  await expect(button(page, 'Post to support')).toBeDisabled();
+});
+
+for (const name of ['support', 'the-support-desk-of-the-platform'])
+  test(`${name} closes on a phone: everything stays in one row, and the foot where it was`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    const server = name === 'support' ? support : new Server(name);
+    if (server !== support) await server.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), name);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await write(page, name);
+    const tops = async () => [
+      (await page.locator('footer').boundingBox())?.y,
+      (await text(page).boundingBox())?.y,
+    ];
+    const rows = () =>
+      page.locator('footer button').evaluateAll((all) => {
+        return new Set(all.map((one) => one.getBoundingClientRect().top)).size;
+      });
+    const before = await tops();
+    expect(await rows()).toBe(1);
+    const post = button(page, `Post to ${name}`);
+    await expect(post).toBeInViewport({ ratio: 1 });
+    await expect(button(page, 'Read it')).toBeInViewport({ ratio: 1 });
+    server.turnOut({ code: 'swarm_closed' });
+    await expect(button(page, 'Choose another topic')).toBeInViewport({ ratio: 1 });
+    await expect(post).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('closed', { exact: true })).toBeVisible();
+    await expect(page.getByText('You are the first.')).toBeHidden();
+    expect(await tops()).toEqual(before);
+    expect(await rows()).toBe(1);
+  });
+
+const WORDS: [string, Refusal][] = [
+  ['new key', { code: 'key_changed' }],
+  ['signed out', { code: 'bad_credential' }],
+  ['closed', { code: 'swarm_closed' }],
+  ['too many open', TEN],
+];
+for (const width of [360, 390])
+  for (const swarm of ['support', 'support-of-platform', 'the-support-desk-of-the-platform'])
+    test(`whatever word comes behind ${swarm} at ${width}, her text does not move`, async ({
+      page,
+    }) => {
+      const server = new Server(swarm);
+      await server.open(page);
+      await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+      await page.setViewportSize({ width, height: 640 });
+      await write(page, swarm);
+      const top = async () => (await text(page).boundingBox())?.y;
+      const before = await top();
+      const add = button(page, 'Topic');
+      for (const [word, refusal] of WORDS) {
+        await expect(add).toBeVisible();
+        expect(await top(), `before ${word}`).toBe(before);
+        server.refusal = refusal;
+        if (refusal === TEN) await server.cut();
+        else server.turnOut(refusal);
+        await page.clock.runFor(2_000);
+        await expect(add).toHaveCount(0);
+        expect(await top(), word).toBe(before);
+        server.refusal = null;
+        await page.evaluate((swarm) => void window.together.session(swarm).connect(), swarm);
+      }
+    });
+
+test('open too often: it says what to do, and no button can', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  support.refusal = TEN;
+  await support.cut();
+  await page.clock.runFor(2_000);
+  await expect(page.getByText('support is open ten times as dana.')).toBeVisible();
+  await expect(page.getByText('Close one and I let you in.')).toBeVisible();
+  await expect(button(page, 'Post to support')).toBeDisabled();
+});
+
+test('her other name there never goes, whatever room there is', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.name = 'dana-2';
+  await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+  await write(page);
+  const as = page.getByText('as dana-2', { exact: true });
+  const topic = button(page, 'Take #schools away');
+  const below = async () => {
+    const [name, first] = [await as.boundingBox(), await topic.boundingBox()];
+    return (name?.y ?? 0) - (first?.y ?? 0);
+  };
+  await expect(as).toBeVisible();
+  expect(await below()).toBe(0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(below).toBe(25);
+  await topic.click();
+  await expect(as).toHaveCount(0);
+});

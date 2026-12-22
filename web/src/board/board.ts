@@ -78,6 +78,9 @@ export type Together = {
   /** What she has written there and not posted, the latest first, also while nobody is let in. Without
    * a text that this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
+  /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
+   * one with this ID, or with null any that was begun while no swarm was open. */
+  isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
@@ -293,8 +296,9 @@ export type Draft = {
   /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
    * browser keeps it only beside other words. */
   about: number | null;
-  /** It was begun without a place: only she may choose its topic. */
-  readonly awaitsPlace: boolean;
+  /** It was begun without a place: only she may choose its topic. False as soon as it has one, or is
+   * empty. */
+  awaitsPlace: boolean;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
   /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
@@ -307,8 +311,12 @@ export type Placeless = Draft & {
   readonly id: string;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
+  /** Her name there. */
+  readonly me: string | null;
   /** With its topics, in one step. Without any it has no place. */
   choose(place: string, topics: readonly string[], new_topics: readonly string[]): void;
+  /** The swarms she is signed in to whose servers have this file. */
+  homesOf(file: string): readonly string[];
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;

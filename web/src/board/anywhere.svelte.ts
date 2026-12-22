@@ -250,6 +250,14 @@ export class LivePlaceless extends LiveDraft implements Placeless {
     return this.anywhere.place?.swarm ?? null;
   }
 
+  get me(): string | null {
+    return this.anywhere.place?.name ?? null;
+  }
+
+  homesOf(file: string): readonly string[] {
+    return this.anywhere.homesOf(file);
+  }
+
   showCurrent(): void {
     this.show(this.anywhere.current()?.text ?? NOTHING);
   }

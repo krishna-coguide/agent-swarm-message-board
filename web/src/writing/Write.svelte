@@ -8,6 +8,7 @@
   import { LIMITS } from '../board/contract';
   import { unturned } from '../markdown/hidden';
   import { stoppedAt } from '../parts/age';
+  import { waitIn, waitOf } from '../parts/busy';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
@@ -15,25 +16,30 @@
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
+  import { wordFor } from '../parts/silence';
   import Asked from './Asked.svelte';
+  import type { Desk } from './desk';
   import Text from './Text.svelte';
   import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { firstIn, isPost, type PostSent, sendWith } from './sent';
+  import { isPost, type Own, type PostSent, sendWith } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
+  import Where from './Where.svelte';
 
   type Props = {
-    board: Board;
+    desk: Desk;
+    /** What stands here before the draft: sent, and not stored for certain. */
+    first: Own | null;
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
+    /** The board of that. */
+    askedIn: Board | null;
     /** The topic she stood in. */
     topic: string | null;
-    /** A post of hers that she has opened, by its `id`. */
-    opened: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
@@ -42,22 +48,46 @@
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
-    onsent: (sent: PostSent, asker: string | null) => void;
+    onsent: (own: Own, asker: string | null) => void;
+    /** Where that swarm lets her in again. Null in a swarm: she would not be here. */
+    ondoor: ((swarm: string) => void) | null;
   };
-  let { board, about, topic, opened, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
+  let {
+    desk,
+    first,
+    about,
+    askedIn,
+    topic,
+    isPhone,
+    outline,
+    goesOn,
+    onclose,
+    onsent,
+    ondoor,
+  }: Props = $props();
 
   const now = getNow();
-  const draft = $derived(board.draft(null));
+  const draft = $derived(desk.draft);
 
   let title = $state<Title>();
   let field = $state<Text>();
   let topicRow = $state<Topics>();
+  let whereRow = $state<Where>();
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
-  let own = $state.raw(untrack(() => firstIn(board, opened)));
+  let own = $state.raw(untrack(() => first));
+  const standing = $derived(own?.board.unsettled.includes(own.sent) ? own : null);
   /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
-  const sent = $derived(own && board.unsettled.includes(own) ? own : undefined);
+  const sent = $derived(standing?.sent);
+  /** Once it is sent the draft is empty and has no place, so what stands here keeps its own board. */
+  const board = $derived(standing?.board ?? desk.board);
+  const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
+  /** Nobody hears of that swarm now. */
+  const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
+  const word = $derived(silent ? wordFor(silent.silence) : null);
+  const shut = $derived(word === 'no connection' ? null : word);
+  const me = $derived(board?.me ?? desk.placeless?.me ?? desk.me);
   /** The empty topic in which this stands. */
   const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
@@ -74,11 +104,13 @@
             new_topics: draft.new_topics,
           }),
   );
-  /** To a draft from elsewhere only the topic is added under whose name it stands now. */
+  /** To a draft from elsewhere only the topic is added under whose name it stands now, and none to one
+   * that was begun without a place: it could be meant for another swarm. */
   function topicToCarry(): string | null {
     const chosen = [...draft.topics, ...draft.new_topics];
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
+    if (draft.awaitsPlace) return null;
     return draft.title || draft.body ? here : topic;
   }
 
@@ -93,14 +125,29 @@
         : null,
     ),
   );
-  type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
-  const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
+  type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about' | 'awaitsPlace'> & {
+    /** Of the topics, if the draft can be of more than one swarm. */
+    place?: string | null;
+  };
+  const NOTHING: Words = {
+    title: '',
+    body: '',
+    topics: [],
+    new_topics: [],
+    about: null,
+    awaitsPlace: false,
+  };
   let thrown = $state.raw<Words | null>(null);
+  /** Whether only she may choose the topic of the text, also after she has emptied it: undo brings it
+   * back. */
+  let awaited = false;
   // Another tab may have emptied it since, or written something new.
   const isBlank = $derived(!draft.title && !draft.body);
   const left = $derived(isBlank ? null : stopped);
   const thrownAway = $derived(isBlank ? thrown : null);
   const aboutNow = $derived(sent ? sent.about : draft.about);
+  /** What she writes about is in the swarm that it goes to. */
+  const openIn = $derived(aboutNow === null ? askedIn : board);
   const open = $derived(itemOf(aboutNow ?? about));
   let scrolled = $state(0);
   /** The height of the words of whoever has asked. */
@@ -110,12 +157,18 @@
 
   /** She writes about something else than what was open. */
   let isElse = $state(false);
+  /** It goes to another swarm than the one where that is. */
+  const isAway = $derived(place !== null && askedIn !== null && place !== askedIn.swarm);
   /** Whom she answers: who has called her by name and has no answer yet, or whom she has chosen. */
-  const asked = $derived(open && (aboutNow !== null || (!isElse && isWaiting(open))) ? open : null);
+  const asked = $derived.by(() => {
+    if (!open || aboutNow !== null) return open;
+    return !isElse && !isAway && isWaiting(open) ? open : null;
+  });
 
   /** The items of a discussion that are there. */
   function itemsBeside(number: number): Item[] {
-    const { post, parts } = board.thread(number);
+    if (!openIn) return [];
+    const { post, parts } = openIn.thread(number);
     const comments = parts.filter((part) => 'author' in part);
     return post && post !== 'gone' ? [post, ...comments] : comments;
   }
@@ -127,13 +180,27 @@
   }
 
   function isWaiting({ item, author, mentions }: Item): boolean {
+    if (!openIn) return false;
+    const { me } = openIn;
     const isAnswered = itemsBeside(item).some(
-      ({ author, kind }) => author === board.me && kind.type === 'comment' && kind.to === item,
+      ({ author, kind }) => author === me && kind.type === 'comment' && kind.to === item,
     );
-    return author !== board.me && mentions.includes(board.me) && !isAnswered;
+    return author !== me && mentions.includes(me) && !isAnswered;
   }
 
-  const names = new Names((call, signal) => board.ask(call, signal));
+  /** Each board has its own: the same name can be somebody else there, or nobody. Without one nothing
+   * is known of any, and what one has said goes once it lets nobody in. */
+  const namesThere = $derived(
+    board && !shut ? new Names((call, signal) => board.ask(call, signal)) : null,
+  );
+  const names: Pick<Names, 'exists' | 'askFor' | 'find'> = {
+    exists: (name) => namesThere?.exists(name),
+    askFor: (name) => namesThere?.askFor(name),
+    find: async (start, signal) => {
+      if (!namesThere) throw new Error('No swarm is chosen yet.');
+      return namesThere.find(start, signal);
+    },
+  };
   const who = followTold(names, () => ({
     title: text.title,
     named: field?.named() ?? [],
@@ -141,10 +208,11 @@
     unfinished: field?.unfinished() ?? null,
   }));
   /** Nobody hears of her own words. */
-  const isOther = (name: string) => name !== board.me;
+  const isOther = (name: string) => name !== me;
   const people = () => {
+    if (!board) return [];
     const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
-    return likelyNames(board, [open?.author], spoke);
+    return likelyNames(board, [openIn === board ? open?.author : null], spoke);
   };
 
   const topicProblem = $derived(
@@ -152,7 +220,8 @@
       ? `More than ${LIMITS.post_max_topics} topics. Take one away.`
       : null,
   );
-  const uploads = $derived(sent?.uploads ?? board.uploads(null));
+  const uploads = $derived(sent?.uploads ?? desk.uploads);
+  const isOffline = $derived(typeof board?.offlineSince === 'number' || word === 'no connection');
   const isComing = $derived(
     uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
   );
@@ -171,14 +240,20 @@
   });
   const reason = $derived.by(() => {
     const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
-    return sent && refusal && reasonOf(refusal, board.swarm, sent);
+    return standing && refusal && reasonOf(refusal, standing.board.swarm, standing.sent);
+  });
+  const wait = $derived.by(() => {
+    const wait = standing && waitIn(standing.sent.state);
+    return wait && waitOf(wait, { swarm: standing.board.swarm, by: standing.sent.by });
   });
   const foot = $derived(
     footOf({
       sent: sent?.state ?? null,
       isLeft: left !== null,
       isThrownAway: thrownAway !== null,
-      isOffline: board.offlineSince !== null && !isComing,
+      shut: shut ?? (board === null && place !== null && !isOffline ? 'unknown' : null),
+      // With a board the file says it.
+      isOffline: isOffline && (board === null || !isComing),
       problem:
         titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
@@ -187,35 +262,39 @@
         // Those of a draft she comes back to are only asked for, which is no way worth a word.
         (left && isComing && !uploads.isCrowdedOut ? null : filesProblem(uploads, board)),
       isFileRefused,
-      unfinished: topicRow?.unfinished() ?? null,
+      unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
+      isPlaceOpen: desk.together !== null && place === null,
       told: who.told.filter(isOther),
       nobody: who.nobody,
       missed: who.missed.filter(isOther),
-      above: aboutNow !== null && open && open.author !== board.me ? open.author : null,
+      above: aboutNow !== null && open && open.author !== me ? open.author : null,
     }),
   );
 
   /** The words in which she is called. A title says it only if her name stands there. */
   const question = $derived.by(() => {
-    if (!asked) return '';
+    if (!asked || !openIn) return '';
     const { kind, body, item } = asked;
-    const isInTitle = kind.type === 'post' && kind.title.includes(`@${board.me}`);
-    return unturned(isInTitle ? kind.title : (board.row(item)?.listed.opening ?? body));
+    const isInTitle = kind.type === 'post' && kind.title.includes(`@${openIn.me}`);
+    return unturned(isInTitle ? kind.title : (openIn.row(item)?.listed.opening ?? body));
   });
 
+  /** They are names in its swarm only. */
+  const topicsOfOpen = $derived(openIn === board ? (open?.topics ?? []) : []);
   /** Nobody has said anything in her topics. */
   const isFirst = $derived.by(() => {
-    const all = board.topics;
+    const all = board?.topics;
     if (!all || all.total > all.topics.length) return false;
     // The list can be a minute old, and what stands above is newer.
-    const used = [...all.topics.map(({ name }) => name), ...(open?.topics ?? [])];
+    const used = [...all.topics.map(({ name }) => name), ...topicsOfOpen];
     return chosen.length > 0 && chosen.every((name) => !used.includes(name));
   });
 
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
     const { body } = changed;
+    if (!isBlank) awaited = draft.awaitsPlace;
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
     stopped = null;
@@ -226,23 +305,46 @@
       sent.takeBack();
       draft.look();
       // Another tab has posted it or thrown it away. What stands there now is another text.
-      if (draft.title !== hers.title || !draft.body.startsWith(hers.body)) return;
+      // Sent without the spaces around its title, it can lie there with them.
+      if (draft.title.trim() !== hers.title.trim() || !draft.body.startsWith(hers.body)) return;
       // What was written in the draft meanwhile stands below it now.
       if (body !== undefined)
         changed = { ...changed, body: body + draft.body.slice(hers.body.length) };
     }
-    Object.assign(draft, changed);
+    put(changed);
+    if (awaited && !draft.awaitsPlace) draft.awaitsPlace = true;
+  }
+
+  /** No other place writes into the draft. Its topics go with their swarm in one step, and first: without
+   * one there are none, and what it is about is a number there. */
+  function put({ place, topics, new_topics, ...words }: Partial<Words>): void {
+    const { placeless } = desk;
+    if (!placeless) Object.assign(draft, topics && { topics }, new_topics && { new_topics });
+    else {
+      const swarm = place ?? placeless.place;
+      const isThere = swarm === placeless.place;
+      if (swarm !== null && (topics || new_topics))
+        placeless.choose(
+          swarm,
+          topics ?? (isThere ? placeless.topics : []),
+          new_topics ?? (isThere ? placeless.new_topics : []),
+        );
+      // Then the question stays away, also if she chooses anew. One that comes only now would push what
+      // she writes down under her hands.
+      if (isAway || !open) isElse = true;
+    }
+    Object.assign(draft, words);
   }
 
   function addFiles(chosen: File[], at?: number): void {
     // One that was refused is a draft again.
     flushSync(() => change({}));
-    if (board.takesFiles) void field?.enclose(chosen, at);
+    if (desk.takesFiles) void field?.enclose(chosen, at);
     else isFileRefused = true;
   }
 
   function add(name: string): void {
-    change({ topics: [...text.topics, name] });
+    change({ place: board?.swarm, topics: [...text.topics, name] });
   }
 
   function remove(name: string): void {
@@ -250,10 +352,18 @@
     change({ topics: others(text.topics), new_topics: others(text.new_topics) });
   }
 
+  /** There is nothing to choose in that swarm any more. */
+  async function chooseAnew(): Promise<void> {
+    change({ topics: [], new_topics: [] });
+    await tick();
+    whereRow?.focus();
+  }
+
   function take(): void {
     if (!asked) return;
     const { item, author } = asked;
-    change({ about: item, topics: [...new Set([...text.topics, ...asked.topics])] });
+    const topics = [...new Set([...text.topics, ...asked.topics])];
+    change({ place: openIn?.swarm, about: item, topics });
     if (!who.named.includes(author)) void tell(author);
     if (text.title === '') title?.focus();
   }
@@ -286,7 +396,7 @@
     stopped = null;
     if (reading) await write();
     else {
-      topicRow?.rest();
+      (topicRow ?? whereRow)?.rest();
       reading = true;
     }
   }
@@ -309,9 +419,9 @@
       if (foot.canRetry) sent?.retry();
     }
     // It cannot be added afterwards, so she says first whether it is one.
-    else if (topicRow?.leadsBack()) return;
+    else if ((topicRow ?? whereRow)?.leadsBack()) return;
     else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
-      topicRow?.focus();
+      (topicRow ?? whereRow)?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -321,17 +431,22 @@
   const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
     key === 'Enter' && (ctrlKey || metaKey);
 
-  function follow(sent: Sent | null): void {
+  function follow(board: Board, sent: Sent | null): void {
     if (!sent || !isPost(sent)) return;
-    own = sent;
-    onsent(sent, asked?.author ?? null);
+    const asker = asked?.author ?? null;
+    own = { board, sent };
+    onsent(own, asker);
   }
 
   function sendDraft(): void {
     if (draft.look()) return;
     // What is carried goes too, though she has changed nothing.
     change({});
-    const { title, body, topics, new_topics } = draft;
+    // Asked anew: what was drawn may be older than what has just been read. There is no other one to
+    // fall back on.
+    const { board, placeless, uploads } = desk;
+    if (!board || board.offlineSince !== null) return;
+    const { title, body, topics, new_topics, about } = draft;
     reading = false;
     const call: PostSent['call'] = {
       type: 'post',
@@ -339,30 +454,35 @@
       body,
       topics: [...topics],
       new_topics: [...new_topics],
-      files: board.uploads(null).attached,
+      files: uploads.attached,
     };
-    follow(board.send(call, null, draft.about));
-    Object.assign(draft, NOTHING);
-    board.uploads(null).startAnew();
+    follow(board, board.send(call, null, about, placeless?.id ?? null));
+    put(NOTHING);
+    uploads.startAnew();
   }
 
   function postIn(name: string, isNew: boolean): void {
-    if (sent?.state.type !== 'refused' || sent.state.refusal.code !== 'near_topic') return;
+    if (!standing) return;
+    const { board, sent } = standing;
+    if (sent.state.type !== 'refused' || sent.state.refusal.code !== 'near_topic') return;
     const { topic } = sent.state.refusal;
     const topics = sent.call.topics.filter((other) => other !== topic && other !== name);
     const { new_topics } = sent.call;
     const chosen = isNew
       ? { topics, new_topics: [...new_topics, name] }
       : { topics: [...topics, name] };
-    follow(sendWith(board, sent, chosen));
+    follow(board, sendWith(board, sent, chosen));
   }
 
   async function throwAway(): Promise<void> {
-    const { title: head, body, new_topics, about } = draft;
+    const { title: head, body, new_topics, about, awaitsPlace } = draft;
+    const place = desk.placeless?.place;
     const { topics } = text;
     change(NOTHING);
+    // Whatever she writes now is another text.
+    awaited = false;
     carried = here;
-    thrown = { title: head, body, topics, new_topics, about };
+    thrown = { title: head, body, topics, new_topics, about, awaitsPlace, place };
     await tick();
     title?.focus();
   }
@@ -374,7 +494,7 @@
 </script>
 
 {#snippet small()}
-  <span class="me" data-part="me"><Bird name={board.me} size={isPhone ? 32 : 36} /></span>
+  <span class="me" data-part="me"><Bird name={me} size={isPhone ? 32 : 36} /></span>
 {/snippet}
 
 {#snippet large(name: string, grey = false)}
@@ -415,7 +535,7 @@
         <Asked
           item={asked}
           {question}
-          me={board.me}
+          me={openIn?.me ?? me}
           offer={aboutNow === null ? { take, leave: leaveIt } : null}
         />
       </div>
@@ -429,7 +549,7 @@
   >
     <div class="top"></div>
     {#if !asked}
-      {@render large(board.me)}
+      {@render large(me)}
     {:else if !isPhone}
       {@render small()}
     {/if}
@@ -466,9 +586,10 @@
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
           {uploads}
-          swarm={board.swarm}
+          swarm={board?.swarm ?? null}
+          homeOf={standing ? undefined : desk.homeOf}
           onfiles={addFiles}
-          isStuck={board.offlineSince !== null || uploads.isCrowdedOut}
+          isStuck={isOffline || uploads.isCrowdedOut}
           label="Text"
           placeholder={text.title.trim() && !isLocked && left === null ? 'Write the rest' : ''}
           note={left}
@@ -486,20 +607,35 @@
       </div>
       <!-- Above the text, but Tab leads from the title into the text first. -->
       <div class="topics">
-        <Topics
-          bind:this={topicRow}
-          {chosen}
-          {board}
-          isOfferOutside={isPhone}
-          offeredFirst={[...(here ? [here] : []), ...(open?.topics ?? [])]}
-          isFirst={isFirst && onclose !== null}
-          {isLocked}
-          onadd={add}
-          onfiles={board.takesFiles ? addFiles : undefined}
-          onremove={remove}
-          onenter={() => field?.focus()}
-          onsend={send}
-        />
+        {#if desk.together && place === null}
+          <Where
+            bind:this={whereRow}
+            together={desk.together}
+            isOfferOutside={isPhone}
+            onchoose={({ swarm, topic }) => change({ place: swarm, topics: [topic] })}
+            onfiles={desk.takesFiles ? addFiles : undefined}
+            onenter={() => field?.focus()}
+            onsend={send}
+          />
+        {:else}
+          <Topics
+            bind:this={topicRow}
+            {chosen}
+            {board}
+            place={desk.together && place !== null
+              ? { swarm: place, word: shut, as: me === desk.me ? null : me }
+              : null}
+            isOfferOutside={isPhone}
+            offeredFirst={[...(here ? [here] : []), ...topicsOfOpen]}
+            isFirst={isFirst && onclose !== null}
+            {isLocked}
+            onadd={add}
+            onfiles={desk.takesFiles ? addFiles : undefined}
+            onremove={remove}
+            onenter={() => field?.focus()}
+            onsend={send}
+          />
+        {/if}
       </div>
     </div>
     <div class="bottom">
@@ -508,13 +644,16 @@
         reason={reason ?? null}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
-        swarm={board.swarm}
-        me={sent?.by ?? board.me}
+        places={isPhone ? whereRow?.offers() : null}
+        swarm={board?.swarm ?? place}
+        isSwarmSaid={desk.together !== null}
+        {wait}
+        who={me}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
-        isOutdated={board.isOutdated}
-        unkept={board.unkept}
+        isOutdated={desk.isOutdated}
+        unkept={desk.unkept}
         {reading}
         {isPhone}
         canRead={uploads.adding.length === 0}
@@ -526,6 +665,8 @@
         onpostin={postIn}
         onthrowaway={throwAway}
         onbringback={bringBack}
+        ondoor={() => place !== null && ondoor?.(place)}
+        onelsewhere={chooseAnew}
       />
     </div>
   </div>

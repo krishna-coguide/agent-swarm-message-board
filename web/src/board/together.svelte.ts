@@ -206,6 +206,15 @@ export class LiveTogether implements Together {
     return who ? wordsOf(new Kept(who.swarm, who.name)) : [];
   }
 
+  isPostToCome(id: string | null): boolean {
+    return this.known.some((session) => {
+      if (session.mine || !isInside(session) || session.silence) return false;
+      const who = this.whoIn(session.swarm);
+      const letters = who ? new Kept(who.swarm, who.name).letters() : [];
+      return letters.some((letter) => (id ? letter.id === id : letter.from !== null));
+    });
+  }
+
   /** Whoever is in here signs out, also if another tab has signed somebody else in since, or if the
    * browser remembers nobody. */
   private whoIn(swarm: string): Remembered | undefined {
