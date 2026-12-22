@@ -16,7 +16,6 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
@@ -285,12 +284,9 @@
     field?.focus();
   }
 
-  /** Where the name stands in the text already, only the `@` is missing. */
   async function tell(name: string): Promise<void> {
     if (reading) await write();
-    const place = findUnheard(text.body, [name]);
-    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
-    else field?.insert(0, `@${name}, `);
+    field?.tell(name);
   }
 
   function send(): void {
