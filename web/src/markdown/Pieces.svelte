@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import Blocks from './Blocks.svelte';
   import Inlines from './Inlines.svelte';
   import type { Long } from './pieces';
@@ -17,24 +16,25 @@
   const isSpread = $derived(pieces.length > 1);
   // Stops here if it is the same: every step brings a new object around it, and the widths stay.
   const whole = $derived(block);
-  const widths = $derived(isSpread && head ? [...head.cells].map(widthOf) : null);
+  const widths = $derived(
+    isSpread && head ? [...head.cells].map((cell) => cell.getBoundingClientRect().width) : null,
+  );
   const total = $derived(widths?.reduce((sum, width) => sum + width, 0) ?? 0);
 
-  /** Enough for most words. */
-  const LATE_PX = 80;
-  /** What comes only later can be longer. Then the column gets as much more, up to that. */
-  function widthOf(cell: HTMLElement, column: number): number {
-    const { width } = cell.getBoundingClientRect();
-    const [first] = untrack(() => pieces);
-    if (whole.kind !== 'table' || first?.kind !== 'table') return width;
-    const lengthIn = ({ [column]: cell }: Cell[]) =>
-      cell ? wordsOf([{ kind: 'line', children: cell.children }]).length : 0;
-    const longest = (rows: Cell[][]) =>
-      rows.reduce((most, row) => Math.max(most, lengthIn(row)), 0);
-    const [measured, all] = [longest([whole.head, ...first.rows]), longest(whole.rows)];
-    if (all <= measured) return width;
-    return Math.max(width, measured ? Math.min(LATE_PX, (width * all) / measured) : LATE_PX);
-  }
+  /** What is longest in each column of the whole table. The browser sees it in the first rows until
+   * the widths are read, and so gives them the widths that all of it would have. A word without an
+   * end is no reason for a wide column. */
+  const longest = $derived.by(() => {
+    if (whole.kind !== 'table') return [];
+    const { head, rows } = whole;
+    return head.map((_, column) => {
+      const words = rows.reduce((most, { [column]: cell }) => {
+        const own = cell ? wordsOf([{ kind: 'line', children: cell.children }]) : '';
+        return own.length > most.length ? own : most;
+      }, '');
+      return words.replaceAll(/(\S{24})\S+/g, '$1').slice(0, 100);
+    });
+  });
 
   // Several tables that are one for a screen reader. Inside of what is no table to it, a row is a
   // row only if it says so.
@@ -84,6 +84,13 @@
               {#each piece.rows as row (row)}<tr role={ROLES.row}>
                   {@render cells('td', row)}
                 </tr>{/each}
+              {#if at === 0 && !widths}
+                <tr aria-hidden="true">
+                  {#each longest as words, column (column)}
+                    <td class="longest"><div>{words}</div></td>
+                  {/each}
+                </tr>
+              {/if}
             </tbody>
           </table>
         {/if}
@@ -111,6 +118,16 @@
     width: 100%;
     /* Its columns do not grow, so a long word would lie over the cells beside it. */
     overflow-wrap: anywhere !important;
+  }
+
+  .longest {
+    padding-block: 0 !important;
+    border: 0 !important;
+
+    > div {
+      overflow: hidden;
+      height: 0;
+    }
   }
 
   code {
