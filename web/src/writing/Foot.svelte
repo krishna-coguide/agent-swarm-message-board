@@ -4,7 +4,8 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
-  import { isRepeated } from '../parts/double';
+  import type { Attachment } from 'svelte/attachments';
+  import { isRepeated, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
@@ -87,6 +88,13 @@
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
   /** Pressed now, it leads to where she goes on writing. */
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
+  // Whatever wakes a draft that came back, a second press right after it does not send it.
+  let wasLeft = false;
+  const notAsItWakes: Attachment<HTMLElement> = (post) => {
+    const isLeft = foot.says === 'left';
+    if (wasLeft && !isLeft) notAtOnce(post);
+    wasLeft = isLeft;
+  };
   const canRetry = $derived(
     foot.says === 'refused'
       ? !foot.isOffline && foot.refusal.code === 'cannot_store'
@@ -239,8 +247,8 @@
       onmousedown={keepFocus}
       type="button"
       class="read back"
-      onclick={(event) => {
-        if (!isRepeated(event)) ontakeback();
+      onclick={() => {
+        if (!isRepeated()) ontakeback();
       }}
       onkeydown={ignoreHeld}
     >
@@ -266,8 +274,9 @@
       type="button"
       class={{ post: true, pale: leadsBack }}
       disabled={isRetry || isLate ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
-      onclick={(event) => {
-        if (!isRepeated(event)) (isRetry || isLate ? onretry : onpost)();
+      {@attach notAsItWakes}
+      onclick={() => {
+        if (!isRepeated()) (isRetry || isLate ? onretry : onpost)();
       }}
       onkeydown={ignoreHeld}
     >

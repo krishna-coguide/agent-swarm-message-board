@@ -6,25 +6,26 @@ import type { Attachment } from 'svelte/attachments';
 /** Two presses closer together are one. */
 export const DOUBLE_MS = 500;
 
+const closedUntil = new WeakMap<Element, number>();
 /** For what cannot be undone and comes where she may just have pressed: the second press of a double
  * one goes through it. The keyboard's does not, so its focus belongs on what changes nothing. */
 export const notAtOnce: Attachment<HTMLElement> = (element) => {
   element.animate({ pointerEvents: ['none', 'none'] }, DOUBLE_MS);
+  closedUntil.set(element, performance.now() + DOUBLE_MS);
 };
+/** By finger it is asked only when that is let go, and may be open by then. */
+function wasClosed(element: Element | null, at: number): boolean {
+  if (!element) return false;
+  return (closedUntil.get(element) ?? 0) > at || wasClosed(element.parentElement, at);
+}
 
 /** Further away than a hand moves between the two. */
 const ELSEWHERE_PX = 24;
 
-/** `data-acts` is ground that closes something when it is pressed. */
-const BUTTON = 'button, [data-acts]';
-const buttonAt = ({ target }: Event) =>
-  target instanceof Element ? target.closest<HTMLElement>(BUTTON) : null;
-/** A way leads somewhere, and nothing is lost by it. */
-function kindAt({ target }: Event): 'field' | 'way' | 'button' | null {
-  const isIn = (what: string) => target instanceof Element && target.closest(what) !== null;
-  if (isIn('input, textarea, select, label')) return 'field';
-  return isIn('a, [data-leads]') ? 'way' : isIn(BUTTON) ? 'button' : null;
-}
+/** A way leads somewhere, and nothing is lost by it. `data-acts` is ground that closes something. */
+const WAY = 'a, [data-leads]';
+const pressable = (at: Element | null) =>
+  at?.closest<HTMLElement>(`button, ${WAY}, [data-acts]`) ?? null;
 
 /** Also when it has been drawn anew in between, or the next one of its kind has moved up. */
 function isSame(one: HTMLElement | null, other: HTMLElement | null): boolean {
@@ -34,37 +35,23 @@ function isSame(one: HTMLElement | null, other: HTMLElement | null): boolean {
   return words ? words === other.textContent.trim() : label !== null && label === other.ariaLabel;
 }
 
-/** The last press, and what it was meant for. */
-const last = {
-  ...{ at: -DOUBLE_MS, x: 0, y: 0 },
-  ...{ on: null as HTMLElement | null, kind: null as ReturnType<typeof kindAt> },
-  /** Where the caret was before it. */
-  focus: null as Element | null,
-  /** The second of a double one, on the same button. */
-  isRepeated: false,
-  /** Or on something that has come under it only since the first. */
-  isStray: false,
-  isDown: false,
+type Press = { at: number; x: number; y: number; focus: Element | null };
+/** The last one that counted, and what it met. */
+let last: Press & { on: HTMLElement | null } = {
+  at: -DOUBLE_MS,
+  x: 0,
+  y: 0,
+  focus: null,
+  on: null,
 };
+/** The one that is under way. */
+let down: (Press & { isStray?: boolean }) | null = null;
+let isAgain = false;
 
 addEventListener(
   'pointerdown',
-  (event) => {
-    if (!event.isPrimary) return;
-    const { timeStamp: at, clientX: x, clientY: y } = event;
-    const on = buttonAt(event);
-    const isSecond = at - last.at < DOUBLE_MS && Math.hypot(x - last.x, y - last.y) < ELSEWHERE_PX;
-    const kind = kindAt(event);
-    // A press on nothing changes nothing: what the next one meets was there before, and she has missed it.
-    // From a way to the next one, or to a word that she marks, it goes on as well.
-    const { activeElement: focus } = document;
-    const hasLed = focus !== last.focus && focus?.matches('input, textarea');
-    const isDone = last.kind === 'button' || (last.kind === 'way' && kind === 'button') || hasLed;
-    const isRepeated = isSecond && isSame(last.on, on);
-    const isStray = isSecond && isDone && kind !== 'field' && !isRepeated;
-    // A third one is held against the first, too.
-    if (!isStray) Object.assign(last, { on, kind, focus });
-    Object.assign(last, { at, x, y, isRepeated, isStray, isDown: true });
+  ({ isPrimary, button, timeStamp: at, clientX: x, clientY: y }) => {
+    if (isPrimary && button === 0) down = { at, x, y, focus: document.activeElement };
   },
   true,
 );
@@ -72,31 +59,64 @@ addEventListener(
 // A finger that scrolls: no click comes of it, and it is no first press.
 addEventListener(
   'pointercancel',
-  () => Object.assign(last, { at: -DOUBLE_MS, isDown: false }),
+  () => {
+    down = null;
+    last.at = -DOUBLE_MS;
+  },
   true,
 );
 
-/** All that a press does belongs to what it met when it went down. By finger that comes only when it is
- * let go, and the browser then looks anew what lies there. A click of the keyboard has no press. */
+/** A second press within half a second near the first does nothing on something that was not there at the
+ * first. On nothing it changed nothing, and from a way to the next one it goes on. */
+function isStray(press: Press, target: Element | null): boolean {
+  const on = pressable(target);
+  const isSecond =
+    press.at - last.at < DOUBLE_MS && Math.hypot(press.x - last.x, press.y - last.y) < ELSEWHERE_PX;
+  isAgain = isSecond && isSame(last.on, on);
+  if (wasClosed(target, press.at)) return true;
+  if (!isSecond || isAgain || target?.closest('input, textarea, select, label')) return false;
+  const hasLed = press.focus !== last.focus && press.focus?.matches('input, textarea');
+  const isDone = last.on?.matches(WAY) ? on !== null && !on.matches(WAY) : last.on !== null;
+  // What the first one met still lies there: this one is for its neighbour.
+  const isNeighbour = isSame(last.on, pressable(document.elementFromPoint(last.x, last.y)));
+  return (isDone || hasLed === true) && !isNeighbour;
+}
+
+/** What a press meets the browser knows best, and says it only here: Safari gives a finger beside a button
+ * to the button. */
 function holdStray(event: MouseEvent): void {
-  if (!last.isDown || event.detail === 0) return;
-  if (event.type === 'click') last.isDown = false;
-  const on = buttonAt(event);
-  if (!last.isStray && (on === null || isSame(last.on, on))) return;
-  event.preventDefault();
-  event.stopPropagation();
+  // A click of the keyboard, or of a voice, has no press.
+  if (!down || event.detail === 0) {
+    isAgain = false;
+    return;
+  }
+  const target = event.target instanceof Element ? event.target : null;
+  if (down.isStray === undefined) {
+    down.isStray = isStray(down, target);
+    // A third one is held against the first, too.
+    const { on, focus } = down.isStray ? last : { on: pressable(target), focus: down.focus };
+    last = { ...down, on, focus };
+  }
+  if (down.isStray) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (event.type !== 'click') return;
+  // What it leads to comes only now.
+  last.at = event.timeStamp;
+  down = null;
 }
 addEventListener('mousedown', holdStray, true);
 addEventListener('click', holdStray, true);
 
 /** For what one press does, or only gets ready to. The browser's own count leaves out a finger in Firefox
  * and in Safari. */
-export const isRepeated = ({ detail }: MouseEvent) => detail > 0 && last.isRepeated;
+export const isRepeated = () => isAgain;
 
 /** On the button that sends: a double click is one press too, and as `onmousedown` it does not take the
  * caret out of the field again. */
 export function onlyFirst(event: MouseEvent): void {
-  if (isRepeated(event)) event.preventDefault();
+  if (isRepeated()) event.preventDefault();
 }
 
 /** Whoever presses a button in the frame while she writes goes on writing, unless it leads elsewhere by

@@ -229,7 +229,7 @@
   // "Is it saved?" is asked by the first press. A double click or a key held down is no answer to it.
   function onlyNew(event: MouseEvent | KeyboardEvent) {
     const isHeld = event instanceof KeyboardEvent && event.repeat && event.key === 'Enter';
-    if (isHeld || (event instanceof MouseEvent && isRepeated(event))) event.preventDefault();
+    if (isHeld || (event instanceof MouseEvent && isRepeated())) event.preventDefault();
   }
 
   // By `submit`, or no browser offers to save the password.
@@ -629,8 +629,8 @@
                 Wrong name? <button
                   type="button"
                   class="link"
-                  onclick={(event) => {
-                    if (!isRepeated(event)) void startOver();
+                  onclick={() => {
+                    if (!isRepeated()) void startOver();
                   }}
                   onkeydown={onlyNew}
                 >

@@ -139,6 +139,29 @@ test('a double tap on Post does not send what she has come back to', async ({ po
   await expect.poll(async () => (await poster.sent()).length).toBe(1);
 });
 
+test('a double tap from "Read it" onto Post beside it does not send what she has come back to', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design');
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.goBack();
+  await poster.says('Nobody has seen this.');
+  const read = await poster.button('Read it').boundingBox();
+  const post = await poster.post.boundingBox();
+  if (!read || !post) throw new Error('One of the two is missing.');
+  const y = post.y + post.height / 2;
+  await atOnce(page);
+  await page.touchscreen.tap(read.x + read.width - 3, y);
+  await poster.says('Tell somebody with @');
+  await page.touchscreen.tap(post.x + 3, y);
+  expect(await poster.sent()).toEqual([]);
+  await later(page);
+  await poster.post.tap();
+  await expect.poll(async () => (await poster.sent()).length).toBe(1);
+});
+
 for (const how of ['mouse', 'finger'] as const)
   test(`by ${how} a button that she has just missed takes the next press`, async ({ poster }) => {
     const { page } = poster;
@@ -152,6 +175,59 @@ for (const how of ['mouse', 'finger'] as const)
     await press(y - 32);
     await press(y - 12);
     await expect.poll(async () => (await poster.sent()).length).toBe(1);
+  });
+
+// Safari gives a finger beside a button to the button, but says so only at the click.
+for (const taps of [1, 2])
+  test(`${taps} taps slightly beside "Topic" and Post do what one on them does`, async ({
+    poster,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'webkit');
+    const { page } = poster;
+    await poster.open();
+    await poster.write(TITLE, 'March', 'design');
+    const tap = async (button: Locator, beside: number) => {
+      const { x, y, width, height } = (await button.boundingBox()) ?? {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+      };
+      for (let n = 0; n < taps; n += 1)
+        await page.touchscreen.tap(x + width / 2, beside < 0 ? y + beside : y + height + beside);
+    };
+    await atOnce(page);
+    await tap(poster.button('Topic'), 4);
+    const line = page.getByRole('combobox', { name: 'Topic' });
+    await expect(line).toBeFocused();
+    await expect(poster.button(/^Take #/)).toHaveCount(1);
+    expect(await poster.sent()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await later(page);
+    await tap(poster.post, -2);
+    await expect.poll(async () => (await poster.sent()).length).toBe(1);
+  });
+
+for (const how of ['mouse', 'finger'] as const)
+  test(`by ${how} she corrects "Agree" to "Disagree" beside it at once`, async ({ page }) => {
+    await page.goto(`/window/?item=${numberOf('Checkout failed')}`);
+    const post = page.getByRole('region', { name: 'Open post' });
+    const [agree, disagree] = [/^Agree/, /^Disagree/].map((name) =>
+      post.getByRole('button', { name }).first(),
+    );
+    await agree?.scrollIntoViewIfNeeded();
+    const one = await agree?.boundingBox();
+    const other = await disagree?.boundingBox();
+    if (!one || !other || !disagree) throw new Error('No votes there.');
+    const press = (x: number) =>
+      how === 'mouse'
+        ? page.mouse.click(x, one.y + one.height / 2)
+        : page.touchscreen.tap(x, one.y + one.height / 2);
+    await atOnce(page);
+    await press(one.x + one.width - 3);
+    await press(other.x + 3);
+    await expect(disagree).toHaveAttribute('aria-pressed', 'true');
   });
 
 test('a double tap that closes the opened picture does not vote on what lies under it', async ({
