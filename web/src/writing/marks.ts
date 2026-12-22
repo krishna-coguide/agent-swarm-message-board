@@ -1,27 +1,35 @@
 import type { MarkedToken, Token } from 'marked';
 import { lex } from '../markdown/lex';
-import { namesIn } from './names';
+import { namesInPlain } from './names';
 
 /** `edge` is the mark of a quote or of an item of a list. */
 export type Look = 'mark' | 'edge' | 'strong' | 'code' | 'name';
 export type Piece = { text: string; look: Look | undefined };
 export type Line = { key: object; pieces: Piece[] };
 
-/** The same letters, line by line, with what markdown makes of them. */
-export function piecesOf(body: string, isKnown: (name: string) => boolean): Piece[][] {
+type Reading = {
+  /** The same letters, line by line, with what markdown makes of them. */
+  lines: Piece[][];
+  /** Whom it names, each once, whether anybody has the name or not. Code names nobody. */
+  names: string[];
+};
+
+export function readText(body: string, isKnown: (name: string) => boolean = () => false): Reading {
   const looks = new Array<Look | undefined>(body.length);
+  const names = new Set<string>();
   const places = Array.from({ length: body.length }, (_, place) => place);
   try {
-    new Painter(looks, isKnown).paint(lex(body), places, undefined);
+    new Painter(looks, names, isKnown).paint(lex(body), places, undefined);
   } catch {
     // Nested too deep for marked. The letters are there, only without their looks.
   }
   let start = 0;
-  return body.split('\n').map((text) => {
+  const lines = body.split('\n').map((text) => {
     const pieces = cut(text, looks.slice(start, start + text.length));
     start += text.length + 1;
     return pieces;
   });
+  return { lines, names: [...names] };
 }
 
 /** The lines as they are drawn next. A line that is changed keeps its key, and those before and
@@ -74,21 +82,33 @@ function cut(text: string, looks: (Look | undefined)[]): Piece[] {
   return pieces;
 }
 
-/** For each letter of a part its place in the body, or -1 where it could not be found. */
+/** For each letter of a part its place in the body, or -1 or nothing where it was not found. */
 type Places = number[];
 
 /** What a token has in `raw` and not in the tokens inside it are its marks. */
 class Painter {
   constructor(
     private readonly looks: (Look | undefined)[],
+    private readonly names: Set<string>,
     private readonly isKnown: (name: string) => boolean,
   ) {}
 
   paint(tokens: Token[], places: Places, look: Look | undefined): void {
     let start = 0;
+    // What is written without a mark between, so that `@heron\_ops` is one name.
+    let plain = { text: '', places: [] as Places };
     for (const token of tokens as MarkedToken[]) {
       const own = places.slice(start, start + token.raw.length);
       start += token.raw.length;
+      if (token.type === 'escape' || (token.type === 'text' && !token.tokens)) {
+        this.fill(own, look);
+        const letters = token.type === 'escape' ? token.text : token.raw;
+        plain.text += letters;
+        for (const place of own.slice(-letters.length)) plain.places.push(place);
+        continue;
+      }
+      this.paintNames(plain);
+      plain = { text: '', places: [] };
       switch (token.type) {
         case 'blockquote':
           this.paintBlock(token.raw, own, token.tokens, look);
@@ -115,9 +135,8 @@ class Painter {
           let cellStart = 0;
           for (const { text, tokens } of [token.header, ...token.rows].flat()) {
             const found = token.raw.indexOf(text, cellStart);
-            if (found < 0) continue;
-            cellStart = found + text.length;
-            this.paint(tokens, own.slice(found, cellStart), look);
+            if (found >= 0) cellStart = found + text.length;
+            this.paint(tokens, found < 0 ? [] : own.slice(found, cellStart), look);
           }
           break;
         }
@@ -132,17 +151,23 @@ class Painter {
           this.paint(token.tokens, own, look);
           break;
         case 'text':
-          if (token.tokens) this.paint(token.tokens, own, look);
-          else {
-            this.fill(own, look);
-            for (const { name, start: at, end } of namesIn(token.raw)) {
-              if (this.isKnown(name)) this.fill(own.slice(at, end), 'name');
-            }
-          }
+          this.paint(token.tokens ?? [], own, look);
+          break;
+        case 'html':
+          this.fill(own, look);
+          this.paintNames({ text: token.raw, places: own });
           break;
         default:
           this.fill(own, look);
       }
+    }
+    this.paintNames(plain);
+  }
+
+  private paintNames({ text, places }: { text: string; places: Places }): void {
+    for (const { name, start, end } of namesInPlain(text)) {
+      this.names.add(name);
+      if (this.isKnown(name)) this.fill(places.slice(start, end), 'name');
     }
   }
 
@@ -153,9 +178,8 @@ class Painter {
   private paintInside(raw: string, own: Places, tokens: Token[], look: Look | undefined): void {
     const inside = textOf(tokens);
     const start = raw.indexOf(inside);
-    if (start < 0) return;
-    this.fill(own, 'mark');
-    this.paint(tokens, own.slice(start, start + inside.length), look);
+    if (start >= 0) this.fill(own, 'mark');
+    this.paint(tokens, start < 0 ? [] : own.slice(start, start + inside.length), look);
   }
 
   /** Inside a quote or an item each line is the end of a line of the raw text. */
