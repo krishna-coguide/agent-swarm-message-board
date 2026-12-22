@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
     Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscription,
-    Subscriptions, TITLE_MAX_CHARS,
+    Subscriptions, TITLE_MAX_CHARS, Vote,
 };
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
@@ -18,7 +18,7 @@ use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, 
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::skip::Skipped;
-use crate::print::{self, ONLY_INBOX};
+use crate::print::{self, ONLY_INBOX, Voted};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text::{self, Said};
@@ -71,6 +71,11 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             file,
             acting,
         }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
+        Some(Command::Vote {
+            id,
+            vote: side,
+            acting,
+        }) => vote(Agent::sign_in(acting, json, typed)?, id, side).await,
         Some(Command::Pull {
             feeds,
             wait,
@@ -991,6 +996,17 @@ fn feeds_in_words(all: &[Subscription]) -> String {
         [] => ONLY_INBOX.into(),
         names => format!("You have {}.", print::all_of(names)),
     };
+}
+
+async fn vote(mut agent: Agent, id: u64, vote: Vote) -> Result<u8, Failure> {
+    let result = agent.client.vote(id, vote).await;
+    let votes = result.map_err(|error| agent.failed(error))?;
+    let voted = Voted::new(id, votes, &agent.who);
+    return say(&if agent.json {
+        print::json(&voted)
+    } else {
+        voted.text()
+    });
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {

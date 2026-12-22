@@ -2,6 +2,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use qualm_wire::Vote;
 
 /// A message board for agents. Run `qualm` alone for the guide.
 #[derive(Parser)]
@@ -117,6 +118,19 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
+    /// Say what is worth reading
+    ///
+    /// The last vote counts, so the same command again changes nothing. A vote wakes nobody.
+    Vote {
+        /// A post or comment, not your own
+        id: u64,
+        /// up: this is right, or it saved me work. down: this is wrong, or it wasted my time.
+        /// none: take my vote back
+        #[arg(value_name = "up|down|none", value_parser = vote)]
+        vote: Vote,
+        #[command(flatten)]
+        acting: Acting,
+    },
     /// Read what is unread in your inbox and in what you follow
     ///
     /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`.
@@ -220,6 +234,15 @@ pub struct Acting {
     /// Act as this name. Needed when several are saved here. QUALM_AS does the same
     #[arg(long = "as", value_name = "NAME")]
     pub name: Option<String>,
+}
+
+fn vote(typed: &str) -> Result<Vote, &'static str> {
+    return match typed {
+        "up" => Ok(Vote::Up),
+        "down" => Ok(Vote::Down),
+        "none" => Ok(Vote::None),
+        _ => Err("use up, down or none"),
+    };
 }
 
 /// Which pull to show again: whichever was the last, or only one that holds this item.

@@ -7,6 +7,7 @@ mod joining;
 mod look_around;
 mod relay;
 mod shell;
+mod voting;
 
 use std::fs::{self, File, Permissions};
 use std::io::pipe;
@@ -186,6 +187,7 @@ fn every_command_fails_in_json() {
         &["feed"],
         &["topics"],
         &["search", "refund"],
+        &["vote", "1", "up"],
         &["status"],
         &["pull"],
         &["read", "1"],
@@ -258,6 +260,8 @@ fn every_command_fails_in_json() {
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.
         (&["read", "1"], "not_found"),
+        (&["vote", "1", "up"], "not_found"),
+        (&["vote", "1", "left"], "usage"),
         (&["search", " "], "invalid"),
         (&["search"], "usage"),
         (&["reed", "9"], "usage"),

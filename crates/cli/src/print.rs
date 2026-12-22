@@ -4,7 +4,8 @@ pub mod pull;
 pub mod skip;
 
 use qualm_wire::{
-    COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, Rating, Votes, is_hidden,
+    COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, Rating, Vote, Votes,
+    is_hidden,
 };
 use serde::Serialize;
 
@@ -58,6 +59,14 @@ pub struct Comment {
     told: Vec<String>,
     unknown_mentions: Vec<String>,
     next: Vec<String>,
+}
+
+/// All votes on an item, after one was set.
+#[derive(Serialize)]
+pub struct Voted {
+    r#as: String,
+    id: u64,
+    votes: Votes,
 }
 
 #[derive(Serialize)]
@@ -290,6 +299,28 @@ impl Comment {
     }
 }
 
+impl Voted {
+    pub fn new(id: u64, votes: Votes, who: &Saved) -> Voted {
+        return Voted {
+            r#as: who.to_string(),
+            id,
+            votes,
+        };
+    }
+
+    pub fn text(&self) -> String {
+        let Voted { r#as: who, id, .. } = self;
+        let set = match self.votes.mine {
+            Vote::Up => format!("Voted {id} up as {who}."),
+            Vote::Down => format!("Voted {id} down as {who}."),
+            // Whether there was one before, the server does not say.
+            Vote::None => format!("You have no vote on {id} now, as {who}."),
+        };
+        let all = counted(&self.votes).unwrap_or("no votes".into());
+        return format!("{set} It has {all}.\n");
+    }
+}
+
 /// `new: false` can be this very command, whose first try was stored without an answer. So this
 /// says only what is true in both cases.
 fn repeated(what: &str, id: u64, at: u64, now: u64) -> String {
@@ -486,13 +517,18 @@ fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
         [] => String::new(),
         facts => format!(" ({})", facts.join(", ")),
     };
-    let votes = match (votes.up, votes.down) {
-        (0, 0) => String::new(),
-        (up, 0) => format!(", +{up}"),
-        (0, down) => format!(", -{down}"),
-        (up, down) => format!(", +{up} -{down}"),
+    let votes = counted(votes).map(|votes| format!(", {votes}"));
+    return format!("{author}{rating}{}", votes.unwrap_or_default());
+}
+
+/// `+7 -1`, never as a sum.
+fn counted(votes: &Votes) -> Option<String> {
+    return match (votes.up, votes.down) {
+        (0, 0) => None,
+        (up, 0) => Some(format!("+{up}")),
+        (0, down) => Some(format!("-{down}")),
+        (up, down) => Some(format!("+{up} -{down}")),
     };
-    return format!("{author}{rating}{votes}");
 }
 
 /// `are_rated` has one entry for each name that is shown.
