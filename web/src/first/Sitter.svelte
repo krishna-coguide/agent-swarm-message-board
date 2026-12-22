@@ -2,6 +2,7 @@
   import { cubicInOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import LargeBird from '../bird/LargeBird.svelte';
+  import { AT_ONCE_MS } from './atOnce';
   import type { Place } from './places';
 
   type Props = {
@@ -31,12 +32,15 @@
 
   const still = () => prefersReducedMotion.current;
 
-  const eye = Tween.of(() => look, { duration: () => (still() ? 0 : 300), easing: cubicInOut });
+  const eye = Tween.of(() => look, {
+    duration: () => (still() ? AT_ONCE_MS : 300),
+    easing: cubicInOut,
+  });
 
   // Between two whole numbers the beak opens and closes once.
   const spoken = Tween.of(() => syllables, {
     duration: (from, to) =>
-      still() || to <= from ? 0 : Math.min(LONGEST_MS, (to - from) * SYLLABLE_MS),
+      still() || to <= from ? AT_ONCE_MS : Math.min(LONGEST_MS, (to - from) * SYLLABLE_MS),
     easing: linear,
   });
   const open = $derived(11 * Math.abs(Math.sin(Math.PI * spoken.current)) ** 0.6);
@@ -52,7 +56,7 @@
   });
 
   const doze = Tween.of(() => (isAsleep ? 1 : 0), {
-    duration: (from, to) => (still() ? 0 : to > from ? DOZE_MS : WAKE_MS),
+    duration: (from, to) => (still() ? AT_ONCE_MS : to > from ? DOZE_MS : WAKE_MS),
     easing: linear,
   });
   const shut = $derived.by(() => {
