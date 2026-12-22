@@ -17,6 +17,8 @@
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
   import { isSame, type Placed } from './gathered.svelte';
+  import Late from './Late.svelte';
+  import Queued, { queuedIn } from './Queued.svelte';
   import Row from './Row.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
@@ -45,6 +47,7 @@
   export const enter = (): void => found.searching.enter();
   const { gathered } = $derived(common);
   const { groups } = $derived(gathered);
+  const queued = $derived(queuedIn(together.boards));
   const texts = $derived(together.boards.map((board) => ({ board, texts: new Texts(board) })));
   const textsOf = (board: Board) => texts.find((one) => one.board === board)?.texts;
 
@@ -105,10 +108,13 @@
   places={common.places}
   place={placeOf(words)}
   {open}
+  foot={late}
   end={isShown && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
   children={isShown || (words && found.isOffline) ? rows : null}
 />
+
+{#snippet late()}<Late boards={together.boards} {open} isCommon />{/snippet}
 
 {#snippet field()}
   <SearchHead name={head} {words} {search} {newPost} />
@@ -160,8 +166,9 @@
         </button>
       {/if}
     {/if}
-    {#if groups.rest.length}
+    {#if groups.rest.length || queued.length}
       {#if groups.calls.length || groups.each.length}<h2>Newest</h2>{/if}
+      <Queued {queued} round={common.round} isPlaced />
       {@render group(groups.rest, '', false)}
     {:else if !groups.calls.length && !groups.each.length && !together.silent.length}
       <p>Nobody has posted here yet</p>

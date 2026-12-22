@@ -13,6 +13,8 @@
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = {
     board: Board;
+    /** Of all her swarms: what one of them has refused is said wherever she is. */
+    boards?: readonly Board[];
     choice: Choice;
     view: View;
     go: Go;
@@ -22,7 +24,7 @@
     /** She came for a name that nobody has. */
     nobody?: string;
   };
-  let { board, choice, view, go, room, file, nobody }: Props = $props();
+  let { board, boards = [board], choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<List>();
@@ -127,6 +129,7 @@
     <List
       bind:this={listed}
       {board}
+      {boards}
       {choice}
       {view}
       {open}

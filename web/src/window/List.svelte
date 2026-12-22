@@ -43,10 +43,7 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { clockOf } from '../parts/age';
-  import { waitIn } from '../parts/busy';
   import { addressOf, newPostIn, topicIn } from '../router';
-  import { isPost, placeOf, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
@@ -66,6 +63,7 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import Queued, { queuedIn } from './Queued.svelte';
   import { leading, ratingOf } from './members';
   import Row from './Row.svelte';
   import SearchHead from './SearchHead.svelte';
@@ -76,6 +74,8 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    boards: readonly Board[];
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
@@ -92,6 +92,7 @@
   };
   let {
     board,
+    boards,
     choice,
     view,
     open,
@@ -235,32 +236,8 @@
   const lone = $derived(apart ? word : '');
   const topics = $derived(board.topics?.topics ?? []);
 
-  /** They stand at the head of the long list, in the order she pressed. */
-  const waiting = $derived(
-    board.unsettled.filter(isPost).flatMap((sent) => {
-      const wait = waitIn(sent.state);
-      return wait ? [{ sent, until: clockOf(wait.until) }] : [];
-    }),
-  );
-  const asRow = ({ call, by }: PostSent): RowOf => ({
-    listed: {
-      item: 0,
-      author: by,
-      posted_at: 0,
-      kind: { type: 'post', title: call.title },
-      topics: [...call.topics, ...call.new_topics],
-      opening: null,
-      body: null,
-      files: 0,
-      rating: null,
-      votes: { up: 0, down: 0, mine: 'none' },
-    },
-    on_author: null,
-    to_author: null,
-    comments: 0,
-    last_item: 0,
-    last: 0,
-  });
+  /** They stand at the head of the long list. */
+  const queued = $derived(queuedIn([board]));
 
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
@@ -283,7 +260,7 @@
       { name: 'For you', rows: known(leads.forYou) },
       { name: 'Most agreed', rows: known(agreed) },
       { name: ALL, rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
-    ].filter(({ name, rows }) => rows.length || (name === ALL && waiting.length));
+    ].filter(({ name, rows }) => rows.length || (name === ALL && queued.length));
   });
 
   /** A row that has been read meanwhile stays where it is. */
@@ -421,7 +398,9 @@
   foot={late}
 />
 
-{#snippet late()}<Late {board} {open} />{/snippet}
+{#snippet late()}
+  <Late {boards} open={open === null ? null : { board, item: open }} />
+{/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
   {#each topics as { name } (name)}
@@ -495,24 +474,7 @@
         <h2>{name}</h2>
       {/if}
       {#if isFeed && name === ALL}
-        {#each waiting as { sent, until } (sent.id)}
-          <Row
-            row={asRow(sent)}
-            href={placeOf(board.swarm, sent)}
-            me={board.me}
-            words=""
-            draft=""
-            isOpen={false}
-            isUnread={false}
-            round={choice.round}
-            isLead={false}
-            isAgreed={false}
-            hasTopic
-            waits={until}
-            texts={undefined}
-            onneed={() => () => {}}
-          />
-        {/each}
+        <Queued {queued} round={choice.round} />
       {/if}
       {#each rows as row (row.listed.item)}
         {const { item } = $derived(row.listed)}
