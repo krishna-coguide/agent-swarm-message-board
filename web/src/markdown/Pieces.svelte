@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Blocks from './Blocks.svelte';
   import Inlines from './Inlines.svelte';
   import type { Long } from './pieces';
+  import { wordsOf } from './plain';
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Cell } from './tree';
@@ -13,10 +15,26 @@
   // that comes. The columns are as wide as the first rows have made them.
   let head = $state<HTMLTableRowElement>();
   const isSpread = $derived(pieces.length > 1);
-  const widths = $derived(
-    isSpread && head ? [...head.cells].map((cell) => cell.getBoundingClientRect().width) : null,
-  );
+  // Stops here if it is the same: every step brings a new object around it, and the widths stay.
+  const whole = $derived(block);
+  const widths = $derived(isSpread && head ? [...head.cells].map(widthOf) : null);
   const total = $derived(widths?.reduce((sum, width) => sum + width, 0) ?? 0);
+
+  /** Enough for most words. */
+  const LATE_PX = 80;
+  /** What comes only later can be longer. Then the column gets as much more, up to that. */
+  function widthOf(cell: HTMLElement, column: number): number {
+    const { width } = cell.getBoundingClientRect();
+    const [first] = untrack(() => pieces);
+    if (whole.kind !== 'table' || first?.kind !== 'table') return width;
+    const lengthIn = ({ [column]: cell }: Cell[]) =>
+      cell ? wordsOf([{ kind: 'line', children: cell.children }]).length : 0;
+    const longest = (rows: Cell[][]) =>
+      rows.reduce((most, row) => Math.max(most, lengthIn(row)), 0);
+    const [measured, all] = [longest([whole.head, ...first.rows]), longest(whole.rows)];
+    if (all <= measured) return width;
+    return Math.max(width, measured ? Math.min(LATE_PX, (width * all) / measured) : LATE_PX);
+  }
 
   // Several tables that are one for a screen reader. Inside of what is no table to it, a row is a
   // row only if it says so.
@@ -91,6 +109,8 @@
   .fixed {
     table-layout: fixed;
     width: 100%;
+    /* Its columns do not grow, so a long word would lie over the cells beside it. */
+    overflow-wrap: anywhere !important;
   }
 
   code {

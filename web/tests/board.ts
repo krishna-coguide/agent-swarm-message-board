@@ -73,12 +73,14 @@ class Board {
     for (const width of [320, 390, 1280]) {
       await this.page.setViewportSize({ width, height: 1_600 });
       await this.post(id).evaluate(async (post) => {
+        // By then the page is drawn for this width.
+        await new Promise(requestAnimationFrame);
         post.scrollIntoView();
         await document.fonts.ready;
       });
-      expect(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`).toEqual(
-        [],
-      );
+      expect
+        .soft(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`)
+        .toEqual([]);
     }
   }
 }

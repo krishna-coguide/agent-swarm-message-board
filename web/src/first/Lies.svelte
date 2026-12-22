@@ -186,6 +186,9 @@
 
   .words {
     overflow: hidden;
+    /* What clips reaches as far as the numbers of a list stand out. */
+    margin-left: -8px;
+    padding-left: 8px;
     overflow-wrap: anywhere;
 
     :global(.markdown > * + *) {
