@@ -83,10 +83,17 @@
   });
   const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
-  // Whoever comes for a comment sees all of it if it has room. That is tried out of sight: first the
-  // post is folded, then what came later, then what came earlier.
-  const FOLDED = { post: 1, later: 2, earlier: 3 };
-  let folding = $state(0);
+  // Whoever comes for a comment sees all of it if it has room. That is tried out of sight, and the
+  // first that fits stands. Each side is there as a whole or not at all.
+  const TRIES = [
+    { post: true, earlier: true, later: true },
+    { post: false, earlier: true, later: true },
+    { post: false, earlier: true, later: false },
+    { post: false, earlier: false, later: true },
+  ];
+  const FOLDED = { post: false, earlier: false, later: false };
+  let tried = $state(0);
+  const shown = $derived(TRIES[tried] ?? FOLDED);
   let isTried = $state(false);
   /** The gaps that have room, until the board has opened them. */
   let opened = $state.raw<string[]>([]);
@@ -94,10 +101,8 @@
     const { parts } = thread;
     return parts.flatMap((part, index): readonly (Item | Unshown)[] => {
       if (!('type' in part) || !part.items) return [part];
-      const isTrying =
-        isComment &&
-        !isTried &&
-        folding < (index === parts.length - 1 ? FOLDED.later : FOLDED.earlier);
+      const isShown = index === parts.length - 1 ? shown.later : shown.earlier;
+      const isTrying = isComment && !isTried && isShown;
       return isTrying || opened.includes(part.id) ? part.items : [part];
     });
   });
@@ -131,7 +136,7 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
-  const isAllShown = $derived(isWhole || (answersPost && folding < FOLDED.post));
+  const isAllShown = $derived(isWhole || (answersPost && shown.post));
   const isLine = $derived(isComment && !answersPost && !isPostShown);
 
   const now = getNow();
@@ -347,8 +352,8 @@
   const triesRoom: Attachment = (element) => {
     const settle = () => {
       if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      while (folding < FOLDED.earlier && scroll.scrollHeight > scroll.clientHeight) {
-        folding += 1;
+      while (tried < TRIES.length && scroll.scrollHeight > scroll.clientHeight) {
+        tried += 1;
         flushSync();
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
