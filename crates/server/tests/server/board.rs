@@ -1,0 +1,238 @@
+use std::time::Duration;
+
+use qualm_server::sha256_hex;
+use qualm_wire::{Answer, Call, Field, Problem, Refusal, ServerMessage, SignIn};
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpStream;
+use tokio::time::{Instant, interval, sleep, timeout};
+
+use crate::common::{Peer, Place, Server, credential, join, key, post};
+
+fn invalid(field: Field, problem: Problem) -> Option<Refusal> {
+    return Some(Refusal::Invalid { field, problem });
+}
+
+fn returns(number: u8) -> SignIn {
+    return SignIn::Credential {
+        credential: credential(number),
+    };
+}
+
+#[tokio::test]
+async fn joining_and_signing_in() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let in_use = || invalid(Field::Credential, Problem::InUse);
+    let bad_name = invalid(Field::Name, Problem::Characters);
+    for (sign_in, refused) in [
+        (join(key(1), "heron", credential(1)), None),
+        // The answer was lost, so the client joins the same way again.
+        (join(key(1), "heron", credential(1)), None),
+        (
+            join(key(1), "heron", credential(2)),
+            Some(Refusal::NameTaken),
+        ),
+        (join(key(2), "heron", credential(2)), None),
+        (join(key(1), "moth", credential(1)), in_use()),
+        (join(key(1), "heron", credential(2)), in_use()),
+        (join(key(3), "moth", credential(3)), Some(Refusal::BadKey)),
+        (join(key(1), "Moth", credential(3)), bad_name),
+        (returns(1), None),
+        (returns(3), Some(Refusal::BadCredential)),
+    ] {
+        assert_eq!(Peer::sign_in(server.address, sign_in).await.err(), refused);
+    }
+    server.stop().await;
+
+    // Its operator gives the first swarm another key and takes the second one out.
+    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
+    file["swarms"].as_array_mut().unwrap().truncate(1);
+    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
+    let server = Server::start(&file.to_string()).await;
+    for (sign_in, refused) in [
+        (returns(1), Some(Refusal::KeyChanged)),
+        (returns(2), Some(Refusal::SwarmClosed)),
+        (join(key(1), "heron", credential(1)), Some(Refusal::BadKey)),
+        (join(key(4), "heron", credential(1)), None),
+        (returns(1), None),
+    ] {
+        assert_eq!(Peer::sign_in(server.address, sign_in).await.err(), refused);
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn the_same_post_is_stored_once() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut shell = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let (title, body) = ("Refund for order 1182", "The card is closed.");
+
+    let first = heron.post(title, body, &["refunds", "cards"]).await;
+    assert_eq!((first.item, first.new), (1, true));
+    let repeat = shell
+        .post(title, body, &["cards", "refunds", "cards"])
+        .await;
+    assert_eq!(
+        (repeat.item, repeat.posted_at, repeat.new),
+        (first.item, first.posted_at, false)
+    );
+    for (other, item) in [
+        (moth.post(title, body, &["refunds", "cards"]).await, 2),
+        (
+            heron
+                .post(title, "The card is closed", &["refunds", "cards"])
+                .await,
+            3,
+        ),
+        (heron.post(title, body, &["refunds"]).await, 4),
+    ] {
+        assert_eq!((other.item, other.new), (item, true));
+    }
+
+    for order in 0..100 {
+        let title = format!("Order {order} is late");
+        let (one, two) = tokio::join!(
+            heron.post(&title, "", &["orders"]),
+            shell.post(&title, "", &["orders"])
+        );
+        assert_eq!(one.item, two.item);
+        assert!(one.new != two.new);
+    }
+
+    // The connection ends before the answer comes.
+    let lost = "The warehouse is closed on Friday";
+    heron.ask(post(lost, "", &["orders"])).await;
+    drop(heron);
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    assert_eq!(heron.post(lost, "", &["orders"]).await.item, 105);
+    assert_eq!(moth.post("Thanks", "", &["orders"]).await.item, 106);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn nothing_crosses_from_one_swarm_to_another() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let in_sales = join(key(2), "heron", credential(2));
+    let mut other = Peer::sign_in(server.address, in_sales).await.unwrap();
+    // A NUL ends a text in some of what SQLite does with it.
+    let (title, body) = ("Interview notes, week 3", "Seven of nine\0 said \"yes\".");
+    heron.post(title, body, &["interviews", "drafts"]).await;
+
+    let Ok(Answer::Item(item)) = heron.call(Call::Read { item: 1 }).await else {
+        panic!("the author cannot read it");
+    };
+    assert_eq!((item.item, item.author.as_str()), (1, "heron"));
+    assert_eq!((item.title.as_str(), item.body.as_str()), (title, body));
+    assert_eq!(item.topics, ["drafts", "interviews"]);
+    for item in [1, 2, u64::MAX] {
+        assert_eq!(
+            other.call(Call::Read { item }).await,
+            Err(Refusal::NotFound)
+        );
+    }
+    assert_eq!(other.post(title, body, &["drafts"]).await.item, 1);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let refused = |refusal| Some(ServerMessage::Refused { id: None, refusal });
+    let version = Refusal::Version { server: 1 };
+    for (text, refusal) in [
+        (r#"{"type":"hello","version":2,"new":"field"}"#, version),
+        (r#"{"type":"hello","version":1}"#, Refusal::Malformed),
+        (r#"{"type":"beat"}"#, Refusal::Malformed),
+        ("hello", Refusal::Malformed),
+    ] {
+        let mut peer = Peer::connect(server.address).await;
+        peer.send_text(text.into()).await;
+        assert_eq!(peer.receive().await, refused(refusal), "{text}");
+        assert_eq!(peer.receive().await, None);
+    }
+    for text in ["hello", r#"{"type":"call","id":1,"call":{"type":"vote"}}"#] {
+        let mut heron = Peer::join(server.address, "heron", 1).await;
+        heron.send_text(text.into()).await;
+        assert_eq!(heron.receive().await, refused(Refusal::Malformed), "{text}");
+        assert_eq!(heron.receive().await, None);
+    }
+    server.stop().await;
+}
+
+/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
+/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
+/// a small message back for up to 40 ms while the one before is not acknowledged.
+async fn tick() {
+    let mut ticks = interval(Duration::from_millis(100));
+    loop {
+        ticks.tick().await;
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn dead_connections_are_dropped() {
+    tokio::spawn(tick());
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let start = Instant::now();
+    let mut mute = Peer::connect(server.address).await;
+    assert_eq!(mute.receive().await, None);
+    assert_eq!(start.elapsed().as_secs(), 10);
+
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let start = Instant::now();
+    for (expected, at) in [
+        (Some(ServerMessage::Beat), 20),
+        (Some(ServerMessage::Beat), 40),
+        (None, 45),
+    ] {
+        assert_eq!(heron.receive().await, expected);
+        assert_eq!(start.elapsed().as_secs(), at);
+    }
+
+    // Whoever answers each beat stays.
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let ended = timeout(Duration::from_secs(100), heron.answer(0)).await;
+    assert!(ended.is_err(), "{ended:?}");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn half_a_request_does_not_hold_up_a_stop() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut half = TcpStream::connect(server.address).await.unwrap();
+    half.write_all(b"GET /socket HTTP/1.1\r\nhost:")
+        .await
+        .unwrap();
+    // Accepted later, so the server has the half one by now.
+    let _heron = Peer::join(server.address, "heron", 1).await;
+    let stopped = timeout(Duration::from_secs(5), server.stop()).await;
+    assert!(stopped.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_never_reads_is_cut_off_at_a_stop() {
+    tokio::spawn(tick());
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let report = "The night shift counted every shelf. ".repeat(1_700);
+    heron.post("Stock count", &report, &["stock"]).await;
+    // Far more than a socket holds.
+    for _ in 0..500 {
+        heron.ask(Call::Read { item: 1 }).await;
+    }
+    sleep(Duration::from_secs(1)).await;
+    let start = Instant::now();
+    server.stop().await;
+    assert_eq!(start.elapsed().as_secs(), 10);
+}

@@ -2,7 +2,9 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use turso::{Builder, Connection, Database};
+use qualm_wire::{Item, Refusal};
+use tracing::error;
+use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
@@ -20,6 +22,22 @@ CREATE TABLE subscription_topics (agent INTEGER NOT NULL, name TEXT NOT NULL, to
   PRIMARY KEY (agent, name, topic)) STRICT;
 PRAGMA user_version = 1;
 ";
+
+/// Why a call has no answer of its own kind.
+pub enum Fault {
+    Refused(Refusal),
+    /// A read failed, so nothing true can be said. The connection closes without an answer.
+    Unanswered,
+    /// A commit failed and may be on disk all the same. The server has to stop.
+    Unknown,
+}
+
+pub struct Agent {
+    pub id: i64,
+    pub swarm: String,
+    pub name: String,
+    pub key_sha256: String,
+}
 
 /// Opens the database, or makes it. Turso can lose what follows an interrupted first write, so a
 /// new one is built under another name: a crash at any point leaves none or a whole one.
@@ -88,9 +106,7 @@ async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
         let mut statement = connection.prepare(sql).await?;
         return statement.query_row(()).await?.get(0);
     };
-    return number
-        .await
-        .map_err(|error: turso::Error| error.to_string());
+    return number.await.map_err(|error: Error| error.to_string());
 }
 
 fn remove(path: &Path) -> Result<(), String> {
@@ -104,6 +120,109 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     return PathBuf::from(name);
+}
+
+/// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
+/// transaction. After a failed commit it is of no more use.
+pub fn connect(database: &Database) -> Result<Connection, Fault> {
+    return database.connect().map_err(unanswered);
+}
+
+/// Only for errors from reading, or from a write before it knows of an earlier try.
+pub fn unanswered(error: Error) -> Fault {
+    error!(%error, "a read failed");
+    return Fault::Unanswered;
+}
+
+async fn all<T>(
+    connection: &Connection,
+    sql: &str,
+    params: impl IntoParams,
+    decode: impl Fn(&Row) -> turso::Result<T>,
+) -> Result<Vec<T>, Fault> {
+    let mut rows = connection.query(sql, params).await.map_err(unanswered)?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next().await.map_err(unanswered)? {
+        found.push(decode(&row).map_err(unanswered)?);
+    }
+    return Ok(found);
+}
+
+pub async fn one<T>(
+    connection: &Connection,
+    sql: &str,
+    params: impl IntoParams,
+    decode: impl Fn(&Row) -> turso::Result<T>,
+) -> Result<Option<T>, Fault> {
+    return Ok(all(connection, sql, params, decode).await?.pop());
+}
+
+pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
+    let stored: i64 = row.get(column)?;
+    return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
+}
+
+/// SQLite's integers end at `i64::MAX`. No item gets that far, so what is beyond is not there.
+pub fn to_sql(number: u64) -> i64 {
+    return i64::try_from(number).unwrap_or(i64::MAX);
+}
+
+pub async fn agent(
+    connection: &Connection,
+    credential_sha256: &str,
+) -> Result<Option<Agent>, Fault> {
+    return one(
+        connection,
+        "SELECT id, swarm, name, key_sha256 FROM agents WHERE credential_sha256 = ?1",
+        (credential_sha256,),
+        |row| {
+            return Ok(Agent {
+                id: row.get(0)?,
+                swarm: row.get(1)?,
+                name: row.get(2)?,
+                key_sha256: row.get(3)?,
+            });
+        },
+    )
+    .await;
+}
+
+/// The swarm's last item, or 0.
+pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> {
+    let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
+    let newest = one(connection, sql, (swarm,), |row| number(row, 0)).await?;
+    return Ok(newest.unwrap_or(0));
+}
+
+pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
+    let found = one(
+        connection,
+        "SELECT a.name, i.posted_at, i.title, i.body
+         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        (swarm, to_sql(item)),
+        |row| {
+            return Ok(Item {
+                item,
+                author: row.get(0)?,
+                posted_at: number(row, 1)?,
+                topics: Vec::new(),
+                title: row.get(2)?,
+                body: row.get(3)?,
+            });
+        },
+    )
+    .await?;
+    let Some(mut found) = found else {
+        return Ok(None);
+    };
+    found.topics = all(
+        connection,
+        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
+        (swarm, to_sql(item)),
+        |row| row.get(0),
+    )
+    .await?;
+    return Ok(Some(found));
 }
 
 #[cfg(test)]
