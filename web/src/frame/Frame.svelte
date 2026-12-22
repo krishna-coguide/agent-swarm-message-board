@@ -107,6 +107,7 @@
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = new Moving(() => boards);
   $effect(() => moving.follow());
+  $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(at.list({ type: 'inbox' }, '').news);

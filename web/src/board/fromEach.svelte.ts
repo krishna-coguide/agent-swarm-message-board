@@ -100,8 +100,10 @@ export class FromEach<T> {
     this.#hear(asked);
   }
 
+  /** Nobody looks at it any more. What still comes stays out. */
   close(): void {
     for (const { wait } of this.#asked) wait.abort();
+    this.#prepared = [];
   }
 
   take(answers: readonly Answer<T>[]): void {
@@ -157,6 +159,6 @@ export class FromEach<T> {
   }
 
   #showIfEmpty(): void {
-    if (untrack(this.#isEmpty)) this.showPrepared();
+    if (this.#prepared.length > 0 && untrack(this.#isEmpty)) this.showPrepared();
   }
 }

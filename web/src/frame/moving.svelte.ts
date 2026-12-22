@@ -56,6 +56,11 @@ export class Moving {
     this.#answers.follow();
   }
 
+  /** The page is left. */
+  close(): void {
+    this.#answers.close();
+  }
+
   /** In a new swarm the first topic is seen as soon as it is there. */
   begin(): void {
     for (const board of this.#boards()) {
