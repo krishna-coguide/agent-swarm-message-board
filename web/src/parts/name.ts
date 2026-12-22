@@ -14,6 +14,9 @@ export function nameIn(typed: string): { name: string; odd: boolean } {
   return { name, odd: name !== small };
 }
 
+/** What a name is made of, in words. */
+export const NAME_LETTERS = 'a to z, 0 to 9 and -';
+
 /** Where a name may break. No line ends before a digit, and there is one after it. */
 export const hyphensIn = (name: string) =>
   [...name.matchAll(/-(?!\d|$)/g)].map(({ index }) => index + 1);

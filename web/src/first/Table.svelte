@@ -14,7 +14,7 @@
   import { keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
-  import { namesOnly } from '../parts/name';
+  import { NAME_LETTERS, namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
   import { sleeps } from '../parts/sleeps';
@@ -147,6 +147,8 @@
     watch.observe(status);
     return () => watch.disconnect();
   };
+  /** The last letter she typed in the topic cannot stand there. */
+  let isOdd = $state(false);
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
@@ -496,7 +498,8 @@
     document.execCommand(edit.words ? 'insertText' : 'delete', false, edit.words);
   }
 
-  const topicOnly = namesOnly((name) => {
+  const topicOnly = namesOnly((name, odd) => {
+    isOdd = odd;
     if (isOtherBegun) return onnewpost?.();
     if (!regain()) {
       // It can be the same as before, and then nobody else takes her letter out.
@@ -685,6 +688,7 @@
                 onkeydown={press}
                 onmousedown={onlyLead}
                 onfocus={({ currentTarget }) => markAll(currentTarget)}
+                onblur={() => (isOdd = false)}
                 bind:this={topicField}
                 {@attach topicOnly}></textarea>
             </label>
@@ -718,6 +722,9 @@
             {:else if isOffline}
               <b>No connection.</b>
               <span>{isNarrow ? 'It' : 'Go on writing, it'} is kept here.</span>
+            {:else if isOdd}
+              <!-- Each part shows if it fits whole. -->
+              <span class="fits"><span>{NAME_LETTERS}</span><span>, nothing else.</span></span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
             {:else if holds !== null}
@@ -794,7 +801,7 @@
               Retry
             </button>
           {:else}
-            {#if canSend && !isPhone && !unheard && !isOutdated && !isHeld}
+            {#if canSend && !isPhone && !unheard && !isOdd && !isOutdated && !isHeld}
               <span class="how">{SEND_KEYS}</span>
             {/if}
             <button
@@ -1046,6 +1053,27 @@
     > span,
     .keeps > span {
       display: inline-block;
+    }
+
+    &:has(> .fits) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* What has no room goes to a second row, and that is not shown. */
+    > .fits {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      height: 20px;
+      line-height: 20px;
+      white-space: nowrap;
+
+      &::before {
+        width: 1px;
+        height: 20px;
+        content: '';
+      }
     }
 
     /* Where only loading the page again helps, that button stands in the place of hers. */

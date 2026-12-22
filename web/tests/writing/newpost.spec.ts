@@ -91,6 +91,28 @@ test('a double press on "Topic" chooses none and leaves her in its line', async 
   await expect(poster.text).toHaveValue('March');
 });
 
+test('a letter that no topic can have falls out with a word, and Post still posts', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const words = 'a to z, 0 to 9 and -, nothing else.';
+  await poster.open();
+  await poster.write(TITLE, 'March');
+  await poster.button('Topic').click();
+  await poster.says('Add a topic');
+  await page.keyboard.type('#gr\u00fc');
+  await poster.says(words);
+  await page.keyboard.type('o');
+  await poster.says('Add a topic');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('gro');
+  await page.keyboard.press('Enter');
+  await poster.button('Topic').click();
+  await page.keyboard.type('\u00fc');
+  await poster.says(words);
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics }) => topics)).toEqual([['gro']]);
+});
+
 test('a typed topic is never left out in silence', async ({ poster }) => {
   const { page } = poster;
   await poster.open();

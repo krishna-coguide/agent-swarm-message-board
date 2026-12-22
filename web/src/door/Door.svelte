@@ -12,7 +12,7 @@
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import { isForInput } from '../parts/keys';
-  import { namesOnly } from '../parts/name';
+  import { NAME_LETTERS, namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
   import Room from './Room.svelte';
@@ -749,7 +749,7 @@
                   </button>.
                 {/if}
               {:else if visit.odd}
-                a to z, 0 to 9 and -, nothing else.
+                {NAME_LETTERS}, nothing else.
               {:else if visit.isDark && (visit.name || visit.secret)}
                 Nothing is lost. What you typed stays here.
               {:else if isBack}

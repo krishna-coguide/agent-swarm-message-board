@@ -58,6 +58,8 @@
   let typed = $state('');
   /** Post was pressed while a word stands here that is no topic yet. */
   let isAskedFor = $state(false);
+  /** The letter she typed last cannot stand in a name. */
+  let isOdd = $state(false);
   /** She has taken the grey rest away: it is this word and no longer one. */
   let isExact = $state(false);
   /** Which of the names an arrow has put into her word. */
@@ -125,8 +127,9 @@
     return () => left.abort();
   });
 
-  const nameOnly = namesOnly((name) => {
+  const nameOnly = namesOnly((name, odd) => {
     typed = name;
+    isOdd = odd;
     if (!name) isAskedFor = false;
     isExact = false;
     lit = null;
@@ -150,6 +153,11 @@
     return isAskedFor ? typed : null;
   }
 
+  /** True from a letter that fell out until the next one, or until she leaves the line. */
+  export function hasOdd(): boolean {
+    return isHere && isOdd;
+  }
+
   /** Nothing is offered over the text while she reads it. */
   export function rest(): void {
     line?.blur();
@@ -167,7 +175,7 @@
 
   function leave(): void {
     typed = '';
-    [isOpen, isAskedFor, isExact, lit] = [false, false, false, null];
+    [isOpen, isAskedFor, isOdd, isExact, lit] = [false, false, false, false, null];
     onenter();
   }
 
@@ -247,7 +255,7 @@
           {onbeforeinput}
           onfocus={() => (isHere = true)}
           onblur={() => {
-            isHere = false;
+            [isHere, isOdd] = [false, false];
             lit = null;
             if (!typed) isOpen = false;
           }}

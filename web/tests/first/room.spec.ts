@@ -154,6 +154,28 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
+test('a letter that no topic can have falls out with a word', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good morning');
+  const topic = page.getByRole('textbox', { name: 'Topic' });
+  const words = page.getByText('a to z, 0 to 9 and -', { exact: true });
+  await topic.focus();
+  await page.keyboard.type('#gr\u00fc');
+  await expect(topic).toHaveValue('gr');
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type('o');
+  await expect(words).toHaveCount(0);
+  await page.keyboard.type('\u00fc');
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await topic.press('Enter');
+  await expect(words).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Say more')).toBeVisible();
+  expect(await page.evaluate(() => window.board.items.map(({ topics }) => topics))).toEqual([
+    ['gro'],
+  ]);
+});
+
 test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
   await dana.open();
   await page.keyboard.type('Good morning');

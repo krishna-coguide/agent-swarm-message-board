@@ -8,6 +8,7 @@
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
+  import { NAME_LETTERS } from '../parts/name';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
 
@@ -15,6 +16,8 @@
     foot: Foot;
     /** Of a refusal, in words. */
     reason: string | null;
+    /** A letter that cannot stand in a topic has just fallen out. */
+    isOdd: boolean;
     /** What a thumb can take: a name, with its bird, or something to do. */
     offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
@@ -46,6 +49,7 @@
   let {
     foot,
     reason,
+    isOdd,
     offer,
     topics = null,
     swarm,
@@ -94,6 +98,9 @@
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {unkept} />
+      {:else if isOdd && (foot.says === 'no topic' || canPost(foot))}
+        <!-- Only for a moment, and Post does what it did. -->
+        <b>{NAME_LETTERS}, nothing else.</b>
       {:else if foot.says === 'posting' || foot.says === 'told'}
         {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
         {#if told.length > 0}<span>
