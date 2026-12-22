@@ -121,18 +121,11 @@ test('what was folded away counts as read only once its text is there again', as
   page,
 }) => {
   await holdTexts(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await dana.open('?silent');
+  // The later ones have room only as long as they are empty.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open();
   await letTextsCome(page);
-  // They have room only as long as they are empty.
-  const later = [4162, 4165, 4170];
-  await page.evaluate((later) => {
-    const { board } = window;
-    for (const known of board.items)
-      if (later.includes(known.item)) known.body = 'The lock was held by nobody. '.repeat(60);
-    board.answer();
-    navigation.navigate('/s/platform/?item=4159');
-  }, later);
+  await dana.goTo(4159);
   const more = dana.post.getByRole('button', { name: '3 later' });
   await expect(more).toBeVisible();
   await page.evaluate(() => (window.holdsTexts = true));
