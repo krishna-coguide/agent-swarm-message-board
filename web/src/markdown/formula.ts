@@ -1,5 +1,5 @@
 import temml from 'temml';
-import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
+import { MAX_COPIES, MAX_FILLED, MAX_LEVELS, mostElements } from './bounds';
 import { BLANK, countIn, unturnedIn } from './hidden';
 import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
 
@@ -59,10 +59,8 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
   const names = Array.from(tex.matchAll(COMMAND), ([, name = '']) => name);
   if (names.some((name) => HIDING.has(name) || name.includes('@'))) return null;
   if (names.filter((name) => COPYING.has(name)).length > MAX_COPIES) return null;
-  // Temml fills short rows up to the widest, and only then could we count.
   const rows = tex.split(/\\\\|\\cr(?![a-zA-Z])/);
-  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_ELEMENTS)
-    return null;
+  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_FILLED) return null;
   // In TeX the rest of the line would be a comment.
   const source = tex.replace(/\\[^]|%/g, (found) => (found === '%' ? '\\%' : found));
   try {
@@ -73,7 +71,7 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
       maxExpand: 200,
       maxSize: [MAX_LENGTH_EM, 20],
     }) as Node;
-    const signs = new Signs(isOwn).read(tree);
+    const signs = new Signs(isOwn, mostElements(tex.length)).read(tree);
     return isWhole(source, signs) ? signs : null;
   } catch {
     return null;
@@ -178,7 +176,10 @@ class Signs {
   /** Since the last sign that one can see. */
   private room = 0;
 
-  constructor(private readonly isOwn: boolean) {}
+  constructor(
+    private readonly isOwn: boolean,
+    private readonly most: number,
+  ) {}
 
   /** `depth` counts how often it is made smaller. */
   read(node: Node, level = 1, depth = 0): Part[] {
@@ -188,7 +189,7 @@ class Signs {
     if (!type) return children.flatMap((child) => this.read(child, level, depth));
 
     this.elements += 1;
-    if (this.elements > MAX_ELEMENTS || level > MAX_LEVELS) throw new RangeError('too large');
+    if (this.elements > this.most || level > MAX_LEVELS) throw new RangeError('too large');
     if (!ELEMENTS.has(type) && !ROWS.has(type)) throw new RangeError('an unknown element');
     // Beside a number at the side, which we do not have: nothing in a post stands at the right.
     if (type === 'mtd' && String(node.style?.width).endsWith('%') && !children.length) return [];
@@ -455,7 +456,7 @@ function drawnBy(name: string): string {
         trust: false,
         maxExpand: 200,
       }) as Node;
-      words = wordsOf(new Signs(true).read(tree));
+      words = wordsOf(new Signs(true, mostElements(name.length)).read(tree));
       break;
     } catch {
       // It takes more of them.

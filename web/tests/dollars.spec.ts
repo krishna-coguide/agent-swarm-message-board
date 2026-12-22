@@ -241,6 +241,20 @@ test('the end of a line never joins two numbers', () => {
   expect(rows).toHaveLength(2);
 });
 
+test('few letters never make thousands of elements', () => {
+  const isDrawn = (tex: string) => readFormula(`$$${tex}$$`, tex, true) !== null;
+  const table = (columns: number, rows: number) =>
+    `\\begin{matrix}${Array(columns).fill('1').join('&')}${'\\\\1'.repeat(rows)}\\end{matrix}`;
+  expect(isDrawn(table(105, 105))).toBe(false);
+  // An honest one with short rows, and one that is full.
+  expect(isDrawn(table(10, 20))).toBe(true);
+  expect(
+    isDrawn(
+      `\\begin{matrix}${Array(20).fill(Array(20).fill('1').join('&')).join('\\\\')}\\end{matrix}`,
+    ),
+  ).toBe(true);
+});
+
 test('an arrow keeps the length that Temml gives it', () => {
   expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
 });
