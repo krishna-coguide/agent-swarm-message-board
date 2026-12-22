@@ -126,7 +126,7 @@
       isThrownAway: thrownAway !== null,
       isOffline: board.offlineSince !== null,
       problem:
-        titleProblem(text.title) ??
+        titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem,
@@ -318,7 +318,9 @@
       {@render small()}
     {/if}
     <p class="end" data-part="leaves">
-      {#if !sent && draft.changedAt !== null}<span>Draft kept</span>{/if}
+      {#if sent ? sent.state.type === 'refused' : draft.changedAt !== null}<span>
+          Draft kept
+        </span>{/if}
       <button type="button" aria-label="Close" onclick={onclose}>
         <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
       </button>
@@ -346,7 +348,6 @@
           topics={board.topics?.topics ?? []}
           offeredFirst={open?.topics ?? []}
           {isFirst}
-          doubtful={foot.says === 'near' ? foot.topic : null}
           {isLocked}
           onadd={add}
           onremove={remove}
