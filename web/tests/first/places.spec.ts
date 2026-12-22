@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { placesOf, tableIn } from '../../src/first/places';
+import { type Place, placesOf } from '../../src/first/places';
 
 const TEN = [
   ...['dana', 'heron', 'moss', 'kestrel-care', 'pip'],
@@ -26,7 +26,7 @@ test('two birds are as large as the window lets them be', () => {
   for (const { width, height, unit, eyes } of sizes) {
     // They stay as they are while the table grows.
     for (const table of [172, 200, 248]) {
-      const places = placesOf(TEN.slice(0, 2), room(width, height, table), null);
+      const places = placesOf(TEN.slice(0, 2), room(width, height, table), []);
       const found = {
         units: places.map((place) => place.unit),
         eyes: places.map(({ y, eyeY }) => Math.round(y + eyeY)),
@@ -36,41 +36,41 @@ test('two birds are as large as the window lets them be', () => {
   }
 });
 
-test('whoever comes sits down at an end of the table, until the room makes a new row', () => {
-  const space = room(1180, 884, 248);
-  const [first] = placesOf(TEN.slice(0, 2), space, null);
-  const beside = (count: number) =>
-    placesOf(TEN.slice(0, count), space, null).flatMap(({ x, y }, index) =>
-      y > space.free ? [`${TEN[index]} ${x === 0 ? 'left' : 'right'}`] : [],
-    );
-  const four = ['kestrel-care right'];
-  const nine = ['vole right'];
-  const seats = [[], four, [...four, 'pip left'], [], [], [], nine, [...nine, 'tern-lead left']];
-  for (const [index, atTable] of seats.entries()) {
-    const count = index + 3;
-    expect(beside(count), `${count}`).toEqual(atTable);
-    // The table ends where somebody sits.
-    expect(tableIn(count, space), `${count}`).toEqual({
-      left: atTable.length > 1 ? 270 : 0,
-      right: atTable.length > 0 ? 270 : 0,
-    });
-  }
-  // The first one does not move before the sixth.
-  for (const count of [3, 4, 5]) {
-    const [place] = placesOf(TEN.slice(0, count), space, null);
-    expect([place?.unit, place?.eyeX, place?.eyeY]).toEqual([
-      first?.unit,
-      first?.eyeX,
-      first?.eyeY,
-    ]);
+test('whoever speaks has the large seat, and only two change', () => {
+  for (const space of [
+    room(1180, 884, 248),
+    room(560, 1164, 248),
+    { ...room(390, 782, 191), isPhone: true },
+  ]) {
+    const [large] = placesOf(TEN.slice(0, 3), space, []);
+    const seat = ({ x, y, width, height }: Place) => [x, y, width, height];
+    for (let count = 3; count <= TEN.length; count += 1) {
+      const silent = placesOf(TEN.slice(0, count), space, []);
+      const spoken = placesOf(TEN.slice(0, count), space, ['moss']);
+      const others = silent.map((_, index) => index).filter((index) => index !== 0 && index !== 2);
+      expect(seat(silent[0] as Place), `${count}`).toEqual(seat(large as Place));
+      expect(seat(spoken[2] as Place), `${count}`).toEqual(seat(large as Place));
+      expect(seat(spoken[0] as Place), `${count}`).toEqual(seat(silent[2] as Place));
+      for (const index of others) expect(spoken[index]).toEqual(silent[index]);
+      // Who has finished takes the seat of who begins, and she keeps the one she has got.
+      const next = placesOf(TEN.slice(0, count), space, ['moss', 'heron']);
+      expect(seat(next[1] as Place)).toEqual(seat(large as Place));
+      expect(seat(next[2] as Place)).toEqual(seat(silent[1] as Place));
+      expect(next[0]).toEqual(spoken[0]);
+    }
   }
 });
 
 test('up to ten share the room, and nobody stands in the place of another', () => {
-  const rooms = [room(1180, 884), room(764, 752, 248), { ...room(390, 782), isPhone: true }];
+  const rooms = [
+    room(1180, 884),
+    room(764, 752, 248),
+    room(764, 1350, 248),
+    { ...room(390, 782, 191), isPhone: true },
+  ];
   for (const space of rooms) {
     for (let count = 1; count <= TEN.length; count += 1) {
-      const places = placesOf(TEN.slice(0, count), space, null);
+      const places = placesOf(TEN.slice(0, count), space, []);
       expect(places).toHaveLength(count);
       for (const [index, place] of places.entries()) {
         const { x, y, width, height, eyeX, eyeY } = place;
@@ -91,16 +91,4 @@ test('up to ten share the room, and nobody stands in the place of another', () =
       }
     }
   }
-});
-
-test('a head turns only for whoever sits well behind it', () => {
-  const facing = (speaker: string | null) =>
-    placesOf(TEN.slice(0, 8), room(1180, 884, 248), speaker)
-      .map((place) => (place.facing === 'right' ? '>' : '<'))
-      .join('');
-  // Above dana, heron, wren-2, otter-3; below them pip, moss, kestrel-care, amber.
-  expect(facing(null)).toBe('>>><><<<');
-  expect(facing('dana')).toBe('><<<><<<');
-  // Otter-3 sits above amber.
-  expect(facing('amber')).toBe('>>>>>><<');
 });

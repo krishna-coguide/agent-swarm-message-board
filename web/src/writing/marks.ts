@@ -37,6 +37,36 @@ export function readText(body: string): Reading {
   return { lines, names: [...new Set(mentions.map(({ name }) => name))] };
 }
 
+/** `words` stand in place of what was from `start` to `end`, and the caret behind them. */
+export type Edit = { start: number; end: number; words: string };
+
+/** What Enter does in running text: a line that is only broken off would be drawn as one with the
+ * next, so two spaces go before the end of it. Null where the browser's own Enter is right. */
+export function breakAt(text: string, start: number, end: number): Edit | null {
+  const head = text.slice(0, start);
+  const lineStart = head.lastIndexOf('\n') + 1;
+  const line = head.slice(lineStart);
+  // An empty line ends the paragraph, which needs no break then.
+  if (!line.trim()) {
+    return head.endsWith(`  \n${line}`)
+      ? { start: lineStart - 3, end, words: `\n${line}\n` }
+      : null;
+  }
+  return !line.endsWith('  ') && isRunning(head) ? { start, end, words: '  \n' } : null;
+}
+
+/** Backspace takes the two spaces along. */
+export const joinAt = (text: string, at: number): Edit | null =>
+  text.slice(0, at).endsWith('  \n') ? { start: at - 3, end: at, words: '' } : null;
+
+function isRunning(text: string): boolean {
+  try {
+    return lex(text).at(-1)?.type === 'paragraph';
+  } catch {
+    return false;
+  }
+}
+
 /** The first of these people who stands in the text without an `@`, so that nobody tells them of it,
  * and where. */
 export function findUnheard(

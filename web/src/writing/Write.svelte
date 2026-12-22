@@ -15,6 +15,7 @@
   import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
+  import { likelyNames } from './likely';
   import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
@@ -118,12 +119,10 @@
     named: field?.named() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
-  const people = $derived(
-    [
-      ...(open ? [open.author] : []),
-      ...(board.topics?.topics.flatMap(({ recent_authors }) => recent_authors) ?? []),
-    ].filter((name, index, all) => name !== board.me && all.indexOf(name) === index),
-  );
+  const people = () => {
+    const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
+    return likelyNames(board, [open?.author], spoke);
+  };
 
   const topicProblem = $derived(
     chosen.length > LIMITS.post_max_topics

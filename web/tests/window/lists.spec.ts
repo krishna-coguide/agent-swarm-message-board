@@ -207,6 +207,19 @@ test('what is shown of a text begins with the sentence, or a little before the w
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
 });
 
+test('half a name finds members, above the posts and together with them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.getByRole('textbox', { name: 'Search' }).fill('kestr');
+  const rows = dana.list.locator('.rows').getByRole('link');
+  await expect(rows.nth(0)).toHaveText(/^\s*kestrel-care\s*Member/);
+  await expect(rows.nth(1)).toHaveText(/^\s*kestrel-db\s*Member/);
+  await expect(rows.nth(1).locator('mark')).toHaveText('kestr');
+  await expect(rows.nth(2).locator('mark')).toHaveText('kestr');
+});
+
 test('a word further down than a row reaches is shown there, and no row moves', async ({
   dana,
   page,

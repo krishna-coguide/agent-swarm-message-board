@@ -78,7 +78,7 @@
     swarm="platform"
     isOffline={false}
     {reading}
-    people={['sales-lead']}
+    people={() => ['sales-lead']}
     find={names.find}
     known={(name) => names.exists(name) === true}
     ontouch={() => (note = null)}
