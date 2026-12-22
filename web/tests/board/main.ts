@@ -22,10 +22,5 @@ window.openUploads = (files) => {
   window.uploads = new Uploads(window.uplink, window.draft);
   window.uploads.keep(files.map(({ name }) => name));
 };
-window.nextUplink = () => {
-  window.uplink.close();
-  window.uplink = new Uplink('files', 'dana', window.uplink);
-  window.uploads.moveTo(window.uplink);
-};
 window.openUploads([]);
-window.openBoard = () => new LiveBoard('files', 'dana', null);
+window.openBoard = () => new LiveBoard('files', 'dana');

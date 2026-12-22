@@ -34,16 +34,12 @@ export class Uplink {
   private jobs = $state.raw(0);
   private last: Promise<void> = Promise.resolve();
   /** By hash, everything this page has sent up, until its text is stored. */
-  private sources: readonly { file: string; source: Blob }[];
+  private sources: readonly { file: string; source: Blob }[] = [];
 
   constructor(
     private readonly swarm: string,
     private readonly me: string,
-    /** The line of the name before, if the same person goes on. */
-    before: Uplink | null = null,
-  ) {
-    this.sources = before?.sources ?? [];
-  }
+  ) {}
 
   /** Something goes up, and closing the page would lose it. */
   get isBusy(): boolean {
@@ -245,7 +241,7 @@ export class Uploads {
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
   constructor(
-    private uplink: Uplink,
+    private readonly uplink: Uplink,
     private readonly draft: Holder,
   ) {}
 
@@ -297,13 +293,6 @@ export class Uploads {
       this.had = [...this.had, upload];
       return upload;
     });
-  }
-
-  /** The same person goes on under another name. What was on its way begins anew on that line. */
-  moveTo(uplink: Uplink): void {
-    this.uplink = uplink;
-    for (const upload of this.had) upload.stop();
-    this.start();
   }
 
   /** For one that is gone: under the same name, at the same place. */

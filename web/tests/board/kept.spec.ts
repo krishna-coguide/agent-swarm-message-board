@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { remember } from '../../src/remembered';
+import { forget, remember } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -48,7 +48,7 @@ test('two tabs do not take each other the marks', () => {
   expect(one.isRead({ item: 2, posted_at: 2 })).toBe(true);
 });
 
-test('texts come back as they were, and none of them for another name', () => {
+test('texts come back as they were, also after another name was signed in here', () => {
   const kept = new Kept('atlas', 'dana');
   remember({ swarm: 'atlas', name: 'dana' });
   const post = {
@@ -75,8 +75,22 @@ test('texts come back as they were, and none of them for another name', () => {
   expect(later.draft(post)).toEqual(text);
   expect(later.draft({ ...post, posted_at: 2 })).toBe(null);
   expect(later.letters()).toEqual([letter]);
-  remember({ swarm: 'atlas', name: 'moss' });
-  expect(Object.keys(localStorage).join()).not.toContain('dana');
+
+  // Somebody else signs in here and out again, and neither sees nor clears them.
+  const moss = { swarm: 'atlas', name: 'moss' };
+  remember(moss);
+  expect(new Kept('atlas', 'moss').draft(post)).toBe(null);
+  expect(stakeIn(moss, null)).toBe('nothing');
+  forget(moss);
+  expect(new Kept('atlas', 'dana').draft(post)).toEqual(text);
+  expect(new Kept('atlas', 'dana').letters()).toEqual([letter]);
+
+  // She signs out in a tab from before moss came.
+  remember(moss);
+  new Kept('atlas', 'moss').keepDraft(post, text);
+  forget({ swarm: 'atlas', name: 'dana' });
+  expect(stakeIn({ swarm: 'atlas', name: 'dana' }, null)).toBe('nothing');
+  expect(new Kept('atlas', 'moss').draft(post)).toEqual(text);
 });
 
 // Written out, not made by today's code: this is what lies in the browsers of the first users. Never
