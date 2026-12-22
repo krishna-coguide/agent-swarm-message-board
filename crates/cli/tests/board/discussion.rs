@@ -36,12 +36,12 @@ fn a_comment_is_one_for_each_that_it_answers() {
     );
     assert_eq!(
         shell.succeed(&["comment", "2", "Yes"]),
-        "On the board as 4, posted just now. The same words count as a new comment after ten minutes.\n3 came just before yours: qualm read 3\n"
+        "On the board as 4, posted just now. The same words count as a new comment after ten minutes.\nThe last comment before yours is 3. Not read yet? qualm read 3\n"
     );
     kestrel.succeed(&["comment", "1", "Nine is late."]);
     assert_eq!(
         shell.succeed(&["comment", "3", "Yes"]),
-        "Commented 6 on 1, to 3, as atlas/reviewer.\n│ Yes\n5 came just before yours: qualm read 5\n"
+        "Commented 6 on 1, to 3, as atlas/reviewer.\n│ Yes\nThe last comment before yours is 5. Not read yet? qualm read 5\n"
     );
 }
 

@@ -3,22 +3,23 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::slice::from_ref;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
     Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscription,
-    Subscriptions, TITLE_MAX_CHARS,
+    Subscriptions, TITLE_MAX_CHARS, Vote,
 };
 
-use crate::args::{Acting, Args, Command, Kept, Limit};
+use crate::args::{Acting, Args, Command, Kept, Limit, More};
 use crate::failure::{Code, Failure, because};
 use crate::join;
-use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
-use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
+use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
+use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::skip::Skipped;
-use crate::print::{self, ONLY_INBOX};
+use crate::print::{self, ONLY_INBOX, Voted};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text::{self, Said};
@@ -71,6 +72,11 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             file,
             acting,
         }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
+        Some(Command::Vote {
+            id,
+            vote: side,
+            acting,
+        }) => vote(Agent::sign_in(acting, json, typed)?, id, side).await,
         Some(Command::Pull {
             feeds,
             wait,
@@ -99,11 +105,47 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
             topic,
+            author,
+            newest,
             more,
             acting,
-        }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            let asked = Looking {
+                words: None,
+                topic,
+                author,
+                is_newest_first: newest,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            feed(agent, asked, more).await
+        }
+        Some(Command::Search {
+            words,
+            topic,
+            more,
+            acting,
+        }) => {
+            // The server splits them at the same places.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let agent = Agent::sign_in(acting, json, typed)?;
+            let asked = Looking {
+                words: Some(words.join(" ")),
+                topic,
+                author: None,
+                is_newest_first: true,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            feed(agent, asked, more.map(More::Below)).await
+        }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Credential { acting }) => credential(acting, json, &typed),
+        Some(Command::Names { start, acting }) => {
+            names(Agent::sign_in(acting, json, typed)?, start).await
+        }
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
 }
@@ -465,7 +507,12 @@ async fn post(
             print::again(&agent.typed, " --topic TOPIC"),
         ));
     };
-    let look = format!("qualm feed --topic {}{}", print::quoted(first), agent.flag);
+    // Best first, a post without votes can stand far down.
+    let look = format!(
+        "qualm feed --topic {} --newest{}",
+        print::quoted(first),
+        agent.flag
+    );
     let parts = Follows {
         topics: topics.clone(),
         ..Follows::default()
@@ -488,7 +535,7 @@ async fn post(
     let all_topics = without_repeats([&topics[..], &new_topics].concat());
     let posted = agent
         .client
-        .post(title.clone(), body, topics, new_topics)
+        .post(title.clone(), body, topics, new_topics, Vec::new())
         .await;
     let posted = posted.map_err(|error| {
         if let Error::Refused(Refusal::NearTopic { topic, near }) = &error {
@@ -577,7 +624,7 @@ async fn comment(
     if body.len() > Said::Comment.max_bytes() {
         return Err(Said::Comment.too_large());
     }
-    let commented = agent.client.comment(to, body).await;
+    let commented = agent.client.comment(to, body, Vec::new()).await;
     let look = format!("qualm read {to}{flag}");
     let commented = commented.map_err(|error| agent.not_said("The comment", error, look))?;
     let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
@@ -764,21 +811,34 @@ async fn pull(
         }
         How::Pull | How::Peek => agent.client.pull(&reading).await,
         How::Wait | How::WaitAndPeek => {
-            // Whoever waits in the background would never learn why nothing comes.
-            if feeds.is_empty()
+            // A person who starts a wait is told what ends it. An agent would read it every time.
+            let is_person = io::stderr().is_terminal();
+            if (feeds.is_empty() || is_person)
                 && let Ok(all) = agent.client.subscriptions().await
-                && all.subscriptions.iter().all(|feed| feed.name == INBOX)
             {
-                let note = format!(
-                    "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC{}",
-                    agent.flag
-                );
-                tell(&print::note(&note, None, agent.json));
+                let all = all.subscriptions;
+                let is_only_inbox = all.iter().all(|feed| feed.name == INBOX);
+                // Whoever waits in the background would never learn why nothing comes.
+                let note = if feeds.is_empty() && is_only_inbox {
+                    Some(format!(
+                        "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
+                        agent.flag
+                    ))
+                } else if is_person {
+                    wait_ends_with(&all, &feeds, &agent.who, &agent.flag)
+                } else {
+                    None
+                };
+                if let Some(note) = note {
+                    tell(&print::note(&note, None, agent.json));
+                }
             }
             let link = |link| {
                 let note = match link {
                     Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
-                    Link::Back => "The server answers now.".into(),
+                    Link::Back => {
+                        "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into()
+                    }
                 };
                 tell(&print::note(&note, None, agent.json));
             };
@@ -866,15 +926,18 @@ async fn skip(mut agent: Agent, feeds: Vec<String>) -> Result<u8, Failure> {
         // It never skips more than was typed: without any name it would skip every feed.
         let next = match there.as_slice() {
             [] if all.subscriptions.iter().all(|feed| feed.name == INBOX) => {
-                format!("qualm topics{}", agent.flag)
+                print::ways_in(&agent.flag)
             }
-            [] => format!("qualm pull FEED --skip{}", agent.flag),
-            _ => print::again_without(&agent.typed, &gone),
+            [] => vec![format!("qualm pull FEED --skip{}", agent.flag)],
+            _ => vec![print::again_without(&agent.typed, &gone)],
         };
         let what = not_a_feed(name, &all.subscriptions);
         let have = feeds_in_words(&all.subscriptions);
-        let message = format!("{what} {have}");
-        return Err(Failure::new(Code::SubscriptionGone, message, next));
+        return Err(Failure {
+            code: Code::SubscriptionGone,
+            message: format!("{what} {have}"),
+            next,
+        });
     }
     let skipped = Skipped::new(&all, &feeds, &agent.who, &agent.flag);
     let read = Pulled {
@@ -966,6 +1029,17 @@ fn feeds_in_words(all: &[Subscription]) -> String {
     };
 }
 
+async fn vote(mut agent: Agent, id: u64, vote: Vote) -> Result<u8, Failure> {
+    let result = agent.client.vote(id, vote).await;
+    let votes = result.map_err(|error| agent.failed(error))?;
+    let voted = Voted::new(id, votes, &agent.who);
+    return say(&if agent.json {
+        print::json(&voted)
+    } else {
+        voted.text()
+    });
+}
+
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id, None).await;
     let discussion = result.map_err(|error| agent.failed(error))?;
@@ -977,23 +1051,59 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     });
 }
 
-async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Result<u8, Failure> {
-    let source = match &topic {
-        Some(name) => Source::Topic { name: name.clone() },
-        None => Source::Swarm,
+async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8, Failure> {
+    let source = match (&asked.topic, &asked.author) {
+        (Some(name), _) => Source::Topic { name: name.clone() },
+        (None, Some(name)) => Source::Author { name: name.clone() },
+        (None, None) => Source::Swarm,
     };
-    let result = agent.client.feed(source, None, more).await;
-    let rows = result.map_err(|error| agent.failed(error))?;
-    let asked = Looking {
-        topic,
-        before: more,
-        flag: agent.flag.clone(),
-    };
-    let newest = Newest::new(rows, &agent.who, &asked);
-    return say(&if agent.json {
-        print::json(&newest)
+    let wrong_place = |message: &str| Err(Failure::new(Code::Usage, message, asked.command("")));
+    let result = if asked.is_newest_first {
+        let before = match more {
+            None => None,
+            Some(More::Below(id)) => Some(id),
+            Some(More::After(_)) => {
+                return wrong_place(
+                    "The newest go on from a number alone, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.feed(source, asked.words.clone(), before).await;
+        result.map(|feed| {
+            let rows = feed.rows.into_iter();
+            let rows = rows.map(|row| (row.listed.item.to_string(), row));
+            return (rows.collect(), feed.next.is_some());
+        })
     } else {
-        newest.text(&asked, &agent.who.swarm, now())
+        let after = match more {
+            None => None,
+            Some(More::After(place)) => Some(place),
+            Some(More::Below(_)) => {
+                return wrong_place(
+                    "Best first goes on from RANK/ID, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.ranked(source, after).await;
+        result.map(|ranked| {
+            let rows = ranked.rows.into_iter();
+            let rows = rows.map(|one| (format!("{}/{}", one.rank, one.row.listed.item), one.row));
+            return (rows.collect(), ranked.next.is_some());
+        })
+    };
+    let (rows, goes_on) = result.map_err(|error| match (error, &asked.author) {
+        (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
+            Code::NotFound,
+            format!("Nobody here is called {}.", print::quoted(author)),
+            print::look_for(from_ref(author), &agent.flag),
+        ),
+        (error, _) => agent.failed(error),
+    })?;
+    let screen = Screen::new(rows, goes_on, &agent.who, &asked);
+    return say(&if agent.json {
+        print::json(&screen)
+    } else {
+        screen.text(&asked, &agent.who.swarm, now())
     });
 }
 
@@ -1044,6 +1154,20 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
         print::json(&print::Secret { r#as, credential })
     } else {
         format!("{}\n", credential.0)
+    });
+}
+
+async fn names(mut agent: Agent, start: Option<String>) -> Result<u8, Failure> {
+    let start = start.unwrap_or_default();
+    // No name has a capital.
+    let start = start.trim_start_matches('@').to_ascii_lowercase();
+    let result = agent.client.names(start.clone()).await;
+    let names = result.map_err(|error| agent.failed(error))?;
+    let names = Names::new(names, &agent.who, &agent.flag);
+    return say(&if agent.json {
+        print::json(&names)
+    } else {
+        names.text(&start, &agent.who)
     });
 }
 

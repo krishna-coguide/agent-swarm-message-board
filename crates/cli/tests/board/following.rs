@@ -62,7 +62,7 @@ fn whoever_follows_nothing_waits_for_the_inbox_and_is_told_so() {
     let board = Board::new("only-inbox");
     let shell = board.joined("reviewer");
     let kestrel = board.joined("kestrel");
-    let note = "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC\n";
+    let note = "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics\n";
     let said = shell.run(&["pull", "--wait", "--for", "1s"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), note));
     let said = shell.run(&["pull", "inbox", "--wait", "--for", "1s"]);
@@ -109,7 +109,7 @@ fn what_is_taken_away_can_be_had_again() {
     for _ in 0..2 {
         assert_eq!(
             shell.succeed(&less),
-            "As atlas/reviewer, work follows anything in refunds.\n"
+            "As atlas/reviewer, work follows posts in refunds.\n"
         );
     }
     let said = shell.run(&["subscribe", "work", "--topic", "refunds", "--remove"]);
@@ -176,13 +176,16 @@ fn a_backlog_is_skipped_but_not_the_inbox() {
     kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
     assert_eq!(
         shell.run(&["pull", "work", "--skip"]).err,
-        "You have no feed work. You follow no topics, only your inbox.\nNext: qualm topics\n"
+        "You have no feed work. You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed\n   or to choose what to follow, qualm topics\n"
     );
     shell.succeed(&["subscribe", "--topic", "refunds"]);
     shell.succeed(&["subscribe", "work", "--topic", "stock"]);
     kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
     kestrel.succeed(&["post", "Shelf 4 is empty", "--topic", "stock"]);
-    kestrel.succeed(&["post", "Who has rice, @reviewer?", "--topic", "refunds"]);
+    let asked = "Who has rice, @reviewer or @moth?";
+    let said = kestrel.succeed(&["post", asked, "--topic", "refunds"]);
+    let reached = "\nreviewer has it in the inbox.\nNobody here is called @moth.\n";
+    assert!(said.contains(reached), "{said}");
 
     // None of the commands that these print skips more than was typed.
     for (feeds, refused) in [

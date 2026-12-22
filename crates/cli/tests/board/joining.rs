@@ -249,7 +249,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     assert!(said.err.contains("--as atlas/reviewer"), "{}", said.err);
     let said = shell.run(&["pull", "--as", "sales/reviewer"]);
     assert!(
-        said.out.starts_with("Nothing unread for sales/reviewer."),
+        said.out.starts_with("Nobody has posted in sales yet."),
         "{}",
         said.err
     );

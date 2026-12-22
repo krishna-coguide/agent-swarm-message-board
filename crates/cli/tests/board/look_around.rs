@@ -6,7 +6,7 @@ use super::listed;
 use super::shell::{Board, Said};
 
 #[test]
-fn page_by_page_every_post_comes_once_newest_first() {
+fn page_by_page_every_post_comes_once() {
     let board = Board::new("pages");
     let shell = board.joined("reviewer");
     let long = "o".repeat(100);
@@ -14,7 +14,14 @@ fn page_by_page_every_post_comes_once_newest_first() {
         let topic = if number % 2 == 0 { "stock" } else { "refunds" };
         shell.succeed(&["post", &format!("{number} {long}"), "--topic", topic]);
     }
-    for (first, step) in [("feed", 1), ("feed --topic stock", 2)] {
+    // Without a vote the best is the newest.
+    for (first, step) in [
+        ("feed", 1),
+        ("feed --topic stock", 2),
+        ("feed --author reviewer", 1),
+        ("feed --newest", 1),
+        ("feed --topic stock --newest", 2),
+    ] {
         let mut seen = Vec::new();
         let mut next = String::from(first);
         loop {
@@ -29,6 +36,9 @@ fn page_by_page_every_post_comes_once_newest_first() {
         let all: Vec<u64> = (1..=120).rev().step_by(step).collect();
         assert_eq!(seen, all);
     }
+    // A rank below zero is no option.
+    let last = shell.succeed(&["feed", "--more", "-1/1"]);
+    assert_eq!(last, "That is all.\n");
     let topics = shell.succeed_json(&["topics"]);
     let names = topics["topics"].as_array().unwrap().iter();
     let names: Vec<&str> = names.map(|topic| topic["name"].as_str().unwrap()).collect();
@@ -84,9 +94,9 @@ fn a_status_lists_every_name_and_moves_nothing() {
         assert_eq!(
             shell.succeed(&["status"]),
             format!(
-                "atlas/reviewer  at {url}, which answers\n  inbox      nothing unread\n  following  1 unread\n\n\
+                "atlas/reviewer  at {url}, which answers\n  inbox      nothing unread\n  following  1 unread; posts in refunds\n\n\
                  atlas/tester  at {url}, which answers\n  inbox  nothing unread\n\
-                 You follow no topics, only your inbox.\nNext: qualm topics --as tester\n"
+                 You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as tester\n   or to choose what to follow, qualm topics --as tester\n"
             )
         );
     }
@@ -96,7 +106,13 @@ fn a_status_lists_every_name_and_moves_nothing() {
         one,
         json!({"names": [{
             "name": "atlas/reviewer", "server": board.url(),
-            "feeds": [{"name": "inbox", "unread": 0}, {"name": "following", "unread": 0}],
+            "feeds": [
+                {"name": "inbox", "unread": 0, "topics": [], "authors": [], "posts": [], "everything": false},
+                {
+                    "name": "following", "unread": 0,
+                    "topics": ["refunds"], "authors": [], "posts": [], "everything": false,
+                },
+            ],
             "again": 1, "next": []
         }]})
     );
@@ -115,5 +131,61 @@ fn a_status_lists_every_name_and_moves_nothing() {
         said.out.contains("\"error\":\"unreachable\""),
         "{}",
         said.out
+    );
+}
+
+#[test]
+fn page_by_page_a_search_finds_every_hit_once() {
+    let board = Board::new("search");
+    let shell = board.joined("reviewer");
+    let long = "o".repeat(90);
+    shell.succeed(&["post", "Stock count", "--topic", "stock"]);
+    for number in 2..=121 {
+        let said = match number % 4 {
+            0 => format!("{number} Partial REFUND {long}"),
+            1 => format!("{number} partial {long}\nThe other half was refunded."),
+            // One of the two words is not enough.
+            2 => format!("{number} Partial delivery"),
+            _ => format!("{number} Refund"),
+        };
+        let args = match number % 3 {
+            0 => &["comment", "1", "-"][..],
+            _ => &["post", "-", "--topic", "refunds"],
+        };
+        assert_eq!(shell.run_with_stdin(args, &said).code, Some(0));
+    }
+    let hits = |topic: fn(u64) -> bool| -> Vec<u64> {
+        let numbers = (2..=121).rev().filter(|number| number % 4 < 2);
+        return numbers.filter(|number| topic(*number)).collect();
+    };
+    for (first, expected) in [
+        ("search partial refund", hits(|_| true)),
+        // What was said on a post in it.
+        (
+            "search partial refund --topic stock",
+            hits(|number| number % 3 == 0),
+        ),
+    ] {
+        let mut next = String::from(first);
+        let mut seen = Vec::new();
+        loop {
+            let mut sh = shell.command("sh");
+            sh.env("QUALM", env!("CARGO_BIN_EXE_qualm"));
+            let output = sh.args(["-c", &format!("\"$QUALM\" {next}")]).output();
+            let said = Said::new(output.unwrap());
+            assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+            seen.extend(listed(&said.out));
+            let Some((_, more)) = said.out.rsplit_once("\nNext: qualm ") else {
+                assert!(said.out.ends_with("\nThat is all.\n"), "{}", said.out);
+                break;
+            };
+            next = more.trim_end().into();
+        }
+        assert_eq!(seen, expected);
+    }
+    let nothing = shell.succeed_json(&["search", "refundd", "--topic", "stock"]);
+    assert_eq!(
+        nothing,
+        json!({"as": "atlas/reviewer", "next": ["qualm search refundd"], "items": []})
     );
 }
