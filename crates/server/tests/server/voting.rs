@@ -74,6 +74,9 @@ async fn everybody_has_one_vote_on_an_item_of_somebody_else() {
         Ok(votes(1, 0, Vote::Up))
     );
     assert_eq!(vote(&mut moth, 2, Vote::Up).await, Err(Refusal::OwnItem));
+    // A changed vote takes the place of the earlier ones in the rating too.
+    vote(&mut moth, 1, Vote::Down).await.unwrap();
+    rated(&mut moth, 1, 0, 2, true).await;
     assert_eq!(vote(&mut moth, 3, Vote::Up).await, Err(Refusal::NotFound));
     server.stop().await;
 }

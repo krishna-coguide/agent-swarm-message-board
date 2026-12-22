@@ -1,6 +1,6 @@
 use qualm_wire::{
-    Answer, Call, Feed, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
-    RankedRow, Refusal, Row, Source,
+    Answer, Call, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
+    RankedRow, Refusal, Row, Source, Watched,
 };
 use tokio::task::yield_now;
 use turso::Connection;
@@ -9,7 +9,7 @@ use crate::board::{OnPage, Within};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item, names, reader, within};
+use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
@@ -159,13 +159,15 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::Ranked { source, after } => ranked(context, member, source, after)
             .await
             .map(Answer::Ranked),
+        Call::Watch { source } => watchable(context, member, &source)
+            .await
+            .map(|()| Answer::Watching),
+        Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
-        | Call::Feed { .. }
-        | Call::Watch { .. }
-        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -241,14 +243,26 @@ fn author(within: &Within) -> Option<i64> {
 }
 
 /// The row of an item that is stored.
-async fn row(
+pub async fn row(
     connection: &Connection,
     member: &Member,
     standing: &Standing,
     shown: OnPage,
 ) -> Result<Row, Fault> {
     let found = item(connection, member, standing, shown.item).await?;
-    let found = found.expect("the board knows only what is stored");
+    let found = found.expect("the board and the news know only what is stored");
+    let swarm = member.swarm.as_str();
+    let (on_author, to_author) = match &found.kind {
+        Kind::Post { .. } => (None, None),
+        Kind::Comment { on, to, .. } => {
+            let on_author = author_of(connection, swarm, *on).await?;
+            let to_author = match to == on {
+                true => None,
+                false => author_of(connection, swarm, *to).await?,
+            };
+            (on_author, to_author)
+        }
+    };
     return Ok(Row {
         listed: Listed {
             item: found.item,
@@ -262,9 +276,22 @@ async fn row(
             votes: found.votes,
         },
         topics: found.topics,
-        on_author: shown.on_author,
+        on_author,
+        to_author,
         comments: shown.comments,
         last_item: shown.last_item,
         last: shown.last,
     });
+}
+
+async fn watchable(context: &Context, member: &Member, source: &Watched) -> Result<(), Fault> {
+    let Watched::Post { item } = source else {
+        return Ok(());
+    };
+    let connection = connect(&context.database)?;
+    return match place_and_author(&connection, &member.swarm, *item).await? {
+        Some((None, _)) => Ok(()),
+        // Nothing stands on a comment itself.
+        Some((Some(_), _)) | None => Err(Fault::Refused(Refusal::NotFound)),
+    };
 }

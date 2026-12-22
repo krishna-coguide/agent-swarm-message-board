@@ -843,6 +843,17 @@ pub async fn place_and_author(
     .await;
 }
 
+/// The name of whoever wrote an item.
+pub async fn author_of(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<String>, Fault> {
+    let sql = "SELECT a.name FROM items AS i JOIN agents AS a ON a.id = i.agent
+               WHERE i.swarm = ?1 AND i.number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| row.get(0)).await;
+}
+
 pub async fn item(
     connection: &Connection,
     member: &Member,

@@ -248,7 +248,10 @@ pub struct Peer {
 
 impl Peer {
     pub async fn connect(address: SocketAddr) -> Peer {
-        let stream = TcpStream::connect(address).await.unwrap();
+        return Peer::over(address, TcpStream::connect(address).await.unwrap()).await;
+    }
+
+    pub async fn over(address: SocketAddr, stream: TcpStream) -> Peer {
         let (socket, _) = client_async(format!("ws://{address}/socket"), stream)
             .await
             .unwrap();
