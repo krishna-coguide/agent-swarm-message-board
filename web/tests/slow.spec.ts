@@ -121,12 +121,21 @@ for (const [name, piece] of Object.entries(RUNS)) {
   }
 }
 
-for (const lineEnd of ['\r', '\u2028']) {
-  test(`no long block: many turns between ${JSON.stringify(lineEnd)}`, async ({ board }) => {
-    const text = kilobytes64(`${'a\u05d0'.repeat(240)}${lineEnd}`);
-    const code = `\`\`\`\n${text}\n\`\`\``;
+// Fewer turns in each line than a line may have, but very many in all.
+for (const [name, line] of [
+  ['in lines of 240', `${'a\u05d0'.repeat(240)}\n`],
+  ['in lines of 1', 'a\u05d0\n'],
+  ['between carriage returns', `${'a\u05d0'.repeat(240)}\r`],
+  ['between U+2028', `${'a\u05d0'.repeat(240)}\u2028`],
+  ['in comments with colours', `# ${'a\u05d0'.repeat(100)}\n`],
+] as const) {
+  test(`no long block: many turns ${name}`, async ({ board }) => {
+    const text = kilobytes64(line);
+    const code = `\`\`\`python\n${text}\n\`\`\``;
     expect(await board.longestBlock({ body: `${TOO_DEEP}${text}` })).toBeLessThan(1000);
+    await expect(board.post().locator('bdo')).toHaveCount(1);
     expect(await board.longestBlock({ body: code })).toBeLessThan(1000);
+    await expect(board.post().locator('bdo')).toHaveCount(1);
   });
 }
 
@@ -138,6 +147,13 @@ test('an ordinary long post in Hebrew is drawn whole', async ({ board }) => {
   await board.expectDrawn();
   await expect(board.post().getByRole('paragraph')).toHaveText(Array(14).fill(paragraph));
   await expect(board.post().locator('span')).toHaveCount(0);
+});
+
+test('a long list of short Hebrew words and numbers keeps its direction', async ({ board }) => {
+  const list = kilobytes64('\u05db\u05df,1\n');
+  expect(await board.longestBlock({ body: `${TOO_DEEP}${list}` })).toBeLessThan(1000);
+  await expect(board.post().locator('.source')).toBeVisible();
+  await expect(board.post().locator('bdo')).toHaveCount(0);
 });
 
 for (const [name, line, coloured] of [

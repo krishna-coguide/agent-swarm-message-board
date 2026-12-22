@@ -1,6 +1,9 @@
 // The time to lay out one line, before it is wrapped, grows with the square of its turns of
 // direction or worse: 7,000 hold WebKit for 1.7 seconds. An ordinary paragraph has a few dozen.
-const MAX_TURNS = 500;
+export const MAX_LINE_TURNS = 500;
+// All lines of one text together: 64 KB of `a` and a Hebrew letter in turn have 21,000 and hold
+// Chromium for a second. An ordinary list of short words and numbers of 64 KB has up to 9,300.
+export const MAX_TEXT_TURNS = 10_000;
 
 // Spaces, signs, marks and joiners take the direction of the letters around them: no turn.
 // Brackets do count, because a browser looks for the other one of each pair.
@@ -12,9 +15,9 @@ const RIGHT_TO_LEFT =
 const TURN = new RegExp(`[${RIGHT_TO_LEFT}][^${RIGHT_TO_LEFT}]`, 'gu');
 const LAST_LETTER = /.$/su;
 
-/** Counts how often one line turns from right-to-left to other writing. */
+/** Counts how often a text, in one part or in many, turns from right-to-left to other writing. */
 export class Turns {
-  private count = 0;
+  count = 0;
   private lastLetter = '';
 
   add(text: string): void {
@@ -23,12 +26,14 @@ export class Turns {
     this.lastLetter = LAST_LETTER.exec(letters)?.[0] ?? '';
   }
 
-  get areTooMany(): boolean {
-    return this.count >= MAX_TURNS;
-  }
-
   endLine(): void {
     this.count = 0;
     this.lastLetter = '';
   }
+}
+
+export function turnsOf(text: string): number {
+  const turns = new Turns();
+  turns.add(text);
+  return turns.count;
 }

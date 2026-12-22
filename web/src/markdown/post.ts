@@ -3,6 +3,7 @@ import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { Bounds } from './bounds';
 import { lex } from './lex';
+import { MAX_TEXT_TURNS, turnsOf } from './turns';
 import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
 const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
@@ -127,7 +128,8 @@ export class Post {
     };
     const info = token.lang ?? '';
     const language = info.split(/\s/)[0];
-    if (language && lowlight.registered(language)) {
+    const turnsTooOften = turnsOf(token.text) >= MAX_TEXT_TURNS;
+    if (language && lowlight.registered(language) && !turnsTooOften) {
       this.plainCode.push({ block, text: token.text, language });
     }
     if (info === '' || lowlight.registered(info)) return [block];

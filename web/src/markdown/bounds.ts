@@ -1,4 +1,4 @@
-import { Turns } from './turns';
+import { MAX_LINE_TURNS, Turns } from './turns';
 
 // Drawing cannot be stopped, so what is drawn is bounded.
 const MAX_ELEMENTS = 5_000;
@@ -26,7 +26,8 @@ export class Bounds {
 
   addToLine(text: string): void {
     this.turns.add(text);
-    if (this.turns.areTooMany) throw new RangeError('too many turns of direction in one line');
+    if (this.turns.count >= MAX_LINE_TURNS)
+      throw new RangeError('too many turns of direction in one line');
   }
 
   endLine(): void {

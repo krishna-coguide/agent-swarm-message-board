@@ -1,4 +1,4 @@
-import { Turns } from './turns';
+import { MAX_LINE_TURNS, turnsOf } from './turns';
 
 // The time to lay out a run without a space grows with its square or worse: 64 KB of `<` hold
 // Chromium for more than 5 seconds, a Latin and a Hebrew letter in turn hold WebKit. In pieces
@@ -33,9 +33,9 @@ export function pieces(text: string): Piece[] {
 
 function slowParts(text: string): { start: number; end: number }[] {
   return [...text.matchAll(LINE)].flatMap(({ 0: line, index: lineStart }) => {
-    const turns = new Turns();
-    turns.add(line);
-    if (turns.areTooMany) return [{ start: lineStart, end: lineStart + line.length }];
+    if (turnsOf(line) >= MAX_LINE_TURNS) {
+      return [{ start: lineStart, end: lineStart + line.length }];
+    }
     return [...line.matchAll(RUN)]
       .filter(({ 0: run }) => run.length > LONG_RUN)
       .map(({ 0: run, index }) => ({
