@@ -148,7 +148,9 @@
     <div class="beside">
       {@render words()}
       <p>
-        <span class="facts">{@render facts()}<span class="size">, {size}</span></span>
+        <span class={{ facts: true, sized: status === 'too_large' }}>
+          {@render facts()}<span class="size">, {size}</span>
+        </span>
         {@render actions()}
       </p>
       {@render remarks()}
@@ -211,10 +213,19 @@
       justify-content: var(--file-facts, space-between);
     }
 
+    /* Where both have no room the size goes to a second line, which nobody sees, before the name gets
+       shorter. Not if it is what is wrong. */
     .facts {
       display: flex;
+      flex-wrap: wrap;
       min-width: 0;
+      height: 18px;
+      overflow: hidden;
       white-space: pre;
+    }
+
+    .sized {
+      flex-wrap: nowrap;
     }
 
     /* On a narrow phone the question takes two lines. */
@@ -285,7 +296,6 @@
     }
   }
 
-  /* It gives way, and never the size. */
   .name {
     display: flex;
     min-width: 0;
