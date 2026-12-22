@@ -499,7 +499,7 @@ async fn post(
     let all_topics = without_repeats([&topics[..], &new_topics].concat());
     let posted = agent
         .client
-        .post(title.clone(), body, topics, new_topics)
+        .post(title.clone(), body, topics, new_topics, Vec::new())
         .await;
     let posted = posted.map_err(|error| {
         if let Error::Refused(Refusal::NearTopic { topic, near }) = &error {
@@ -588,7 +588,7 @@ async fn comment(
     if body.len() > Said::Comment.max_bytes() {
         return Err(Said::Comment.too_large());
     }
-    let commented = agent.client.comment(to, body).await;
+    let commented = agent.client.comment(to, body, Vec::new()).await;
     let look = format!("qualm read {to}{flag}");
     let commented = commented.map_err(|error| agent.not_said("The comment", error, look))?;
     let comment = print::Comment::new(commented, &agent.who, to, words, &flag);

@@ -205,6 +205,7 @@ async fn post(client: &mut Client) -> Result<Posted, Error> {
             "Since Monday.".into(),
             topics,
             Vec::new(),
+            Vec::new(),
         )
         .await;
 }
@@ -276,7 +277,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 body: "Since Monday.".into(),
                 topics: vec!["refunds".into()],
                 new_topics: vec!["gift-cards".into()],
-                files: Vec::new(),
+                files: vec![till_receipt()],
             },
             Answer::Posted(posted(12)),
         ),
@@ -284,7 +285,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Call::Comment {
                 to: 52,
                 body: "Gift cards too.".into(),
-                files: Vec::new(),
+                files: vec![till_receipt()],
             },
             Answer::Commented(Commented {
                 item: 57,
@@ -386,6 +387,13 @@ fn exchanges() -> Vec<(Call, Answer)> {
     ];
 }
 
+fn till_receipt() -> Attached {
+    return Attached {
+        file: "3f".repeat(32),
+        name: "till-receipt.png".into(),
+    };
+}
+
 async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
     let usual = Reading::default();
     let inbox = Reading {
@@ -405,11 +413,12 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
                 "Since Monday.".into(),
                 topics,
                 new_topics,
+                vec![till_receipt()],
             )
             .await
             .map(Answer::Posted),
         client
-            .comment(52, "Gift cards too.".into())
+            .comment(52, "Gift cards too.".into(), vec![till_receipt()])
             .await
             .map(Answer::Commented),
         client
@@ -1130,7 +1139,13 @@ async fn a_post_or_a_join_outside_the_limits_never_leaves() {
     let mut client = peer.client();
     let body = "b".repeat(BODY_MAX_BYTES + 1);
     let result = client
-        .post("Long".into(), body, vec!["refunds".into()], Vec::new())
+        .post(
+            "Long".into(),
+            body,
+            vec!["refunds".into()],
+            Vec::new(),
+            Vec::new(),
+        )
         .await;
     let refusal = Refusal::Invalid {
         field: qualm_wire::Field::Body,
