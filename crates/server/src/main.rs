@@ -23,7 +23,7 @@ qualm-server credential FILE SWARM NAME   give NAME a new credential when its ow
 qualm-server backup FILE TARGET           copy the board of the running server to TARGET
 qualm-server restore FILE BACKUP          put a copy in the place of the board, with no server running
 
-Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0:
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
 ",
     env!("CARGO_PKG_REPOSITORY")
 );

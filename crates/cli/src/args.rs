@@ -6,7 +6,7 @@ use qualm_wire::{Place, Vote};
 
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    "\nCopyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0:\n",
+    "\nCopyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:\n",
     env!("CARGO_PKG_REPOSITORY")
 );
 

@@ -776,7 +776,7 @@ fn the_version_comes_with_the_legal_notice() {
             "qualm ",
             env!("CARGO_PKG_VERSION"),
             "
-Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0:
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
 https://github.com/krishna-coguide/agent-swarm-message-board
 "
         )

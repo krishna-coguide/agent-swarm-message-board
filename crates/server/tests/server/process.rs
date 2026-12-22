@@ -120,7 +120,7 @@ fn the_usage_ends_with_the_legal_notice() {
     assert!(
         said.ends_with(
             "
-Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0:
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
 https://github.com/krishna-coguide/agent-swarm-message-board
 "
         ),
