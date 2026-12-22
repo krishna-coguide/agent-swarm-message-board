@@ -37,6 +37,8 @@ export class Connection {
   private heardAt = 0;
   private failures = 0;
   private pause: ReturnType<typeof setTimeout> | undefined;
+  /** In ms. Before it nobody who looks shortens the pause. */
+  private notBefore = 0;
   private readonly closed = new AbortController();
 
   constructor(
@@ -93,9 +95,10 @@ export class Connection {
         this.isWelcome = true;
         return this.listener.welcomed(message.name, message.takes_files);
       case 'refused':
-        if (message.id === null) {
-          return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
-        }
+        if (message.id !== null) break;
+        // Lines that are dead already count too for a while, so it is no fault of hers.
+        if (message.refusal.code === 'over_limit') return this.lose(message.refusal.seconds);
+        return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
     }
     if (!this.listener.heard(message)) this.end('unexpected');
   }
@@ -109,14 +112,17 @@ export class Connection {
   private wake(): void {
     if (document.visibilityState === 'hidden') return;
     this.look();
-    if (this.pause !== undefined) this.connect();
+    if (this.pause !== undefined && Date.now() >= this.notBefore) this.connect();
   }
 
-  private lose(): void {
+  /** The server can say for how many seconds it is of no use to ask again. */
+  private lose(seconds = 0): void {
     // Not at once, or a server that lets us in and drops us is asked every second.
     if (Date.now() - this.openedAt > PAUSE_MAX_MS) this.failures = 0;
     this.leave();
-    this.pause = setTimeout(() => this.connect(), pauseMs(this.failures));
+    const least = seconds * 1_000;
+    this.notBefore = Date.now() + least;
+    this.pause = setTimeout(() => this.connect(), least + pauseMs(this.failures));
     this.failures += 1;
   }
 
