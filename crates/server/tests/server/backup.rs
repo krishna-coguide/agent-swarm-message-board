@@ -16,7 +16,7 @@ use crate::process::{Program, SERVER, serve};
 
 /// `qualm-server COMMAND FILE PATH`, for the board of this place.
 pub fn command(place: &Place, name: &str, path: &Path) -> Command {
-    let file = place.0.join("swarms.json");
+    let file = place.path();
     fs::write(&file, place.file()).unwrap();
     let mut command = Command::new(SERVER);
     command.arg(name).arg(file).arg(path);
