@@ -371,7 +371,7 @@
   <form
     data-drop
     class={{ reply: !isPost, held: isHeld, wordy: isWordy, holds: holds !== null, left: mine }}
-    style:--edge="{edgeOf(width)}px"
+    style:--table-air="{edgeOf(width)}px"
     style:width={mine && `${mine}px`}
     style:margin-bottom="{spare}px"
     onsubmit={send}
@@ -627,7 +627,7 @@
     max-width: none;
     margin: 0;
     padding-right: 0;
-    padding-left: var(--edge);
+    padding-left: var(--table-air);
   }
 
   /* When somebody answers, the head of the table goes up and its foot stays. What she writes has its
