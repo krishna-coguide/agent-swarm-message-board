@@ -1,11 +1,15 @@
 import { untrack } from 'svelte';
 import type { Board, List } from '../board/board';
+import type { View } from '../router';
 import type { Row, Source } from '../wire';
+import { Best } from './best.svelte';
 
 const FEED: Source = { type: 'swarm' };
 const INBOX: Source = { type: 'inbox' };
 const MOST_LEADS = 3;
 const FIRST_RANKED = 50;
+/** Where `places` has that of a topic read best first. There is only one at a time. */
+export const BEST = 'best';
 
 /** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
  * itself: nothing may move under the hand of somebody who reads. One for each board, so it is still
@@ -17,6 +21,7 @@ export class Choice {
   lastOpen: number | null = null;
   /** How far each list was scrolled when it was left. */
   readonly places: Record<string, number> = {};
+  #best: Best | null = null;
   #ranked = $state.raw<number[] | null>(null);
   readonly #hasRows = $derived.by(
     () => this.#board.list(FEED, '').rows !== null && this.#board.list(INBOX, '').rows !== null,
@@ -40,6 +45,16 @@ export class Choice {
       answer.type === 'ranked'
         ? answer.rows.slice(0, FIRST_RANKED).map(({ row }) => row.listed.item)
         : [];
+  }
+
+  /** The other order of a topic. It is forgotten when another list is opened. */
+  bestOf({ source, words }: View): Best | null {
+    if (source.type !== 'topic' || words) return (this.#best = null);
+    if (this.#best?.source.name !== source.name) {
+      this.#best = new Best(this.#board, source);
+      this.places[BEST] = 0;
+    }
+    return this.#best;
   }
 
   #leads(ranked: number[]): { forYou: number[]; agreed: number[] } {
