@@ -104,6 +104,7 @@ test('a picture that is there and did not come can be tried again', async ({ pag
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('figure').locator('img')).toHaveJSProperty('naturalWidth', 1);
   await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('figure').getByRole('button').first()).toBeFocused();
   expect(post.asked).toHaveLength(2);
 });
 
@@ -125,6 +126,41 @@ test('of many pictures two stand with their sentence, and one that is gone keeps
     const small = await page.getByRole('img', { name, exact: true }).boundingBox();
     expect(small?.height, name).toBe(76);
   }
+});
+
+test('large: a long sentence leaves half of the room to its picture', async ({ page, post }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await post.open([shown('checkout.png', {}, SENTENCE.repeat(40))]);
+  await page.getByRole('button', { name: 'Show large' }).first().click();
+  const picture = page.getByRole('dialog').locator('img');
+  await expect.poll(async () => (await picture.boundingBox())?.height).toBeGreaterThan(200);
+});
+
+test('large: the arrows lead to the others, Escape leads back, nothing is asked for twice', async ({
+  page,
+  post,
+}) => {
+  await post.open([shown('1.png', {}, 'The first.'), shown('2.png', {}, 'The second.')]);
+  await expect.poll(() => post.asked.toSorted()).toEqual(['1.png', '2.png']);
+  const second = page.getByRole('figure').filter({ hasText: 'The second.' });
+  const button = second.getByRole('button').first();
+  await button.click();
+  const large = page.getByRole('dialog', { name: 'The second.' });
+  await expect(large).toContainText('tern-lead');
+  await expect(large.getByRole('button', { name: 'Close' })).toBeFocused();
+  await expect(large.getByRole('link', { name: 'Save 2.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(large).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('dialog', { name: 'The first.' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await large.click({ position: { x: 300, y: 500 } });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(post.asked).toHaveLength(2);
 });
 
 test('a size is said as people say it', () => {

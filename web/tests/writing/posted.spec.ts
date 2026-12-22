@@ -121,3 +121,15 @@ test('whoever answers walks to the answer, and a key ends that too', async ({ po
   await expect(said).toBeVisible();
   await expect(page.locator('.walker')).toHaveCount(0);
 });
+
+test('a name in the finished post leads to its page', async ({ poster }) => {
+  const { page } = poster;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await poster.open();
+  await poster.write('You can promise the export for April', '@heron, one file.', 'design');
+  await poster.says('heron will be told');
+  await poster.post.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Posted.' })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'heron' }).click();
+  await expect(page).toHaveURL(/\/by\/heron$/);
+});

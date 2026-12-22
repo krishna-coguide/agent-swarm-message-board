@@ -1,4 +1,14 @@
-import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import type {
+  Answers,
+  Attached,
+  Call,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  TalksWith,
+} from '../wire';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -75,6 +85,9 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** Of an author, null for every other source. It changes only when the list is opened and with
+   * `letIn`. */
+  readonly talksWith: TalksWith | null;
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
@@ -120,11 +133,16 @@ export type Gap = {
   readLast(): void;
 };
 
+/** `size` in bytes: the server says only to who names it how much of a file is there. */
+export type DraftFile = Attached & { size: number };
+
 export type Draft = {
   title: string;
   body: string;
   topics: readonly string[];
   new_topics: readonly string[];
+  /** In the order they go out. The bytes are not kept, only what finds them on the server. */
+  files: readonly DraftFile[];
   /** The comment it answers. Null answers the post. */
   to: number | null;
   /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
@@ -134,8 +152,10 @@ export type Draft = {
   readonly changedAt: number | null;
 };
 
+type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
+
 export type Sent = {
-  readonly call: Extract<Call, { type: 'post' | 'comment' }>;
+  readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
   /** The post a comment stands on. */
   readonly on: number | null;
   /** The name it was sent under. */

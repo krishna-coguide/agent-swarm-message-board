@@ -9,6 +9,7 @@ import type {
   Refusal,
   Row,
   Source,
+  TalksWith,
   Topic,
   Votes,
 } from '../../src/wire';
@@ -35,6 +36,8 @@ export type Data = {
   payments: { post: Item; comments: number }[];
   /** Names that have written nothing. */
   joined?: string[];
+  /** By author. */
+  talksWith?: Record<string, TalksWith>;
 };
 
 export const DATA = data as unknown as Data;
@@ -173,6 +176,7 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
+    const { data } = this;
     const list: List = {
       get rows() {
         if (!isAnswered()) return null;
@@ -180,6 +184,10 @@ export class ScriptedBoard implements Board {
         return all()
           .filter((item) => !isHeld(item))
           .map(toRow);
+      },
+      get talksWith() {
+        if (!isAnswered() || source.type !== 'author') return null;
+        return data.talksWith?.[source.name] ?? null;
       },
       get waiting() {
         const { length } = waiting();
@@ -546,13 +554,15 @@ class ScriptedDraft implements Draft {
   body = $state('');
   topics = $state<string[]>([]);
   new_topics = $state<string[]>([]);
+  files = $state<Draft['files']>([]);
   to = $state<number | null>(null);
   about = $state<number | null>(null);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
   get changedAt(): number | null {
-    const isEmpty = !this.title && !this.body && !this.topics.length && !this.new_topics.length;
+    const { title, body, topics, new_topics, files } = this;
+    const isEmpty = !title && !body && !topics.length && !new_topics.length && !files.length;
     return isEmpty ? null : this.at;
   }
 }
@@ -578,6 +588,7 @@ class ScriptedSent implements Sent {
     const { call } = this;
     const draft = this.board.draft(this.on);
     draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
+    draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
     else {
       const { title, topics, new_topics } = call;

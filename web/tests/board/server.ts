@@ -1,6 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
-import type { Item, Refusal, Row, Source, Topic, Vote } from '../../src/wire';
+import type { Item, Refusal, Row, Source, TalksWith, Topic, Vote } from '../../src/wire';
 
 const START = 1_797_902_000;
 
@@ -15,6 +15,8 @@ export class Server {
   name = 'dana';
   /** Comments in one answer. */
   most = Infinity;
+  /** Of every author. */
+  talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
   /** Before anybody is let in. */
@@ -125,6 +127,7 @@ export class Server {
           type: 'feed',
           rows: rows.reverse().map((item) => this.row(item)),
           next: null,
+          talks_with: call.source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {
@@ -228,6 +231,7 @@ export class Server {
       listed: { ...item, opening: item.body, body: null, files: item.files.length },
       topics: item.topics,
       on_author: null,
+      to_author: null,
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
