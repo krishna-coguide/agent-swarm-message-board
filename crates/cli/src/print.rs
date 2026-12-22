@@ -186,6 +186,7 @@ pub fn count_names(count: usize) -> String {
     };
 }
 
+/// `saved_in` also says for whom it is saved there.
 pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> String {
     let Saved { swarm, name } = who;
     let is_shared = |other: &Saved| other.name == *name && other.swarm != *swarm;
@@ -202,7 +203,7 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
     }
     let about = match names.len() {
         1 => format!(
-            "Saved in {saved_in}, for this directory and everything below it.\n\
+            "Saved in {saved_in}.\n\
              Deleting that directory loses the name for good."
         ),
         names => format!(

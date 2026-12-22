@@ -109,12 +109,23 @@ struct Agent {
 
 impl Agent {
     fn sign_in(acting: Acting, json: bool, typed: Vec<String>) -> Result<Agent, Failure> {
-        let Some(store) = Store::find(&surroundings()?)? else {
-            return Err(Failure::new(
-                Code::NotJoined,
-                "No .qualm here or in any directory above.",
-                "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
-            ));
+        let around = surroundings()?;
+        let Some(store) = Store::find(&around)? else {
+            return Err(match around.chosen {
+                Some(dir) => Failure::new(
+                    Code::NotJoined,
+                    format!(
+                        "Nobody has joined in QUALM_DIR, which is {}.",
+                        dir.display()
+                    ),
+                    "set QUALM_DIR to the .qualm of your project, unset it, or qualm join NAME --server URL",
+                ),
+                None => Failure::new(
+                    Code::NotJoined,
+                    "No .qualm here or in any directory above.",
+                    "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
+                ),
+            });
         };
         let flag = match &acting.name {
             Some(name) => format!(" --as {}", print::quoted(name)),
@@ -249,7 +260,11 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
             saved_in,
         })
     } else {
-        print::joined(&who, &saved_in, &names, is_new)
+        let reach = match around.chosen {
+            Some(_) => "for every command with this QUALM_DIR",
+            None => "for this directory and everything below it",
+        };
+        print::joined(&who, &format!("{saved_in}, {reach}"), &names, is_new)
     });
 }
 

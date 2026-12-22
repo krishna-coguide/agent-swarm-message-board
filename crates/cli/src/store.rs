@@ -83,29 +83,33 @@ impl Store {
             let Some(found) = look(dir)? else {
                 return Ok(None);
             };
-            check_closed(dir, &found)?;
+            check_is_directory(dir, &found)?;
             let store = Store { dir: dir.clone() };
             // One look. In a second one another shell could have finished what the first one missed.
             let files = store.list("")?;
-            if files.iter().any(|file| file == PLACE) {
-                return Ok(Some(store));
-            }
+            let is_made = files.iter().any(|file| file == PLACE);
             // All that a `make` leaves if it is killed before the directory is whole.
             let is_begun = |file: &String| match file.as_str() {
                 "lock" | "new" => true,
                 ".gitignore" => fs::read(dir.join(file)).is_ok_and(|text| text == IGNORE_ALL),
                 _ => false,
             };
-            if files.iter().all(is_begun) {
-                return Ok(None);
+            if !is_made && !files.iter().all(is_begun) {
+                return Err(Failure::new(
+                    Code::NotTrusted,
+                    format!("{} holds other files than QUALM's.", dir.display()),
+                    "set QUALM_DIR to a .qualm directory or to a new one",
+                ));
             }
-            return Err(not_trusted(dir, "holds other files than QUALM's"));
+            check_closed(dir, &found)?;
+            return Ok(is_made.then_some(store));
         }
         let inside = |dir: &&Path| around.home.as_deref() != Some(*dir);
         for parent in around.working.ancestors().take_while(inside) {
             let dir = parent.join(DIRECTORY);
             // The first one is final. Going on after a bad one would let it choose its successor.
             if let Some(found) = look(&dir)? {
+                check_is_directory(&dir, &found)?;
                 check_closed(&dir, &found)?;
                 check_made_here(&dir, &found)?;
                 return Ok(Some(Store { dir }));
@@ -423,10 +427,14 @@ fn look(dir: &Path) -> Result<Option<Metadata>, Failure> {
     };
 }
 
-fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
+fn check_is_directory(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if !found.is_dir() {
         return Err(not_trusted(dir, "is not a directory"));
     }
+    return Ok(());
+}
+
+fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if found.mode() & 0o077 != 0 {
         return Err(Failure::new(
             Code::NotTrusted,

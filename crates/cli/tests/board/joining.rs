@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::mpsc::sync_channel;
 use std::thread;
@@ -297,4 +298,35 @@ fn a_directory_is_found_as_the_environment_means_it() {
         let said = Said::new(output.unwrap());
         assert_eq!(one_line(&said.err)["error"], json!(error), "{name}={value}");
     }
+
+    // A place that was chosen is named, not the one the shell is in.
+    let new = shell.dir.join("new");
+    let run = |args: &[&str], dir: &Path| {
+        let mut command = shell.qualm(args);
+        let output = command
+            .env("QUALM_DIR", dir)
+            .env("QUALM_KEY", key())
+            .output();
+        return Said::new(output.unwrap());
+    };
+    let said = run(&["pull"], &new);
+    let message = format!(
+        "Nobody has joined in QUALM_DIR, which is {}.\n",
+        new.display()
+    );
+    assert!(said.err.starts_with(&message), "{}", said.err);
+    let said = run(&["join", "writer", "--server", &board.url()], &new);
+    assert!(
+        said.out.contains("for every command with this QUALM_DIR."),
+        "{}{}",
+        said.out,
+        said.err
+    );
+    let said = run(&["pull"], &shell.dir);
+    assert!(
+        said.err
+            .ends_with("\nNext: set QUALM_DIR to a .qualm directory or to a new one\n"),
+        "{}",
+        said.err
+    );
 }
