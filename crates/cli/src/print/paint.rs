@@ -199,7 +199,9 @@ fn is_file(ours: &str) -> bool {
     let mut words = ours.trim_end_matches(" │").rsplit(' ');
     let is_unit = matches!(words.next(), Some("byte" | "bytes" | "KiB" | "MiB"));
     let size = words.next().unwrap_or_default();
-    return is_unit && size.starts_with(|c: char| c.is_ascii_digit());
+    // An author can be called `bytes`, but no comma stands before an age.
+    let has_comma = words.next().is_some_and(|word| word.ends_with(','));
+    return is_unit && has_comma && size.starts_with(|c: char| c.is_ascii_digit());
 }
 
 /// A comment says where it stands before its topics: `, on 58`.
@@ -250,6 +252,7 @@ mod tests {
                 "2 file, 4.1 MiB │ till.log",
                 "[2m2 file, 4.1 MiB │[m till.log",
             ),
+            ("5 3h bytes │ a", "[2m5 3h [mbytes[2m │[m a"),
             (
                 "3 1h file, in 4 and bytes │ a",
                 "[2m3 1h [mfile[2m, in 4 and bytes │[m a",

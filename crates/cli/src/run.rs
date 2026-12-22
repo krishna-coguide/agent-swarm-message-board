@@ -369,7 +369,11 @@ impl Agent {
             who,
             flag,
             json,
-            paint: paint(&io::stdout()),
+            paint: if json {
+                Paint::None
+            } else {
+                paint(&io::stdout())
+            },
             typed,
         });
     }

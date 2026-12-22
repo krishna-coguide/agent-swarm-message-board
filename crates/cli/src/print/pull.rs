@@ -432,8 +432,8 @@ impl Pull {
 impl PullItem {
     fn new(mut item: Listed) -> PullItem {
         let (body, topics) = (take(&mut item.body), take(&mut item.topics));
-        // The server has cut a long one without a sign, and a space at its end is gone. If the text
-        // did not come, a whole one of this length looks the same.
+        // The server has cut a long one without a sign, and a space at its end is gone. A whole one
+        // of this length looks the same, unless its text came and is plain.
         if let Some(opening) = &mut item.opening
             && opening.chars().count() >= COMMENT_OPENING_MAX_CHARS - 1
             && body.as_ref() != Some(opening)
