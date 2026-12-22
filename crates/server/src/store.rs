@@ -330,6 +330,14 @@ pub fn directory_of(path: &Path) -> &Path {
     return directory.unwrap_or(Path::new("."));
 }
 
+pub const MIB: u64 = 1024 * 1024;
+
+/// Bytes that the disk of a directory still takes from others than root.
+pub fn free(directory: &Path) -> io::Result<u64> {
+    let disk = rustix::fs::statvfs(directory)?;
+    return Ok(disk.f_bavail.saturating_mul(disk.f_frsize));
+}
+
 /// Puts the names in the directory of `path` on disk.
 pub fn sync_directory(path: &Path) -> Result<(), String> {
     return File::open(directory_of(path))
