@@ -644,6 +644,57 @@ async fn a_feed_has_the_latest_posts_first() {
     server.stop().await;
 }
 
+/// Unlike the swarm and a topic, they list comments too.
+#[tokio::test]
+async fn an_author_and_the_inbox_are_feeds() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    let in_sales = join(key(2), "lark", credential(4));
+    drop(Peer::sign_in(server.address, in_sales).await.unwrap());
+    heron
+        .post("Oven 3 stays cold", "", &["ovens", "floor-2"])
+        .await;
+    moth.comment(1, "Is the fuse out?").await;
+    moth.post("Dough for Sunday", "Ask @heron", &["dough"])
+        .await;
+    wren.post("Van 2 is back", "Keys, @moth?", &["vans"]).await;
+
+    let author = |name: &str| Source::Author { name: name.into() };
+    for (source, expected) in [
+        (author("moth"), &[3, 2][..]),
+        (author("heron"), &[1]),
+        (Source::Inbox, &[3, 2]),
+    ] {
+        let feed = heron.feed(source, None).await;
+        let items: Vec<u64> = feed.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!((&items[..], feed.next), (expected, None));
+    }
+    let comment = &heron.feed(author("moth"), Some(3)).await.rows[0];
+    assert_eq!(comment.topics, ["floor-2", "ovens"]);
+    assert_eq!(comment.on_author.as_deref(), Some("heron"));
+    assert_eq!(
+        (comment.comments, comment.last_item, comment.last),
+        (0, 0, 0)
+    );
+
+    let mut kite = Peer::join(server.address, "kite", 5).await;
+    assert_eq!(heron.feed(author("kite"), None).await.rows, []);
+    assert_eq!(kite.feed(Source::Inbox, None).await.rows, []);
+    // One name is in another swarm, the other in none.
+    for name in ["lark", "hero"] {
+        let call = Call::Feed {
+            source: author(name),
+            words: None,
+            before: None,
+        };
+        assert_eq!(heron.call(call).await, Err(Refusal::NotFound), "{name}");
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn a_probable_typo_opens_no_topic() {
     let place = Place::new();
@@ -789,16 +840,13 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             let not_yet = match call["type"].as_str()? {
                 "ranked" | "vote" | "swarm" | "names" | "watch" | "unwatch" | "send_part"
                 | "fetch_part" | "take_back" => true,
-                "feed" => {
-                    let source = call["source"]["type"].as_str()?;
-                    !call["words"].is_null() || matches!(source, "inbox" | "author")
-                }
+                "feed" => !call["words"].is_null(),
                 _ => false,
             };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 17);
+    assert_eq!(calls.len(), 15);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

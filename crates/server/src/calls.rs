@@ -6,7 +6,7 @@ use tokio::task::yield_now;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item};
+use crate::store::{Fault, connect, item, within};
 use crate::text::{names_in, opening};
 use crate::writer::{Confirm, NewPost, Write, written};
 
@@ -144,24 +144,25 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
     };
 }
 
-/// The board says which posts, and the texts are read here, where they hold up no write.
+/// The board says which items, and the texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
     let page = written(&context.writes, |reply| Write::Page {
         swarm: member.swarm.clone(),
-        source,
+        within,
         before,
         reply,
     })
     .await?;
-    let connection = connect(&context.database)?;
     let mut rows = Vec::new();
-    for post in page.posts {
-        let found = item(&connection, &member.swarm, post.item).await?;
+    for on_page in page.items {
+        let found = item(&connection, &member.swarm, on_page.item).await?;
         let found = found.expect("the board knows only what is stored");
         rows.push(Row {
             listed: Listed {
@@ -176,10 +177,10 @@ async fn feed(
                 votes: found.votes,
             },
             topics: found.topics,
-            on_author: None,
-            comments: post.comments,
-            last_item: post.last_item,
-            last: post.last,
+            on_author: on_page.on_author,
+            comments: on_page.comments,
+            last_item: on_page.last_item,
+            last: on_page.last,
         });
         // Turso never does it by itself.
         yield_now().await;

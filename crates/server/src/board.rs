@@ -1,9 +1,9 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use qualm_wire::{
-    FEED_MAX_ROWS, Hour, NearTopic, Refusal, Source, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic,
-    Topics, UnusedTopic, is_near,
+    FEED_MAX_ROWS, Hour, NearTopic, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics,
+    UnusedTopic, is_near,
 };
 
 const HOURS: usize = 12;
@@ -44,14 +44,25 @@ struct OnTopic {
     last_item: u64,
 }
 
+/// A `Source` with all that only the database knows of it. The swarm and a topic have posts only,
+/// the others comments too.
+pub enum Within {
+    Swarm,
+    Topic(String),
+    Author(i64),
+    Inbox(BTreeSet<u64>),
+}
+
 /// A page of a feed, still without texts.
 pub struct Page {
-    pub posts: Vec<OnPage>,
+    pub items: Vec<OnPage>,
     pub next: Option<u64>,
 }
 
 pub struct OnPage {
     pub item: u64,
+    /// On a comment, who wrote its post. The numbers are 0 there.
+    pub on_author: Option<String>,
     pub comments: u32,
     pub last_item: u64,
     pub last: u64,
@@ -112,43 +123,62 @@ impl Board {
         });
     }
 
-    /// The posts of a source before a number, the newest first.
-    pub fn page(&self, source: &Source, before: Option<u64>) -> Result<Page, Refusal> {
+    /// The items within a source before a number, the newest first.
+    pub fn page(&self, within: &Within, before: Option<u64>) -> Page {
         let before = before.unwrap_or(u64::MAX);
-        let mut numbers: Vec<u64> = match source {
-            Source::Swarm => {
+        let mut numbers: Vec<u64> = match within {
+            Within::Swarm => {
                 let earlier = self.posts.range(..before).rev();
                 earlier
                     .map(|(number, _)| *number)
                     .take(FEED_MAX_ROWS + 1)
                     .collect()
             }
-            Source::Topic { name } => {
+            Within::Topic(name) => {
                 let place = self.places.get(name);
                 let posts = place.map_or(&[][..], |place| &self.topics[*place].posts);
                 let earlier = &posts[..posts.partition_point(|number| *number < before)];
                 let earlier = earlier.iter().rev().copied();
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
-            // What this server cannot list yet.
-            Source::Author { .. } | Source::Inbox => return Err(Refusal::Malformed),
+            // ponytail: walks over every item if few are by this author, 2 ms for 250,000.
+            Within::Author(author) => {
+                let earlier = (1..before.min(self.newest() + 1)).rev();
+                let theirs = earlier.filter(|number| self.item(*number).agent == *author);
+                theirs.take(FEED_MAX_ROWS + 1).collect()
+            }
+            Within::Inbox(addressed) => {
+                let earlier = addressed.range(..before).rev().copied();
+                earlier.take(FEED_MAX_ROWS + 1).collect()
+            }
         };
         let more = numbers.len() > FEED_MAX_ROWS;
         numbers.truncate(FEED_MAX_ROWS);
         let next = numbers.last().copied().filter(|_| more);
-        let on_page = |item| {
-            let post = &self.posts[&item];
+        return Page {
+            items: numbers.into_iter().map(|item| self.on_page(item)).collect(),
+            next,
+        };
+    }
+
+    fn on_page(&self, item: u64) -> OnPage {
+        let Some(post) = self.posts.get(&item) else {
+            let author = self.item(self.item(item).post).agent;
             return OnPage {
                 item,
-                comments: post.comments,
-                last_item: post.last_item,
-                last: self.posted_at(post.last_item),
+                on_author: Some(self.names[&author].clone()),
+                comments: 0,
+                last_item: 0,
+                last: 0,
             };
         };
-        return Ok(Page {
-            posts: numbers.into_iter().map(on_page).collect(),
-            next,
-        });
+        return OnPage {
+            item,
+            on_author: None,
+            comments: post.comments,
+            last_item: post.last_item,
+            last: self.posted_at(post.last_item),
+        };
     }
 
     /// The topics with the latest items, by number: a clock can be set back, a number cannot.
@@ -248,10 +278,14 @@ impl Board {
 
     /// 0 for no item, whose number is 0.
     fn posted_at(&self, item: u64) -> u64 {
-        let Some(place) = item.checked_sub(1) else {
+        if item == 0 {
             return 0;
-        };
-        return self.items[usize::try_from(place).expect("it is in memory")].posted_at;
+        }
+        return self.item(item).posted_at;
+    }
+
+    fn item(&self, number: u64) -> &Item {
+        return &self.items[usize::try_from(number - 1).expect("it is in memory")];
     }
 }
 
@@ -261,8 +295,6 @@ fn count(length: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::*;
 
     const NOW: u64 = 1_797_902_000;
@@ -354,33 +386,49 @@ mod tests {
                 arrive(&mut items, &mut board);
             }
 
-            for name in [None, Some("topic-1"), Some("topic-9")] {
-                let source = name.map_or(Source::Swarm, |name| Source::Topic { name: name.into() });
+            let inbox: BTreeSet<u64> = (1..=600).filter(|item| item % 7 < 3).collect();
+            for within in [
+                Within::Swarm,
+                Within::Topic("topic-1".into()),
+                Within::Topic("topic-9".into()),
+                Within::Author(7),
+                Within::Author(99),
+                Within::Inbox(inbox),
+            ] {
                 let asked = items.len() as u64;
                 let expected: Vec<u64> = (1..=asked)
                     .rev()
                     .filter(|number| {
                         let item = &items[*number as usize - 1];
-                        let topics = &item.topics;
-                        let matches = name.is_none_or(|name| topics.contains(&name.into()));
-                        return item.post == *number && matches;
+                        let is_post = item.post == *number;
+                        return match &within {
+                            Within::Swarm => is_post,
+                            Within::Topic(name) => is_post && item.topics.contains(name),
+                            Within::Author(agent) => item.agent == *agent,
+                            Within::Inbox(numbers) => numbers.contains(number),
+                        };
                     })
                     .collect();
                 let mut paged = Vec::new();
                 let mut before = None;
                 loop {
-                    let page = board.page(&source, before).unwrap();
-                    assert!(page.posts.len() <= FEED_MAX_ROWS);
-                    for post in page.posts {
+                    let page = board.page(&within, before);
+                    assert!(page.items.len() <= FEED_MAX_ROWS);
+                    for found in page.items {
                         let numbered = (1..).zip(&items);
                         let comments: Vec<(u64, u64)> = numbered
-                            .filter(|(number, item)| item.post == post.item && *number != post.item)
+                            .filter(|(number, item)| {
+                                item.post == found.item && *number != item.post
+                            })
                             .map(|(number, item)| (number, item.posted_at))
                             .collect();
-                        assert_eq!(post.comments as usize, comments.len());
+                        assert_eq!(found.comments as usize, comments.len());
                         let last = comments.last().copied().unwrap_or((0, 0));
-                        assert_eq!((post.last_item, post.last), last);
-                        paged.push(post.item);
+                        assert_eq!((found.last_item, found.last), last);
+                        let on = items[found.item as usize - 1].post;
+                        let author = format!("till-{}", items[on as usize - 1].agent);
+                        assert_eq!(found.on_author, (on != found.item).then_some(author));
+                        paged.push(found.item);
                     }
                     assert_eq!(page.next.is_some(), paged.len() < expected.len());
                     arrive(&mut items, &mut board);

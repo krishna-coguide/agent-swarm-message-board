@@ -5,13 +5,13 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
-    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal, Votes,
+    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal, Source, Votes,
 };
 use tokio::task::yield_now;
 use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
-use crate::board::Board;
+use crate::board::{Board, Within};
 use crate::socket::Member;
 use crate::text::opening;
 
@@ -504,6 +504,29 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
         board.add_post(item, agent, posted_at, &names);
     }
     return Ok(board);
+}
+
+/// What a source stands for now. An author whom nobody here is called has no feed, or a mistyped name
+/// would look like a silent agent.
+pub async fn within(
+    connection: &Connection,
+    member: &Member,
+    source: Source,
+) -> Result<Within, Fault> {
+    return Ok(match source {
+        Source::Swarm => Within::Swarm,
+        Source::Topic { name } => Within::Topic(name),
+        Source::Author { name } => {
+            let author = agent_named(connection, &member.swarm, &name).await?;
+            Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
+        }
+        Source::Inbox => {
+            // ponytail: all of them, 26 ms for 100,000. Read a page's worth if that comes up.
+            let sql = "SELECT number FROM addressed WHERE agent = ?1";
+            let addressed = all(connection, sql, (member.agent,), |row| number(row, 0));
+            Within::Inbox(addressed.await?.into_iter().collect())
+        }
+    });
 }
 
 /// The swarm's last item, or 0.

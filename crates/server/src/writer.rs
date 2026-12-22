@@ -7,14 +7,14 @@ use std::time::SystemTime;
 
 use qualm_wire::{
     AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
-    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics,
+    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page};
+use crate::board::{Board, Page, Within};
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
@@ -81,7 +81,7 @@ pub enum Write {
     /// As `Topics`.
     Page {
         swarm: String,
-        source: Source,
+        within: Within,
         before: Option<u64>,
         reply: Reply<Page>,
     },
@@ -263,12 +263,11 @@ pub async fn write(
             }
             Write::Page {
                 swarm,
-                source,
+                within,
                 before,
                 reply,
             } => {
-                let page = boards[&swarm].page(&source, before);
-                answer(reply, page.map_err(Fault::Refused))?;
+                answer(reply, Ok(boards[&swarm].page(&within, before)))?;
             }
             Write::End => return Ok(()),
         }
