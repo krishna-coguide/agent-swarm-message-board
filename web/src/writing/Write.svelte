@@ -483,6 +483,7 @@
         isOutdated={board.isOutdated}
         hasUnkept={board.hasUnkept}
         {reading}
+        {isPhone}
         canRead={uploads.adding.length === 0}
         onread={read}
         ontell={tell}
