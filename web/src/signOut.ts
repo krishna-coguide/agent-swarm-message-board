@@ -1,7 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Stake } from './board/stake';
+import type { Together } from './board/board';
+import { partsOf } from './files/shown';
 
 const PATIENCE_MS = 10_000;
 
@@ -11,7 +12,7 @@ export type SigningOut = {
   /** This browser remembers more than one, so a swarm is said by its name. */
   isSeveral: boolean;
   /** What it would lose, taken together. */
-  stake: () => Stake;
+  stake: () => ReturnType<Together['stake']>;
   /** False if the server did not say so. Then she is still signed in. */
   out: (swarm: string) => Promise<boolean>;
 };
@@ -21,6 +22,23 @@ const NUMBERS = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'
 /** The words for all of several swarms. */
 export function allOf(count: number): string {
   return count === 2 ? 'both' : `all ${NUMBERS[count - 3] ?? count}`;
+}
+
+const NAME_CHARS = 24;
+
+/** What a text that stays would go on without. Null if all its files come along. */
+export function without(files: readonly string[]): string | null {
+  if (files.length === 0) return null;
+  const which = files.length > 2 ? `its ${files.length} files` : files.map(shortened).join(' and ');
+  return `What you are writing stays, without ${which}.`;
+}
+
+/** Its ending says what it is. */
+function shortened(name: string): string {
+  const [stem, ending] = partsOf(name);
+  const letters = [...stem];
+  const room = NAME_CHARS - ending.length;
+  return letters.length > room ? `${letters.slice(0, room - 1).join('')}…${ending}` : stem + ending;
 }
 
 export async function signOutOf(swarm: string): Promise<boolean> {

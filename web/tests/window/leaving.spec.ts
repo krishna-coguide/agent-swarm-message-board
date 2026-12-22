@@ -24,6 +24,23 @@ test('signing out of one of several asks, and Escape is Stay', async ({ dana, pa
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
 });
 
+for (const [files, says] of [
+  [['october.png'], 'october.png'],
+  [['october.png', 'roof.jpg'], 'october.png and roof.jpg'],
+  [['october.png', 'roof.jpg', 'plan.md'], 'its 3 files'],
+  [['the-wall-of-the-hall-in-october.png'], 'the-wall-of-the-hal….png'],
+] as const)
+  test(`what she writes elsewhere stays, without ${says}`, async ({ dana, page }) => {
+    await begin(page, false, 'begun');
+    await page.addInitScript((files) => Object.assign(window, { lostFiles: files }), files);
+    await dana.open();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out of platform' }).click();
+    const lines = page.getByRole('alert').getByRole('paragraph');
+    await expect(lines.nth(1)).toHaveText('Signing out clears what you have not posted.');
+    await expect(lines.nth(2)).toHaveText(`What you are writing stays, without ${says}.`);
+  });
+
 test('signing out of all: the line drops before the last, and that one is named', async ({
   dana,
   page,

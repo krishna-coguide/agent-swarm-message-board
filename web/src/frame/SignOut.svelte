@@ -5,7 +5,7 @@
   import { tick } from 'svelte';
   import type { Stake } from '../board/stake';
   import Icon from '../parts/Icon.svelte';
-  import { allOf, type SigningOut } from '../signOut';
+  import { allOf, type SigningOut, without } from '../signOut';
   import Question from './Question.svelte';
 
   /** `sign`: how large it is in the rows around it. */
@@ -20,8 +20,8 @@
   const inWords = new Intl.ListFormat('en-GB');
 
   let stage = $state<'row' | 'asked' | 'dropped'>('row');
-  /** Null if nothing would be lost. */
-  let cleared = $state<string | null>(null);
+  /** A sentence each. Empty if nothing would be lost. */
+  let losses = $state.raw<string[]>([]);
   let isLeaving = false;
   let row = $state<HTMLButtonElement>();
 
@@ -31,7 +31,8 @@
   const isNamed = $derived(signOut.isSeveral || stage === 'dropped');
 
   function ask(): void {
-    cleared = CLEARED[signOut.stake()];
+    const { stake, files } = signOut.stake();
+    losses = [CLEARED[stake], without(files)].filter((loss) => loss !== null);
     stage = 'asked';
   }
 
@@ -79,7 +80,7 @@
           You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
         {/if}
       </p>
-      {#if cleared}<p>{cleared}</p>{/if}
+      {#each losses as loss (loss)}<p>{loss}</p>{/each}
     {/if}
     {#snippet answers()}
       {#if stage === 'dropped'}

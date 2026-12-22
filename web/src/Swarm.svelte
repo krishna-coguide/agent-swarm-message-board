@@ -245,7 +245,7 @@
   const signOut = $derived<SigningOut>({
     swarms: [swarm],
     isSeveral: remembered.length > 1,
-    stake: () => together.stake([swarm]).stake,
+    stake: () => together.stake([swarm]),
     out,
   });
 
