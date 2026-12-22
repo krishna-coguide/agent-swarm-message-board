@@ -163,9 +163,13 @@
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
   let foldedFiles = $state(0);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
-  /** Not even its beginning has room above a comment that answers it. */
+  /** Not even its beginning has room above a comment that answers it, or late not even its head. */
   let isPushedOut = $state(false);
-  const isLine = $derived(isComment && !isPostShown && (isLate || isPushedOut || !answersPost));
+  const isLine = $derived(isComment && !isPostShown && (isPushedOut || !answersPost));
+  /** She has asked for the text of the post above her comment. */
+  let isAsked = $state(false);
+  /** Late the head stays that stood there from the start, and its text waits until she asks. */
+  const isBare = $derived(isLate && answersPost && !isAsked && !isPostShown && !isWhole);
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -180,7 +184,7 @@
   const forget = (item: number) => () => hiddenIn.delete(item);
   // Of a post that is only a line nothing is in front of her.
   const hidden = $derived(
-    [...(post && !isLine ? [post] : []), ...comments].reduce(
+    [...(post && !isLine && !isBare ? [post] : []), ...comments].reduce(
       (sum, { item, body }) => sum + (hiddenIn.get(item) ?? (isLate ? countIn(body, true) : 0)),
       isLine ? 0 : countIn(title),
     ),
@@ -230,7 +234,7 @@
   $effect(() => {
     // Whoever came for a comment has read that, and not yet the post it stands under. And nobody has
     // read what is not there yet, or not shown.
-    const isSeen = !isComment || (isTried && (isPostShown || isWhole));
+    const isSeen = !isComment || (isTried && (isPostShown || isAsked || isWhole));
     if (post && isSeen && hiddenIn.has(post.item)) read(post);
   });
 
@@ -320,6 +324,7 @@
   export function unfold(): void {
     use();
     if (isLine) void showPost();
+    else if (isBare) isAsked = true;
     else onunfold();
   }
 
@@ -340,7 +345,7 @@
   /** What `w` does. Nothing where nobody hides anything. */
   export async function look(): Promise<void> {
     if (!hidden) return;
-    if (!isLine && !isAllShown) onunfold();
+    if (!isLine && !isBare && !isAllShown) onunfold();
     await tick();
     await turnOver();
   }
@@ -466,8 +471,11 @@
     const patience = setTimeout(() => {
       stop();
       isJoined = isLate = isTried = isComing = true;
+      isPushedOut = false;
+      tried = TRIES.length;
       flushSync();
       box.scrollTo({ top: 0, behavior: 'instant' });
+      isPushedOut = answersPost && !isInSight();
       stop = onceDrawn(box, () => (isComing = false));
     }, PATIENCE_MS);
     function fold() {
@@ -711,21 +719,26 @@
 
 {#snippet text(post: Item)}
   <div
-    class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}
-    {@attach () => untrack(() => forget(post.item))}
+    class={[
+      'text',
+      { beginning: isComment && !isPostShown && !isAllShown, bare: isBare, asked: isAsked },
+    ]}
+    {@attach !isBare && (() => untrack(() => forget(post.item)))}
   >
-    <Body
-      body={post.body}
-      mentions={post.mentions}
-      swarm={board.swarm}
-      files={post.files}
-      opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
-      folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
-      {isOpened}
-      onhidden={(count) => hiddenIn.set(post.item, count)}
-      onfolded={(files) => (foldedFiles = files)}
-      onfound={onunfold}
-    />
+    {#if !isBare}
+      <Body
+        body={post.body}
+        mentions={post.mentions}
+        swarm={board.swarm}
+        files={post.files}
+        opening={isAsked ? null : (row?.listed.kind.type === 'post' && row.listed.opening) || ''}
+        folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
+        {isOpened}
+        onhidden={(count) => hiddenIn.set(post.item, count)}
+        onfolded={(files) => (foldedFiles = files)}
+        onfound={onunfold}
+      />
+    {/if}
     <div class="acts">
       {#if post.author !== board.me || post.votes.up || post.votes.down || count}
         <div class="numbers">
@@ -748,7 +761,11 @@
         </div>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
-          <Unfold files={foldedFiles} onclick={onunfold} />
+          {#if isBare}
+            <Unfold onclick={() => (isAsked = true)}>Read the post<Icon name="unfold" /></Unfold>
+          {:else}
+            <Unfold files={foldedFiles} onclick={onunfold} />
+          {/if}
         </span>{/if}
       {@render word()}
     </div>
@@ -903,6 +920,13 @@
     display: none;
   }
 
+  /* It keeps its place until it is known whether there is more. */
+  .asked:has(:global(.first)) .unfold {
+    display: block;
+    visibility: hidden;
+  }
+
+  .bare .unfold,
   .beginning:has(:global(.markdown > * + *)) .unfold,
   .text:not(.beginning):has(
       :global(
@@ -918,8 +942,9 @@
     }
   }
 
-  /* Until its text is drawn nothing stands below it, or that would fall down. */
-  .text:is(:has(:global(.first)), :has(:global(.markdown:empty))) {
+  /* Until its text is drawn nothing stands below it, or that would fall down. She may see it if she
+     has asked for the text. */
+  .text:not(.asked):is(:has(:global(.first)), :has(:global(.markdown:empty))) {
     .acts,
     ~ * {
       visibility: hidden;
@@ -951,6 +976,10 @@
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
 
+    .bare > & {
+      margin-top: 0;
+    }
+
     /* At the right, and at the left if it has a line of its own. */
     > :has(+ .unfold) {
       margin-right: auto;
@@ -974,6 +1003,7 @@
 
   .numbers {
     display: flex;
+    flex: auto;
     align-items: center;
     gap: 20px;
     min-width: 0;
@@ -996,16 +1026,19 @@
     color: var(--text-2);
   }
 
-  /* Where it gets tight only the word gives way: it wraps out of sight. */
+  /* Where it gets tight first the word gives way: it only takes what is left, or wraps out of
+     sight. */
   .numbers > .count {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
 
     > span {
       display: flex;
+      flex: 1;
       flex-wrap: wrap;
       overflow: hidden;
-      min-width: 0;
+      width: 0;
+      max-width: max-content;
       height: 1lh;
       margin-left: -2px;
 

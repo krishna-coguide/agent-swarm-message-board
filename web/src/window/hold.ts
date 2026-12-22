@@ -24,19 +24,32 @@ export function hold(
   for (const type of ['pointerdown', 'keydown', 'wheel'])
     addEventListener(type, () => (isOpening = false), { capture: true, passive: true, signal });
 
+  // The text of the post above it, for which she can ask.
+  const text = box.querySelector('.text');
+  /** What stands in the place of that text until it comes is out of sight. */
+  let isPast = false;
+
   // If the comment stands elsewhere in the page than before, something came in and the browser cut
   // the scrolling short. That was not the reader, and it is put right below.
   const follow = () => {
+    const bars = text?.querySelector('.bars')?.getBoundingClientRect();
+    if (bars) isPast = bars.bottom <= box.getBoundingClientRect().top;
     if (find()?.offsetTop === top) place = top - box.scrollTop;
   };
   box.addEventListener('scroll', follow, { passive: true, signal });
 
-  const watcher = new ResizeObserver(() => {
+  const watcher = new ResizeObserver((entries) => {
     const held = find();
     if (!held) return;
+    // She reads the text from its beginning, so the comment goes down. Not if she reads or writes
+    // something else by then.
+    const makesWay =
+      !isPast &&
+      !document.activeElement?.matches('textarea') &&
+      entries.some(({ target }) => target === text);
     if (isOpening) {
       if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else {
+    } else if (!makesWay) {
       const wanted = held.offsetTop - place;
       // Not from the height that can be scrolled: that is never less than the box.
       const end = room.getBoundingClientRect().top - box.getBoundingClientRect().top;
@@ -50,6 +63,7 @@ export function hold(
     place = top - box.scrollTop;
   });
   watcher.observe(comments);
+  if (text) watcher.observe(text);
 
   return () => {
     leaving.abort();
