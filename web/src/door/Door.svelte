@@ -5,6 +5,7 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import Credit from '../parts/Credit.svelte';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
@@ -566,6 +567,7 @@
           </form>
         {/key}
       {/if}
+      <div class="made"><div><Credit /></div></div>
     </div>
     {#if level !== null}
       <Room bind:this={room} {scene} narrow={narrow.current} {level} />
@@ -595,9 +597,37 @@
   .door {
     display: flex;
     flex-direction: column;
-    justify-content: safe center;
-    /* Above and below, so that a low window scrolls and does not cut off the first line. */
-    padding: 72px 64px 72px 72px;
+    padding: 0 64px 0 72px;
+  }
+
+  /* As much above the form as below, so that it stands in the middle, and in a low window the page
+   * scrolls and does not cut off the first line. */
+  .door::before,
+  .made {
+    flex: 1 0 72px;
+    min-height: 0;
+  }
+
+  .door::before {
+    content: '';
+  }
+
+  /* At the foot of the window. Without room for that it hangs out below, and the form stays. */
+  .made {
+    display: grid;
+    align-items: safe end;
+    pointer-events: none;
+
+    > div {
+      margin-top: 18px;
+      padding-bottom: 9px;
+      pointer-events: auto;
+    }
+  }
+
+  /* The last line of this form hangs out below it, under `made`. */
+  .back ~ .made > div {
+    margin-top: calc(18px + 1lh);
   }
 
   .empties .brand,
@@ -865,7 +895,26 @@
 
   .narrow .door {
     order: 1;
-    padding: 20px 20px 28px;
+    padding: 20px 20px 0;
+
+    &::before {
+      content: none;
+    }
+  }
+
+  .narrow .made {
+    align-items: start;
+    flex: none;
+    height: 28px;
+
+    > div {
+      margin-top: 28px;
+      padding-bottom: 22px;
+    }
+  }
+
+  .narrow .back ~ .made > div {
+    margin-top: 39px;
   }
 
   .narrow .sign {

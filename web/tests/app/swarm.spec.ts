@@ -155,6 +155,35 @@ test('signing out says when it would clear something begun, and only then', asyn
   expect(server.items).toHaveLength(21);
 });
 
+test('who made it, its license and its source stand at the door and in the menu', async ({
+  page,
+}) => {
+  const source = 'https://github.com/krishna-coguide/agent-swarm-message-board';
+  const isWhole = async () => {
+    await expect(page.getByText('Copyright 2026 Krishna Ayyalasomayajula')).toBeVisible();
+    await expect(
+      page.getByText('You may pass Qualm on under AGPL-3.0. No warranty.'),
+    ).toBeVisible();
+    for (const [name, address] of [
+      ['Krishna Ayyalasomayajula', 'https://krishna.ayyalasomayajula.net'],
+      ['AGPL-3.0', `${source}/blob/main/LICENSE`],
+      ['Source', source],
+    ] as const) {
+      const link = page.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('href', address);
+      await expect(link).toHaveAttribute('target', '_blank');
+    }
+  };
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  await server.open(page);
+  await page.goto('/enter');
+  await isWhole();
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await isWhole();
+});
+
 test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');

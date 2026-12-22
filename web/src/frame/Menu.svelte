@@ -1,5 +1,6 @@
 <script lang="ts">
   import { chooseLook, chosenLook, type Look, LOOKS } from '../look/look';
+  import Credit from '../parts/Credit.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import SignOut from './SignOut.svelte';
@@ -56,6 +57,8 @@
   <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
   <!-- Asked anew each time. -->
   {#key closings}<SignOut {me} {signOut} />{/key}
+  <hr />
+  <div class="credit"><Credit isInMenu /></div>
 </div>
 <Ways bind:this={ways} {signOut} />
 
@@ -80,6 +83,8 @@
     position: fixed;
     inset: auto auto 58px 12px;
     width: 228px;
+    /* A low window scrolls it. */
+    max-height: calc(100vh - 66px);
     padding: 5px;
     border: 0;
     border-radius: 11px;
@@ -121,6 +126,10 @@
       border: 0;
       background: var(--edge-strong);
     }
+  }
+
+  .credit {
+    padding: 4px 10px 5px;
   }
 
   kbd {
