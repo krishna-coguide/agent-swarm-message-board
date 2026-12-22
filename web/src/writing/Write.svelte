@@ -71,11 +71,13 @@
             new_topics: draft.new_topics,
           }),
   );
-  /** To a draft from elsewhere only the topic is added under whose name it stands now. */
+  /** To a draft from elsewhere only the topic is added under whose name it stands now, and none to one
+   * that was begun without a place: it could be meant for another swarm. */
   function topicToCarry(): string | null {
     const chosen = [...draft.topics, ...draft.new_topics];
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
+    if (draft.awaitsPlace) return null;
     return draft.title || draft.body ? here : topic;
   }
 
@@ -90,9 +92,19 @@
         : null,
     ),
   );
-  type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
-  const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
+  type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about' | 'awaitsPlace'>;
+  const NOTHING: Words = {
+    title: '',
+    body: '',
+    topics: [],
+    new_topics: [],
+    about: null,
+    awaitsPlace: false,
+  };
   let thrown = $state.raw<Words | null>(null);
+  /** Whether only she may choose the topic of the text, also after she has emptied it: undo brings it
+   * back. */
+  let awaited = false;
   // Another tab may have emptied it since, or written something new.
   const isBlank = $derived(!draft.title && !draft.body);
   const left = $derived(isBlank ? null : stopped);
@@ -213,6 +225,7 @@
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
     const { body } = changed;
+    if (!isBlank) awaited = draft.awaitsPlace;
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
     stopped = null;
@@ -229,6 +242,7 @@
         changed = { ...changed, body: body + draft.body.slice(hers.body.length) };
     }
     Object.assign(draft, changed);
+    if (awaited && !draft.awaitsPlace) draft.awaitsPlace = true;
   }
 
   function addFiles(chosen: File[], at?: number): void {
@@ -355,11 +369,13 @@
   }
 
   async function throwAway(): Promise<void> {
-    const { title: head, body, new_topics, about } = draft;
+    const { title: head, body, new_topics, about, awaitsPlace } = draft;
     const { topics } = text;
     change(NOTHING);
+    // Whatever she writes now is another text.
+    awaited = false;
     carried = here;
-    thrown = { title: head, body, topics, new_topics, about };
+    thrown = { title: head, body, topics, new_topics, about, awaitsPlace };
     await tick();
     title?.focus();
   }

@@ -91,6 +91,9 @@ export class LiveDraft implements Draft {
   get awaitsPlace(): boolean {
     return this.text.awaitsPlace;
   }
+  set awaitsPlace(awaitsPlace: boolean) {
+    this.write({ awaitsPlace });
+  }
 
   get changedAt(): number | null {
     return this.text.changedAt || null;

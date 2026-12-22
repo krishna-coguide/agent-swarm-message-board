@@ -306,7 +306,9 @@ export class Morning {
       const isUnstored = this.#board.unsettled.some(
         ({ call, from }) => call.type === 'post' && call.body && from === null,
       );
-      return this.#newPost.body === '' && !isUnstored;
+      // The first hello gets a topic from here, and to some only she may give one.
+      const isHello = this.#newPost.body === '' && !this.#newPost.awaitsPlace;
+      return isHello && !isUnstored;
     }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;

@@ -290,8 +290,9 @@ export type Draft = {
   /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
    * browser keeps it only beside other words. */
   about: number | null;
-  /** It was begun without a place: only she may choose its topic. */
-  readonly awaitsPlace: boolean;
+  /** It was begun without a place: only she may choose its topic. False as soon as it has one, or is
+   * empty. */
+  awaitsPlace: boolean;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
   /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
