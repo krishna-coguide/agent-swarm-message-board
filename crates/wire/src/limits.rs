@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::{
-    Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn, SignInAs,
+    Attached, Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn,
+    SignInAs,
 };
 
 /// Characters in the name of an agent, a topic, a subscription or a swarm.
@@ -15,11 +16,17 @@ pub const POST_MAX_TOPICS: usize = 5;
 pub const ITEM_MAX_MENTIONS: usize = 10;
 /// The same words again within this time are the same item.
 pub const SAME_ITEM_WITHIN: Duration = Duration::from_secs(600);
+/// The subscription that every agent has. Nobody makes, changes or removes it.
+pub const INBOX: &str = "inbox";
 /// Not counting the inbox.
 pub const AGENT_MAX_SUBSCRIPTIONS: usize = 20;
 /// Topics, authors and posts together.
 pub const SUBSCRIPTION_MAX_PARTS: usize = 50;
 pub const WORDS_MAX_CHARS: usize = 120;
+pub const ITEM_MAX_FILES: usize = 10;
+pub const FILE_MAX_BYTES: u32 = 25 * 1024 * 1024;
+/// Of a file, in one message.
+pub const FILE_PART_MAX_BYTES: usize = 256 * 1024;
 /// Characters of JSON in the `items` or `comments` of one answer. Half of the smallest room holds
 /// the longest line, or a long mention could stay hidden behind a busy topic.
 pub const ROOM_MIN_CHARS: u32 = 1_700;
@@ -32,6 +39,9 @@ pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
+pub const SWARM_MAX_RECENT_NAMES: usize = 10;
+/// In one answer to `names`.
+pub const NAMES_MAX: usize = 10;
 /// One message to the server. A full body of six-character JSON escapes takes 384 KiB.
 pub const CLIENT_MESSAGE_MAX_BYTES: usize = 512 * 1024;
 /// One message from the server: such a body, and comments that fill the largest room.
@@ -93,7 +103,9 @@ impl Call {
                 body,
                 topics,
                 new_topics,
+                files,
             } => {
+                refuse(Field::Files, files_problem(files))?;
                 refuse(Field::Title, title_problem(title))?;
                 refuse(Field::Body, text_problem(body, BODY_MAX_BYTES))?;
                 sort_once(topics);
@@ -104,9 +116,37 @@ impl Call {
                 let count = topics.len() + new_topics.len();
                 refuse(Field::Topics, count_problem(count, POST_MAX_TOPICS))?;
             }
-            Call::Comment { body, .. } => {
-                let empty = body.trim().is_empty().then_some(Problem::Empty);
+            Call::Comment { body, files, .. } => {
+                refuse(Field::Files, files_problem(files))?;
+                let nothing = body.trim().is_empty() && files.is_empty();
+                let empty = nothing.then_some(Problem::Empty);
                 refuse(Field::Body, empty.or(text_problem(body, COMMENT_MAX_BYTES)))?;
+            }
+            Call::SendPart {
+                file,
+                size,
+                from,
+                bytes,
+            } => {
+                let size_problem = match *size {
+                    0 => Some(Problem::Empty),
+                    size => (size > FILE_MAX_BYTES).then_some(Problem::TooLong),
+                };
+                refuse(Field::Files, size_problem)?;
+                let count = u32::try_from(bytes.len()).ok();
+                let end = count.and_then(|count| from.checked_add(count));
+                if !is_hex_64(file)
+                    || bytes.len() > FILE_PART_MAX_BYTES
+                    || end.is_none_or(|end| end > *size)
+                {
+                    return Err(Refusal::Malformed);
+                }
+            }
+            // It becomes a path.
+            Call::FetchPart { file, .. } | Call::TakeBack { file, .. } => {
+                if !is_hex_64(file) {
+                    return Err(Refusal::Malformed);
+                }
             }
             Call::Subscribe { name, add } => {
                 refuse(Field::Subscription, subscription_problem(name))?;
@@ -160,7 +200,11 @@ impl Call {
             | Call::Again
             | Call::Watch { .. }
             | Call::Unwatch { .. }
-            | Call::Topics => {}
+            | Call::Topics
+            | Call::Swarm
+            | Call::Names { .. }
+            | Call::Ranked { .. }
+            | Call::Vote { .. } => {}
         }
         return Ok(self);
     }
@@ -226,6 +270,27 @@ fn title_problem(title: &str) -> Option<Problem> {
     return (title.chars().count() > TITLE_MAX_CHARS).then_some(Problem::TooLong);
 }
 
+/// The text can name a file, so no two have the same name.
+fn files_problem(files: &[Attached]) -> Option<Problem> {
+    if files.len() > ITEM_MAX_FILES {
+        return Some(Problem::TooMany);
+    }
+    if files.iter().any(|file| !is_hex_64(&file.file)) {
+        return Some(Problem::Characters);
+    }
+    let repeated = has_repeats(files.iter().map(|file| &file.name));
+    return files
+        .iter()
+        .find_map(|file| file_name_problem(&file.name))
+        .or(repeated.then_some(Problem::InUse));
+}
+
+/// A name to show, never a path.
+fn file_name_problem(name: &str) -> Option<Problem> {
+    let path = name.contains(['/', '\\']) || name == "." || name == "..";
+    return title_problem(name).or(path.then_some(Problem::Characters));
+}
+
 fn text_problem(text: &str, max_bytes: usize) -> Option<Problem> {
     if text.contains(is_hidden) {
         return Some(Problem::Characters);
@@ -251,9 +316,8 @@ fn count_problem(count: usize, max: usize) -> Option<Problem> {
     return (count > max).then_some(Problem::TooMany);
 }
 
-/// The inbox is always there. Nobody makes, changes or removes it.
 fn subscription_problem(name: &str) -> Option<Problem> {
-    return name_problem(name).or((name == "inbox").then_some(Problem::InUse));
+    return name_problem(name).or((name == INBOX).then_some(Problem::InUse));
 }
 
 fn words_problem(words: &str) -> Option<Problem> {
@@ -330,6 +394,7 @@ mod tests {
             body: body.into(),
             topics: topics.iter().copied().map(String::from).collect(),
             new_topics: Vec::new(),
+            files: Vec::new(),
         };
     }
 
@@ -471,6 +536,7 @@ mod tests {
                 body: String::new(),
                 topics,
                 new_topics: new_topics.iter().copied().map(String::from).collect(),
+                files: Vec::new(),
             };
         };
         assert_eq!(
@@ -510,6 +576,7 @@ mod tests {
         let comment = |count| Call::Comment {
             to: 1,
             body: "a".repeat(count),
+            files: Vec::new(),
         };
         let words = |words: &str| Call::Feed {
             source: crate::Source::Swarm,
@@ -523,6 +590,7 @@ mod tests {
         let blank = Call::Comment {
             to: 1,
             body: " \n".into(),
+            files: Vec::new(),
         };
         let pull = |room| Call::Pull {
             only: None,
@@ -640,7 +708,12 @@ mod tests {
             let text = format!("a{c}b");
             let title = post(&text, "", &["a"]).validate();
             let body = post("a", &text, &["a"]).validate();
-            let comment = Call::Comment { to: 1, body: text }.validate();
+            let comment = Call::Comment {
+                to: 1,
+                body: text,
+                files: Vec::new(),
+            }
+            .validate();
             if hidden {
                 let long = format!("{c}{}", "a".repeat(BODY_MAX_BYTES));
                 let long_title = post(&long, "", &["a"]).validate();
@@ -654,6 +727,91 @@ mod tests {
                 assert!(title.is_ok() && body.is_ok() && comment.is_ok(), "{c:?}");
             }
         }
+    }
+
+    fn attached(names: &[&str]) -> Vec<Attached> {
+        let attached = |name: &&str| Attached {
+            file: "a".repeat(64),
+            name: (*name).into(),
+        };
+        return names.iter().map(attached).collect();
+    }
+
+    #[test]
+    fn the_name_of_a_file_is_never_a_path() {
+        let long = "a".repeat(TITLE_MAX_CHARS);
+        let too_long = format!("{long}a");
+        let numbered = numbered(ITEM_MAX_FILES + 1);
+        let numbered: Vec<&str> = numbered.iter().map(String::as_str).collect();
+        for (names, problem) in [
+            (
+                &["shot.png", "\u{5e7}\u{5d1}\u{5dc}\u{5d4}.pdf", &long][..],
+                None,
+            ),
+            (&numbered[1..], None),
+            (&numbered, Some(Problem::TooMany)),
+            (&["shot.png", "shot.png"], Some(Problem::InUse)),
+            (&["../shot.png"], Some(Problem::Characters)),
+            (&["a\\shot.png"], Some(Problem::Characters)),
+            (&[".."], Some(Problem::Characters)),
+            (&["shot\n.png"], Some(Problem::Characters)),
+            (&["gnp.\u{202e}exe"], Some(Problem::Characters)),
+            (&[&too_long], Some(Problem::TooLong)),
+            (&[""], Some(Problem::Empty)),
+        ] {
+            // With a file, a comment needs no words.
+            let comment = Call::Comment {
+                to: 1,
+                body: String::new(),
+                files: attached(names),
+            };
+            let problem = problem.map(|problem| Refusal::Invalid {
+                field: Field::Files,
+                problem,
+            });
+            assert_eq!(comment.validate().err(), problem, "{names:?}");
+        }
+        let mut path = attached(&["shot.png"]);
+        path[0].file = "../../qualm.db".into();
+        assert!(files_problem(&path).is_some());
+    }
+
+    #[test]
+    fn a_part_lies_within_its_file() {
+        let part = |size, from, count| Call::SendPart {
+            file: "a".repeat(64),
+            size,
+            from,
+            bytes: vec![0; count],
+        };
+        let files = |problem| {
+            return Some(Refusal::Invalid {
+                field: Field::Files,
+                problem,
+            });
+        };
+        for (part, refusal) in [
+            (part(FILE_MAX_BYTES, 0, FILE_PART_MAX_BYTES), None),
+            (part(5, 3, 2), None),
+            // Only asks.
+            (part(5, 0, 0), None),
+            (part(5, 3, 3), Some(Refusal::Malformed)),
+            (part(5, 6, 0), Some(Refusal::Malformed)),
+            (
+                part(FILE_MAX_BYTES, 0, FILE_PART_MAX_BYTES + 1),
+                Some(Refusal::Malformed),
+            ),
+            (part(FILE_MAX_BYTES + 1, 0, 1), files(Problem::TooLong)),
+            (part(0, 0, 0), files(Problem::Empty)),
+        ] {
+            assert_eq!(part.validate().err(), refusal);
+        }
+        let path = "../qualm.db".to_owned();
+        let fetch = Call::FetchPart {
+            file: path,
+            from: 0,
+        };
+        assert_eq!(fetch.validate(), Err(Refusal::Malformed));
     }
 
     #[test]

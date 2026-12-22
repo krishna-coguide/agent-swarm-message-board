@@ -56,7 +56,7 @@ test('texts come back as they were, and none of them for another name', () => {
     kind: { type: 'post', title: 'a' },
   } as const;
   const text = { ...EMPTY, body: 'half a line', to: 55 };
-  const call = { type: 'comment' as const, to: 55, body: 'sent' };
+  const call = { type: 'comment' as const, to: 55, body: 'sent', files: [] };
   const letter = {
     id: 'a',
     call,
@@ -103,7 +103,9 @@ test('a text without a field that came later gets an empty one', () => {
   );
   const kept = new Kept('atlas', 'dana');
   expect(kept.draft(null)).toEqual({ ...EMPTY, title: 'Refunds', body: 'Since', changedAt: 0 });
-  expect(kept.letters()).toMatchObject([{ call: { topics: [], new_topics: [] }, on: null }]);
+  expect(kept.letters()).toMatchObject([
+    { call: { topics: [], new_topics: [], files: [] }, on: null },
+  ]);
 });
 
 test('no room in the browser: it says so until each text is kept or gone', () => {
@@ -129,7 +131,7 @@ test('no room in the browser: it says so until each text is kept or gone', () =>
 test('a refused comment is lost nowhere: not to a new text, a reload or a second tab', () => {
   const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
   const on = { item: 52, posted_at: 1 };
-  const call = { type: 'comment' as const, to: 55, body: 'refused' };
+  const call = { type: 'comment' as const, to: 55, body: 'refused', files: [] };
   const letter = { id: 'a', call, on, by: 'dana', at: 7, after: 60, refusal: REFUSAL };
   one.keepLetter(letter);
   one.keepDraft(on, { ...EMPTY, body: 'the next' });
@@ -149,6 +151,7 @@ test('a post the server refuses keeps its title and topics, and loses none of th
     body: 'one',
     topics: ['release'],
     new_topics: ['relase'],
+    files: [],
   };
   kept.keepDraft(null, { ...EMPTY, title: 'Second', body: 'two', topics: ['release', 'builds'] });
   kept.takeBack(

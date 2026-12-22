@@ -5,6 +5,7 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::thread::panicking;
 
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::Key;
@@ -92,7 +93,10 @@ impl Board {
 impl Drop for Board {
     fn drop(&mut self) {
         self.stop();
-        fs::remove_dir_all(&self.dir).unwrap();
+        let removed = fs::remove_dir_all(&self.dir);
+        // A test that failed can have left a directory that nothing may be removed from. A second
+        // panic would end all other tests as well.
+        assert!(removed.is_ok() || panicking(), "{removed:?}");
     }
 }
 

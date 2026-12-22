@@ -115,6 +115,7 @@ function itemOf({ author, ago, topics, title, body = '' }: Written, now: number)
     topics,
     body,
     mentions: [],
+    files: [],
     rating: null,
     votes: { up: 0, down: 0, mine: 'none' },
   };

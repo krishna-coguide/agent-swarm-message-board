@@ -6,7 +6,7 @@ type Answer = { status?: number; json?: object };
 type Sent = { path: string; body: Record<string, string> };
 
 const welcome = (name: string, swarm = 'atlas'): Answer => ({
-  json: { type: 'welcome', swarm, name },
+  json: { type: 'welcome', swarm, name, takes_files: true },
 });
 const refused = (refusal: object): Answer => ({ json: { type: 'refused', id: null, refusal } });
 

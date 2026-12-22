@@ -29,7 +29,7 @@ async function write(page: Page, items: Item[]): Promise<void> {
 function itemOf(item: number, author: string, topics: string[], kind: Item['kind']): Item {
   return {
     ...{ item, author, topics, kind, posted_at: data.now - 10, body: 'Look at this.' },
-    ...{ mentions: [], rating: null, votes: { up: 0, down: 0, mine: 'none' } },
+    ...{ mentions: [], files: [], rating: null, votes: { up: 0, down: 0, mine: 'none' } },
   };
 }
 

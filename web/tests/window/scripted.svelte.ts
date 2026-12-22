@@ -160,7 +160,7 @@ export class ScriptedBoard implements Board {
     // Where it was opened for the first time everything before is old.
     const openedAt = () => this.#opened[keyOf(source)] ?? this.newest;
     const isNews = ({ item, author }: Pick<Item, 'item' | 'author'>) =>
-      author !== this.me && (source.type === 'inbox' ? !this.#read.has(item) : item > openedAt());
+      author !== this.me && !this.#read.has(item) && (source.type === 'inbox' || item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
     };
@@ -224,7 +224,7 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null };
+        return { type: 'feed', rows, next: null, mine: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
@@ -237,7 +237,7 @@ export class ScriptedBoard implements Board {
         const rows = posts
           .sort((a, b) => balance(b) - balance(a))
           .map((item) => ({ row: this.#toRow(item), rank: balance(item) }));
-        return { type: 'ranked', rows, next: null };
+        return { type: 'ranked', rows, next: null, mine: null };
       }
       case 'names': {
         const names = this.items
@@ -315,7 +315,7 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, kind, topics: call.topics });
+      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
@@ -326,7 +326,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
-    this.items.push({ ...written, mentions, kind, topics: post.topics });
+    this.items.push({ ...written, mentions, files: [], kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
 
@@ -380,9 +380,17 @@ export class ScriptedBoard implements Board {
   #toRow(item: Item): Row {
     const comments = this.items.filter(({ kind }) => 'on' in kind && kind.on === item.item);
     return {
-      listed: { ...item, opening: item.body.slice(0, OPENING_CHARS), body: null },
+      listed: {
+        ...item,
+        opening: item.body.slice(0, OPENING_CHARS),
+        body: null,
+        files: item.files.length,
+      },
       topics: item.topics,
+      on_author:
+        this.items.find((post) => 'on' in item.kind && post.item === item.kind.on)?.author ?? null,
       comments: comments.length,
+      last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
     };
   }
