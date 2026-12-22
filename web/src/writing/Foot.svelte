@@ -70,7 +70,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class="says">
+  <div class={{ says: true, left: foot.says === 'left' }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {hasUnkept} />
@@ -236,6 +236,11 @@
     }
   }
 
+  /* It has no second line, so its button stands beside the others. */
+  .left > p:last-child {
+    display: none;
+  }
+
   .first {
     padding: 4px 0;
     font-size: 14.5px;
@@ -346,6 +351,10 @@
 
     .says {
       display: contents;
+
+      > p:last-child {
+        display: block;
+      }
     }
 
     p {
