@@ -244,6 +244,8 @@ export class Uploads {
   /** Every file this text has had since the page was opened. */
   private had = $state.raw<readonly Upload[]>([]);
   private wanted = $state.raw<readonly string[]>([]);
+  /** The names of those that were taken out. */
+  private free: readonly string[] = [];
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
@@ -292,12 +294,19 @@ export class Uploads {
     const chosen = await Promise.all(files.map(asSent));
     this.adding = this.adding.filter((file) => !read.includes(file));
     return chosen.map((file) => {
-      const isTaken = (name: string) => this.names.includes(name);
+      const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
       const upload = new Upload(name, file.kind.type === 'picture', file);
-      this.had = [...this.had, upload];
+      this.free = this.free.filter((other) => other !== name);
+      this.had = [...this.had.filter((other) => other.name !== name), upload];
       return upload;
     });
+  }
+
+  /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One
+   * that was cut keeps its name, or its line would lead to another file once it is pasted. */
+  takeOut(name: string): void {
+    this.free = [...this.free, name];
   }
 
   /** For one that is gone: under the same name, at the same place. */
@@ -315,6 +324,7 @@ export class Uploads {
       .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
     this.had = [...this.had, ...back];
     this.wanted = names;
+    this.free = this.free.filter((name) => !names.includes(name));
     for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
     this.start();
   }

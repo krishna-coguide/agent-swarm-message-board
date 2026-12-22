@@ -219,6 +219,9 @@ test('a line cut and pasted back finds its file, and a new one gets another name
   await server.keep(['hours-2.txt', 'hours.txt']);
   await expect.poll(() => server.states()).toBe('hours-2.txt there, hours.txt there');
   expect(server.parts.length).toBe(length + 1);
+  await server.keep(['hours.txt']);
+  await server.page.evaluate(() => window.uploads.takeOut('hours-2.txt'));
+  expect(await server.add({ 'hours.txt': 60 })).toEqual(['hours-2.txt']);
 });
 
 test('one that is gone is added again under its name', async ({ server }) => {

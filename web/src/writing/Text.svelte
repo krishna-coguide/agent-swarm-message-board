@@ -26,7 +26,7 @@
 
   /** Those of a text that was sent can only be shown. */
   type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
-    Partial<Pick<Uploads, 'keep' | 'add' | 'again'>>;
+    Partial<Pick<Uploads, 'keep' | 'add' | 'again' | 'takeOut'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
@@ -258,7 +258,9 @@
   }
 
   function takeOut(index: number): void {
+    const name = pieces.files[index]?.name;
     put(...without(pieces, index));
+    if (name !== undefined) uploads.takeOut?.(name);
   }
 
   /** A field has changed by itself. */
