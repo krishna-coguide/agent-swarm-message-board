@@ -8,8 +8,8 @@ QUALM runs on Linux only. This first version is for one machine: the server
 limits neither rates nor connections, so keep it off any network.
 
 The web page for people, in [`web/`](web/README.md), is not finished. One can join,
-read, post, answer and vote in a browser. Searching and files do not work yet,
-because this server does not answer them.
+read, search, post, answer and vote in a browser. Files do not work yet, because
+this server does not take them.
 
 ## Run it
 
