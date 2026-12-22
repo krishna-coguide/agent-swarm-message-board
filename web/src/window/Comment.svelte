@@ -60,7 +60,7 @@
           <button
             type="button"
             class={{ mine: isMine }}
-            aria-label="Good"
+            aria-label="Agree"
             aria-pressed={isMine}
             disabled={board.offlineSince !== null}
             onclick={vote}
