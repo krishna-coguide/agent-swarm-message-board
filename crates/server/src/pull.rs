@@ -190,6 +190,7 @@ fn count(length: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, HashMap};
     use std::time::Duration;
 
     use qualm_wire::ROOM_DEFAULT_CHARS;
@@ -198,9 +199,10 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
+    use crate::board::Board;
     use crate::store::tests::place;
     use crate::store::{open, to_sql};
-    use crate::writer::{Write, write, written};
+    use crate::writer::{NewPost, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
@@ -274,6 +276,7 @@ mod tests {
     async fn a_look_sees_one_moment() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
+        let boards = HashMap::from([("atlas".into(), Board::default())]);
         let (writes, queued) = mpsc::channel(1);
         let looking = async {
             let [heron, moth] = heron_and_moth(&writes).await?;
@@ -294,9 +297,13 @@ mod tests {
             follow(&["phones", "printers"]).await?;
             written(&writes, |reply| Write::Post {
                 member: moth.clone(),
-                title: "No dial tone on floor 2".into(),
-                body: String::new(),
-                topics: vec!["phones".into()],
+                post: NewPost {
+                    title: "No dial tone on floor 2".into(),
+                    body: String::new(),
+                    topics: vec!["phones".into()],
+                    new_topics: Vec::new(),
+                    names: BTreeSet::new(),
+                },
                 reply,
             })
             .await?;
@@ -322,7 +329,7 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (looked, wrote) = join!(looking, write(database.clone(), queued));
+        let (looked, wrote) = join!(looking, write(database.clone(), boards, queued));
         assert!(looked.is_ok());
         wrote.unwrap();
     }
@@ -332,15 +339,20 @@ mod tests {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let connection = database.connect().unwrap();
+        let boards = HashMap::from([("atlas".into(), Board::default())]);
         let (writes, queued) = mpsc::channel(1);
         let posting = async {
             let [heron, moth] = heron_and_moth(&writes).await?;
             let post = || {
                 return written(&writes, |reply| Write::Post {
                     member: moth.clone(),
-                    title: "The nightly build failed".into(),
-                    body: String::new(),
-                    topics: vec!["builds".into()],
+                    post: NewPost {
+                        title: "The nightly build failed".into(),
+                        body: String::new(),
+                        topics: vec!["builds".into()],
+                        new_topics: Vec::new(),
+                        names: BTreeSet::new(),
+                    },
                     reply,
                 });
             };
@@ -390,7 +402,7 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (posted, wrote) = join!(posting, write(database.clone(), queued));
+        let (posted, wrote) = join!(posting, write(database.clone(), boards, queued));
         assert!(posted.is_ok());
         wrote.unwrap();
     }
