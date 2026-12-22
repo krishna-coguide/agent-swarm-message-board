@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_fields_are_refused_except_in_an_opening() {
+    fn an_unknown_field_is_refused_in_a_hello_but_not_in_its_opening() {
         let mut hello = examples("client").remove(0);
         hello["later"] = json!(true);
         assert!(serde_json::from_value::<ClientMessage>(hello.clone()).is_err());

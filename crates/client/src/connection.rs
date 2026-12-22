@@ -38,7 +38,7 @@ fn parse(typed: &str) -> Option<Address> {
     if uri.path() != "/" || typed.contains(['@', '?', '#']) {
         return None;
     }
-    let typed_host = uri.host()?;
+    let typed_host = uri.host().filter(|host| !host.is_empty())?;
     let typed_port = uri.authority()?.as_str().strip_prefix(typed_host)?;
     let (host, shown) = match typed_host.strip_prefix('[') {
         Some(rest) => {
@@ -58,7 +58,8 @@ fn parse(typed: &str) -> Option<Address> {
     };
     let port = match typed_port.strip_prefix(':') {
         Some(port) => port.parse().ok()?,
-        None => usual,
+        None if typed_port.is_empty() => usual,
+        None => return None,
     };
     let text = if port == usual {
         format!("{scheme}://{shown}")
@@ -99,7 +100,8 @@ impl Connection {
             .unwrap_or(Err(Error::Unreachable(Cause::Silent)));
     }
 
-    /// Nobody tells a machine that slept that the server has hung up.
+    /// False after `SILENCE_MAX` without a message: the server may have hung up, and this machine
+    /// may not have heard of it. Time asleep is not counted, because `Instant` stands still then.
     pub fn is_fresh(&self) -> bool {
         return self.heard.elapsed() < SILENCE_MAX;
     }
@@ -201,9 +203,10 @@ mod tests {
 
     use rustls::crypto::CryptoProvider;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+    use rustls::{ServerConfig, ServerConnection};
 
     use super::*;
+    use crate::tests::closed_port;
 
     #[test]
     fn an_address_has_one_spelling_and_plain_http_stays_here() {
@@ -227,6 +230,8 @@ mod tests {
             ("https://board.example?key=1", None),
             ("https://board.example#key", None),
             ("https://board.example:99999", None),
+            ("https://:443", None),
+            ("https://[::1]x:8443", None),
             ("wss://board.example", None),
             ("board.example", None),
             ("", None),
@@ -255,7 +260,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
             // Once the client has spoken, it has set the provider for the whole process.
             stream.peek(&mut [0]).unwrap();
             let provider = CryptoProvider::get_default().unwrap().clone();
@@ -268,25 +273,24 @@ mod tests {
                     PrivateKeyDer::try_from(key).unwrap(),
                 )
                 .unwrap();
-            let session = ServerConnection::new(Arc::new(config)).unwrap();
-            let refused = StreamOwned::new(session, stream).read(&mut [0]);
-            assert!(refused.is_err());
+            let mut session = ServerConnection::new(Arc::new(config)).unwrap();
+            // The client refuses the certificate, so this ends with an error.
+            session.complete_io(&mut stream).ok();
         });
         return format!("https://127.0.0.1:{port}");
     }
 
-    fn without_a_listener() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        return format!("http://{}", listener.local_addr().unwrap());
-    }
-
     #[tokio::test]
     async fn a_failed_opening_says_why() {
+        let closed = closed_port();
         let bad_gateway = "HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n";
         let not_found = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
         for (address, expected) in [
             ("https://no-such-host.invalid".into(), Cause::NoServer),
-            (without_a_listener(), Cause::NoServer),
+            (
+                format!("http://{}", closed.local_addr().unwrap()),
+                Cause::NoServer,
+            ),
             (replying("http", bad_gateway), Cause::NoServer),
             (replying("http", not_found), Cause::NotQualm),
             (

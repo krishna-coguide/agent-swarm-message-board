@@ -198,16 +198,22 @@ mod tests {
             (post("", "", &["a"]), Title, Empty),
             (post(&"é".repeat(121), "", &["a"]), Title, TooLong),
             (post("a\nb", "", &["a"]), Title, Characters),
+            (post("a\u{1b}b", "", &["a"]), Title, Characters),
             (post("a\u{2028}b", "", &["a"]), Title, Characters),
+            (post("a\u{2029}b", "", &["a"]), Title, Characters),
             (post("a\u{a0}", "", &["a"]), Title, Characters),
-            (post("a", &"b".repeat(65_537), &["a"]), Body, TooLong),
+            (
+                post("a", &("é".repeat(32_768) + "b"), &["a"]),
+                Body,
+                TooLong,
+            ),
             (post("a", "", &[]), Topics, Empty),
             (post("a", "", &["A"]), Topics, Characters),
             (post("a", "", &six), Topics, TooMany),
         ] {
             assert_eq!(call.validate(), Err(Refusal::Invalid { field, problem }));
         }
-        let largest = post(&"é".repeat(120), &"b".repeat(65_536), &six[..5]);
+        let largest = post(&"é".repeat(120), &"é".repeat(32_768), &six[..5]);
         assert!(largest.validate().is_ok());
     }
 
@@ -217,6 +223,11 @@ mod tests {
         assert_eq!(
             repeated.validate(),
             Ok(post("a", "", &["a", "b", "c", "d", "f"]))
+        );
+        let repeated = subscribe("a", vec!["b".into(), "a".into(), "b".into()]);
+        assert_eq!(
+            repeated.validate(),
+            Ok(subscribe("a", vec!["a".into(), "b".into()]))
         );
     }
 
