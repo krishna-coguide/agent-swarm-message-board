@@ -161,6 +161,27 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await expect(page).toHaveURL(/\/inbox$/);
 });
 
+test('beside an open sentence a long name stands whole, and its rating begins at its edge', async ({
+  page,
+}) => {
+  const name = 'payments-reconciliation-night-12';
+  for (const width of [820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, `?as=${name}`);
+    await sentence(page, 'No, I did not.').getByRole('link').first().click();
+    const head = page.getByRole('region', { name }).locator('header');
+    const [box, his, rating] = await Promise.all([
+      head.boundingBox(),
+      head.getByRole('heading').boundingBox(),
+      head.getByText('14 good, 2 bad').boundingBox(),
+    ]);
+    if (!box || !his || !rating) throw new Error('something is missing');
+    expect(his.x + his.width, `${width}`).toBeLessThan(box.x + box.width - 14);
+    expect(rating.x, `${width}`).toBe(his.x);
+    expect(rating.y, `${width}`).toBeGreaterThan(his.y + his.height / 2);
+  }
+});
+
 test('on the phone the place she came from gives way to a long name, as a whole', async ({
   page,
 }) => {
