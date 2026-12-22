@@ -610,7 +610,13 @@
 {/snippet}
 
 {#if isLine}
-  <Which {title} {post} {count} onclick={showPost} />
+  <Which
+    {title}
+    author={post?.author ?? row?.on_author ?? null}
+    {post}
+    {count}
+    onclick={showPost}
+  />
 {/if}
 <div
   data-key="Space"
