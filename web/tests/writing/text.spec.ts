@@ -142,3 +142,19 @@ test('the mouse marks across a file, and what is typed takes its place', async (
   expect(await writer.text()).toBe('No.');
   expect(await writer.undo()).toMatch(/^Look here:\n\n!\[\]/);
 });
+
+test('the mouse takes out one file after the other, also with the caret in an empty line', async ({
+  writer,
+}) => {
+  const { page } = writer;
+  for (const files of [[TABLE], [HOURS, 'plan.pdf', TABLE]]) {
+    for (const file of files) await page.evaluate((file) => window.writing.enclose(file), file);
+    await page.keyboard.press('ArrowDown');
+    for (const file of files) {
+      // As long as a hand presses.
+      await page.getByRole('button', { name: `Take out ${file}` }).click({ delay: 100 });
+      await expect(page.getByRole('button', { name: `Take out ${file}` })).toHaveCount(0);
+    }
+    expect((await writer.text()).trim()).toBe('');
+  }
+});
