@@ -400,6 +400,44 @@ mod tests {
             assert_eq!(call.validate(), Err(Refusal::Invalid { field, problem }));
         }
         assert!(subscribe("a", numbered(50)).validate().is_ok());
+        let add = |add| Call::Subscribe {
+            name: "a".into(),
+            add,
+        };
+        let mixed = |posts| Follows {
+            topics: numbered(20),
+            authors: numbered(20),
+            posts,
+            everything: false,
+        };
+        let everything = Follows {
+            everything: true,
+            ..Follows::default()
+        };
+        assert!(add(everything).validate().is_ok());
+        let twice = Follows {
+            authors: vec!["moth".into(), "heron".into(), "moth".into()],
+            posts: vec![52, 7, 52],
+            ..Follows::default()
+        };
+        let once = Follows {
+            authors: vec!["heron".into(), "moth".into()],
+            posts: vec![7, 52],
+            ..Follows::default()
+        };
+        assert_eq!(add(twice).validate(), Ok(add(once)));
+        assert!(add(mixed((0..10).collect())).validate().is_ok());
+        let nobody = Follows {
+            authors: vec!["Heron".into()],
+            ..Follows::default()
+        };
+        for (follows, field, problem) in [
+            (mixed((0..11).collect()), Field::Subscription, TooMany),
+            (nobody, Field::Name, Characters),
+        ] {
+            let refused = Err(Refusal::Invalid { field, problem });
+            assert_eq!(add(follows).validate(), refused);
+        }
     }
 
     #[test]
@@ -416,13 +454,16 @@ mod tests {
             };
         };
         assert_eq!(
-            both(&["b", "a"], &["b"]).validate(),
+            both(&["b", "a"], &["b", "b"]).validate(),
             Ok(both(&["a"], &["b"]))
         );
         assert!(both(&[], &["b"]).validate().is_ok());
         let six = both(&["a", "b", "c"], &["d", "e", "f"]).validate();
         let (field, problem) = (Field::Topics, Problem::TooMany);
         assert_eq!(six, Err(Refusal::Invalid { field, problem }));
+        let (field, problem) = (Field::Topics, Problem::Characters);
+        let capital = both(&["a"], &["Refunds"]).validate();
+        assert_eq!(capital, Err(Refusal::Invalid { field, problem }));
     }
 
     #[test]
@@ -459,7 +500,28 @@ mod tests {
             item: 1,
             room: Some(room),
         };
+        let blank = Call::Comment {
+            to: 1,
+            body: " \n".into(),
+        };
+        let pull = |room| Call::Pull {
+            only: None,
+            after: Vec::new(),
+            wait: Wait::No,
+            room: Some(room),
+        };
+        let look_back = |only, room| Call::LookBack {
+            only,
+            from: 1,
+            room: Some(room),
+        };
         for (call, accepted) in [
+            (blank, false),
+            (pull(1_699), false),
+            (pull(1_700), true),
+            (look_back(None, 1_699), false),
+            (look_back(None, 1_700), true),
+            (look_back(Some(Vec::new()), 1_700), false),
             (comment(0), false),
             (comment(16_384), true),
             (comment(16_385), false),
@@ -546,6 +608,11 @@ mod tests {
             let body = post("a", &text, &["a"]).validate();
             let comment = Call::Comment { to: 1, body: text }.validate();
             if hidden {
+                let long = format!("{c}{}", "a".repeat(BODY_MAX_BYTES));
+                let long_title = post(&long, "", &["a"]).validate();
+                assert_eq!(long_title, refused(Field::Title));
+                let long_body = post("a", &long, &["a"]).validate();
+                assert_eq!(long_body, refused(Field::Body));
                 assert_eq!(title, refused(Field::Title));
                 assert_eq!(body, refused(Field::Body));
                 assert_eq!(comment, refused(Field::Body));

@@ -66,7 +66,7 @@ pub enum ServerMessage {
         id: u32,
         answer: Answer,
     },
-    /// Without an `id` it refuses the `hello`, or a message whose `id` could not be read.
+    /// Without an `id` it refuses the `hello`, or a message that could not be decoded.
     Refused {
         id: Option<u32>,
         refusal: Refusal,
@@ -204,28 +204,16 @@ pub enum Answer {
     Unsubscribed {
         holds: Option<Follows>,
     },
-    /// The inbox comes first.
-    Subscriptions {
-        run: u32,
-        newest: u64,
-        subscriptions: Vec<Subscription>,
-    },
+    Subscriptions(Subscriptions),
     /// Also the answer to `again`.
     Pulled(Pulled),
     LookedBack(LookedBack),
     Confirmed,
     Read(Discussion),
-    Feed {
-        rows: Vec<Row>,
-        next: Option<u64>,
-    },
+    Feed(Feed),
     Watching,
     Unwatched,
-    /// The latest topics, and how many there are in all.
-    Topics {
-        topics: Vec<Topic>,
-        total: u64,
-    },
+    Topics(Topics),
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -275,6 +263,16 @@ pub struct NearTopic {
     pub name: String,
     pub posts: u64,
     pub last: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscriptions {
+    /// As in `Pulled`.
+    pub run: u32,
+    pub newest: u64,
+    /// The inbox comes first.
+    pub subscriptions: Vec<Subscription>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -369,15 +367,32 @@ pub struct Listed {
     pub body: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    pub rows: Vec<Row>,
+    /// The `before` that goes on from here.
+    pub next: Option<u64>,
+}
+
 /// One line of a page.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Row {
     pub listed: Listed,
     pub topics: Vec<String>,
-    /// Comments on the post, and the time of the last one. 0 on a comment.
+    /// Comments on the post, and the time of the last one. Both are 0 if there is none, and on a
+    /// comment.
     pub comments: u32,
     pub last: u64,
+}
+
+/// The latest topics, and how many there are in all.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topics {
+    pub topics: Vec<Topic>,
+    pub total: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -385,6 +400,7 @@ pub struct Row {
 pub struct Topic {
     pub name: String,
     pub posts: u64,
+    /// The time of the last post or comment.
     pub last: u64,
     /// The last 12 hours, counted back from now, oldest first.
     pub hours: Vec<Hour>,
