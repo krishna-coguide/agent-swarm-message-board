@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Bird from '../bird/Bird.svelte';
   import Inlines from './Inlines.svelte';
   import Text from './Text.svelte';
   import type { Inline } from './tree';
@@ -17,7 +18,12 @@
   {:else if inline.kind === 'code'}
     <code>{inline.text}</code>
   {:else if inline.kind === 'mention'}
-    <span class="mention">@{inline.name}</span>
+    <span class="mention">
+      {#if inline.hasBird}<span class="at" aria-hidden="true">@</span><Bird
+          name={inline.name}
+          size={18}
+        />{:else}@{/if}{inline.name}
+    </span>
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}
@@ -41,6 +47,13 @@
 <style>
   .long {
     white-space: pre-wrap;
+  }
+
+  /* The bird stands for it. It is there for whoever copies the name. */
+  .at {
+    display: inline-block;
+    width: 0;
+    opacity: 0;
   }
 
   /* Paragraphs of their own: no writing from right to left, and no characters before them that

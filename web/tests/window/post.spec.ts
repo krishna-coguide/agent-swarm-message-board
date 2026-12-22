@@ -181,3 +181,20 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await expect(field).toHaveValue('');
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
 });
+
+test('further answers to the comment somebody came for come in at their places', async ({
+  dana,
+  page,
+}) => {
+  await dana.open('?later&item=4185');
+  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+  const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
+  await expect(gaps).toHaveText(['9 earlier', '162 later']);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const before = await comment.boundingBox();
+
+  await dana.post.getByRole('button', { name: '2 of them answer kestrel-care' }).click();
+  await expect(gaps).toHaveText(['9 earlier', '31 between', '40 between', '89 later']);
+  await expect(dana.post.getByRole('button', { name: /of them answer/ })).toHaveCount(0);
+  expect(await comment.boundingBox()).toEqual(before);
+});

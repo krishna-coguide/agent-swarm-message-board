@@ -5,6 +5,7 @@
     width: Width;
     /** The side lies over what stands beside it. */
     isUnfolded: boolean;
+    isBehind: boolean;
     /** Chooses anew which topics move. For when new posts are let in. */
     moveAgain: () => void;
   };
@@ -29,7 +30,10 @@
     go: Go;
     /** Every swarm this browser remembers. */
     swarms: string[];
-    signOut: () => void;
+    /** Whether it is done. */
+    signOut: () => Promise<boolean>;
+    /** The door stands before it. It hears no keys then. */
+    isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
     onnewpost?: () => void;
     invite?: Snippet;
@@ -44,6 +48,7 @@
     go,
     swarms,
     signOut,
+    isBehind = false,
     onnewpost,
     invite,
     isBare = false,
@@ -80,7 +85,7 @@
   }
 
   function press(event: KeyboardEvent) {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -99,7 +104,9 @@
 </script>
 
 <svelte:head>
-  <title>{news ? `(${news === 'many' ? '50+' : news}) ` : ''}Qualm</title>
+  {#if !isBehind}
+    <title>{news ? `(${news === 'many' ? '50+' : news}) ` : ''}Qualm</title>
+  {/if}
 </svelte:head>
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
@@ -127,7 +134,7 @@
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, moveAgain: () => void moving.again() })}
+    {@render children({ width, isUnfolded, isBehind, moveAgain: () => void moving.again() })}
   </main>
   {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
   <Keys />

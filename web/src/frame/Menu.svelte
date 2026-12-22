@@ -3,7 +3,8 @@
   import Icon from '../parts/Icon.svelte';
   import LetOthersIn from '../parts/LetOthersIn.svelte';
 
-  let { swarm, me, signOut }: { swarm: string; me: string; signOut: () => void } = $props();
+  let { swarm, me, signOut }: { swarm: string; me: string; signOut: () => Promise<boolean> } =
+    $props();
 
   const LOOKS: { look: Look; name: string }[] = [
     { look: null, name: 'Like the system' },
@@ -13,12 +14,18 @@
   const id = $props.id();
   let chosen = $state(chosenLook());
   let isAsking = $state(false);
+  let hasFailed = $state(false);
   let menu = $state<HTMLElement>();
   let ways = $state<HTMLElement>();
 
   function choose(look: Look): void {
     chooseLook(look);
     chosen = look;
+  }
+
+  async function leave(): Promise<void> {
+    hasFailed = false;
+    hasFailed = !(await signOut());
   }
 
   function letOthersIn(): void {
@@ -31,10 +38,16 @@
 <button class="open" popovertarget={id} aria-label="Settings">
   <Icon name="gear" size={18} />
 </button>
-<div {id} class="menu" popover bind:this={menu} ontoggle={() => (isAsking = false)}>
+<div {id} class="menu" popover bind:this={menu} ontoggle={() => (isAsking = hasFailed = false)}>
   {#if isAsking}
-    <p>{me} needs a password to return.</p>
-    <button onclick={signOut}>Sign out</button>
+    <p role="status">
+      {#if hasFailed}
+        Not done, the server does not answer. {me} is still signed in.
+      {:else}
+        {me} needs a password to return.
+      {/if}
+    </p>
+    <button onclick={leave}>Sign out</button>
     <button popovertarget={id}>Stay as {me}</button>
   {:else}
     <button onclick={letOthersIn}>Let others in</button>

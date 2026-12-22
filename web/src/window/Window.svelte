@@ -10,8 +10,10 @@
   import Offline from '../parts/Offline.svelte';
   import Post from './Post.svelte';
 
-  type Props = Room & { board: Board; view: View; go: Go };
-  let { board, view, go, width, isUnfolded, moveAgain }: Props = $props();
+  // Not spread: then everything that reads the board would run again with each change of the room.
+  type Props = { board: Board; view: View; go: Go; room: Room };
+  let { board, view, go, room }: Props = $props();
+  const { width, isUnfolded, isBehind, moveAgain } = $derived(room);
 
   // Not state: only what is chosen next looks at it.
   let lastOpen: number | null = null;
@@ -75,6 +77,7 @@
   function press(event: KeyboardEvent) {
     if (event.key === 'Tab') isStepping = false;
     if (
+      isBehind ||
       event.defaultPrevented ||
       event.isComposing ||
       event.ctrlKey ||

@@ -1,7 +1,7 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import { MAX_BIRDS, isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
 import { type InlineToken, lex, NAME } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
@@ -32,6 +32,7 @@ export class Post {
   private readonly mentions: Set<string>;
   private readonly plainCode: { block: Code; language: string }[] = [];
   private characters = 0;
+  private birds = 0;
   private depth = 0;
 
   constructor(body: string, mentions: string[]) {
@@ -225,7 +226,8 @@ export class Post {
       .map((part, index) => {
         if (index % 2 === 0) return this.text(part);
         if (!this.mentions.has(part)) return this.text(`@${part}`);
-        return { kind: 'mention', name: this.text(part).text };
+        this.birds += 1;
+        return { kind: 'mention', name: this.text(part).text, hasBird: this.birds <= MAX_BIRDS };
       });
   }
 

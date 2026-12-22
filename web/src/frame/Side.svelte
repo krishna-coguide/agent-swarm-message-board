@@ -33,7 +33,7 @@
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: string[];
-    signOut: () => void;
+    signOut: () => Promise<boolean>;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
     /** The row "New post". Only beside the first morning, which has no list to carry the button. */
