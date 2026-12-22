@@ -60,9 +60,11 @@ export function places(typed: string, { hers, pages, topics }: Known): Place[] {
   return [...first, ...rest].map(({ place }) => place);
 }
 
-/** The one topic of another swarm that fits best. */
+/** The one topic of another swarm that fits best. Never by letters from the middle of its name: it comes
+ * before the members, whose names begin so. */
 export function elsewhere(typed: string, topics: readonly TopicIn[]): Place | null {
-  return places(typed, { hers: [], pages: [], topics })[0] ?? null;
+  const [best] = places(typed, { hers: [], pages: [], topics });
+  return best && fitOf(best.name, lettersOf(typed)) !== 'contains' ? best : null;
 }
 
 /** At most so many, below the places. */

@@ -96,6 +96,9 @@ test('of another swarm one topic fits best, also if one here has the same name',
   expect(elsewhere('re', topics)).toEqual(place('topic', 'refund-calls', 'support'));
   expect(elsewhere('returns', topics)).toEqual(place('topic', 'returns', 'office'));
   expect(elsewhere('xq', topics)).toBe(null);
+  // Or it would stand before a member whose name begins so.
+  expect(elsewhere('he', topics)).toBe(null);
+  expect(elsewhere('unds', [topicIn('refunds', 3, 'office')])).toBe(null);
 });
 
 test('below the places stand three members at most, whom she follows among them', () => {
