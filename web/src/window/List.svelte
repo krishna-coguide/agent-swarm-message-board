@@ -265,7 +265,7 @@
               draft={row.listed.item === touched ? '' : board.draft(row.listed.item).body}
               isOpen={row.listed.item === open}
               isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
-              isLead={name === 'For you' || name === 'Most agreed'}
+              isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
               hasTopic={view.source.type !== 'topic'}
               text={texts.of(row.listed.item)}
               onneed={() => texts.want(row.listed.item)}

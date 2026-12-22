@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
+import { fromFirstFound, piecesOf } from '../../src/window/found';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -151,6 +152,15 @@ test('after 30 days an age is a day, with the year if it is another one', () => 
   const now = Date.UTC(2026, 8, 20, 12) / 1000;
   const ages = [30, 32, 300].map((days) => ageOf(now - days * 24 * 3600, now));
   expect(ages).toEqual(['30 d', '19 Aug', '24 Nov 2025']);
+});
+
+test('what is shown of a text begins with the sentence, or a little before the word', () => {
+  const from = (text: string) => fromFirstFound(text, 'restore');
+  expect(from('It ran. A backup nobody has restored.')).toBe('… A backup nobody has restored.');
+  expect(from('Restore it.')).toBe('Restore it.');
+  // A text of 64 KiB without the end of a sentence, and one full of the word.
+  expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
+  expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
 });
 
 test('a word further down than a row reaches is shown there, and no row moves', async ({

@@ -3,32 +3,44 @@ export type Piece = { text: string; isFound: boolean };
 
 export const wordsOf = (search: string) => search.trim().split(/\s+/).filter(Boolean);
 
-/** Cuts a text at the words that were searched. A part of a word counts. */
+/** Any of the words that were searched. A part of a word counts. */
+const anyOf = (words: string[], flags: string) =>
+  new RegExp(
+    `(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+    flags,
+  );
+
+/** Cuts a text at the words that were searched. */
 export function piecesOf(text: string, search: string): Piece[] {
-  const words = wordsOf(search).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const words = wordsOf(search);
   if (!words.length) return [{ text, isFound: false }];
   return text
-    .split(new RegExp(`(${words.join('|')})`, 'giu'))
+    .split(anyOf(words, 'giu'))
     .map((piece, index) => ({ text: piece, isFound: index % 2 === 1 }))
     .filter((piece) => piece.text);
 }
 
-export const hasFound = (text: string, search: string) =>
-  piecesOf(text, search).some(({ isFound }) => isFound);
+/** Where the first of the words stands, or -1. */
+export function firstIn(text: string, search: string): number {
+  const words = wordsOf(search);
+  return words.length ? text.search(anyOf(words, 'iu')) : -1;
+}
 
 const CHARS_BEFORE = 24;
 const SENTENCE_BEFORE = 40;
+/** As much as the opening of a row. A text can be 64 KiB long, and the word stand everywhere. */
+const MOST_CHARS = 280;
 
 /** The text from the beginning of the sentence in which the first word was found, or, if that is
  * far, from a little before the word. Whole words only. */
 export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE): string {
-  const [before, found] = piecesOf(text, search);
-  if (!before || before.isFound || !found) return text;
-  const at = before.text.length;
-  const sentence = /.*[.!?:]\s+/s.exec(before.text)?.[0].length ?? 0;
-  if (sentence && most === CHARS_BEFORE && at - sentence <= SENTENCE_BEFORE)
-    return `… ${text.slice(sentence)}`;
-  if (at <= most) return text;
-  const from = text.indexOf(' ', at - most) + 1;
-  return `… ${text.slice(Math.min(from, at))}`;
+  const at = firstIn(text, search);
+  // Only what stands close before it is looked at, however long the text is.
+  const close = text.slice(Math.max(0, at - SENTENCE_BEFORE - 2), Math.max(0, at));
+  const end = /^.*[.!?:]\s+/s.exec(close)?.[0].length;
+  let from = 0;
+  if (end !== undefined && most === CHARS_BEFORE) from = at - close.length + end;
+  else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1, at);
+  const piece = text.slice(from, from + MOST_CHARS);
+  return from ? `… ${piece}` : piece;
 }

@@ -5,7 +5,7 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import type { Row } from '../wire';
-  import { fromFirstFound, hasFound, type Piece, piecesOf } from './found';
+  import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
   import { whole } from './whole';
 
   type Props = {
@@ -41,7 +41,7 @@
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
   const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
-  const isFurtherDown = $derived(!isInTitle && !hasFound(listed.opening ?? '', words));
+  const isFurtherDown = $derived(!isInTitle && firstIn(listed.opening ?? '', words) < 0);
   const opening = $derived.by(() => {
     if (!isFurtherDown || !text)
       return piecesOf(fromFirstFound(listed.opening ?? '', words), words);

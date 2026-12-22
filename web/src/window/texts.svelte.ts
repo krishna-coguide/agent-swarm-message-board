@@ -33,7 +33,9 @@ export class Texts {
     for (let item = this.#wanted.shift(); item; item = this.#wanted.shift()) {
       const answer = await this.#board.ask({ type: 'read', item, room: LIMITS.room_min_chars });
       if (answer.type !== 'read') continue;
-      const text = await plainOf(answer.item.body, new AbortController().signal);
+      const { body } = answer.item;
+      // Without the reader, as after an update, the marks stand among the words.
+      const text = await plainOf(body, new AbortController().signal).catch(() => body);
       this.#texts = { ...this.#texts, [item]: text };
     }
     this.#isReading = false;
