@@ -1,5 +1,6 @@
 use std::io;
 
+use qualm_wire::base64;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::http::Uri;
@@ -40,7 +41,7 @@ impl Proxy {
             Some((user, _)) => {
                 let colon = if user.contains(':') { "" } else { ":" };
                 let user = unescaped(&format!("{user}{colon}"))?;
-                format!("Proxy-Authorization: Basic {}\r\n", base64(&user))
+                format!("Proxy-Authorization: Basic {}\r\n", base64::encode(&user))
             }
             None => String::new(),
         };
@@ -100,18 +101,6 @@ fn unescaped(text: &str) -> Option<Vec<u8>> {
         rest = tail;
     }
     return Some(bytes);
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let four = |three: &[u8]| {
-        let byte = |index| usize::from(three.get(index).copied().unwrap_or(0));
-        let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
-        let letter = |index| char::from(LETTERS[bits >> (18 - 6 * index) & 63]);
-        let filled = three.len() + 1;
-        return [0, 1, 2, 3].map(|index| if index < filled { letter(index) } else { '=' });
-    };
-    return bytes.chunks(3).flat_map(four).collect();
 }
 
 #[cfg(test)]

@@ -96,6 +96,9 @@ async fn a_backup_of_version_2_comes_back_whole() {
     );
     assert_eq!(read(&mut heron, 1).await.body, "On floor 2");
 
+    let again = heron.ask(Call::Again).await;
+    let kept = heron.pulled(again).await.unwrap();
+    assert_eq!((kept.parts[0].to, items(&kept)), (1, vec![1]));
     let unread = heron.pull(None).await.unwrap();
     assert_eq!((unread.parts[0].from, items(&unread)), (1, vec![3]));
     heron.call(confirm(&unread)).await.unwrap();

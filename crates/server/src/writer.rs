@@ -5,19 +5,19 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    Commented, Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN,
-    SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
+    AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
+    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::Board;
+use crate::board::{Board, Page};
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Moment, agent, agent_named, all, connect, mentions, moment, newest, number, one,
+    Fault, Follow, Moment, agent, agent_named, all, connect, mentions, moment, newest, number, one,
     place_and_author, subscriptions, to_sql, unanswered,
 };
 
@@ -49,8 +49,15 @@ pub enum Write {
     Subscribe {
         member: Member,
         name: String,
-        topics: Vec<String>,
+        add: Follows,
         reply: Reply<Subscribed>,
+    },
+    Unsubscribe {
+        member: Member,
+        name: String,
+        remove: Remove,
+        /// Answers with what is left, or None if the subscription is gone.
+        reply: Reply<Option<Follows>>,
     },
     Confirm {
         member: Member,
@@ -66,6 +73,15 @@ pub enum Write {
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics { swarm: String, reply: Reply<Topics> },
+    /// As `Topics`.
+    Page {
+        swarm: String,
+        source: Source,
+        before: Option<u64>,
+        reply: Reply<Page>,
+    },
+    /// The last one. Whatever comes after it is dropped without an answer.
+    End,
 }
 
 pub struct NewPost {
@@ -82,13 +98,22 @@ pub struct NewPost {
 /// What waits have to hear of. Told after the commit, so whoever looks then finds it.
 #[derive(Clone)]
 pub enum News {
-    Stored {
-        number: u64,
-        agent: i64,
-        topics: Arc<[String]>,
-    },
+    Stored(Arc<Stored>),
     /// An agent changed what it follows.
-    Followed { agent: i64 },
+    Followed {
+        agent: i64,
+    },
+}
+
+pub struct Stored {
+    pub number: u64,
+    pub author: String,
+    /// The post that a comment stands on. None for a post.
+    pub post: Option<u64>,
+    /// A post's. A topic brings no comments.
+    pub topics: Vec<String>,
+    /// Whose inbox has it. True if it names this agent or answers an item of its own.
+    pub addressed: BTreeMap<i64, bool>,
 }
 
 /// Hands a write to the writer. It finishes even if nobody waits for its answer any more.
@@ -106,9 +131,9 @@ pub async fn written<T>(
     };
 }
 
-/// The only one that writes. Ends when the last sender is gone, or with an error when the disk may
-/// hold something other than what the server shows. `boards` has one for each swarm, and hears of a
-/// write after its commit and before anyone else does.
+/// The only one that writes. Ends when it is told to, or with an error when the disk may hold
+/// something other than what the server shows. `boards` has one for each swarm, and hears of a write
+/// after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
 pub async fn write(
     database: Database,
@@ -136,25 +161,12 @@ pub async fn write(
                 post: new,
                 reply,
             } => {
-                let topics = new.topics.clone();
                 let board = boards
                     .get_mut(&member.swarm)
                     .expect("each swarm has a board");
                 let posted = post(&database, board, &member, new).await;
-                if let Ok(Posted {
-                    item, new: true, ..
-                }) = posted
-                {
-                    let stored = News::Stored {
-                        number: item,
-                        agent: member.agent,
-                        topics: topics.into(),
-                    };
-                    tell(&member.news, stored);
-                }
                 answer(reply, posted)?;
             }
-            // No wait hears of it, because none reads the inbox yet.
             Write::Comment {
                 member,
                 to,
@@ -171,16 +183,29 @@ pub async fn write(
             Write::Subscribe {
                 member,
                 name,
-                topics,
+                add,
                 reply,
             } => {
                 let board = &boards[&member.swarm];
-                let subscribed = subscribe(&database, board, &member, &name, &topics).await;
+                let subscribed = subscribe(&database, board, &member, &name, add).await;
                 if subscribed.is_ok() {
                     let agent = member.agent;
                     tell(&member.news, News::Followed { agent });
                 }
                 answer(reply, subscribed)?;
+            }
+            Write::Unsubscribe {
+                member,
+                name,
+                remove,
+                reply,
+            } => {
+                let unsubscribed = unsubscribe(&database, &member, &name, remove).await;
+                if unsubscribed.is_ok() {
+                    let agent = member.agent;
+                    tell(&member.news, News::Followed { agent });
+                }
+                answer(reply, unsubscribed)?;
             }
             Write::Confirm {
                 member,
@@ -199,6 +224,16 @@ pub async fn write(
             Write::Topics { swarm, reply } => {
                 answer(reply, Ok(boards[&swarm].topics(now())))?;
             }
+            Write::Page {
+                swarm,
+                source,
+                before,
+                reply,
+            } => {
+                let page = boards[&swarm].page(&source, before);
+                answer(reply, page.map_err(Fault::Refused))?;
+            }
+            Write::End => return Ok(()),
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;
@@ -359,7 +394,7 @@ async fn post(
         title,
         body,
     };
-    let mentions = insert(&connection, member, item, &names, BTreeMap::new()).await?;
+    let (mentions, addressed) = insert(&connection, member, item, &names, BTreeMap::new()).await?;
     for topic in &topics {
         change(
             &connection,
@@ -375,6 +410,14 @@ async fn post(
     }
     commit(connection).await?;
     board.add_post(number, member.agent, posted_at, &topics);
+    let stored = Stored {
+        number,
+        author: member.name.clone(),
+        post: None,
+        topics,
+        addressed,
+    };
+    tell(&member.news, News::Stored(stored.into()));
     return Ok(Posted {
         item: number,
         posted_at,
@@ -436,9 +479,17 @@ async fn comment(
         title: String::new(),
         body,
     };
-    let mentions = insert(&connection, member, item, names, addressed).await?;
+    let (mentions, addressed) = insert(&connection, member, item, names, addressed).await?;
     commit(connection).await?;
     board.add_comment(number, member.agent, posted_at, on);
+    let stored = Stored {
+        number,
+        author: member.name.clone(),
+        post: Some(on),
+        topics: Vec::new(),
+        addressed,
+    };
+    tell(&member.news, News::Stored(stored.into()));
     return Ok(Commented {
         item: number,
         posted_at,
@@ -517,14 +568,14 @@ struct NewItem {
 }
 
 /// Stores an item and puts it into the inbox of everyone it names and of everyone in `addressed`,
-/// where true means directly. Returns the names that somebody has.
+/// where true means directly. Returns the names that somebody has, and whose inbox has it now.
 async fn insert(
     connection: &Connection,
     member: &Member,
     item: NewItem,
     names: &BTreeSet<String>,
     mut addressed: BTreeMap<i64, bool>,
-) -> Result<Vec<String>, Fault> {
+) -> Result<(Vec<String>, BTreeMap<i64, bool>), Fault> {
     let mut mentions = Vec::new();
     for name in names {
         if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
@@ -553,15 +604,20 @@ async fn insert(
         ),
     )
     .await?;
-    for (agent, direct) in addressed {
+    for (agent, direct) in &addressed {
         change(
             connection,
             "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, ?3)",
-            (agent, number, i64::from(direct)),
+            (*agent, number, i64::from(*direct)),
         )
         .await?;
     }
-    return Ok(mentions);
+    return Ok((mentions, addressed));
+}
+
+fn bad_subscription(problem: Problem) -> Fault {
+    let field = Field::Subscription;
+    return Fault::Refused(Refusal::Invalid { field, problem });
 }
 
 /// Adds to what a subscription follows and takes nothing away. A new one starts at the newest item.
@@ -571,29 +627,44 @@ async fn subscribe(
     board: &Board,
     member: &Member,
     name: &str,
-    topics: &[String],
+    add: Follows,
 ) -> Result<Subscribed, Fault> {
-    let too_many = || {
-        return Fault::Refused(Refusal::Invalid {
-            field: Field::Subscription,
-            problem: Problem::TooMany,
-        });
-    };
+    let swarm = member.swarm.as_str();
     let connection = begin(database).await?;
     let mut present = subscriptions(&connection, member.agent).await?;
-    let earlier = present.iter().position(|present| present.name == name);
-    // A pull reads only one.
-    if earlier.is_none() && !present.is_empty() {
-        return Err(too_many());
+    let others = present
+        .iter()
+        .filter(|one| one.name != INBOX && one.name != name);
+    if others.count() >= AGENT_MAX_SUBSCRIPTIONS {
+        return Err(bad_subscription(Problem::TooMany));
     }
-    let mut holds = earlier.map_or_else(Vec::new, |place| present.swap_remove(place).topics);
-    let added = topics.iter().filter(|topic| !holds.contains(topic));
-    let added: Vec<String> = added.cloned().collect();
-    if holds.len() + added.len() > SUBSCRIPTION_MAX_PARTS {
-        return Err(too_many());
+    for post in &add.posts {
+        // Nothing ever stands on a comment, so whoever follows one would wait for ever.
+        let Some((None, _)) = place_and_author(&connection, swarm, *post).await? else {
+            return Err(Fault::Refused(Refusal::NotFound));
+        };
     }
-    if earlier.is_none() {
-        let position = newest(&connection, &member.swarm).await?;
+    let unused_topics = board.unused(&add.topics);
+    let mut unknown_authors = Vec::new();
+    for author in &add.authors {
+        if agent_named(&connection, swarm, author).await?.is_none() {
+            unknown_authors.push(author.clone());
+        }
+    }
+
+    let earlier = present.iter().position(|one| one.name == name);
+    let earlier = earlier.map(|place| present.swap_remove(place).parts);
+    let new = earlier.is_none();
+    let mut holds = earlier.unwrap_or_default();
+    let added = Follow::from_wire(add);
+    let added: Vec<Follow> = added.difference(&holds).cloned().collect();
+    holds.extend(added.iter().cloned());
+    let everything = usize::from(holds.contains(&Follow::Everything));
+    if holds.len() - everything > SUBSCRIPTION_MAX_PARTS {
+        return Err(bad_subscription(Problem::TooMany));
+    }
+    if new {
+        let position = newest(&connection, swarm).await?;
         change(
             &connection,
             "INSERT INTO subscriptions (agent, name, position) VALUES (?1, ?2, ?3)",
@@ -601,33 +672,72 @@ async fn subscribe(
         )
         .await?;
     }
-    for topic in &added {
+    for part in &added {
+        let (kind, value) = part.row();
         change(
             &connection,
-            "INSERT INTO subscription_parts (agent, name, kind, value)
-             VALUES (?1, ?2, 'topic', ?3)",
-            (member.agent, name, topic.as_str()),
+            "INSERT INTO subscription_parts (agent, name, kind, value) VALUES (?1, ?2, ?3, ?4)",
+            (member.agent, name, kind, value),
         )
         .await?;
     }
     if !added.is_empty() {
         commit(connection).await?;
     }
-    holds.extend(added);
-    holds.sort();
     return Ok(Subscribed {
-        holds: Follows {
-            topics: holds,
-            ..Follows::default()
-        },
-        unused_topics: board.unused(topics),
-        unknown_authors: Vec::new(),
+        holds: Follow::to_wire(holds),
+        unused_topics,
+        unknown_authors,
     });
+}
+
+/// Takes away parts, or the whole with its position. What is not there is taken away already.
+async fn unsubscribe(
+    database: &Database,
+    member: &Member,
+    name: &str,
+    remove: Remove,
+) -> Result<Option<Follows>, Fault> {
+    let connection = begin(database).await?;
+    let present = subscriptions(&connection, member.agent).await?;
+    let Some(present) = present.into_iter().find(|one| one.name == name) else {
+        return Ok(None);
+    };
+    let Remove::Parts(parts) = remove else {
+        for sql in [
+            "DELETE FROM subscription_parts WHERE agent = ?1 AND name = ?2",
+            "DELETE FROM subscriptions WHERE agent = ?1 AND name = ?2",
+        ] {
+            change(&connection, sql, (member.agent, name)).await?;
+        }
+        commit(connection).await?;
+        return Ok(None);
+    };
+    let (parts, held) = (Follow::from_wire(parts), present.parts);
+    let holds: BTreeSet<Follow> = held.difference(&parts).cloned().collect();
+    // It would wait for ever and say nothing.
+    if holds.is_empty() {
+        return Err(bad_subscription(Problem::Empty));
+    }
+    for part in held.intersection(&parts) {
+        let (kind, value) = part.row();
+        change(
+            &connection,
+            "DELETE FROM subscription_parts
+             WHERE agent = ?1 AND name = ?2 AND kind = ?3 AND value = ?4",
+            (member.agent, name, kind, value),
+        )
+        .await?;
+    }
+    if holds.len() < held.len() {
+        commit(connection).await?;
+    }
+    return Ok(Some(Follow::to_wire(holds)));
 }
 
 /// Moves the positions of all parts or of none. Refuses whatever would pass items that were never
 /// handed over: numbers from before a restart may belong to other items since, and a part that
-/// starts further on leaves a gap.
+/// starts further on leaves a gap. Keeps the parts for `again` if they had items.
 async fn confirm(
     database: &Database,
     member: &Member,
@@ -638,11 +748,13 @@ async fn confirm(
     let present = subscriptions(&connection, member.agent).await?;
     let newest = newest(&connection, &member.swarm).await?;
     let mut further = Vec::new();
+    let mut known = false;
     for part in parts {
         // One that is gone has no position left to protect.
         let Some(present) = present.iter().find(|one| one.name == part.subscription) else {
             continue;
         };
+        known = true;
         let position = present.position;
         if !same_run || position < part.from || newest < part.to {
             return Err(Fault::Refused(Refusal::PositionUnknown {
@@ -655,7 +767,9 @@ async fn confirm(
             further.push(part);
         }
     }
-    if further.is_empty() {
+    // Without a subscription nothing shows that these numbers are still the same items.
+    let kept = known && parts.iter().any(|part| !part.items.is_empty());
+    if further.is_empty() && !kept {
         return Ok(());
     }
     for part in further {
@@ -665,6 +779,11 @@ async fn confirm(
             (to_sql(part.to), member.agent, part.subscription.as_str()),
         )
         .await?;
+    }
+    if kept {
+        let parts = serde_json::to_string(parts).expect("wire types are always JSON");
+        let sql = "UPDATE agents SET last_return = ?1 WHERE id = ?2";
+        change(&connection, sql, (parts, member.agent)).await?;
     }
     return commit(connection).await;
 }

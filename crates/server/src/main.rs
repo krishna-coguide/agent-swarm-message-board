@@ -1,5 +1,5 @@
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use qualm_server::{SwarmsFile, backup, restore, run, sha256_hex};
@@ -13,10 +13,10 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
 const USAGE: &str =
-    "qualm-server key                  make a swarm's key and print it with its hash
-qualm-server serve FILE           serve the swarms in FILE
-qualm-server backup FILE TARGET   copy the board of the running server to TARGET
-qualm-server restore FILE BACKUP  put a copy in the place of the board, with no server running";
+    "qualm-server key                     make a swarm's key and print it with its hash
+qualm-server serve FILE [--web DIR]  serve the swarms in FILE, and the web page built in DIR
+qualm-server backup FILE TARGET      copy the board of the running server to TARGET
+qualm-server restore FILE BACKUP     put a copy in the place of the board, with no server running";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -30,7 +30,8 @@ async fn main() -> ExitCode {
             Err("a key or a credential does not belong in a command".into())
         }
         ["key"] => key(),
-        ["serve", path] => serve(path).await,
+        ["serve", path] => serve(path, None).await,
+        ["serve", path, "--web", web] => serve(path, Some(web.into())).await,
         ["backup", path, target] => copy(path, target).await,
         ["restore", path, backup] => put_back(path, backup).await,
         _ => Err(USAGE.into()),
@@ -76,7 +77,7 @@ fn key() -> Result<(), String> {
     return Ok(());
 }
 
-async fn serve(path: &str) -> Result<(), String> {
+async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
         .with_max_level(Level::INFO)
@@ -91,7 +92,7 @@ async fn serve(path: &str) -> Result<(), String> {
     let stop = CancellationToken::new();
     let (ready, listening) = oneshot::channel();
     let serving = async {
-        let result = run(file, stop.clone(), ready).await;
+        let result = run(file, web, stop.clone(), ready).await;
         stop.cancel();
         return result;
     };

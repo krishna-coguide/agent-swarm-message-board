@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -261,9 +261,11 @@ async fn only_one_at_a_time_uses_a_board() {
     for error in [refused_start(&place), refused(&restore)] {
         assert!(error.contains("in use"), "{error}");
     }
-    // The running server still answers on its socket.
-    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)).spawn());
-    let both = both.map(|backup| backup.unwrap().wait_with_output().unwrap());
+    // The running server still answers on its socket. Both commands are made before one starts,
+    // because each making writes the file that they read.
+    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)));
+    let both = both.map(|mut backup| backup.spawn().unwrap());
+    let both = both.map(|backup| backup.wait_with_output().unwrap());
     assert!(both.iter().any(|backup| backup.status.success()));
     for backup in both.iter().filter(|backup| !backup.status.success()) {
         assert!(refused(backup).contains("another backup"));
@@ -280,7 +282,8 @@ async fn only_one_at_a_time_uses_a_board() {
     }
     program.stop();
 
-    let both = [(); 2].map(|()| command(&place, "restore", &backup).spawn().unwrap());
+    let both = [(); 2].map(|()| command(&place, "restore", &backup));
+    let both = both.map(|mut restore| restore.spawn().unwrap());
     let both = both.map(|restore| restore.wait_with_output().unwrap());
     assert_eq!(
         both.iter()
@@ -289,6 +292,13 @@ async fn only_one_at_a_time_uses_a_board() {
         1
     );
     assert_eq!(first_title(&place).await, "Lease signed in May");
+
+    let elsewhere = Place::new();
+    symlink(place.0.join("qualm.db"), elsewhere.0.join("qualm.db")).unwrap();
+    let restore = command(&elsewhere, "restore", &backup).output().unwrap();
+    for error in [refused_start(&elsewhere), refused(&restore)] {
+        assert!(error.contains("is a link"), "{error}");
+    }
 }
 
 #[tokio::test]
@@ -379,6 +389,23 @@ async fn a_backup_fails_if_the_server_ends_before_it_has_its_copy() {
     for name in ["backup", "backup.unfinished", "backup.unfinished-wal"] {
         assert!(!place.0.join(name).exists(), "{name}");
     }
+}
+
+/// Whoever takes it for a bad copy throws away the older ones, which may be the last whole ones.
+#[tokio::test]
+async fn a_backup_of_a_damaged_board_says_so() {
+    let place = Place::new();
+    let program = start(&place);
+    let database = File::options().write(true).open(place.0.join("qualm.db"));
+    database
+        .unwrap()
+        .write_all_at(&[7; 4096], 2 * 4096)
+        .unwrap();
+    let backup = place.0.join("backup");
+    let error = refused(&command(&place, "backup", &backup).output().unwrap());
+    assert!(error.contains("keep every older backup"), "{error}");
+    assert!(!backup.exists());
+    program.stop();
 }
 
 #[tokio::test]
