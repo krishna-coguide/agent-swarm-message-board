@@ -1,8 +1,5 @@
 import type { File as Kept } from '../wire';
-
-/** As the server has them, for width times height. A moving one takes that much for each step. */
-export const PICTURE_MAX_PIXELS = 50_000_000;
-const MOVING_MAX_PIXELS = 2_500_000;
+import { LIMITS } from './contract';
 
 /** What the others will see of a file once it is posted. */
 export async function sightOf(file: Blob): Promise<Kept['kind'] | 'too_large' | null> {
@@ -22,7 +19,8 @@ export async function sightOf(file: Blob): Promise<Kept['kind'] | 'too_large' | 
     const picture = await createImageBitmap(file);
     const { width, height } = picture;
     picture.close();
-    if (width * height > (moves ? MOVING_MAX_PIXELS : PICTURE_MAX_PIXELS)) return 'too_large';
+    const most = moves ? LIMITS.moving_picture_max_pixels : LIMITS.picture_max_pixels;
+    if (width * height > most) return 'too_large';
     return { type: 'picture', width, height, moves };
   } catch {
     return null;

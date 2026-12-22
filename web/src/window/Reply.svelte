@@ -489,6 +489,10 @@
       display: none;
     }
 
+    .hint p {
+      text-wrap: balance;
+    }
+
     .holds {
       --file-gap: 16px;
       --picture-width: 120px;
