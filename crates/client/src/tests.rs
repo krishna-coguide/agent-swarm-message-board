@@ -355,7 +355,9 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 rows: vec![Row {
                     listed: listed(48),
                     topics: vec!["refunds".into()],
+                    on_author: None,
                     comments: 0,
+                    last_item: 0,
                     last: 0,
                 }],
                 next: Some(48),

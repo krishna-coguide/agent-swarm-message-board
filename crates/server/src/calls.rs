@@ -180,7 +180,9 @@ async fn feed(
                 votes: found.votes,
             },
             topics: found.topics,
+            on_author: None,
             comments: post.comments,
+            last_item: post.last_item,
             last: post.last,
         });
         // Turso never does it by itself.

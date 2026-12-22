@@ -553,9 +553,12 @@ pub struct Ranked {
 pub struct Row {
     pub listed: Listed,
     pub topics: Vec<String>,
-    /// Comments on the post, and the time of the last one. Both are 0 if there is none, and on a
-    /// comment.
+    /// Who wrote the post that a comment stands under. None on a post.
+    pub on_author: Option<String>,
+    /// Comments on the post, and the number and the time of the last one. All are 0 if there is
+    /// none, and on a comment. In a `Topic` the last item can be the post itself.
     pub comments: u32,
+    pub last_item: u64,
     pub last: u64,
 }
 

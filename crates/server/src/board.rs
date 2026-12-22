@@ -32,8 +32,8 @@ struct Post {
     /// Places in `topics`.
     topics: Vec<usize>,
     comments: u32,
-    /// The time of the last comment, or 0.
-    last: u64,
+    /// The number of the last comment, or 0.
+    last_item: u64,
 }
 
 struct OnTopic {
@@ -53,6 +53,7 @@ pub struct Page {
 pub struct OnPage {
     pub item: u64,
     pub comments: u32,
+    pub last_item: u64,
     pub last: u64,
 }
 
@@ -85,7 +86,7 @@ impl Board {
         let without_comments = Post {
             topics: places,
             comments: 0,
-            last: 0,
+            last_item: 0,
         };
         self.posts.insert(post, without_comments);
     }
@@ -95,7 +96,7 @@ impl Board {
         self.add(number, agent, posted_at, post);
         let post = self.posts.get_mut(&post).expect("its post came before");
         post.comments += 1;
-        post.last = posted_at;
+        post.last_item = number;
         for place in &post.topics {
             self.topics[*place].last_item = number;
         }
@@ -140,7 +141,8 @@ impl Board {
             return OnPage {
                 item,
                 comments: post.comments,
-                last: post.last,
+                last_item: post.last_item,
+                last: self.posted_at(post.last_item),
             };
         };
         return Ok(Page {
@@ -192,7 +194,7 @@ impl Board {
                 name: topic.name.clone(),
                 posts: count(topic.posts.len()),
                 last_item: topic.last_item,
-                last: self.last(topic),
+                last: self.posted_at(topic.last_item),
                 hours: hours.collect(),
                 recent_authors: recent
                     .take(TOPIC_MAX_RECENT_AUTHORS)
@@ -219,7 +221,7 @@ impl Board {
         return Some(NearTopic {
             name: near.name.clone(),
             posts: count(near.posts.len()),
-            last: self.last(near),
+            last: self.posted_at(near.last_item),
         });
     }
 
@@ -244,9 +246,12 @@ impl Board {
             .collect();
     }
 
-    fn last(&self, topic: &OnTopic) -> u64 {
-        let place = usize::try_from(topic.last_item - 1).expect("it is in memory");
-        return self.items[place].posted_at;
+    /// 0 for no item, whose number is 0.
+    fn posted_at(&self, item: u64) -> u64 {
+        let Some(place) = item.checked_sub(1) else {
+            return 0;
+        };
+        return self.items[usize::try_from(place).expect("it is in memory")].posted_at;
     }
 }
 
@@ -368,12 +373,13 @@ mod tests {
                     assert!(page.posts.len() <= FEED_MAX_ROWS);
                     for post in page.posts {
                         let numbered = (1..).zip(&items);
-                        let comments: Vec<u64> = numbered
+                        let comments: Vec<(u64, u64)> = numbered
                             .filter(|(number, item)| item.post == post.item && *number != post.item)
-                            .map(|(_, item)| item.posted_at)
+                            .map(|(number, item)| (number, item.posted_at))
                             .collect();
                         assert_eq!(post.comments as usize, comments.len());
-                        assert_eq!(post.last, comments.last().copied().unwrap_or(0));
+                        let last = comments.last().copied().unwrap_or((0, 0));
+                        assert_eq!((post.last_item, post.last), last);
                         paged.push(post.item);
                     }
                     assert_eq!(page.next.is_some(), paged.len() < expected.len());
