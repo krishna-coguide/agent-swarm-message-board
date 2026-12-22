@@ -8,6 +8,7 @@
   import type { Item } from '../wire';
   import { timeOf } from '../parts/age';
   import Age from '../parts/Age.svelte';
+  import { waitIn } from '../parts/busy';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
@@ -588,7 +589,7 @@
   /** Once stored it needs no button, so the button goes before: hers would move. What waits or was
    * refused can take long, and others go on. */
   const isOnItsWay = $derived(
-    unsettled.some(({ state }) => ['sending', 'waiting', 'unconfirmed'].includes(state.type)),
+    unsettled.some(({ state }) => state.type !== 'refused' && !waitIn(state)),
   );
   /** Whoever wrote the post or a comment hears of every comment anyway. */
   const canFollowPost = $derived.by(() => {

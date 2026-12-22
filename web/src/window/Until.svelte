@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Sent } from '../board/board';
   import { clockOf } from '../parts/age';
-  import { waitOf } from '../parts/busy';
+  import { waitIn, waitOf } from '../parts/busy';
   import { sleeps } from '../parts/sleeps';
 
   type Props = {
@@ -12,7 +12,10 @@
   let { swarm, sents }: Props = $props();
 
   const waiting = $derived(
-    sents.flatMap(({ state, by }) => (state.type === 'queued' ? [{ state, by }] : [])),
+    sents.flatMap(({ state: now, by }) => {
+      const state = waitIn(now);
+      return state ? [{ state, by }] : [];
+    }),
   );
 </script>
 

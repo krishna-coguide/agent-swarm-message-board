@@ -197,6 +197,10 @@ export type Draft = {
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
 
+/** Nothing was stored, and it goes out by itself after `until`, in ms, if this page is open then.
+ * `isAgain`: it was tried before, and the server still took nothing. */
+export type Queued = { type: 'queued'; limit: Limit; until: number; isAgain: boolean };
+
 export type Sent = {
   /** The same after the page was loaded anew. */
   readonly id: string;
@@ -214,7 +218,8 @@ export type Sent = {
   /** In ms. Of a refused one, when it was refused. */
   readonly at: number;
   readonly state:
-    | { type: 'sending' }
+    /** `waited`: for what, if the page now tries it again by itself. */
+    | { type: 'sending'; waited?: Queued }
     /** No answer came. It is sent once more by itself when there is a connection. */
     | { type: 'waiting' }
     /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try. */
@@ -223,9 +228,7 @@ export type Sent = {
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
     /** Nothing was stored. */
     | { type: 'refused'; refusal: Refusal }
-    /** Nothing was stored, and it goes out by itself after `until`, in ms, if this page is open
-     * then. `isAgain`: it was tried before, and the server still took nothing. */
-    | { type: 'queued'; limit: Limit; until: number; isAgain: boolean };
+    | Queued;
   /** Also of a refused one. If another tab has sent it or taken it back, it leaves this page. */
   retry(): void;
   /** Puts a refused or queued text back into its draft, before what was written there meanwhile. */

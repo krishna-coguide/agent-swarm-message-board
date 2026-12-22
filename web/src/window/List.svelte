@@ -36,6 +36,7 @@
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { clockOf } from '../parts/age';
+  import { waitIn } from '../parts/busy';
   import { addressOf, sentPostIn, topicIn } from '../router';
   import { isPost, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
@@ -215,7 +216,10 @@
 
   /** They stand at the head of the long list, in the order she pressed. */
   const waiting = $derived(
-    board.unsettled.filter(isPost).filter(({ state }) => state.type === 'queued'),
+    board.unsettled.filter(isPost).flatMap((sent) => {
+      const wait = waitIn(sent.state);
+      return wait ? [{ sent, until: clockOf(wait.until) }] : [];
+    }),
   );
   const asRow = ({ call, by }: PostSent): RowOf => ({
     listed: {
@@ -501,7 +505,7 @@
         <h2>{name}</h2>
       {/if}
       {#if isFeed && name === ALL}
-        {#each waiting as sent (sent.id)}
+        {#each waiting as { sent, until } (sent.id)}
           <Row
             row={asRow(sent)}
             href={sentPostIn(board.swarm, sent.id)}
@@ -514,7 +518,7 @@
             isLead={false}
             isAgreed={false}
             hasTopic
-            waits={sent.state.type === 'queued' ? clockOf(sent.state.until) : null}
+            waits={until}
             texts={undefined}
             onneed={() => () => {}}
           />

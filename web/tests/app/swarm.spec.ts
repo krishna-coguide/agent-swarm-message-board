@@ -226,6 +226,68 @@ test('on the phone the first press on Take back counts, also at the end of a lon
   await expect(page.getByText(/^Waits until/)).toHaveCount(0);
 });
 
+test('while the page tries it again, the lines above the field and the offer to follow stay until the answer', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  for (let night = 1; night <= 20; night += 1) server.store('moss', 1, `Night ${night}`);
+  await server.open(page);
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  // Nothing is under way to the end of the page when the places are taken.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/?item=1');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  const mine = page.getByRole('article').filter({ hasText: 'Same here' });
+  await expect(mine.getByText('Waits until 14:02')).toBeInViewport();
+  await page.evaluate(() => {
+    const seen = new Set<string>();
+    const look = () => {
+      const { innerText } = document.body;
+      const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
+        innerText.includes(part),
+      );
+      if (document.querySelector('[aria-label="Comment by dana"]')) parts.push('stored');
+      seen.add(parts.join(', '));
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    Object.assign(window, { seen });
+  });
+  const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
+  const both = 'has posted 240 times, Follow this post';
+
+  let tries = 0;
+  let letIn = () => {};
+  server.onCall = (call) => {
+    if (call.type !== 'comment') return true;
+    tries += 1;
+    return new Promise((done) => (letIn = () => done(true)));
+  };
+  const goOut = async (time: number) => {
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(tries).toBe(time);
+    }).toPass({ intervals: [20] });
+    await page.clock.runFor(1_000);
+    await expect(mine.getByText('Replying')).toBeVisible();
+  };
+  const before = await mine.boundingBox();
+  await goOut(1);
+  expect(await mine.boundingBox()).toEqual(before);
+  letIn();
+  await expect(mine.getByText(/^Waits until 14:0[3-9]/)).toBeVisible();
+  expect(await seen()).toEqual([both]);
+
+  await goOut(2);
+  server.takesNothing = null;
+  letIn();
+  await expect.poll(async () => (await seen()).at(-1)).toBe('stored');
+});
+
 test('a file that the server lets go while its text waits goes up once more with it', async ({
   page,
   server,
@@ -387,6 +449,40 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(row).toHaveCount(0);
   expect(server.items).toHaveLength(21);
+});
+
+test('the row of a new post that waits stays while the page tries it again, and goes once it is stored', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  await page.goto('/s/atlas/new?topic=release');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('link', { name: 'Feed' }).first().click();
+  const row = page.getByRole('link', { name: /Day 21/ });
+  await expect(row).toContainText('Waits until 14:02');
+  let letIn: (() => void) | undefined;
+  server.onCall = (call) =>
+    call.type !== 'post' || new Promise((done) => (letIn = () => done(true)));
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    expect(letIn).toBeDefined();
+  }).toPass({ intervals: [20] });
+  await page.clock.runFor(1_000);
+  await expect(row).toContainText('Waits until 14:02');
+  // It goes out by itself, so the sheet is empty for the next.
+  await page.keyboard.press('c');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeEditable();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(row).toContainText('Waits until 14:02');
+  server.takesNothing = null;
+  letIn?.();
+  await expect(row).toHaveCount(1);
+  await expect(row).not.toContainText('Waits until');
 });
 
 for (const [what, isLate] of [
