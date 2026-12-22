@@ -218,6 +218,14 @@
     else field?.focus();
   });
 
+  /** Where nothing stands the text goes on. */
+  function intoText(event: MouseEvent): void {
+    const { target } = event;
+    if (reading || (target as Element).closest('button, input, textarea, [role="option"]')) return;
+    event.preventDefault();
+    field?.focus();
+  }
+
   function wake(): void {
     left = null;
     field?.focus();
@@ -345,7 +353,9 @@
     <!-- On a phone it goes on under the step. -->
     <div
       class={{ page: true, asked }}
+      role="none"
       style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
+      onmousedown={intoText}
     >
       <!-- There she goes up with her words. -->
       {#if asked && isPhone}{@render small()}{/if}
@@ -359,23 +369,12 @@
           onsend={send}
         />
       </div>
-      <div class="topics">
-        <Topics
-          {chosen}
-          topics={board.topics?.topics ?? []}
-          offeredFirst={open?.topics ?? []}
-          {isFirst}
-          {isLocked}
-          onadd={add}
-          onremove={remove}
-          onenter={() => field?.focus()}
-        />
-      </div>
       <div class="text">
         <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
           label="Text"
+          placeholder={text.title.trim() && !isLocked ? 'Write the rest' : ''}
           note={left}
           bind:isNoteBehind
           {people}
@@ -387,6 +386,19 @@
           isOfferOutside={isPhone}
           ontouch={() => (left = null)}
           onsend={send}
+        />
+      </div>
+      <!-- Above the text, but Tab leads from the title into the text first. -->
+      <div class="topics">
+        <Topics
+          {chosen}
+          topics={board.topics?.topics ?? []}
+          offeredFirst={open?.topics ?? []}
+          {isFirst}
+          {isLocked}
+          onadd={add}
+          onremove={remove}
+          onenter={() => field?.focus()}
         />
       </div>
     </div>
@@ -562,6 +574,9 @@
   }
 
   .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     min-width: 0;
     padding: 54px var(--pad) 18px;
   }
@@ -577,16 +592,13 @@
 
   /* It leaves room for the line at the side of a quote, and for the name behind the last word. */
   .text {
+    order: 1;
     min-height: 28px;
     margin: 0 calc(10px - var(--pad)) 0 -10px;
     padding: 0 calc(var(--pad) - 10px) 0 10px;
     overflow-x: clip;
     font-size: 17px;
     line-height: 28px;
-
-    > :global(* > textarea::placeholder) {
-      color: transparent;
-    }
   }
 
   @container writing (width < 836px) {

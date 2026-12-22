@@ -94,7 +94,7 @@ class Server {
           last_item: 0,
           last: 0,
         }));
-        return { type: 'feed', rows, next: null };
+        return { type: 'feed', rows, next: null, talks_with: null };
       }
       case 'read': {
         const item = this.items[call.item - 1];

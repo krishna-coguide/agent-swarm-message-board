@@ -167,6 +167,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
+        | Call::Swap { .. }
         | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
@@ -197,6 +198,7 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
 }
 
