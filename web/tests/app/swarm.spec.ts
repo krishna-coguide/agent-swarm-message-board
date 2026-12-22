@@ -437,6 +437,27 @@ test('a picture lies on the table, and nobody takes it away while she looks at i
   await expect(room.getByText('I look at it.')).toBeVisible();
 });
 
+test('a picture in the very first line goes on in New post, with her words', async ({ page }) => {
+  const server = new Server();
+  server.onCall = (call) => call.type !== 'send_part';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const line = page.getByRole('textbox', { name: /first thing/ });
+  await line.fill('The build is red');
+  await line.evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(640, 400);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'build.png'));
+    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    field.dispatchEvent(paste);
+  });
+  await expect(page).toHaveURL(/\/s\/atlas\/new$/);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('The build is red');
+  await expect(page.getByRole('figure', { name: 'build.png' })).toBeVisible();
+  await expect(page.getByText('You stopped here')).toHaveCount(0);
+});
+
 test('an address that leads nowhere shows the swarm that was open last', async ({
   page,
   server,

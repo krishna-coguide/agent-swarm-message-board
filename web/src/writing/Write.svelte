@@ -31,12 +31,14 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
+    /** She has begun it on another page a moment ago. */
+    goesOn: () => boolean;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
+  let { board, about, topic, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -79,7 +81,7 @@
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let left = $state.raw(
     untrack(() =>
-      !sent && draft.changedAt && (draft.title || draft.body)
+      !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
         : null,
     ),

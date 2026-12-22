@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
@@ -7,14 +7,17 @@
   import { intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
   import { commentProblem, titleProblem } from '../parts/limits';
+  import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain, reasonOf } from '../parts/refusal';
+  import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
   import Said from './Said.svelte';
+  import WithFiles from './WithFiles.svelte';
 
   type Props = {
     board: Board;
@@ -22,16 +25,26 @@
     /** Of the room. */
     width: number;
     isPhone: boolean;
+    /** Leads to New post, with what is begun there. */
+    onnewpost?: () => void;
     /** The height of what was said. */
     above: number;
+    /** And of what is written. */
+    below: number;
   };
-  let { board, morning, width, isPhone, above = $bindable() }: Props = $props();
+  let {
+    board,
+    morning,
+    width,
+    isPhone,
+    onnewpost,
+    above = $bindable(),
+    below = $bindable(),
+  }: Props = $props();
 
   let field = $state<HTMLTextAreaElement>();
   let topicField = $state<HTMLInputElement>();
   let button = $state<HTMLButtonElement>();
-  // Of what is written.
-  let below = $state(0);
   // The birds on the phone end at this height, so what is not needed stays free below.
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
   let isAtEnd = $state(true);
@@ -111,11 +124,26 @@
     return { words: others.length ? 'Reply' : 'Say more' };
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
-  const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
+  const uploads = $derived(morning.on === null ? null : board.uploads(morning.on));
+  /** She has just put in the first file, and it is still being read. */
+  let isAdding = $state(false);
+  let withFiles = $state<WithFiles>();
+  /** Files stand in the line, with her words beside the first one. */
+  const holds = $derived(!isPost && (isAdding || morning.holdsFiles) ? morning.on : null);
+  let isFileRefused = $state(false);
+  const problem = $derived.by(() => {
+    if (isPost) return titleProblem(line);
+    if (sent || !uploads) return null;
+    return (
+      commentProblem(line) ??
+      filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)
+    );
+  });
   /** Whom she calls by name without an `@`, or has not named at all though nobody else is here, and
    * where it is missing. An answer tells all who have spoken here. */
   const unheard = $derived.by(() => {
-    if (sent || problem || greeting || board.offlineSince !== null) return null;
+    // Beside a picture that is only shown, and tells nobody.
+    if (sent || problem || (greeting && holds === null) || board.offlineSince !== null) return null;
     const isToldAnyway = (name: string) => !isPost && said.some(({ author }) => author === name);
     const called = findUnheard(
       line,
@@ -131,7 +159,11 @@
   const isOutdated = $derived(board.isOutdated && line !== '');
   /** Her answer waits at the upper edge of its button, and what is said about it has the place below
    * from the start: so nothing in the room moves while she waits. */
-  const isHeld = $derived(!isPost && (sent || problem || unheard || isOffline || isOutdated));
+  const isHeld = $derived(
+    !isPost &&
+      holds === null &&
+      (sent || isFileRefused || problem || unheard || isOffline || isOutdated),
+  );
   /** On the phone it does not fit beside what else stands there. */
   const isWordy = $derived(
     isPhone && !isOutdated && (unheard || (isPost && (problem || (refusal && !isFull)))),
@@ -139,7 +171,7 @@
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
   /** More than the name of somebody. */
-  const hasWords = $derived(line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
+  const hasWords = $derived(holds !== null || line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
   const canSend = $derived(
     !sent &&
       hasWords &&
@@ -154,23 +186,64 @@
   }
 
   function write(next: string): void {
+    isFileRefused = false;
     const own = morning.ownOf(isPost ? next.replaceAll(/\s*\n\s*/g, ' ') : next);
     if (isPost) {
       draft.title = own;
       return;
     }
-    // Whom it answers stays as it was at the first letter, whoever says something meanwhile.
-    if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
+    begin();
     draft.body = own;
   }
 
-  function change(): void {
+  /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
+  function begin(): void {
+    if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
+  }
+
+  async function change(): Promise<void> {
     sent?.takeBack();
-    field?.focus();
+    await tick();
+    focus();
+  }
+
+  function focus(): void {
+    if (withFiles) withFiles.focus();
+    else field?.focus();
+  }
+
+  async function addFiles(chosen: File[], at?: number): Promise<void> {
+    if (!board.takesFiles) isFileRefused = true;
+    else if (holds !== null) await withFiles?.enclose(chosen, at);
+    else if (isPost) {
+      // A first sentence has no room for them, and New post has.
+      const files = await board.uploads(null).add(chosen);
+      draft.body = joinPieces({
+        texts: ['', ...files.map(() => '')],
+        files: files.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null })),
+      });
+      onnewpost?.();
+    } else {
+      begin();
+      isAdding = true;
+      await tick();
+      await withFiles?.enclose(chosen);
+      isAdding = false;
+    }
+  }
+
+  /** What the line holds takes its files itself. */
+  function takeFiles(event: Event, from: DataTransfer | null): void {
+    const chosen = [...(from?.files ?? [])];
+    // Cells of a spreadsheet come as a picture too, and there the words count.
+    if (holds !== null || sent || !chosen.length || from?.getData('text/plain')) return;
+    event.preventDefault();
+    void addFiles(chosen);
   }
 
   /** Puts in what is missing, and she goes on where she was. */
   function tell({ start, end, words }: NonNullable<typeof unheard>): void {
+    if (withFiles) withFiles.insert(start, start === end ? words : '@');
     if (!field) return;
     const { selectionStart, selectionEnd } = field;
     const moved = (place: number) => (place < end ? place : place + words.length - (end - start));
@@ -182,9 +255,12 @@
   }
 
   /** The same words once more, where the server could not take them and there is nothing to change. */
-  function sendAgain(event: Event): void {
-    sent?.takeBack();
-    send(event);
+  function sendAgain(): void {
+    if (!sent) return;
+    const refused = sent;
+    board.send({ ...refused.call }, refused.on);
+    refused.throwAway();
+    focus();
   }
 
   /** Nothing was stored, because the topic is nearly like another one. She chooses, and it goes. */
@@ -197,7 +273,8 @@
   function send(event: Event): void {
     event.preventDefault();
     if (sent) return;
-    if (!line.trim()) field?.focus();
+    if (canSend) isFileRefused = false;
+    if (!line.trim()) focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
       const topics = topicOf(draft) ? [...draft.topics] : [given];
@@ -209,12 +286,18 @@
       Object.assign(draft, { title: '', topics: [], new_topics: [] });
     } else if (canSend && morning.on !== null) {
       board.send(
-        { type: 'comment', to: draft.to ?? morning.on, body: draft.body, files: [] },
+        {
+          type: 'comment',
+          to: draft.to ?? morning.on,
+          body: draft.body,
+          files: uploads?.attached ?? [],
+        },
         morning.on,
       );
+      uploads?.startAnew();
       Object.assign(draft, { body: '', to: null });
     }
-    field?.focus();
+    focus();
   }
 
   /** A post stays for good, so a mere Enter only goes on: to the topic, and from there to the
@@ -267,10 +350,14 @@
 
 <div class="table">
   <form
-    class={{ reply: !isPost, held: isHeld, wordy: isWordy }}
+    data-drop
+    class={{ reply: !isPost, held: isHeld, wordy: isWordy, holds: holds !== null }}
     style:margin-bottom="{spare}px"
     onsubmit={send}
-    {@attach intoWords(() => field?.focus())}
+    onpaste={(event) => takeFiles(event, event.clipboardData)}
+    ondragover={(event) => event.dataTransfer?.types.includes('Files') && event.preventDefault()}
+    ondrop={(event) => takeFiles(event, event.dataTransfer)}
+    {@attach intoWords(focus)}
   >
     <!-- Who comes is said here, always in the same place: after her own post nothing else tells it. -->
     <p class="heard" role="status">{arrival}</p>
@@ -300,6 +387,7 @@
             joined={silent ?? morning.coming ?? came}
             isUngreeted={silent !== null && line === '' && !isGreeted}
             {isSeated}
+            isBrief={holds !== null}
             {width}
             {isPhone}
           />
@@ -314,34 +402,48 @@
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
       <div class="write" bind:offsetHeight={below}>
-        <!-- The copy has the height of the text, and the field takes it. -->
-        <div
-          class="line"
-          style:--letter-size="{letters.size}px"
-          style:--letter-line="{letters.line}px"
-          style:--letter-track="{letters.track}em"
-        >
-          <div class="copy" aria-hidden="true">
-            {#each readText(shown).lines as pieces, row (row)}{row
-                ? '\n'
-                : ''}{#each pieces as { text, name }, at (at)}{#if name}<span class="at">
-                    @
-                  </span>{text.slice(1)}{:else}{text}{/if}{/each}{/each}{#if isAtEnd && !sent}<i
-              ></i>{/if}{#if !shown}<span class="invitation">
-                {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
-              </span>{/if}&#8203;
+        {#if holds !== null}
+          <WithFiles
+            bind:this={withFiles}
+            {board}
+            on={holds}
+            {draft}
+            {sent}
+            people={others}
+            {label}
+            onsend={() => button?.click()}
+            onfiles={addFiles}
+          />
+        {:else}
+          <!-- The copy has the height of the text, and the field takes it. -->
+          <div
+            class="line"
+            style:--letter-size="{letters.size}px"
+            style:--letter-line="{letters.line}px"
+            style:--letter-track="{letters.track}em"
+          >
+            <div class="copy" aria-hidden="true">
+              {#each readText(shown).lines as pieces, row (row)}{row
+                  ? '\n'
+                  : ''}{#each pieces as { text, name }, at (at)}{#if name}<span class="at">
+                      @
+                    </span>{text.slice(1)}{:else}{text}{/if}{/each}{/each}{#if isAtEnd && !sent}<i
+                ></i>{/if}{#if !shown}<span class="invitation">
+                  {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
+                </span>{/if}&#8203;
+            </div>
+            <textarea
+              rows="1"
+              class={{ end: isAtEnd }}
+              aria-label={label}
+              readonly={sent !== null}
+              bind:this={field}
+              bind:value={() => shown, write}
+              onkeydown={press}
+              onbeforeinput={breakLine}
+              {@attach follow}></textarea>
           </div>
-          <textarea
-            rows="1"
-            class={{ end: isAtEnd }}
-            aria-label={label}
-            readonly={sent !== null}
-            bind:this={field}
-            bind:value={() => shown, write}
-            onkeydown={press}
-            onbeforeinput={breakLine}
-            {@attach follow}></textarea>
-        </div>
+        {/if}
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
           {#if isPost && (shown || others.length) && !isTopicOut}
             <label class={{ topic: true, named: topic, sending: sent }}>
@@ -379,6 +481,8 @@
               {#if isPost && !isPhone}<br />{/if}
               Retrying is safe.
               {#if isPost && !isPhone}It will never be there twice.{/if}
+            {:else if isFileRefused}
+              This server takes no files.
             {:else if problem}
               {problem}
             {:else if isOffline}
@@ -386,6 +490,8 @@
               <span>{isPhone ? 'It' : 'Go on writing, it'} is kept here.</span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
+            {:else if holds !== null}
+              Words stay for good, so no secrets. Files stay while there is room.
             {:else if isPost && !shown && !others.length}
               <span class="hint">
                 <span>A hello is enough.</span> <span>The next one will find it.</span>
@@ -432,7 +538,7 @@
               }}
               onclick={() => {
                 sent.retry();
-                field?.focus();
+                focus();
               }}
             >
               Retry
@@ -832,6 +938,36 @@
       line-height: 40px;
     }
 
+    &.holds {
+      padding-bottom: 32px;
+
+      .said {
+        padding-bottom: 12px;
+      }
+
+      .write {
+        gap: 0;
+        padding-top: 15px;
+      }
+
+      .status {
+        display: block;
+        align-self: center;
+        font-size: 13px;
+        line-height: 18px;
+      }
+
+      .how,
+      .tell,
+      .send {
+        margin: 0 0 0 14px;
+      }
+
+      .how {
+        display: none;
+      }
+    }
+
     /* Her line and what is said about it are as high together as the button beside them. */
     &.held {
       .write {
@@ -979,6 +1115,16 @@
 
       .write {
         padding-top: 12px;
+      }
+
+      &.holds {
+        padding-bottom: 14px;
+
+        .status,
+        .tell,
+        .send {
+          margin-top: 6px;
+        }
       }
 
       &:not(.held) :is(.copy, textarea) {
