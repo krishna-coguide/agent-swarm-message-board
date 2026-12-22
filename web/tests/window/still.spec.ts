@@ -220,7 +220,7 @@ test('under a post without a text its votes and comments are seen', async ({ dan
   }, CHECKOUT);
   const comment = dana.post.getByRole('article').first();
   await expect(comment).toBeVisible();
-  await expect(dana.post.getByRole('button', { name: 'Agree', exact: true }).first()).toBeVisible();
+  await expect(dana.post.getByRole('button', { name: /^Agree/ }).first()).toBeVisible();
   // Also for whoever comes for one of them.
   await page.evaluate((item) => {
     navigation.navigate(`/s/platform/?item=${item}`);

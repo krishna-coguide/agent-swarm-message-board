@@ -15,6 +15,7 @@
   let { board, item, votes }: { board: Board; item: number; votes: Votes } = $props();
 
   const balance = $derived(balanceOf(votes));
+  const countAt = (side: 'up' | 'down') => (balance.side === side && balance.count) || '';
 
   /** A second press takes it back. */
   export function press(vote: 'up' | 'down') {
@@ -29,12 +30,12 @@
       type="button"
       data-key={side === 'up' ? 'u' : 'd'}
       class={{ mine: votes.mine === side }}
-      aria-label={side === 'up' ? 'Agree' : 'Disagree'}
+      aria-label="{side === 'up' ? 'Agree' : 'Disagree'}{countAt(side) && `, ${countAt(side)}`}"
       aria-pressed={votes.mine === side}
       disabled={board.offlineSince !== null}
       onclick={() => press(side)}
     >
-      <Icon name={side} />{balance.side === side && balance.count ? balance.count : ''}
+      <Icon name={side} />{countAt(side)}
     </button>
   {/each}
 </span>

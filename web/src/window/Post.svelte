@@ -306,9 +306,10 @@
     return () => watcher.disconnect();
   };
 
-  // On the phone the post covers the list the focus was in.
+  // On the phone the post covers the list the focus was in. Only when it opens: when the window gets
+  // narrow while she writes, her words go on into the field.
   const takeFocus = (heading: HTMLElement) => {
-    if (isCovering) heading.focus({ preventScroll: true });
+    if (untrack(() => isCovering)) heading.focus({ preventScroll: true });
   };
 </script>
 
