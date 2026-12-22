@@ -25,7 +25,8 @@ export type Board = {
   thread(item: number): Thread;
   row(item: number): Row | undefined;
 
-  /** Asked by the board itself, once a minute while the page is visible. Null until then. */
+  /** Asked by the board itself while the page is visible: once a minute, and `busy` every five
+   * seconds as long as there are fewer than two posts. Null until then. */
   readonly topics: Answers['topics'] | null;
   readonly busy: Answers['swarm'] | null;
   /** What the subscription `following` holds. */
@@ -49,45 +50,59 @@ export type Board = {
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
-   * A comment leaves in the same moment as it appears in its thread. */
+   * A comment leaves in the same moment as it appears in its thread, and a refused text only by
+   * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
 };
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 
 export type List = {
-  /** Null until the first answer. */
-  readonly rows: readonly Row[] | null;
+  /** `gone`: nobody is called like the author. Null until the first answer. */
+  readonly rows: readonly Row[] | 'gone' | null;
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
   letIn(): void;
   more(): void;
-  /** How many came since this list was last opened in this browser, without the reader's own.
-   * `many`: the whole first page. */
-  readonly unopened: number | 'many';
+  /** The number beside the list: how many of its first page are new. `many`: all of them. */
+  readonly news: number | 'many';
+  /** Never the reader's own. In the inbox what is not read, elsewhere what came since `opened`. In
+   * a new browser everything before its first visit is old. */
+  isNew(row: Row): boolean;
   opened(): void;
 };
 
 export type Thread = {
   /** `gone`: there is no such item. Null until the first answer. */
   readonly post: Item | 'gone' | null;
-  /** In the order of their numbers. */
-  readonly comments: readonly Item[];
-  /** Comments not loaded, before the first and after the last of `comments`. */
-  readonly earlier: number;
-  readonly later: number;
-  /** How many new ones wait. While `later` is not 0, new ones count there. */
+  /** From top to bottom by number. A comment as the address stands with the one it answers above
+   * it and what follows it in the same conversation. */
+  readonly parts: readonly (Item | Gap)[];
+  /** How many new ones wait. None do while the last part is a gap: then they are counted there. */
   readonly waiting: number;
   letIn(): void;
-  readEarlier(): void;
-  readLater(): void;
+};
+
+/** Comments that are not shown. */
+export type Gap = {
+  readonly type: 'gap';
+  /** The same as long as the gap is there, however it shrinks. */
+  readonly id: string;
+  readonly count: number;
+  /** What was asked for and is not there yet. Without a connection it comes later by itself. */
+  readonly reading: 'first' | 'last' | null;
+  /** The nearest twenty to what stands above the gap. */
+  readFirst(): void;
+  /** The nearest twenty to what stands below it, or the newest if nothing does. */
+  readLast(): void;
 };
 
 export type Draft = {
   title: string;
   body: string;
-  topics: string;
+  topics: string[];
+  new_topics: string[];
   /** The comment it answers. Null answers the post. */
   to: number | null;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
@@ -110,7 +125,10 @@ export type Sent = {
     | { type: 'unconfirmed'; refusal: Refusal | null }
     /** Only here, never in `unsettled`. */
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
-    /** Nothing was stored, and the text is free again. Not in `unsettled` either. */
+    /** Nothing was stored. */
     | { type: 'refused'; refusal: Refusal };
   retry(): void;
+  /** Puts a refused text back into its draft, before what was written there meanwhile. */
+  takeBack(): void;
+  throwAway(): void;
 };
