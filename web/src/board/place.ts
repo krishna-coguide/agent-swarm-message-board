@@ -23,6 +23,7 @@ export function withoutPlace(file: Uint8Array): Cut {
     case 'jpeg':
     case 'png':
     case 'webp':
+    case 'gif':
       return CUTS[kind](file) ?? { bytes: file, remark: 'photo_may_tell' };
     case 'photo':
       return { bytes: file, remark: 'photo_may_tell' };
@@ -33,7 +34,7 @@ export function withoutPlace(file: Uint8Array): Cut {
   }
 }
 
-const CUTS = { jpeg: cutJpeg, png: cutPng, webp: cutWebp };
+const CUTS = { jpeg: cutJpeg, png: cutPng, webp: cutWebp, gif: cutGif };
 
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
 const textAt = (bytes: Uint8Array, at: number, length = 4) =>
@@ -46,6 +47,7 @@ function kindOf(file: Uint8Array): keyof typeof CUTS | 'photo' | 'film' | null {
   if (file[0] === 0xff && file[1] === 0xd8) return 'jpeg';
   if (textAt(file, 0, 8) === '\x89PNG\r\n\x1a\n') return 'png';
   if (textAt(file, 0) === 'RIFF' && textAt(file, 8) === 'WEBP') return 'webp';
+  if (textAt(file, 0) === 'GIF8') return 'gif';
   // Raw photos of cameras and phones.
   if (['II*\0', 'MM\0*'].includes(textAt(file, 0))) return 'photo';
   // Films from before there was a brand.
@@ -175,6 +177,7 @@ const PNG_PIECES = new Set([
   ...['gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'mDCV', 'cLLI', 'sBIT', 'pHYs'],
 ]);
 const WEBP_PIECES = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+const WEBP_FRAME_PIECES = new Set(['VP8 ', 'VP8L', 'ALPH']);
 
 function cutPng(file: Uint8Array): Cut | null {
   const view = viewOf(file);
@@ -192,26 +195,74 @@ function cutPng(file: Uint8Array): Cut | null {
 }
 
 function cutWebp(file: Uint8Array): Cut | null {
-  const view = viewOf(file);
-  const last = 8 + view.getUint32(4, true);
+  const last = 8 + viewOf(file).getUint32(4, true);
   if (last > file.length) return null;
-  const parts = [file.subarray(0, 12)];
-  let at = 12;
+  const pieces = webpPieces(file, 12, last, WEBP_PIECES);
+  if (!pieces?.length) return null;
+  const bytes = joined([file.subarray(0, 12), ...pieces]);
+  viewOf(bytes).setUint32(4, bytes.length - 8, true);
+  return { bytes, remark: null };
+}
+
+function webpPieces(
+  file: Uint8Array,
+  start: number,
+  last: number,
+  stays: Set<string>,
+): Uint8Array[] | null {
+  const view = viewOf(file);
+  const pieces: Uint8Array[] = [];
+  let at = start;
   while (at + 8 <= last) {
     const length = view.getUint32(at + 4, true);
     const end = at + 8 + length + (length % 2);
     if (end > last) return null;
     const name = textAt(file, at);
-    if (WEBP_PIECES.has(name)) {
-      const part = file.slice(at, end);
+    if (name === 'ANMF' && stays.has(name)) {
+      // One picture of a moving one: its place and time, and then pieces of its own.
+      const inside = webpPieces(file, at + 24, end, WEBP_FRAME_PIECES);
+      if (!inside) return null;
+      const frame = joined([file.subarray(at, at + 24), ...inside]);
+      viewOf(frame).setUint32(4, frame.length - 8, true);
+      pieces.push(frame);
+    } else if (stays.has(name)) {
+      const piece = file.slice(at, end);
       // It says beforehand what the file has. EXIF and XMP it has no longer.
-      if (name === 'VP8X') part[8] = (part[8] ?? 0) & ~0b1100;
-      parts.push(part);
+      if (name === 'VP8X') piece[8] = (piece[8] ?? 0) & ~0b1100;
+      pieces.push(piece);
     }
     at = end;
   }
-  if (at !== last || parts.length === 1) return null;
-  const bytes = joined(parts);
-  viewOf(bytes).setUint32(4, bytes.length - 8, true);
-  return { bytes, remark: null };
+  return at === last ? pieces : null;
+}
+
+function cutGif(file: Uint8Array): Cut | null {
+  const coloursIn = (flags = 0) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  let at = 13 + coloursIn(file[10]);
+  const parts = [file.subarray(0, at)];
+  while (at < file.length) {
+    const start = at;
+    const kind = file[at];
+    if (kind === 0x3b)
+      return { bytes: joined([...parts, file.subarray(at, at + 1)]), remark: null };
+    if (kind === 0x21) at += 2;
+    else if (kind === 0x2c) at += 11 + coloursIn(file[at + 9]);
+    else return null;
+    // Parts, each with its length before it, up to an empty one.
+    while (file[at]) at += (file[at] ?? 0) + 1;
+    at += 1;
+    const block = file.subarray(start, at);
+    const known = kind === 0x21 ? lengthInGif(block) : block.length;
+    // Something could stand in the rest.
+    if (known !== null && known !== block.length) return null;
+    if (known !== null) parts.push(block);
+  }
+  return null;
+}
+
+/** How long the only two of these blocks are that are needed: the time of a picture and how the next
+ * one covers it, and how often all of them run. Null for every other. */
+function lengthInGif(block: Uint8Array): number | null {
+  if (block[1] === 0xf9) return 8;
+  return ['NETSCAPE2.0', 'ANIMEXTS1.0'].includes(textAt(block, 3, 11)) ? 19 : null;
 }
