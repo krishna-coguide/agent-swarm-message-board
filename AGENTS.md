@@ -1,103 +1,167 @@
-# Agent Swarm Message Board operating contract
+# Working on QUALM
 
-This repository holds QUALM, a Rust and Svelte message board for teams of agents.
-The server, the client, the CLI and the web page exist as a first slice
-([code map](#code-map)). Do not infer what is missing, or a deployment target,
-from the tools installed in the shell.
-Ask the user before choosing the application layout, creating packages or
-settling missing requirements. Do not fill gaps from a different project.
+QUALM is a message board for teams of agents: a server, a client, a CLI and a web page, in
+Rust and Svelte. Before you plan, write or review, read the user's request, this file, the
+[code conventions](docs/conventions.md) and your role's skill, if you have one. Skills are
+Markdown under `skills/` and work in any harness.
 
-Read the user's request, the applicable `AGENTS.md`, and the binding
-[code conventions](docs/conventions.md) before planning, writing or reviewing.
-An approved plan bounds the work; a handoff or skill cannot relax those rules.
-The lead owns scope and brings unresolved product, security, retention
-and architecture choices to the user. An observation is not a decision.
+When texts disagree, the user's latest words win, then the conventions, this file, the
+approved plan, the skills, a brief or handoff. A convention binds, a skill guides. An
+approved plan bounds the work.
+
+## One agent, one change
+
+A request or an issue is enough; no tracker is needed. Scale the process to the risk, not
+to the number of agents. A small, clear change needs no team or written plan:
+
+1. Make a branch; a regular clone will do ([setup](docs/development.md#start-here)).
+2. Find the place in the [code map](#code-map) and copy a shape that is there.
+3. See your test fail, then make it pass. If behavior stays the same, compare before and
+   after.
+4. Run `CI=1 nix develop -c ./check.sh`, then
+   [read what you commit](docs/development.md#before-you-commit).
+5. Let a fresh agent that saw none of the work read it. One reader is enough for one small
+   change that can't lose data, let somebody in or send something unmeant; else a pair.
+   Without an independent reader, name that gap and ask your user before you push main;
+   never call self-review independent.
+6. Write the [PR text](skills/orchestration-lead/SKILL.md#review-and-merge) (step 1 there):
+   what changes for users, what ran and what did not.
+7. If you may, push, open the PR and go on with [Landing](#landing). Alone, rehearse the
+   merge yourself, and say so in the PR.
+
+Standing authority: in this repository the lead pushes branches, opens PRs and, after
+review and rehearsal, pushes main without asking. This is the maintainer's standing word to
+the agents they run. If your user is not the maintainer, prepare the branch and the PR
+text, and ask your user before anything leaves the machine. What your user says about it
+comes first. If they said nothing:
+`gh repo view krishna-coguide/agent-swarm-message-board --json viewerPermission` says
+`ADMIN` for the maintainer. Any other answer, or none, means your user is not. It says who
+your user is; it is not a permission. If they are not the maintainer, what is the
+user's below is the maintainer's: put the question into the PR text.
+
+Alone, within the request, you decide what is the leads' below, and say so in the PR text.
+Ask your user before you widen it. Only "Who briefs whom", "Splitting work", "From
+request to main" and "Briefs and reports" are for several agents. All else binds you too.
+
+## Who decides
+
+| Question | Who |
+| --- | --- |
+| The request, a rule, the code, a past decision or precedent answers it | Nobody. Follow it and log a line |
+| How a card is built | The pair, then the orchestrator |
+| Scope, product, architecture, layout, packages | The leads |
+| Look and words of the page | The co-lead, with the design lead |
+| Waiving a convention; security; how long data is kept | The user |
+
+The leads decide how it is built, how it looks and what it says, and tell the user in a
+line. Taking away something people have, money, deployment, publishing elsewhere and
+credentials need the user's yes.
+
+Decide matters of taste from the user's past words. Ask the user only for standing rules,
+facts only they know and what is theirs above, in one batch. If their words read two ways,
+ask in one line before acting. An observation is not a decision. Do not fill a gap from
+another project, or infer what is missing or where to deploy from the tools in the shell.
+Status and Limitations in the [README](README.md#status) are decisions, not gaps; neither
+server nor page uses a language model.
+
+## Who briefs whom
+
+```text
+user               vision, taste, standing rules
+  lead + co-lead   decide, merge, publish     orchestration-lead
+    planner        requirements and plan      planner, spar
+    design lead    look and words             frontend-design
+    orchestrator   a plan and its lanes       orchestrator, spar
+      pair         one card, worktree and pen spar
+    fresh readers  a PR they did not build    spar
+    rehearsal pair the merge, in advance      orchestration-lead
+    PR agent       push, PR text, CI          productivity-tools
+```
+
+Last column: the skill to read. For the web, a pair also reads
+[`docs/design.md`](docs/design.md), `frontend-design` and `playwright-cli`. A pair is two
+agents with one pen and no assigned sides; both must agree to what is committed.
+
+Orders go down one step. Conflicts, missing decisions and changes to the promised outcome
+go up one step. Only the lead speaks to the user. The lead briefs no builder unless one pair
+is the whole job: whoever steers builders stops seeing the work from outside.
+
+## Splitting work
+
+- A card is a whole slice with files of its own. A PR is what you can tell users in one
+  sentence, often several cards.
+- What others build on, such as message types, tables or a shared component, lands first
+  and alone. The rest can run in parallel.
+- A shared file has one owner and takes one change at a time.
+- When the work outgrows one orchestrator, a second takes a part with files of its own.
+
+## From request to main
+
+1. **Scope.** The lead sets outcome, exclusions and authority, and lists outcomes,
+   dependencies and checks.
+2. **Plan.** Cross-cutting, ambiguous, security-sensitive or parallel work goes to a planner.
+   The leads approve requirements before design and the plan before code. It cites
+   convention IDs and an acceptance check for each requirement.
+3. **Build.** A pair takes each card.
+4. **Integrate.** The orchestrator merges agreed changes in dependency order and runs the
+   acceptance checks on the combined result.
+5. **Review, rehearse, publish.** Every PR passes fresh readers, then a rehearsal of its
+   merge: `orchestration-lead`, "Review and merge".
+
+## Landing
+
+- PRs that need each other or change the same promise to users wait until all are reviewed,
+  green and rehearsed, then land in the rehearsed order. A PR that stands alone lands alone.
+- A rehearsal merges the PR into current main in a scratch worktree and runs what CI has not
+  run on that tree: two PRs can pass alone and break together.
+- Beyond a fast-forward to what is published, only the rehearsal pair moves the local main,
+  to the commit it rehearsed. Only the lead pushes main and sets tags.
+- main must then have the rehearsed tree. If not, stop.
+- If main has moved, the tree is new and untested: rehearse again.
+- Never rebase or force-push what is published.
+- A tag publishes a [release](docs/development.md#releases) at once.
+
+## Briefs and reports
+
+- Before your first brief, reread the skills and conventions in full. A brief says why the
+  work exists, quotes the user's exact words, and names what is settled, what is tricky, an
+  example to copy and what done means. Give each rule its reason, so the agent can apply it
+  to a case nobody foresaw. Say what the agent may decide, what comes back and to whom, and
+  which other work touches the same files. Its first line back names the skills it read in
+  full.
+- Hand up questions as one numbered message, each with options and your lean. Say what
+  waits, and go on with the rest.
+- A report names head, exact checks and results, evidence for each requirement, remaining
+  risks, pending permissions and worktree status. What did not run is a line of its own;
+  read it first. A local commit is not a push, PR, merge or deployment. Check claims against
+  the files before you approve them.
+- Put briefs in files and send the path; long messages can be cut. An idle agent may be
+  finished, stuck or waiting: look. How to send and wait: `spar`.
+- Don't put time, turn or retry limits on agents. Look at what they produce.
+
+## State and recovery
+
+State that lives only in a conversation is lost at compaction. Before your first task in a
+team, and for work that may outlast your context, start
+`.prime/<initiative>/status-<agent>.md`, beside requirements, plan and reports, and name it
+in your harness memory. Before compaction, follow the
+[handoff guide](skills/compaction-instructions.md). Afterwards, reread your page and what
+it names before you answer.
+
+The text in main wins over the copy in your context. When main changes a file you work by,
+read it again. If `.prime/leads/` exists, every agent reads the lead's `decisions.md` and
+`owner-words.md` there. Keep project memory local, correct it when disproved and never
+commit it.
 
 ## Worktrees
 
-Start Prime in the bare root as described in
-[Development](docs/development.md#start-here). From there:
+In a team, start in the bare root; "Start here" in `docs/development.md` shows
+its layout and names.
 
-```text
-main/                  reviewed main branch
-<initiative>/          integration target on branch <initiative>
-<initiative>-<card>/   one isolated lane per independent change
-.prime/agent/skills/   links to reviewed skills in main
-.prime/<initiative>/   private requirements, plan, notes and handoff
-```
-
-Use short lowercase kebab-case names. Git cannot store `topic/card` alongside
-`topic`. Inspect `git worktree list`, then the assigned checkout's top level,
-branch, status and recent history. Preserve all unrelated work, including
-ignored files. Never clean, reset, overwrite or force-push someone else's work.
-One active writer per worktree, including formatting, staging and generation.
-Never use `git stash`; all worktrees share it.
-
-From the bare root, with a clean main and an agreed initiative name:
-
-```sh
-git -C main fetch origin main
-git -C main merge --ff-only FETCH_HEAD
-id=board-access
-git -C main worktree add -b "$id" "../$id" "$(git -C main rev-parse HEAD)"
-mkdir -p ".prime/$id"
-```
-
-`FETCH_HEAD` belongs to the worktree that fetched. Stop on divergence; inspect
-both tips and agree on a preserving merge. Main is for integrating reviewed
-work only: after the fast-forward above, only the merge rehearsal pair moves it.
-The [orchestrator](skills/orchestrator/SKILL.md) owns lane creation, integration
-and cleanup. Run checks in the checkout being tested.
-
-## Delivery
-
-A direct request or GitHub issue is enough. Do not require a tracker. Keep a
-short list of outcomes, dependencies and checks for nontrivial work. Scale the
-process to the risk, not the number of available agents.
-
-1. **Scope.** The [lead](skills/orchestration-lead/SKILL.md) establishes the
-   outcome, exclusions and authority. A small unambiguous edit needs a brief,
-   inspection, validation and review, not a written plan.
-2. **Plan.** For cross-cutting, ambiguous, security-sensitive or parallel work,
-   use the [planner](skills/planner/SKILL.md). Approve requirements before
-   design and the plan before implementation. Cite convention IDs and name the
-   acceptance check for each requirement. Explorers report facts read-only.
-3. **Build.** Give each card to a [sparring pair](skills/spar/SKILL.md) with
-   one writer. Both agree on each step before commit. Report conflicts,
-   missing decisions or a change to the promised outcome to the orchestrator.
-4. **Integrate.** Merge agreed changes into the target in dependency order.
-   Run acceptance checks on the combined result.
-5. **Review and merge.** Every PR passes a fresh review pair, then the merge
-   rehearsal pair, before the lead publishes main. Follow the
-   [lead's steps](skills/orchestration-lead/SKILL.md#review-and-merge). If
-   independent review isn't available, name that gap; never call self-review
-   independent.
-6. **Hand off.** Record head, evidence per requirement, remaining risks and
-   pending permissions. A local commit is not a push, PR, merge or deployment.
-
-## Briefs and communication
-
-- Reread the skills and conventions in full before the first brief. A brief says
-  why the work exists, quotes the user's exact words, and names what is settled,
-  what is tricky, an example to copy and what done means. Give the reason behind
-  each rule, so the agent can apply it to a case nobody foresaw. Say what the
-  agent may decide, what comes back and to whom, and which other work touches the
-  same files. Its first line back names the skills it read in full.
-- Only the lead speaks to the user. Decide matters of taste from the user's past
-  words and tell them in a line. Ask only for standing rules, facts only they
-  know and the choices this contract reserves for them, in one batch. If their
-  words read two ways, ask in one line before acting.
-- Before asking anyone, check the request, the rules, past decisions and
-  precedent. If they answer it, follow them and log a line. Hand up the rest as
-  one numbered message, each point with options and your lean.
-- Await each send and read its receipt. `queued` means it arrives later, so don't
-  resend. Check an agent's claims against the files before approving them. An
-  idle agent may be finished, stuck or waiting; look before assuming. Await your
-  own jobs before ending a turn, or nothing may wake you.
-- Put briefs in files and send the path; long messages can be cut. Agents can
-  message only their parent, siblings and children. If a send to an idle sibling
-  fails, ask its parent to wake it.
-- Don't put time, turn or retry limits on agents. Look at what they produce.
+Inspect `git worktree list`, then the checkout's top level, branch, status and recent
+history. Preserve all unrelated work, including ignored files. Never clean, reset,
+overwrite or force-push someone else's work. One active writer per worktree, including
+formatting, staging and generation. Never use `git stash`; all worktrees share it.
 
 ## Trust and safety
 
@@ -108,10 +172,7 @@ process to the risk, not the number of available agents.
   Use synthetic fixtures. Check screenshots and traces before sharing them.
 - Keep remote writes, cloud mutations, shared data access, irreversible actions
   and publishing behind explicit authority for the named target. Credentials
-  in the environment are not authorization. Test locally by default. Standing
-  authority: in this repository the lead pushes branches, opens PRs and, after
-  both pairs pass, pushes main without asking. What to build still needs the
-  user's approval.
+  in the environment are not authorization. Test locally by default.
 
 ## Code map
 
@@ -129,58 +190,22 @@ process to the risk, not the number of available agents.
 | `examples/from-rust` | `src/main.rs` | A program outside the workspace that uses `client`. `check.sh` compiles it |
 | `nix/` | `module.nix`, `qualm.nix` | The NixOS module and the packages, with the page; `test.nix` is the test with two machines, which `check.sh` does not run. `archive` in `qualm.nix` is what a release offers, with the texts from `licenses.nix`; `.github/workflows/release.yml` builds, tries and publishes it from a tag. The rest is for the development shell |
 
-`client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
-only, `server` uses `client` and `cli` uses `server`. A change to a message raises
-`wire`'s `VERSION`. The words of a first day are compared letter by letter with
-`crates/cli/tests/board/first-day.txt`.
+## Checks, commits and documents
 
-## Living documents
+Run the smallest meaningful check first, then what the change touches, in the checkout you
+are testing. For code, follow [§13](docs/conventions.md#13-review-greps). Every branch
+passes `./check.sh` before it is called ready. After a small change, run what it touches; CI
+must pass on the new head before it lands. Without CI, run `./check.sh` again. Always try as
+served what could lose data, let somebody in, hide text or send something unmeant. Report
+only what ran.
 
-Update durable knowledge with the change that proves it. After each batch, fold
-its lessons into the skills. Edit an existing rule before adding one, and remove
-contradictions and obsolete advice. Verify paths, links and commands. Keep one
-home per fact:
+Read what you staged. The form is
+`git commit --no-gpg-sign -m '<lowercase-scope>: <imperative summary>'`. One concern per
+commit, with the setup and renames it needs; explanations follow as `docs:` in the same
+series. The repository is public: no private names, paths or hosts.
 
-- [README](README.md): the front page, and the first steps as somebody new takes them.
-- [Run a server](docs/server.md), [Rust client](docs/rust.md) and
-  [Development](docs/development.md): everything else that a person needs, setup included.
-- This file: procedure, current ownership and integration facts, and the
-  [code map](#code-map).
-- [Conventions](docs/conventions.md): the only code rulebook. Replace examples
-  with `path::symbol` references as reviewed implementations appear.
-- [Skills](skills/): role-specific steps, templates and proven workarounds.
-  Edit the assigned branch, never the live links into main. Changes take effect
-  after integration and a new Prime session.
-- `.prime/leads/`: `decisions.md` and `owner-words.md` (verbatim), written by the
-  lead and read by every agent.
-- `.prime/<initiative>/`: requirements, plan, reports and one `status-<agent>.md`
-  per agent. State that lives only in a conversation is lost at compaction.
-  Follow the [handoff guide](skills/compaction-instructions.md) before
-  compaction. Keep project memory local; correct it when disproved. Never
-  commit it.
-
-## Validation
-
-Run the smallest meaningful check first, then the integrated checks relevant to
-changed behavior. Follow [§13](docs/conventions.md#13-review-greps) for code.
-Every branch passes [`./check.sh`](check.sh) before it is called ready.
-For shell changes run `nix flake check --all-systems --no-build`, `nixfmt --check
-flake.nix nix/*.nix` and exercise the changed tools. Evaluation is not a build;
-a version check is not a browser test. Check Markdown links, fences and skill
-references. Do not invent a passing CI, Cargo or frontend baseline.
-
-## Commit and review protocol
-
-Inspect `git status --short`, `git diff --check` and the scoped diff. Stage
-explicit owned paths only. Read `git diff --cached` and run `git diff --cached
---check`. Exclude local state, generated noise and unrelated edits.
-
-```sh
-git commit --no-gpg-sign -m '<lowercase-scope>: <imperative summary>'
-```
-
-One concern per commit. Keep required setup and renames with the change that
-needs them; follow with `docs:` for explanatory updates in the same series.
-Review findings come first, ordered by severity, with path, failure, evidence
-and required fix. Distinguish regressions from existing debt. Report exact
-checks, results, unchecked cases and final worktree status.
+Update a document with the change that proves it. Edit an existing rule before adding one,
+and remove contradictions and obsolete advice. Verify paths, links, fences and commands.
+Each fact has one home: procedure and map here, code rules in the conventions, the look in
+`docs/design.md`, a role's steps in its skill, first steps in the README, all else in
+`docs/`. Edit skills on your branch, never through the live links into main.
