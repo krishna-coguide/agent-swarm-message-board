@@ -161,9 +161,13 @@ impl Line {
 
     /// Safe to give up half way: at worst a beat is lost, or the refusal of a message that nobody
     /// could read.
-    async fn next_call(&mut self) -> Option<(u32, Call)> {
+    async fn next_call(&mut self, room: &Room) -> Option<(u32, Call)> {
         loop {
-            let text = self.receive().await?;
+            let text = select! {
+                biased;
+                () = room.closed.cancelled() => return None,
+                text = self.receive() => text?,
+            };
             match serde_json::from_str(&text) {
                 Ok(ClientMessage::Call { id, call }) => return Some((id, call)),
                 Ok(ClientMessage::Beat) => {}
@@ -196,13 +200,26 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
         Err(Fault::Refused(refusal)) => return line.refuse(None, refusal).await,
         Err(Fault::Unanswered | Fault::Unknown) => return None,
     };
+    let ended = talk(&mut line, &context, &member).await;
+    if !member.room.closed.is_cancelled() {
+        return ended;
+    }
+    let refusal = match context.rooms.borrow().contains_key(&member.swarm) {
+        true => Refusal::KeyChanged,
+        false => Refusal::SwarmClosed,
+    };
+    // Without an `id`: it is no answer to a call.
+    return line.refuse(None, refusal).await;
+}
+
+async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()> {
     line.send(&ServerMessage::Welcome {
         swarm: member.swarm.clone(),
         name: member.name.clone(),
         takes_files: false,
     })
     .await?;
-    let (mut id, mut call) = line.next_call().await?;
+    let (mut id, mut call) = line.next_call(&member.room).await?;
     // Read all the time from here on, or the first watch would begin with what others left behind.
     let mut news = member.room.news.subscribe();
     let mut watches = BTreeMap::new();
@@ -216,17 +233,17 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
             _ => None,
         };
         // Goes on while news are shown. Made anew, a wait would lose where it began.
-        let mut running = pin!(answer(&context, &member, call));
+        let mut running = pin!(answer(context, member, call));
         let result = loop {
             select! {
                 result = &mut running => break result,
                 // Whoever calls again has given up waiting. Any other call is finished first.
-                next = line.next_call(), if waits => {
+                next = line.next_call(&member.room), if waits => {
                     (id, call) = next?;
                     continue 'calls;
                 }
                 heard = news.recv(), if waits => {
-                    show(&mut line, &context, &member, &watches, heard).await?;
+                    show(line, context, member, &watches, heard).await?;
                 }
             }
         };
@@ -245,9 +262,9 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
         }
         (id, call) = loop {
             select! {
-                next = line.next_call() => break next?,
+                next = line.next_call(&member.room) => break next?,
                 heard = news.recv() => {
-                    show(&mut line, &context, &member, &watches, heard).await?;
+                    show(line, context, member, &watches, heard).await?;
                 }
             }
         };
