@@ -37,20 +37,20 @@ export type AnyCall = Call | Watch;
 
 export type Replies = Answers & { watch: { type: 'watching' } };
 
-type Check<T> = (value: unknown) => value is T;
+export type Check<T> = (value: unknown) => value is T;
 
-const isString = (value: unknown) => typeof value === 'string';
+export const isString = (value: unknown) => typeof value === 'string';
 const isBoolean = (value: unknown) => typeof value === 'boolean';
 const isInteger = (value: unknown): value is number => Number.isSafeInteger(value);
-const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
+export const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
 const isAnything = (value: unknown): value is unknown => value !== undefined;
 
-const orNull =
+export const orNull =
   <T>(check: Check<T>): Check<T | null> =>
   (value): value is T | null =>
     value === null || check(value);
 
-const listOf =
+export const listOf =
   <T>(check: Check<T>): Check<T[]> =>
   (value): value is T[] =>
     Array.isArray(value) && value.every(check);
@@ -62,7 +62,7 @@ const wordOf =
     typeof value === 'string' && Object.hasOwn(table, value);
 
 /** Names every field of T, or does not compile. */
-const object =
+export const object =
   <T extends object>(fields: { [K in keyof T]-?: Check<T[K]> }): Check<T> =>
   (value): value is T =>
     typeof value === 'object' &&
@@ -72,7 +72,7 @@ const object =
     );
 
 /** One of several objects, told apart by the word in `tag`. */
-const oneOf =
+export const oneOf =
   <Tag extends string, T extends Record<Tag, string>>(
     tag: Tag,
     checks: { [Word in T[Tag]]: Check<Extract<T, Record<Tag, Word>>> },
@@ -82,9 +82,9 @@ const oneOf =
     return typeof word === 'string' && Object.hasOwn(checks, word) && checks[word as T[Tag]](value);
   };
 
-const word = <T extends string>(only: T) => wordOf({ [only]: true } as Record<T, true>);
+export const word = <T extends string>(only: T) => wordOf({ [only]: true } as Record<T, true>);
 
-const isNames = listOf(isString);
+export const isNames = listOf(isString);
 const isFollows = object<Follows>({
   topics: isNames,
   authors: isNames,
@@ -194,7 +194,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   names: object({ type: word('names'), names: isNames }),
 };
 
-const isRefusal = oneOf<'code', Refusal>('code', {
+export const isRefusal = oneOf<'code', Refusal>('code', {
   version: object({ code: word('version'), server: isCount }),
   bad_credential: object({ code: word('bad_credential') }),
   key_changed: object({ code: word('key_changed') }),
