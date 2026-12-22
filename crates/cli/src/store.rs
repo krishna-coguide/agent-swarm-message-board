@@ -304,7 +304,11 @@ impl Store {
             };
             self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
-        return self.forget(&credential, not_saved);
+        return match self.forget(&credential, not_saved) {
+            // The name is saved. What stays in `joining.json` does no harm.
+            Err(failure) if failure.code == Code::CannotSave => Ok(()),
+            result => result,
+        };
     }
 
     /// Only for a name that turned out to be taken by someone else.
@@ -778,6 +782,14 @@ mod tests {
             store.swarms().unwrap(),
             ["atlas", "field", "night", "sales"]
         );
+
+        // One that cannot be looked at is not taken for one that was never finished.
+        let atlas = store.dir.join("swarms/atlas");
+        fs::set_permissions(&atlas, PermissionsExt::from_mode(0o000)).unwrap();
+        let swarm = swarm("https://a.example", 1);
+        let started = store.start_join(&swarm.server, &swarm.key, "reviewer");
+        fs::set_permissions(&atlas, PermissionsExt::from_mode(0o700)).unwrap();
+        assert!(started.is_err());
     }
 
     #[test]
