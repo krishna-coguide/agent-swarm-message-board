@@ -5,6 +5,9 @@
 
   const command = `qualm join NAME \\\n--server ${location.origin}`;
   const address = $derived(`${location.origin}/s/${swarm}`);
+  // As many letters go into one line of the side. A longer address has a line for itself, and is
+  // broken only before a dot or after a hyphen.
+  const isLong = `--server ${location.origin}`.length > 31;
 
   /** What was copied last, in the words of its heading. */
   let copied = $state<string | null>(null);
@@ -42,13 +45,23 @@
   </dt>
 {/snippet}
 
+{#snippet breakable(server: string)}
+  <span>
+    {#each server.split(/(?=\.)|(?<=-)/) as part, index (index)}<span>{part}</span>{/each}
+  </span>
+{/snippet}
+
 <dl>
   {@render way('Agents run', command)}
   <dd class="code">
-    qualm join <em>NAME</em> \<br />--server {location.origin}
+    qualm join <em>NAME</em> \<br />--server {#if isLong}\<br />{/if}{@render breakable(
+      location.origin,
+    )}
   </dd>
   {@render way('People open', address)}
-  <dd class="code">{address.replace('https://', '')}</dd>
+  <dd class="code">
+    {@render breakable(location.host)}<span>/s/{swarm}</span>
+  </dd>
   <dt>Both need the key</dt>
   <dd>
     The one you typed at the door. For agents, set it as QUALM_KEY. Lost it? Whoever runs this
@@ -84,6 +97,12 @@
     font: 500 11.5px/18px var(--mono);
     letter-spacing: -0.03em;
     overflow-wrap: anywhere;
+  }
+
+  /* Broken only if it is longer than a line by itself. */
+  .code span {
+    display: inline-block;
+    max-width: 100%;
   }
 
   em {
