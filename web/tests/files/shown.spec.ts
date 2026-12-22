@@ -16,6 +16,18 @@ const GIF = Buffer.from(
   'base64',
 );
 
+/** A few lines with nothing round them. */
+const LINES: Record<string, Buffer> = {
+  'black.png': Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAYAAABwmH1PAAAAPUlEQVR42u3VAQ0AQAgDMcC/538dsJ6DhiVUSdLR3gXEpF0tDtxLptwuDAzsLZk0MDAwMDAwMDAwMLCkkD6XowMkvlVEKgAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+  'white.png': Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAYAAABwmH1PAAAAQElEQVR42u3VAQ0AIAwDwRX/nosO2L2Dy5psRpJ+rG1/cJxth1sHzgtTThIXBgb2lkwaGBgYGBgYGBgYGFjSki5ZTAweJ0xyzAAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+};
+
 const PICTURE: File['kind'] = { type: 'picture', width: 1960, height: 1040, moves: false };
 
 function shown(name: string, more: Partial<File> = {}, sentence = ''): Shown {
@@ -41,7 +53,7 @@ class Post {
       await this.ready;
       if (this.missing.has(name)) await route.fulfill({ status: 404 });
       else if (name.endsWith('.gif')) await route.fulfill({ body: GIF, contentType: 'image/gif' });
-      else await route.fulfill({ body: PNG, contentType: 'image/png' });
+      else await route.fulfill({ body: LINES[name] ?? PNG, contentType: 'image/png' });
     });
     await this.page.addInitScript(
       ([first, second]) => {
@@ -57,6 +69,18 @@ class Post {
 
 const test = base.extend<{ post: Post }>({
   post: async ({ page }, use) => use(new Post(page)),
+});
+
+test('black lines with nothing round them lie on white, and white ones on dark', async ({
+  page,
+  post,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await post.open([shown('black.png'), shown('white.png')]);
+  const pictures = page.locator('figure img');
+  await expect(pictures.nth(0)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(pictures.nth(1)).toHaveCSS('background-color', 'rgb(29, 29, 32)');
+  await expect(pictures.nth(0)).toHaveCSS('opacity', '1');
 });
 
 test('nothing jumps when a picture comes, and it is asked for once', async ({ page, post }) => {

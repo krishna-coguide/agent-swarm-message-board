@@ -90,6 +90,8 @@
     margin: 4px 20px 10px 0;
     /* As beside a picture that came with the post: less than 200 is no room for a sentence. */
     margin-right: clamp(20px, (220px + var(--print) - 100cqw) * 999, 100cqw - var(--print));
+    /* Nobody can look whether it has see-through places. */
+    background: #fff;
     border-radius: 8px;
     box-shadow: 0 0 0 1px var(--edge-strong);
   }

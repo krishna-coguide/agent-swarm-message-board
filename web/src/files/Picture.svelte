@@ -3,6 +3,7 @@
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import type { File } from '../wire';
+  import { onGround } from './ground';
   import { getOwner } from './shown';
   import Still from './Still.svelte';
   import Taking from './Taking.svelte';
@@ -77,7 +78,15 @@
       {#if motion}
         <Still {motion} {width} {height} {alt} fills />
       {:else}
-        <img src={address} {width} {height} loading="lazy" {alt} onerror={lose} />
+        <img
+          src={address}
+          {width}
+          {height}
+          loading="lazy"
+          {alt}
+          onerror={lose}
+          {@attach onGround(file.name)}
+        />
       {/if}
     </button>
   {/if}
