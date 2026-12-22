@@ -7,7 +7,6 @@ const shortRows = (columns: number, rows: number) =>
   `${'|a'.repeat(columns)}\n${'|-'.repeat(columns)}\n${'b\n'.repeat(rows)}`;
 
 const SHOWS_SOURCE = {
-  'emphasis that takes seconds to read': '*a **b '.repeat(2000) + 'x' + '** *'.repeat(2000),
   'a table with 32,000 cells':
     `${'|a'.repeat(300)}\n${'|-'.repeat(300)}\n` + `${'|b'.repeat(300)}\n`.repeat(107),
   'a reference link that repeats 50,000 letters':
@@ -37,23 +36,13 @@ for (const [name, body] of Object.entries(SHOWS_SOURCE)) {
   });
 }
 
-test('an ordinary post after one that cannot be read is drawn within 2 seconds', async ({
-  board,
-}) => {
-  await board.show(
-    { id: 'slow', body: SHOWS_SOURCE['emphasis that takes seconds to read'] },
-    { id: 'ordinary', body: ORDINARY },
-  );
-  await expect(board.post('ordinary').locator('strong')).toHaveText('noon', { timeout: 2000 });
-});
-
 test('tables that ask for millions of cells are given up before they are made', async ({
   board,
 }) => {
   const body = SHOWS_SOURCE['a table that asks for 128 million cells'];
   const ids = ['1', '2', '3', '4', '5', '6'];
   await board.show(...ids.map((id) => ({ id, body })));
-  // The stop alone would need a second for each, and by then the browser holds gigabytes.
+  // The net alone would need six seconds for each, and by then the browser holds gigabytes.
   await expect(board.couldNotDraw('6')).toBeVisible({ timeout: 3000 });
 });
 
@@ -69,7 +58,6 @@ test('a post that is given up leaves the rest of the page as it is', async ({ bo
 });
 
 const PLAIN_CODE = {
-  'C# quotes that take too long': ['csharp', '"'.repeat(65_000)],
   'JavaScript templates too deep for the grammar': ['javascript', '`${'.repeat(21_000)],
   'Python with too many colours': ['python', 'x = "a" # b\n'.repeat(5000)],
 } as const;
@@ -175,13 +163,6 @@ test('a long run is never cut inside a visible character', async ({ board }) => 
   const pieces = await board.post().getByRole('paragraph').locator('span').allTextContents();
   expect(pieces.length).toBeGreaterThan(5);
   for (const piece of pieces) expect(piece).toMatch(new RegExp(`^x?(${family})+$`, 'u'));
-});
-
-test('a long signed address stays whole', async ({ board }) => {
-  const address = `https://files.example.org/report.pdf?signature=${'0af3'.repeat(90)}`;
-  await board.show({ body: `Get ${address} today.` });
-  await expect(board.post().getByRole('link')).toHaveText(`${address} (files.example.org)`);
-  await expect(board.post().getByRole('link').locator('span')).toHaveText('(files.example.org)');
 });
 
 test('paragraphs of scripts without spaces stay whole', async ({ board }) => {

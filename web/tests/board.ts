@@ -48,6 +48,8 @@ class Board {
   }
 
   async expectDrawn(id = 'post'): Promise<void> {
+    // While a post is read its place is empty.
+    await expect(this.post(id).locator('.markdown:empty')).toHaveCount(0);
     await expect(this.post(id).locator('.source')).toHaveCount(0);
   }
 
@@ -90,8 +92,7 @@ class Board {
       port2.postMessage(null);
     });
     await this.show(...posts);
-    // While a post is read its source stands alone, without the line above it.
-    await expect(this.page.locator('.source:first-child')).toHaveCount(0);
+    await expect(this.page.locator('.markdown:empty')).toHaveCount(0);
     return this.page.evaluate(async () => {
       for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
       return window.longestBlock;

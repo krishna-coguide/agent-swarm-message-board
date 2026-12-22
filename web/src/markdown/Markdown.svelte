@@ -13,19 +13,14 @@
   const reading = $derived(read({ body: text, mentions: names.split(' ') }, getAbortSignal()));
 </script>
 
-{#snippet source()}
+{#snippet undrawn()}
+  <p>This post could not be drawn. Here it is as it was written.</p>
   <pre class="source"><Text text={body} /></pre>
 {/snippet}
 
-{#snippet undrawn()}
-  <p>This post could not be drawn. Here it is as it was written.</p>
-  {@render source()}
-{/snippet}
-
 <div class="markdown">
-  {#await reading}
-    {@render source()}
-  {:then blocks}
+  <!-- Nothing while it is read: many long sources at once freeze the page. -->
+  {#await reading then blocks}
     {#if blocks}
       <svelte:boundary>
         <Blocks {blocks} />

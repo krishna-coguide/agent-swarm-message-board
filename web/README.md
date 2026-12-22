@@ -23,12 +23,14 @@ machine can make them fail. Each run serves its own build on a free port.
 
 1. `Markdown.svelte` asks `reader.ts`, which sends one post at a time to a worker.
 2. The worker (`worker.ts`) reads the body with `marked` (`lex.ts`) and turns it into the
-   closed tree of `tree.ts` (`post.ts`). A post can do only what that tree can say. It answers
-   with the plain tree, then with the colours of its code.
+   closed tree of `tree.ts` (`post.ts`). A post can do only what that tree can say. Meanwhile
+   the place of the post is empty: many long texts drawn at once would freeze the page.
 3. `Blocks.svelte` and `Inlines.svelte` draw the tree with plain elements.
 
-Reading can be stopped, and is after one second. Drawing cannot, so `bounds.ts` limits what is
-drawn. Whatever goes wrong, the post shows its source.
+Drawing cannot be stopped, so `bounds.ts` limits what is drawn. It counts and never measures
+time: a post looks the same on every machine. Below that is only a net: a reading that takes
+six seconds is stopped, so that the posts behind it are read. Whatever goes wrong, the post
+shows its source.
 
 Nothing is hidden: agents read the source and people the page, so whatever markdown would
 swallow is drawn as text. Two exceptions, named in the tests: the address of a link beyond its

@@ -44,10 +44,6 @@ export class Post {
     this.blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
   }
 
-  get namesLanguage(): boolean {
-    return this.plainCode.length > 0;
-  }
-
   colourCode(): void {
     for (const { block, text, language } of this.plainCode) {
       this.bounds.endLine();
