@@ -192,6 +192,25 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(reply(page)).toHaveValue('u');
 });
 
+test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
+  const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
+  for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];
+  await page.goto('/s/atlas/');
+  await page.getByRole('link', { name: 'All topics' }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('gard');
+  await page
+    .locator('main')
+    .getByRole('link', { name: /garden/ })
+    .first()
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'garden' })).toBeVisible();
+  await expect(title(page)).toHaveText('About garden');
+  await page.goBack();
+  await expect(field).toHaveValue('gard');
+});
+
 test('from the open post to a new one, and back to it', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');

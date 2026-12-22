@@ -25,7 +25,7 @@
   }
 
   const visit = $derived.by(() => {
-    if (page.type === 'unknown' || page.type === 'topics') return visits;
+    if (page.type === 'unknown') return visits;
     if (!last || !goesOn(last, page)) {
       visits += 1;
       found = null;
@@ -35,7 +35,7 @@
   });
 </script>
 
-{#if page.type === 'unknown' || page.type === 'topics'}
+{#if page.type === 'unknown'}
   <h1>No such page</h1>
 {:else}
   {#key visit}
