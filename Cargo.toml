@@ -34,6 +34,7 @@ clap = { path = "libs/clap", default-features = false }
 rustix = { path = "libs/rustix", default-features = false }
 pulldown-cmark = { path = "libs/pulldown-cmark/pulldown-cmark", default-features = false }
 regex = { path = "libs/regex" }
+toml = { path = "libs/toml/crates/toml", default-features = false }
 
 [workspace.lints.clippy]
 needless_return = "allow"

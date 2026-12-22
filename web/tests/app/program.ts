@@ -28,11 +28,17 @@ export class Server {
   private running: ChildProcess | undefined;
 
   async start(): Promise<void> {
-    const file = pathOf(this.folder, 'server.json');
-    const swarms = [{ id: this.swarm, key_sha256: this.key.hash }];
-    const database = pathOf(this.folder, 'qualm.db');
-    const config = { listen: this.address, database, files_gib: 1, swarms };
-    writeFileSync(file, JSON.stringify(config));
+    const file = pathOf(this.folder, 'qualm.toml');
+    writeFileSync(
+      file,
+      `listen = "${this.address}"
+database = "qualm.db"
+files_gib = 1
+
+[swarms.${this.swarm}]
+key_sha256 = "${this.key.hash}"
+`,
+    );
     const running = spawn(PROGRAM, ['serve', file, '--web', 'dist']);
     this.running = running;
     running.stderr.on('data', (text) => (this.log += text));

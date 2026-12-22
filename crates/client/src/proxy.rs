@@ -106,9 +106,9 @@ fn unescaped(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use qualm_wire::Credential;
-    use tokio::join;
     use tokio::net::TcpListener;
     use tokio::time::Instant;
+    use tokio::{join, select};
 
     use super::*;
     use crate::tests::closed_port;
@@ -199,7 +199,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn what_a_proxy_replies_decides_who_is_to_blame() {
         let endless = format!(
             "HTTP/1.1 200 OK\r\nvia: {}\r\n\r\n",
@@ -230,9 +230,16 @@ mod tests {
             (&endless, Error::Unreachable(Cause::NoProxy)),
         ] {
             let (listener, mut client) = proxied("").await;
-            let (result, _) = join!(client.read(12, None), async {
-                drop(reply(&listener, replied).await);
-            });
+            // Also to those who come again.
+            let replying = async {
+                loop {
+                    reply(&listener, replied).await;
+                }
+            };
+            let result = select! {
+                result = client.read(12, None) => result,
+                () = replying => unreachable!(),
+            };
             assert_eq!(result, Err(expected), "{replied:.40}");
         }
         let closed = closed_port();
