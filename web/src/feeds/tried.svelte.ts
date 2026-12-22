@@ -8,6 +8,8 @@ import { isNothing } from './parts';
 /** Null if the server has refused it. */
 export type AskRows = (parts: Follows, signal: AbortSignal) => Promise<Rows | null>;
 
+export type Tries = Rows | 'refused' | null;
+
 /** A pointer passes over many words on its way to one. */
 const REST_MS = 150;
 
@@ -19,7 +21,7 @@ export class Tried {
   constructor(private readonly ask: AskRows) {}
 
   /** Null until the answer is there. `inPassing`: only under her hand. Reactive. */
-  rowsOf(parts: Follows, inPassing = false): Rows | null {
+  rowsOf(parts: Follows, inPassing = false): Tries {
     // The server refuses it.
     if (isNothing(parts)) return [];
     const one = this.all.get(keyOf(parts), () =>
@@ -30,15 +32,16 @@ export class Tried {
 }
 
 class One {
-  private rows = $state.raw<Rows | null>(null);
+  private rows = $state.raw<Tries>(null);
   private isInPassing = false;
   private readonly follow = createSubscriber(() => {
-    if (this.rows) return;
+    // What was refused is asked for again when somebody comes back to it.
+    if (this.rows && this.rows !== 'refused') return;
     const end = new AbortController();
     const start = async () => {
       try {
         const rows = await this.ask(end.signal);
-        if (!end.signal.aborted) this.rows = rows;
+        if (!end.signal.aborted) this.rows = rows ?? 'refused';
       } catch (reason) {
         if (!end.signal.aborted) throw reason;
       }
@@ -52,7 +55,7 @@ class One {
 
   constructor(private readonly ask: (signal: AbortSignal) => Promise<Rows | null>) {}
 
-  look(inPassing: boolean): Rows | null {
+  look(inPassing: boolean): Tries {
     this.isInPassing = inPassing;
     this.follow();
     return this.rows;

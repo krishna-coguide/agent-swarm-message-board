@@ -2,12 +2,12 @@ import { SvelteMap } from 'svelte/reactivity';
 import { LIMITS } from '../board/contract';
 import type { Follows } from '../wire';
 import type { Refused } from './carryOut';
-import { type Counted, counted, type Rows } from './count';
+import { type Counted, counted } from './count';
 import { saidOf, UNNAMED } from './names';
 import { carriedOver, countOf, isNothing, isSame, NOTHING, plus, shared, without } from './parts';
 import type { Feeds, Outcome, Press } from './press';
 import type { Hand, Moment, Pressed } from './smallLine';
-import { type AskRows, Tried } from './tried.svelte';
+import { type AskRows, Tried, type Tries } from './tried.svelte';
 
 /** Whoever holds the presses outlives the page of the feed. If she comes back while one is under way,
  * she gets the open sentence again and no second one. */
@@ -17,6 +17,8 @@ export type Around = {
    * once there is something here, or its feed would look ended. */
   readonly feeds: Feeds;
   readonly isOffline: boolean;
+  /** No topic and nobody has a name like the one she looks for. */
+  readonly fitsNothing: boolean;
   /** Without an answer yet: from the moment of the press, or a second one would slip through. */
   readonly running: Pressed | null;
   /** It also clears the begun sentence that has become a feed: she may be on another page by then. */
@@ -35,7 +37,7 @@ export class Shaping {
   /** What the feed holds. Null: it has no name yet. */
   private saw = $state.raw<Follows | null>(null);
   hand = $state.raw<Hand | null>(null);
-  choosing = $state.raw<{ typed: string; fitsNothing: boolean } | null>(null);
+  choosing = $state.raw<{ typed: string } | null>(null);
   private naming = $state.raw<{ isOdd: boolean } | null>(null);
   private last = $state.raw<Moment['last']>(null);
   /** Those that have ended here, and what brings them back. */
@@ -60,6 +62,10 @@ export class Shaping {
     return this.words.called;
   }
 
+  get isNaming(): boolean {
+    return this.naming !== null;
+  }
+
   /** Here, in a terminal or in another tab. */
   readonly isEnded = $derived.by(
     () => this.name !== null && (this.ended.has(this.name) || !this.around.feeds.has(this.name)),
@@ -81,18 +87,19 @@ export class Shaping {
   readonly rows = $derived.by(() => this.tried.rowsOf(this.wants));
 
   /** Of a single word, for the list she chooses from. Reactive. */
-  rowsOf(part: Follows): Rows | null {
+  rowsOf(part: Follows): Tries {
     return this.tried.rowsOf(part);
   }
 
   /** With the word under her hand and without it, once both answers are there. */
   private readonly compared = $derived.by(() => {
     const { hand, wants, rows } = this;
-    if (!hand || hand.type === 'ends' || !rows) return null;
+    if (!hand || hand.type === 'ends' || !rows || rows === 'refused') return null;
     const isNew = hand.type === 'adds';
     const other = isNew ? plus(wants, hand.part) : without(wants, hand.part);
     const others = this.tried.rowsOf(other, true);
-    return others && { hand, withIt: isNew ? others : rows, without: isNew ? rows : others };
+    if (!others || others === 'refused') return null;
+    return { hand, withIt: isNew ? others : rows, without: isNew ? rows : others };
   });
 
   /** The numbers of the rows that would go with the word under her hand. */
@@ -106,9 +113,11 @@ export class Shaping {
   /** What stands on the one spot. Null: nothing does. */
   readonly button = $derived.by((): Pressed['type'] | null => {
     if (this.isEnded) return 'bringsBack';
-    if (this.choosing) return null;
-    if (this.name !== null) return this.isChanged && !isNothing(this.wants) ? 'keeps' : 'ends';
-    return this.full === null && !isNothing(this.wants) ? 'keeps' : null;
+    const isEmpty = isNothing(this.wants);
+    if (this.name !== null && isEmpty) return 'ends';
+    if (this.choosing || isEmpty) return null;
+    if (this.name !== null) return this.isChanged ? 'keeps' : 'ends';
+    return this.full === null ? 'keeps' : null;
   });
 
   /** It stands there and takes no press. */
@@ -127,17 +136,18 @@ export class Shaping {
     const { isOffline, running } = this.around;
     // The first word has nothing to be compared with.
     const isFirst = isNothing(wants) && compared;
-    let counts: Counted | null = rows && !isNothing(wants) ? counted([rows], now) : null;
+    let counts: Counted | null =
+      rows && rows !== 'refused' && !isNothing(wants) ? counted([rows], now) : null;
     if (compared) {
       const { withIt, without } = compared;
       counts = counted(isFirst ? [withIt] : [withIt, without], now);
     }
     return {
       name,
-      // Until both answers are there the line stays as it was.
+      // Without both answers the line speaks of the sentence as it stands.
       hand: hand?.type === 'ends' ? hand : isFirst ? null : (compared?.hand ?? null),
       counted: counts,
-      choosing: this.choosing,
+      choosing: this.choosing && { fitsNothing: this.around.fitsNothing },
       naming: this.naming && this.said,
       takenOut,
       isChanged,
@@ -161,11 +171,11 @@ export class Shaping {
   }
 
   /** `typed`: what she looks for. */
-  choose(typed = '', fitsNothing = false): void {
+  choose(typed = ''): void {
     if (this.isEnded) return;
     this.acts();
     this.naming = null;
-    this.choosing = { typed, fitsNothing };
+    this.choosing = { typed };
   }
 
   stopChoosing(): void {

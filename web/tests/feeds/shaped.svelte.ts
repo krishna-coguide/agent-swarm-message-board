@@ -25,6 +25,7 @@ function rowsOf({ topics }: Follows): Rows {
 export class Shaped {
   feeds: ReadonlyMap<string, Follows>;
   isOffline = $state.raw(false);
+  fitsNothing = $state.raw(false);
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>(NOTHING);
   called = $state.raw('');
@@ -33,8 +34,13 @@ export class Shaped {
   readonly takenBack: string[] = [];
   /** No answer comes to a question about these. */
   silent: string[] = [];
+  /** The server refuses a question about these. */
+  refused: string[] = [];
   answer: (outcome: Outcome | Refused) => void = () => {};
   readonly shaping: Shaping;
+  /** A single word that somebody looks at, as in the list of names. */
+  looksAt = $state.raw<Follows | null>(null);
+  readonly found = $derived.by(() => this.looksAt && this.shaping.rowsOf(this.looksAt));
 
   constructor(feeds: ReadonlyMap<string, Follows>, name: string | null, wants: Follows) {
     this.feeds = $state.raw(feeds);
@@ -42,7 +48,7 @@ export class Shaped {
     this.shaping = new Shaping(this, this, name);
     // Somebody looks at all of it.
     $effect.root(() => {
-      $effect(() => void [this.seen(), this.shaping.leaving]);
+      $effect(() => void [this.seen(), this.shaping.leaving, this.found]);
     });
   }
 
@@ -50,7 +56,8 @@ export class Shaped {
     const key = parts.topics.join(' ');
     this.asked.push(key);
     signal.addEventListener('abort', () => this.takenBack.push(key));
-    return this.silent.includes(key) ? new Promise(() => {}) : Promise.resolve(rowsOf(parts));
+    if (this.silent.includes(key)) return new Promise(() => {});
+    return Promise.resolve(this.refused.includes(key) ? null : rowsOf(parts));
   };
 
   carryOut = (press: Press): Promise<Outcome | Refused> => {
