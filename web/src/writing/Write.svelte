@@ -16,7 +16,7 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { isPost, type PostSent } from './sent';
+  import { firstIn, isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
@@ -27,6 +27,8 @@
     about: number | null;
     /** The topic she stood in. */
     topic: string | null;
+    /** A post of hers that she has opened, by its `id`. */
+    opened: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
@@ -37,7 +39,7 @@
     /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
+  let { board, about, topic, opened, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -48,8 +50,9 @@
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
+  let own = $state.raw(untrack(() => firstIn(board, opened)));
   /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
-  const sent = $derived(board.unsettled.find(isPost));
+  const sent = $derived(own && board.unsettled.includes(own) ? own : undefined);
   /** The empty topic in which this stands. */
   const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
@@ -88,10 +91,7 @@
   type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
   const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
   let thrownAway = $state.raw<Words | null>(null);
-  /** What the post on its way was written about. A refused one gets it back. */
-  let sentAbout = $state.raw<number | null>(null);
-
-  const aboutNow = $derived(sent ? sentAbout : draft.about);
+  const aboutNow = $derived(sent ? sent.about : draft.about);
   const open = $derived(itemOf(aboutNow ?? about));
   let scrolled = $state(0);
   /** The height of the words of whoever has asked. */
@@ -214,17 +214,11 @@
     isFileRefused = false;
     if (sent) {
       const { length } = sent.call.body;
-      takeBack(sent);
+      sent.takeBack();
       // What was written in the draft meanwhile stands below it now.
       if (body !== undefined) changed = { ...changed, body: body + draft.body.slice(length) };
     }
     Object.assign(draft, changed);
-  }
-
-  function takeBack(refused: PostSent): void {
-    const { about } = draft;
-    refused.takeBack();
-    draft.about = sentAbout ?? about;
   }
 
   function addFiles(chosen: File[], at?: number): void {
@@ -256,9 +250,15 @@
     title?.focus();
   }
 
+  // There the keyboard would stand over what the foot says now.
+  $effect(() => {
+    if (!isPhone || sent?.state.type !== 'queued') return;
+    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+  });
+
   onMount(() => {
     // A phone would put its keyboard over a place that she has only opened.
-    if (isPhone && !onclose) return;
+    if (isPhone && (!onclose || isLocked)) return;
     if (text.title === '') title?.focus();
     else field?.focus();
   });
@@ -291,6 +291,9 @@
 
   function send(): void {
     if (left !== null) wake();
+    else if (foot.says === 'late') {
+      if (foot.canRetry) sent?.retry();
+    }
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
     else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
@@ -304,25 +307,29 @@
   const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
     key === 'Enter' && (ctrlKey || metaKey);
 
-  function sendOut(call: PostSent['call']): void {
-    const sent = board.send(call, null);
-    if (isPost(sent)) onsent(sent, asked?.author ?? null);
+  function sendOut(call: PostSent['call'], about: number | null): void {
+    const sent = board.send(call, null, about);
+    if (!isPost(sent)) return;
+    own = sent;
+    onsent(sent, asked?.author ?? null);
   }
 
   function sendDraft(): void {
     // What is carried goes too, though she has changed nothing.
     change({});
     const { title, body, topics, new_topics } = draft;
-    sentAbout = draft.about;
     reading = false;
-    sendOut({
-      type: 'post',
-      title: title.trim(),
-      body,
-      topics: [...topics],
-      new_topics: [...new_topics],
-      files: board.uploads(null).attached,
-    });
+    sendOut(
+      {
+        type: 'post',
+        title: title.trim(),
+        body,
+        topics: [...topics],
+        new_topics: [...new_topics],
+        files: board.uploads(null).attached,
+      },
+      draft.about,
+    );
     Object.assign(draft, NOTHING);
     board.uploads(null).startAnew();
   }
@@ -331,15 +338,10 @@
    * dropped last, so that it is never nowhere. */
   function sendAgain(
     refused: PostSent,
-    changed: { topics?: string[]; new_topics?: string[] },
+    changed: { topics: string[]; new_topics?: string[] },
   ): void {
-    sendOut({ ...refused.call, ...changed });
+    sendOut({ ...refused.call, ...changed }, refused.about);
     refused.throwAway();
-  }
-
-  function retry(): void {
-    if (sent?.state.type === 'refused') sendAgain(sent, {});
-    else sent?.retry();
   }
 
   function postIn(name: string, isNew: boolean): void {
@@ -391,7 +393,7 @@
 />
 
 <div
-  class={{ write: true, answers: asked }}
+  class={{ write: true, answers: asked, quiet: sent?.state.type === 'queued' }}
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
@@ -502,6 +504,7 @@
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         swarm={board.swarm}
+        me={sent?.by ?? board.me}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
@@ -513,7 +516,8 @@
         onread={read}
         ontell={tell}
         onpost={send}
-        onretry={retry}
+        onretry={() => sent?.retry()}
+        ontakeback={() => change({})}
         onpostin={postIn}
         onthrowaway={throwAway}
         onbringback={bringBack}
@@ -602,6 +606,27 @@
     justify-self: start;
     height: var(--bird);
     margin: 6px 0 0 calc(-14px - var(--bird));
+  }
+
+  /* It is out of her hands for now. */
+  .quiet {
+    --faded: light-dark(
+      color-mix(in srgb, var(--text-1) 62%, var(--sheet)),
+      color-mix(in srgb, var(--text-1) 55%, var(--sheet))
+    );
+
+    .title {
+      --text-1: var(--text-3);
+    }
+
+    .text {
+      --text-1: var(--faded);
+      --text-2: var(--faded);
+      --text-body: var(--faded);
+      --text-3: color-mix(in srgb, currentColor 55%, var(--sheet));
+
+      color: var(--faded);
+    }
   }
 
   .me {
@@ -710,6 +735,13 @@
   }
 
   :global([data-size='phone']) {
+    .quiet {
+      --faded: light-dark(
+        color-mix(in srgb, var(--text-1) 68%, var(--sheet)),
+        color-mix(in srgb, var(--text-1) 55%, var(--sheet))
+      );
+    }
+
     .write {
       position: static;
       flex: 1;

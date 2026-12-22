@@ -232,6 +232,77 @@ test('what the server could not store is sent once more by one press', async ({ 
   expect(await dana.stored()).toEqual([post]);
 });
 
+test('a post that waits says until when, and only taking it back lets her send again', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate(() => {
+    const { board } = window;
+    const send = board.send.bind(board);
+    board.fate = 'silence';
+    // As when another text waits already: nobody asks the server first.
+    board.send = (...asked) => {
+      const until = Date.now() + 840_000;
+      const state = { type: 'queued', limit: 'swarm_items', until, isAgain: false } as const;
+      return Object.assign(send(...asked), { state });
+    };
+  });
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await dana.room.getByRole('button', { name: 'Post' }).dblclick();
+  await expect(dana.room.getByText(/is very busy\. Everybody waits until/)).toBeVisible();
+  await expect(dana.room.getByRole('button', { name: /^(Post|Posting|Retry)$/ })).toHaveCount(0);
+  await dana.line.press('Control+Enter');
+  expect(await page.evaluate(() => window.board.unsettled.length)).toBe(1);
+  await page.getByRole('button', { name: 'Take back' }).dblclick();
+  await expect(dana.line).toHaveValue('Good morning');
+  await expect(dana.line).toBeEditable();
+  await expect(dana.room.getByRole('button', { name: 'Post' })).toBeVisible();
+  expect(await page.evaluate(() => window.board.unsettled.length)).toBe(0);
+});
+
+test('what is not posted after the wait goes by one press, and not as a second post', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate(() => {
+    window.board.fate = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  });
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.room.getByRole('status').filter({ hasText: 'yet' })).toHaveText(
+    'Not posted yet. platform was very busy.',
+  );
+  const id = () => page.evaluate(() => window.board.unsettled.map(({ id }) => id));
+  const before = await id();
+  const button = dana.room.getByRole('button', { name: 'Post' });
+  await page.evaluate(() => (window.board.offlineSince = Date.now()));
+  await expect(button).toBeDisabled();
+  await page.evaluate(() => (window.board.offlineSince = null));
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await button.click();
+  await expect(dana.room.getByText('Not posted yet.')).toHaveCount(0);
+  expect(await id()).toEqual(before);
+});
+
+test('what is not posted after the wait can be taken back and changed', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(() => {
+    window.board.fate = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  });
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await page.keyboard.press('Control+Enter');
+  await dana.room.getByRole('button', { name: 'Take back' }).click();
+  await expect(dana.line).toBeFocused();
+  await expect(dana.line).toBeEditable();
+  await expect(dana.line).toHaveValue('Good morning');
+  expect(await page.evaluate(() => window.board.unsettled.length)).toBe(0);
+});
+
 test('a post with a text never goes out from here without it', async ({ dana, page }) => {
   const asked = page.getByRole('textbox', { name: 'Reply to heron' });
   const texts = () => page.evaluate(() => window.board.items.map(({ body }) => body));
@@ -464,8 +535,8 @@ test('a picture she pastes stands beside her words, and goes with them once it i
   await page.evaluate(() => (window.board.fate = 'stored'));
   await dana.room.getByRole('button', { name: 'Retry' }).click();
   await expect(dana.line).toHaveValue('');
-  const call = { body: '![Here. Two tests fail.](<build.png>)', files: ['build.png'] };
-  expect(sent).toEqual([call, call]);
+  // Once more by itself, and not as a second answer.
+  expect(sent).toEqual([{ body: '![Here. Two tests fail.](<build.png>)', files: ['build.png'] }]);
 });
 
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {

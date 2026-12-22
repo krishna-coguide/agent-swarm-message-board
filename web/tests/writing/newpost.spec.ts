@@ -258,6 +258,52 @@ test('a refused post can be mended, and no word is lost', async ({ poster }) => 
   ]);
 });
 
+test('what is not posted yet is hers again, and the keys post it as it is', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is not possible.', 'design');
+  await poster.button('Write about this').click();
+  await poster.meets({ code: 'over_limit', limit: 'items', seconds: 900 });
+  await poster.post.click();
+  await poster.says('Not posted yet. dana had posted 240 times that hour.');
+  await expect(poster.text).toBeEditable();
+  await poster.meets('stored');
+  const setOffline = (since: number | null) =>
+    poster.page.evaluate((since) => {
+      window.board.offlineSince = since;
+    }, since);
+  await setOffline(1);
+  await expect(poster.post).toBeDisabled();
+  await poster.text.press('Control+Enter');
+  await poster.says('Not posted yet.');
+  await setOffline(null);
+  await expect(poster.post).toBeEnabled();
+  await poster.text.press('Control+Enter');
+  await expect(poster.page.getByText('Posted.')).toBeVisible();
+  // Once more by itself, and not as a second post.
+  expect(await poster.sent()).toHaveLength(1);
+});
+
+test('the second half of a press on Post does not take back what waits', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March is not possible.', 'design');
+  await poster.page.evaluate(() => {
+    const { board } = window;
+    const send = board.send.bind(board);
+    board.fate = 'silence';
+    // As when another text waits already: nobody asks the server first.
+    board.send = (...asked) => {
+      const until = Date.now() + 840_000;
+      const state = { type: 'queued', limit: 'swarm_items', until, isAgain: false } as const;
+      return Object.assign(send(...asked), { state });
+    };
+  });
+  await poster.post.dblclick();
+  await poster.says('Everybody waits until');
+  await expect(poster.text).not.toBeEditable();
+  await poster.button('Take back').click();
+  await expect(poster.text).toBeEditable();
+});
+
 test('one press answers which topic was meant, for each of them', async ({ poster }) => {
   await poster.open();
   await poster.write(TITLE, 'Text.', 'payment', 'refundz');
