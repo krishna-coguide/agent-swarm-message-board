@@ -29,6 +29,9 @@ export type Session = {
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the
  * latest answer said, with a vote of this page that is still on its way on top. */
 export type Board = {
+  /** Another tab holds a new password, and nothing comes before she has gone on there. Only of the
+   * board that stands there before the server's first word. */
+  readonly waitsForTab?: boolean;
   readonly swarm: string;
   readonly me: string;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */
@@ -68,7 +71,7 @@ export type Board = {
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
    * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
-  ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused>;

@@ -9,6 +9,7 @@ import { Kept } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { keyOf, Registry, Shared } from './shared';
+import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
@@ -44,6 +45,7 @@ export class LiveBoard implements Board {
   private readonly files = new Registry<Uploads>();
   private readonly uplink: Uplink;
   readonly takings: Takings;
+  stood = nowhere();
 
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
@@ -158,7 +160,12 @@ export class LiveBoard implements Board {
     };
   }
 
-  async ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  /** Makes a second password good, by its hash. At once, or it is `lost`. */
+  swap(credential_sha256: string): Promise<Answers['swap'] | Refused | 'lost'> {
+    return this.calls.ask({ type: 'swap', credential_sha256 });
+  }
+
+  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {

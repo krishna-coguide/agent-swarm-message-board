@@ -32,6 +32,7 @@
   import { isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, type View } from '../router';
+  import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
@@ -57,6 +58,7 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
+    renewing: Renewing;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -79,6 +81,7 @@
     onenter,
     swarms,
     signOut,
+    renewing,
     isBehind = false,
     onnewpost,
     invite,
@@ -259,7 +262,7 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {board} {swarms} {signOut} />
+    <Mine {board} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
@@ -271,6 +274,7 @@
       {width}
       {swarms}
       {signOut}
+      {renewing}
       onkeys={() => keys?.toggle()}
       {onnewpost}
       {invite}

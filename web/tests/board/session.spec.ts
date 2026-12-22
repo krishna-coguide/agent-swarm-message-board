@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { Server } from './server';
+import { changePassword, Server } from './server';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page }, use) => {
@@ -155,6 +155,27 @@ test('no longer let in: nothing the server sent is left, and her words come back
   await expect(page.getByRole('status')).toHaveText('dana online');
   await expect(comments(page)).toHaveText(['Since noon', 'Fixed']);
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('another page of hers changes the password: here nothing is left meanwhile, and all comes back by itself', async ({
+  page,
+  server,
+}) => {
+  const change = await changePassword(page, 'atlas');
+  server.onCall = (call) => {
+    if (call.type !== 'comment') return true;
+    server.turnOut({ code: 'bad_credential' });
+    return false;
+  };
+  await write(page, 'Same here');
+  await expect(page.getByRole('status')).toHaveText('nobody offline');
+  await expect(page.getByText(/Refunds fail|Since noon/)).toHaveCount(0);
+  server.onCall = () => true;
+  server.refusal = null;
+  await change.end();
+  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+  await expect(onTheirWay(page)).toHaveCount(0);
+  expect(server.items).toHaveLength(3);
 });
 
 test('words that no browser kept wait for their author while another name is signed in', async ({

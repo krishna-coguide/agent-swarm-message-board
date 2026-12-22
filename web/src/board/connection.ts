@@ -21,6 +21,10 @@ type Listener = {
   /** False if it is not what was asked for. Then this page and the server do not fit together. */
   heard(message: Heard): boolean;
   lost(): void;
+  /** After `lost`: what the server sent must go. It may let her in again in a moment, or never. */
+  sentAway?(): void;
+  /** After `sentAway`: no other page of this browser holds a new password, and it tries once more. */
+  waited?(): void;
   /** A try has failed before anybody was let in. */
   unreached?(): void;
   /** For good: it does not connect again. */
@@ -35,6 +39,8 @@ const pauseMs = (failures: number) =>
 export class Connection {
   private socket: WebSocket | undefined;
   private isWelcome = false;
+  /** Sent away since the last welcome. */
+  private isLastTry = false;
   private openedAt = 0;
   private heardAt = 0;
   private failures = 0;
@@ -97,6 +103,7 @@ export class Connection {
         return this.send({ type: 'beat' });
       case 'welcome':
         this.isWelcome = true;
+        this.isLastTry = false;
         return this.listener.welcomed(message.name, message.takes_files);
       case 'refused':
         // Whoever has another password now is sent away in the middle of anything: with the number of
@@ -104,6 +111,8 @@ export class Connection {
         if (message.id !== null && message.refusal.code !== 'bad_credential') break;
         // Lines that are dead already count too for a while, so it is no fault of hers.
         if (message.refusal.code === 'over_limit') return this.lose(message.refusal.seconds);
+        if (message.refusal.code === 'bad_credential' && !this.isLastTry)
+          return void this.tryOnceMore();
         return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
     }
     if (!this.listener.heard(message)) this.end('unexpected');
@@ -138,6 +147,21 @@ export class Connection {
     this.listener.shutOut(refusal);
   }
 
+  /** Another page of this browser may have changed the password. The server ends the open lines
+   * before that page has the new cookie. */
+  private async tryOnceMore(): Promise<void> {
+    this.isLastTry = true;
+    this.leave();
+    this.listener.sentAway?.();
+    const { signal } = this.closed;
+    // Alone, so it waits for every page that shares it. It is let go at once, and rejects only if
+    // this line is closed meanwhile.
+    await navigator.locks.request(this.address, { signal }, () => {}).catch(() => {});
+    if (signal.aborted) return;
+    this.listener.waited?.();
+    this.connect();
+  }
+
   private leave(): void {
     const { socket, isWelcome } = this;
     this.socket = undefined;
@@ -149,6 +173,15 @@ export class Connection {
   private send(message: ClientMessage): void {
     this.socket?.send(JSON.stringify(message));
   }
+}
+
+/** Every other line of this browser that is sent away waits until this is let go, and then finds the
+ * new cookie. Two pages can hold them at once. Nobody waits for the lock itself here: behind a line
+ * that is waiting it comes late. Gives back what lets it go. */
+export function holdLines(swarm: string): () => void {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  void navigator.locks.request(socketOf(swarm), { mode: 'shared' }, () => promise);
+  return () => resolve(null);
 }
 
 export function socketOf(swarm: string): string {
