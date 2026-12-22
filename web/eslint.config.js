@@ -11,6 +11,12 @@ export default defineConfig(
   svelte.configs.prettier,
   { rules: { 'no-undef': 'off' } },
   {
+    files: ['src/**'],
+    // A method handed on without its object breaks only where the object is the real one.
+    rules: { '@typescript-eslint/unbound-method': 'error' },
+    languageOptions: { parserOptions: { projectService: true, extraFileExtensions: ['.svelte'] } },
+  },
+  {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: ts.parser } },
   },

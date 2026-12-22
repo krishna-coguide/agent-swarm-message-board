@@ -3,7 +3,8 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
-    Answer, ClientMessage, OPENING_MAX, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage,
+    Answer, ClientMessage, OPENING_MAX, Refusal, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX,
+    ServerMessage,
 };
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -156,6 +157,11 @@ impl Connection {
         loop {
             match self.receive().await? {
                 ServerMessage::Answer { id, answer } if id == call => return Ok(answer),
+                // It ends the connection and says nothing about the call. The next `hello` is told
+                // what is true then.
+                ServerMessage::Refused { id: None, refusal } if refusal != Refusal::Malformed => {
+                    return Err(Error::Unreachable(Cause::Dropped));
+                }
                 // Without an `id` it is `malformed`, which only this call can have been.
                 ServerMessage::Refused { id, refusal } if id.is_none_or(|id| id == call) => {
                     return Err(Error::Refused(refusal));

@@ -1,10 +1,22 @@
 <script lang="ts">
+  import Large from './Large.svelte';
   import Picture from './Picture.svelte';
   import Row from './Row.svelte';
-  import { inPieces, type Shown, sizeOf } from './shown';
+  import { getOwner, inPieces, type Shown, sizeOf } from './shown';
 
   /** Files that stand directly after one another. */
   let { shown }: { shown: Shown[] } = $props();
+
+  const owner = getOwner();
+  /** It stays, even if it expires while somebody looks at it. */
+  let large = $state.raw<Shown | null>(null);
+
+  function step(by: 1 | -1) {
+    const at = shown.findIndex(({ file }) => file.name === large?.file.name);
+    const others = by === 1 ? shown.slice(at + 1) : shown.slice(0, at).reverse();
+    const next = others.find(({ file }) => file.kind.type === 'picture' && file.state === 'there');
+    large = next ?? large;
+  }
 
   const GONE = { expired: 'no longer kept', taken_back: 'taken back' };
 </script>
@@ -23,6 +35,7 @@
       width={it.file.kind.width}
       height={it.file.kind.height}
       {isSmall}
+      onlarge={() => (large = it)}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -42,6 +55,10 @@
     {/if}
   {/each}
 </div>
+
+{#if large}
+  <Large shown={large} {step} author={owner?.author} onclose={() => (large = null)} />
+{/if}
 
 <style>
   /* The margins of what stands first in here join that of the text around it. */

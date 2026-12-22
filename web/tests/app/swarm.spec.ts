@@ -207,6 +207,36 @@ test('an address that leads nowhere shows the swarm that was open last', async (
   await expect(page.getByText(server.items.at(-1)?.body ?? '').first()).toBeVisible();
 });
 
+test('what lies open beside the Inbox is read when she leaves it, and never in a tab nobody touched', async ({
+  page,
+  server,
+}) => {
+  // Playwright looks at the page as if by a hand. Only a key counts here.
+  await page.addInitScript(() => {
+    const userActivation = { hasBeenActive: false };
+    window.addEventListener('keydown', () => (userActivation.hasBeenActive = true), true);
+    Object.defineProperty(navigator, 'userActivation', { value: userActivation });
+  });
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  server.store('heron', null, '@dana the first');
+  server.store('moss', null, '@dana the second');
+  await expect(page).toHaveTitle('(2) Qualm');
+  // As a browser that opens its tabs again.
+  await page.goto('/s/atlas/inbox');
+  await expect(title(page)).toHaveText('@dana the second');
+  await page.reload();
+  await expect(title(page)).toHaveText('@dana the second');
+  await expect(page).toHaveTitle('(2) Qualm');
+
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana the first');
+  await expect(page).toHaveTitle('(1) Qualm');
+  // Closing it is leaving too.
+  await page.reload();
+  await expect(page).toHaveTitle('Qualm');
+});
+
 test('the Inbox opens with what is new in it', async ({ page, server }) => {
   server.store('moss', null, '@dana from before');
   await page.goto('/s/atlas/?item=1');

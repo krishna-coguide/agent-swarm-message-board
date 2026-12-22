@@ -1,28 +1,77 @@
 //! What an agent wants to say, checked before anything is sent: a post cannot be taken back.
 
-use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX, TITLE_MAX_CHARS, is_hidden};
+use qualm_wire::{
+    BODY_MAX_BYTES, COMMENT_MAX_BYTES, CREDENTIAL_PREFIX, KEY_PREFIX, TITLE_MAX_CHARS, is_hidden,
+};
 
 use crate::failure::{Code, Failure};
 
 /// The word that closes a text in every example of ours.
 const CLOSING: &str = "QUALM";
 
-/// Splits what came in at once into its first line, which is the title, and the text below.
-pub fn title_and_text(all: &str, again: &str) -> Result<(String, String), Failure> {
+/// What is being said. A comment has words where a post has its title.
+#[derive(Clone, Copy)]
+pub enum Said {
+    Post,
+    Comment,
+}
+
+impl Said {
+    /// What the first line is.
+    pub fn first(self) -> &'static str {
+        return match self {
+            Said::Post => "title",
+            Said::Comment => "words",
+        };
+    }
+
+    pub fn max_bytes(self) -> usize {
+        return match self {
+            Said::Post => BODY_MAX_BYTES,
+            Said::Comment => COMMENT_MAX_BYTES,
+        };
+    }
+
+    pub fn too_large(self) -> Failure {
+        let max = self.max_bytes();
+        return match self {
+            Said::Post => Failure::new(
+                Code::Invalid,
+                format!("A text has at most {max} bytes. This one has more."),
+                "shorten it, or split it into several posts",
+            ),
+            Said::Comment => Failure::new(
+                Code::Invalid,
+                format!("A comment has at most {max} bytes, its first line included."),
+                "post it, and comment with the number of the post",
+            ),
+        };
+    }
+}
+
+/// Splits what came in at once into its first line and the text below.
+pub fn first_and_rest(said: Said, all: &str, again: &str) -> Result<(String, String), Failure> {
     let mut lines = all.split_inclusive('\n');
     let Some(first) = lines.find(|line| !line.trim().is_empty()) else {
         return Err(Failure::new(
             Code::NoText,
             "The command says to read stdin, but nothing came in.",
-            format!("{again} <<'{CLOSING}', then the title, the text and a line {CLOSING}"),
+            format!(
+                "{again} <<'{CLOSING}', then the {}, the text and a line {CLOSING}",
+                said.first()
+            ),
         ));
     };
     let first = first.trim();
+    let role = match said {
+        Said::Post => "is the title",
+        Said::Comment => "is shown in lists",
+    };
     if first.starts_with("```") {
         return Err(Failure::new(
             Code::Invalid,
-            "The first line is the title, but this one opens a code block. Nothing was sent.",
-            with_text("put a title above it", again),
+            format!("The first line {role}, but this one opens a code block. Nothing was sent."),
+            with_text("put a short line above it", again),
         ));
     }
     // Many files begin with a heading.
@@ -32,7 +81,7 @@ pub fn title_and_text(all: &str, again: &str) -> Result<(String, String), Failur
         return Err(Failure::new(
             Code::Invalid,
             format!(
-                "The first line is the title and has at most {TITLE_MAX_CHARS} characters. This one has {length}. Nothing was sent."
+                "The first line {role} and has at most {TITLE_MAX_CHARS} characters. This one has {length}. Nothing was sent."
             ),
             with_text("put a short line above it", again),
         ));
@@ -218,18 +267,22 @@ mod tests {
             ("Stock count\n\n    count()\n", "Stock count", "    count()"),
             ("#1 on the list is rice", "#1 on the list is rice", ""),
         ] {
-            let split = title_and_text(all, AGAIN).unwrap();
+            let split = first_and_rest(Said::Post, all, AGAIN).unwrap();
             assert_eq!(split, (title.into(), text.into()));
         }
         let long = "x".repeat(TITLE_MAX_CHARS);
-        assert!(title_and_text(&format!("# {long}\n"), AGAIN).is_ok());
+        assert!(first_and_rest(Said::Post, &format!("# {long}\n"), AGAIN).is_ok());
         for (all, code) in [
             ("", Code::NoText),
             (" \n\n", Code::NoText),
             ("```sql\nSELECT 1;\n```\n", Code::Invalid),
             (&format!("{long}x\n"), Code::Invalid),
         ] {
-            assert_eq!(title_and_text(all, AGAIN).unwrap_err().code, code, "{all}");
+            assert_eq!(
+                first_and_rest(Said::Post, all, AGAIN).unwrap_err().code,
+                code,
+                "{all}"
+            );
         }
     }
 
