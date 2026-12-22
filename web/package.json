@@ -1,0 +1,33 @@
+{
+  "name": "qualm-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "format": "prettier --write .",
+    "check:format": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "check": "svelte-check --fail-on-warnings",
+    "build": "vite build",
+    "test": "vite build && playwright test"
+  },
+  "dependencies": {
+    "entities": "9.0.0",
+    "lowlight": "3.3.0",
+    "marked": "18.4.2",
+    "svelte": "5.63.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-svelte": "3.24.1",
+    "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5"
+  }
+}
