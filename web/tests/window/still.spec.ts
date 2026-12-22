@@ -273,7 +273,7 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await page.keyboard.type('I am calling them.');
   await page.keyboard.press('Control+Enter');
   const retry = dana.post.getByRole('button', { name: 'Retry' });
-  await expect(retry).toBeInViewport();
+  await expect.poll(() => shareInSight(retry)).toBeGreaterThan(0);
   await arrive(page, 'I have it too.');
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
