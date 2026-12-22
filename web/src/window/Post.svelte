@@ -472,6 +472,14 @@
     return () => acting.abort();
   });
 
+  /** What is new waits below what she has not posted yet and below the offer to follow, or it would
+   * push them down. It stays there until it is let in, whatever becomes of hers. */
+  let wasLast = false;
+  const isComingLast = $derived.by(
+    () => (wasLast = thread.waiting.length > 0 && (wasLast || unsettled.length > 0)),
+  );
+  let last = $state<HTMLElement>();
+
   /** Those that waited come into sight, as far as they have room, and else from the first one on. */
   async function showNew() {
     const waiting = thread.waiting.map(({ item }) => item);
@@ -481,13 +489,14 @@
   }
 
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
-   * the page shows as many as have room, and does not move if all have. */
+   * the page shows as many as have room, with hers below them, and does not move if all have. */
   function goToEnd(news: readonly number[] = []): void {
     const comments = scroll?.querySelector<HTMLElement>('.comments');
     if (!comments) return;
-    const [first, end] = [news.at(0), news.at(-1)].map((item) =>
+    const [first, newest] = [news.at(0), news.at(-1)].map((item) =>
       comments.querySelector(`[data-comment="${item}"]`),
     );
+    const end = newest && unsettled.length ? comments.lastElementChild : newest;
     const toEnd = () => {
       if (scroll && first && end) {
         const isWhole = end.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
@@ -495,11 +504,12 @@
         if (!isWhole && by > 0) scroll.scrollTo({ top: scroll.scrollTop + by });
         return;
       }
-      const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (last) last.scrollIntoView({ block: 'nearest' });
+      const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      if (hers) hers.scrollIntoView({ block: 'nearest' });
       else if (scroll) {
         const { scrollHeight, clientHeight } = scroll;
-        scroll.scrollTo({ top: scrollHeight - (room?.offsetHeight ?? 0) - clientHeight });
+        const below = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+        scroll.scrollTo({ top: scrollHeight - below - clientHeight });
       }
     };
     const watcher = new ResizeObserver(toEnd);
@@ -753,6 +763,17 @@
   };
 </script>
 
+{#snippet coming()}
+  <Coming
+    {board}
+    comments={thread.waiting}
+    box={scroll}
+    isBelowHers={isComingLast}
+    onletin={() => thread.letIn()}
+    onpress={showNew}
+  />
+{/snippet}
+
 {#snippet sending()}
   {#each unsettled as sent, index (sent)}
     <Sending
@@ -922,21 +943,17 @@
           </div>
         {/if}
       {/each}
-      {#if thread.waiting.length}
-        <Coming
-          {board}
-          comments={thread.waiting}
-          box={scroll}
-          onletin={() => thread.letIn()}
-          onpress={showNew}
-        />
-      {/if}
+      <!-- Asked first: it has to hear also that nothing waits any more. -->
+      {#if !isComingLast && thread.waiting.length}{@render coming()}{/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
     {#if canFollowPost}
       <div class={{ end: true, only: count === 0 && unsettled.length === 0 }}>
         <Follow {board} source={{ type: 'post', item: post.item }} />
       </div>
+    {/if}
+    {#if isComingLast}
+      <div class="last" bind:this={last}>{@render coming()}</div>
     {/if}
     <div bind:this={room} hidden={!isHeld}></div>
   {:else if known}
@@ -1221,7 +1238,13 @@
     }
   }
 
-  .trying > :is(.text, .comments, .end) {
+  /* As far down as the page has air at its end, or its rim would be in sight. */
+  .last {
+    display: flow-root;
+    padding-top: 28px;
+  }
+
+  .trying > :is(.text, .comments, .end, .last) {
     visibility: hidden;
   }
 

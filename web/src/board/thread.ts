@@ -1,4 +1,4 @@
-import { isSame, type Mark, type Named } from './named';
+import { isOf, isSame, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** One press brings the nearest ones, at most so many. */
@@ -341,9 +341,6 @@ export const isHole = <T extends Named>(part: T | Hole<T> | undefined): part is 
 
 export const shownIn = <T extends Named>(parts: readonly (T | Hole<T>)[]): T[] =>
   parts.flatMap((part) => (isHole(part) ? [] : [part]));
-
-const isOf = (mark: Mark) => (comment: Mark) =>
-  comment.item === mark.item && comment.posted_at === mark.posted_at;
 
 const isComment = ({ kind }: Named) => kind.type === 'comment';
 

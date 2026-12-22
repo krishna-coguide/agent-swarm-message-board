@@ -690,6 +690,58 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
 
+test('what is new waits below hers and the offer to follow, moves neither, and comes in above hers', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('I am calling them.');
+  await page.keyboard.press('Control+Enter');
+  const wait = (isAgain: boolean) =>
+    page.evaluate((isAgain) => {
+      const until = Date.now() + 840_000;
+      const state = { type: 'queued', limit: 'items', until, isAgain } as const;
+      Object.assign(window.board.unsettled[0] ?? {}, { state });
+    }, isAgain);
+  await wait(false);
+  const hers = dana.post.getByRole('article', { name: /not posted yet/ });
+  const offer = dana.post.getByRole('button', { name: 'Follow this post' });
+  const pill = dana.post.getByRole('button', { name: / new$/ });
+  await expect(hers.getByRole('button', { name: 'Take back' })).toBeInViewport({ ratio: 1 });
+  await expect(offer).toBeInViewport({ ratio: 1 });
+  const places = async () => [await hers.boundingBox(), await offer.boundingBox()];
+  const before = await places();
+
+  await arrive(page, 'I have it too.');
+  await expect(pill).toHaveText('1 new');
+  await expect(pill).not.toBeInViewport();
+  expect(await places()).toEqual(before);
+  await arrive(page, 'So do I.');
+  await expect(pill).toHaveText('2 new');
+  // The page follows hers, and not what is new.
+  await wait(true);
+  await expect(hers).toBeVisible();
+  expect(await places()).toEqual(before);
+
+  await pill.click();
+  await expect(pill).toHaveCount(0);
+  await expect(dana.post.getByText('I have it too.')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByText('So do I.')).toBeInViewport({ ratio: 1 });
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
+
+  // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  await hers.getByRole('button', { name: 'Take back' }).click();
+  await expect(hers).toHaveCount(0);
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  await expect(pill).toHaveText('1 new');
+  const [above, below] = [await pill.boundingBox(), await offer.boundingBox()];
+  expect(above?.y).toBeLessThan(below?.y ?? 0);
+});
+
 /**
  * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
  * browser says nothing of the size of what cannot be seen, but for the first time. Nor does the page

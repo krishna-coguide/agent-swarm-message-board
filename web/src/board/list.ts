@@ -1,4 +1,4 @@
-import { isIn, type Named } from './named';
+import { isIn, isOf, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** With more new pages than this the list starts anew instead. */
@@ -22,9 +22,10 @@ export type AskPage<T> = (
 
 /** Keeps the rows like the server's, one question at a time. */
 export class ListKeeper<T extends Named> {
+  private written: { mark: Mark; shown: () => void }[] = [];
   private readonly wants = new Wants({
     startAnew: () => startAnew(this.list, this.ask),
-    refresh: () => refresh(this.list, this.ask, this.isOurs, this.isAlone),
+    refresh: () => this.refresh(),
     more: () => loadMore(this.list, this.ask),
   });
 
@@ -45,6 +46,13 @@ export class ListKeeper<T extends Named> {
     if (!this.list.many) this.wants.want('refresh');
   }
 
+  /** The reader's own post is stored. Calls back in the step in which its row comes, or once the list
+   * has asked in vain. */
+  wrote(mark: Mark, shown: () => void): void {
+    this.written.push({ mark, shown });
+    this.wants.want('refresh');
+  }
+
   letIn(): void {
     if (!this.list.many) return letIn(this.list);
     this.wants.want('startAnew');
@@ -54,6 +62,19 @@ export class ListKeeper<T extends Named> {
 
   more(): void {
     this.wants.want('more');
+  }
+
+  private async refresh(): Promise<'done' | 'lost'> {
+    const asked = [...this.written];
+    const result = await refresh(this.list, this.ask, this.isOurs, this.isAlone);
+    const rows = Array.isArray(this.list.shown) ? this.list.shown : [];
+    const { written } = this;
+    // One that was stored after the question can be in the answer all the same.
+    const isOver = (one: (typeof written)[number]) =>
+      result === 'lost' || asked.includes(one) || rows.some(isOf(one.mark));
+    this.written = written.filter((one) => !isOver(one));
+    for (const { shown } of written.filter(isOver)) shown();
+    return result;
   }
 }
 

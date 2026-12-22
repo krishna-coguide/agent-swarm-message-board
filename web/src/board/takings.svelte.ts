@@ -15,6 +15,7 @@ export type Taking = TakingMark['taking'] | 'gone' | 'twice';
 export class Takings {
   private readonly all = new SvelteMap<string, { on: Mark; file: string; taking: Taking }>();
   private readonly underWay = new SvelteSet<string>();
+  private connections = 0;
 
   constructor(
     private readonly kept: Kept,
@@ -35,18 +36,9 @@ export class Takings {
 
   /** With each connection. Twice does no harm. */
   connected(): void {
-    for (const { on, file, taking } of this.all.values()) {
-      if (!isOpen(taking)) continue;
-      void this.once(on, file, async () => {
-        const found = await this.read(on);
-        if (found.type === 'read' && found.item.posted_at === on.posted_at) {
-          await this.settle(on, file);
-        } else if (found.type === 'read' || found.refusal.code === 'not_found') {
-          // After a power cut another post can have the number, and the same file.
-          this.set(on, file, null);
-        }
-      });
-    }
+    this.connections += 1;
+    for (const { on, file, taking } of this.all.values())
+      if (isOpen(taking)) void this.once(on, file, () => this.askAgain(on, file));
   }
 
   /** She has sent them in another text since. */
@@ -73,8 +65,19 @@ export class Takings {
     this.underWay.delete(key);
   }
 
+  private async askAgain(on: Mark, file: string): Promise<void> {
+    const found = await this.read(on);
+    if (found.type === 'read' && found.item.posted_at === on.posted_at) {
+      await this.settle(on, file);
+    } else if (found.type === 'read' || found.refusal.code === 'not_found') {
+      // After a power cut another post can have the number, and the same file.
+      this.set(on, file, null);
+    }
+  }
+
   private async settle(on: Mark, file: string): Promise<void> {
     const answer = await this.ask({ type: 'take_back', item: on.item, file });
+    const { connections } = this;
     // The page says that it is gone when the server does.
     await this.read(on);
     if (answer.type === 'taken_back') {
@@ -84,7 +87,11 @@ export class Takings {
       return;
     }
     const { code } = answer.refusal;
-    if (code === 'cannot_store') this.set(on, file, 'refused');
+    if (code === 'cannot_store') {
+      this.set(on, file, 'refused');
+      // There was a new one since the answer, and `connected` has passed over what was under way.
+      if (connections !== this.connections) await this.askAgain(on, file);
+    }
     if (code === 'not_found' || code === 'not_yours') this.set(on, file, null);
   }
 

@@ -124,8 +124,8 @@ export type Post = {
   readonly isOffline: () => boolean;
   /** The highest number heard of. */
   readonly newest: () => number;
-  /** Calls back when the page shows it. */
-  readonly arrived: (answer: Mark, on: number | null, then: () => void) => void;
+  /** Calls back when the page shows it. `hasRow`: until then a row in the feed stands for it. */
+  readonly arrived: (answer: Mark, on: number | null, hasRow: boolean, then: () => void) => void;
   readonly drop: (sent: LiveSent) => void;
   readonly draft: (on: Mark | null) => LiveDraft;
   readonly uploads: (on: Mark | null) => Uploads;
@@ -292,7 +292,7 @@ export class LiveSent implements Sent, InQueue {
     this.post.sentAgain(this.call.files);
     this.post.forgetFiles(this);
     this.isArriving = true;
-    this.post.arrived(state.answer, this.on, () => {
+    this.post.arrived(state.answer, this.on, this.waited !== null, () => {
       this.isArriving = false;
       this.post.drop(this);
     });
