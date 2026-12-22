@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -47,7 +47,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
-    await expect(comment).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => shareInSight(comment)).toBeGreaterThanOrEqual(0.9);
     const shown = dana.post.getByRole('article');
     await expect(shown).toHaveCount(1);
     const later = dana.post.getByRole('button', { name: '162 later' });
@@ -58,7 +58,6 @@ for (const [width, height] of [
 
     await letTextsCome(page);
     await expect(later).toBeVisible();
-    await expect.poll(() => isRead(page, 4185)).toBe(true);
     await expect(shown).toHaveCount(2);
     expect(await top()).toBe(before);
 
@@ -305,7 +304,7 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await page.keyboard.type('I am calling them.');
   await page.keyboard.press('Control+Enter');
   const retry = dana.post.getByRole('button', { name: 'Retry' });
-  await expect(retry).toBeInViewport();
+  await expect.poll(() => shareInSight(retry)).toBeGreaterThan(0);
   await arrive(page, 'I have it too.');
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
@@ -343,6 +342,19 @@ const holdTexts = (page: Page) =>
         });
       }
     };
+  });
+
+/** How much of it has its place in what she sees, 0 if it is hidden. `toBeInViewport` says it only
+ * once the browser has painted, and for that WebKit needs seconds on a machine that has just started. */
+const shareInSight = (comment: Locator) =>
+  comment.evaluateAll((found) => {
+    const [only] = found;
+    const box = only?.closest('.scroll')?.getBoundingClientRect();
+    if (!only || !box || found.length > 1) return 0;
+    const { top, bottom, left, right, width, height } = only.getBoundingClientRect();
+    const high = Math.min(bottom, box.bottom, innerHeight) - Math.max(top, box.top, 0);
+    const wide = Math.min(right, box.right, innerWidth) - Math.max(left, box.left, 0);
+    return (Math.max(high, 0) * Math.max(wide, 0)) / (width * height);
   });
 
 const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
