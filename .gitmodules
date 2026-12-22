@@ -26,3 +26,7 @@
 	path = libs/getrandom
 	url = https://github.com/rust-random/getrandom
 	shallow = true
+[submodule "libs/clap"]
+	path = libs/clap
+	url = https://github.com/clap-rs/clap
+	shallow = true

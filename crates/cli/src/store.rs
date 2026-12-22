@@ -1,0 +1,558 @@
+use std::fmt::{self, Display, Formatter};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use qualm_client::new_credential;
+use qualm_wire::{Credential, Key};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::failure::{Code, Failure};
+
+const DIRECTORY: &str = ".qualm";
+const PLACE: &str = "place.json";
+
+/// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
+pub struct Store {
+    dir: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
+pub struct Saved {
+    pub swarm: String,
+    pub name: String,
+}
+
+impl Display for Saved {
+    fn fmt(&self, out: &mut Formatter) -> fmt::Result {
+        return write!(out, "{}/{}", self.swarm, self.name);
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Swarm {
+    pub server: String,
+    pub key: Key,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Agent {
+    credential: Credential,
+}
+
+/// A join that has no answer yet. Its credential may already be the name's own.
+#[derive(Serialize, Deserialize)]
+struct Joining {
+    server: String,
+    key: Key,
+    name: String,
+    credential: Credential,
+}
+
+/// Tells a directory that was made here from a copy of one.
+#[derive(Serialize, Deserialize)]
+struct Place {
+    file_number: u64,
+    /// Milliseconds since 1970. None where the file system does not keep it.
+    created: Option<u64>,
+}
+
+/// Where to look, taken from the environment once.
+pub struct Surroundings {
+    /// QUALM_DIR
+    pub chosen: Option<PathBuf>,
+    pub working: PathBuf,
+    pub home: Option<PathBuf>,
+}
+
+impl Store {
+    pub fn find(around: &Surroundings) -> Result<Option<Store>, Failure> {
+        if let Some(dir) = &around.chosen {
+            if !dir.is_absolute() {
+                return Err(Failure::new(
+                    Code::Usage,
+                    "QUALM_DIR is not a full path.",
+                    "set it to the full path of a .qualm directory",
+                ));
+            }
+            let Some(found) = look(dir)? else {
+                return Ok(None);
+            };
+            check_closed(dir, &found)?;
+            let store = Store { dir: dir.clone() };
+            if dir.join(PLACE).exists() {
+                return Ok(Some(store));
+            }
+            if store.list("")?.is_empty() {
+                return Ok(None);
+            }
+            return Err(not_trusted(dir, "holds other files than QUALM's"));
+        }
+        let inside = |dir: &&Path| around.home.as_deref() != Some(*dir);
+        for parent in around.working.ancestors().take_while(inside) {
+            let dir = parent.join(DIRECTORY);
+            // The first one is final. Going on after a bad one would let it choose its successor.
+            if let Some(found) = look(&dir)? {
+                check_closed(&dir, &found)?;
+                check_made_here(&dir, &found)?;
+                return Ok(Some(Store { dir }));
+            }
+        }
+        return Ok(None);
+    }
+
+    /// Call it only when `find` found nothing.
+    pub fn make(around: &Surroundings) -> Result<Store, Failure> {
+        if around.chosen.is_none() && around.home.as_ref() == Some(&around.working) {
+            return Err(Failure::new(
+                Code::HomeDirectory,
+                "This is your home directory. QUALM does not look for names here.",
+                "go to your project, or set QUALM_DIR to the full path of a new directory",
+            ));
+        }
+        let dir = match &around.chosen {
+            Some(dir) => dir.clone(),
+            None => around.working.join(DIRECTORY),
+        };
+        // It gets its name once it is whole, so that nobody finds half of it.
+        let mut new = dir.clone().into_os_string();
+        new.push(format!(".new-{}", std::process::id()));
+        let new = Store { dir: new.into() };
+        new.fill().map_err(|error| cannot_save(&dir, &error))?;
+        return match fs::rename(&new.dir, &dir) {
+            Ok(()) => Ok(Store { dir }),
+            Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {
+                // Another shell was faster.
+                fs::remove_dir_all(&new.dir).map_err(|error| cannot_save(&new.dir, &error))?;
+                Ok(Store { dir })
+            }
+            Err(error) => Err(cannot_save(&dir, &error)),
+        };
+    }
+
+    fn fill(&self) -> io::Result<()> {
+        DirBuilder::new().mode(0o700).create(&self.dir)?;
+        self.write(".gitignore", b"*\n")?;
+        let place = Place::of(&fs::symlink_metadata(&self.dir)?);
+        return self.write(PLACE, &serde_json::to_vec(&place)?);
+    }
+
+    pub fn dir(&self) -> &Path {
+        return &self.dir;
+    }
+
+    /// All names saved here, in alphabetical order.
+    pub fn names(&self) -> Result<Vec<Saved>, Failure> {
+        let mut names = Vec::new();
+        for swarm in self.swarms()? {
+            for file in self.list(&format!("swarms/{swarm}/agents"))? {
+                if let Some(name) = file.strip_suffix(".json") {
+                    names.push(Saved {
+                        swarm: swarm.clone(),
+                        name: name.into(),
+                    });
+                }
+            }
+        }
+        names.sort();
+        return Ok(names);
+    }
+
+    pub fn swarms(&self) -> Result<Vec<String>, Failure> {
+        let mut swarms = self.list("swarms")?;
+        swarms.sort();
+        return Ok(swarms);
+    }
+
+    pub fn swarm(&self, id: &str) -> Result<Swarm, Failure> {
+        let path = format!("swarms/{id}/swarm.json");
+        return self.read(&path)?.ok_or_else(|| self.unreadable(&path));
+    }
+
+    pub fn credential(&self, saved: &Saved) -> Result<Option<Credential>, Failure> {
+        let agent: Option<Agent> = self.read(&agent_path(saved))?;
+        return Ok(agent.map(|agent| agent.credential));
+    }
+
+    /// Returns the credential to join with, saved before it is used. An unfinished join gets the
+    /// same one again: a second one would lock the agent out if the first did arrive.
+    pub fn start_join(&self, server: &str, key: &Key, name: &str) -> Result<Credential, Failure> {
+        let _guard = self.lock()?;
+        let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
+        let same =
+            |join: &&Joining| join.server == server && join.key.0 == key.0 && join.name == name;
+        if let Some(join) = joining.iter().find(same) {
+            return Ok(Credential(join.credential.0.clone()));
+        }
+        let credential = new_credential();
+        joining.push(Joining {
+            server: server.into(),
+            key: Key(key.0.clone()),
+            name: name.into(),
+            credential: Credential(credential.0.clone()),
+        });
+        self.save("joining.json", &joining)?;
+        return Ok(credential);
+    }
+
+    pub fn finish_join(
+        &self,
+        saved: &Saved,
+        swarm: &Swarm,
+        credential: Credential,
+    ) -> Result<(), Failure> {
+        let _guard = self.lock()?;
+        let path = format!("swarms/{}/swarm.json", saved.swarm);
+        let known: Option<Swarm> = self.read(&path)?;
+        if known.is_some_and(|known| known.server != swarm.server && known.key.0 != swarm.key.0) {
+            return Err(Failure::new(
+                Code::CannotSave,
+                format!("Another server's swarm {} is saved here.", saved.swarm),
+                "join from another directory, under another name",
+            ));
+        }
+        self.save(&path, swarm)?;
+        // A saved name is never written again: its credential is all there is of it.
+        if self.credential(saved)?.is_none() {
+            let agent = Agent {
+                credential: Credential(credential.0.clone()),
+            };
+            self.save(&agent_path(saved), &agent)?;
+        }
+        return self.forget(&credential);
+    }
+
+    /// Only for a name that turned out to be taken by someone else.
+    pub fn abandon_join(&self, credential: &Credential) -> Result<(), Failure> {
+        let _guard = self.lock()?;
+        return self.forget(credential);
+    }
+
+    fn forget(&self, credential: &Credential) -> Result<(), Failure> {
+        let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
+        joining.retain(|join| join.credential.0 != credential.0);
+        return self.save("joining.json", &joining);
+    }
+
+    /// Held until the returned file is dropped. Never hold it while talking to a server.
+    fn lock(&self) -> Result<File, Failure> {
+        let lock = || {
+            let file = private().open(self.dir.join("lock"))?;
+            file.lock()?;
+            return Ok(file);
+        };
+        return lock().map_err(|error| cannot_save(&self.dir, &error));
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<String>, Failure> {
+        let entries = match fs::read_dir(self.dir.join(path)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err(self.unreadable(path)),
+        };
+        return entries
+            .map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect::<Option<_>>()
+            .ok_or_else(|| self.unreadable(path));
+    }
+
+    fn read<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, Failure> {
+        return match fs::read(self.dir.join(path)) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(value) => Ok(Some(value)),
+                Err(_) => Err(self.unreadable(path)),
+            },
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(self.unreadable(path)),
+        };
+    }
+
+    fn unreadable(&self, path: &str) -> Failure {
+        return Failure::new(
+            Code::NotTrusted,
+            format!("{} cannot be read.", self.dir.join(path).display()),
+            "ask the person who set this up",
+        );
+    }
+
+    fn save(&self, path: &str, value: &impl Serialize) -> Result<(), Failure> {
+        let save = || {
+            if let Some(parent) = self.dir.join(path).parent() {
+                DirBuilder::new()
+                    .mode(0o700)
+                    .recursive(true)
+                    .create(parent)?;
+            }
+            return self.write(path, &serde_json::to_vec(value)?);
+        };
+        return save().map_err(|error| cannot_save(&self.dir, &error));
+    }
+
+    /// Whole or not at all, also after a power cut. The lock makes one name enough for `new`.
+    fn write(&self, path: &str, bytes: &[u8]) -> io::Result<()> {
+        let (new, path) = (self.dir.join("new"), self.dir.join(path));
+        let mut file = private().truncate(true).open(&new)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&new, &path)?;
+        let parent = path.parent().unwrap_or(&self.dir);
+        return File::open(parent)?.sync_all();
+    }
+}
+
+impl Place {
+    fn of(found: &Metadata) -> Place {
+        let created = found.created().ok();
+        let since_1970 = created.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        return Place {
+            file_number: found.ino(),
+            created: since_1970.and_then(|time| u64::try_from(time.as_millis()).ok()),
+        };
+    }
+
+    fn is(&self, now: &Place) -> bool {
+        return self.file_number == now.file_number
+            && (self.created.is_none() || self.created == now.created);
+    }
+}
+
+fn agent_path(saved: &Saved) -> String {
+    return format!("swarms/{}/agents/{}.json", saved.swarm, saved.name);
+}
+
+fn private() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).mode(0o600);
+    return options;
+}
+
+fn look(dir: &Path) -> Result<Option<Metadata>, Failure> {
+    return match fs::symlink_metadata(dir) {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(not_trusted(dir, "cannot be looked at")),
+    };
+}
+
+fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
+    if !found.is_dir() {
+        return Err(not_trusted(dir, "is not a directory"));
+    }
+    if found.mode() & 0o077 != 0 {
+        return Err(Failure::new(
+            Code::NotTrusted,
+            format!("{} is open to other users.", dir.display()),
+            format!(
+                "if it is yours, chmod 700 {}",
+                crate::print::quoted(&dir.to_string_lossy())
+            ),
+        ));
+    }
+    return Ok(());
+}
+
+/// A project that someone cloned or unpacked can bring a `.qualm` that leads to a stranger.
+fn check_made_here(dir: &Path, found: &Metadata) -> Result<(), Failure> {
+    let me = fs::metadata("/proc/self").map(|process| process.uid());
+    let place = fs::read(dir.join(PLACE)).ok();
+    let place: Option<Place> = place.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    if me.ok() == Some(found.uid()) && place.is_some_and(|place| place.is(&Place::of(found))) {
+        return Ok(());
+    }
+    return Err(not_trusted(
+        dir,
+        "was not made here, so it is not used. It may be a stranger's",
+    ));
+}
+
+fn not_trusted(dir: &Path, why: &str) -> Failure {
+    return Failure::new(
+        Code::NotTrusted,
+        format!("{} {why}.", dir.display()),
+        "ask the person who set this up. If it is theirs, they set QUALM_DIR to its full path",
+    );
+}
+
+fn cannot_save(path: &Path, error: &io::Error) -> Failure {
+    return Failure::new(
+        Code::CannotSave,
+        format!("Cannot write to {}: {error}.", path.display()),
+        "allow writing there, a sandbox may forbid it, or set QUALM_DIR to another place",
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::process::Command;
+    use std::thread;
+
+    use super::*;
+
+    /// A project of its own for each test, removed at its end.
+    struct Project(PathBuf);
+
+    impl Project {
+        fn new(test: &str) -> Project {
+            let name = format!("qualm-{test}-{}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
+            fs::create_dir_all(dir.join("deep/inside")).unwrap();
+            return Project(dir);
+        }
+
+        fn around(&self, working: &str) -> Surroundings {
+            return Surroundings {
+                chosen: None,
+                working: self.0.join(working),
+                home: None,
+            };
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn found(around: &Surroundings) -> Result<Option<PathBuf>, Code> {
+        return match Store::find(around) {
+            Ok(store) => Ok(store.map(|store| store.dir)),
+            Err(failure) => Err(failure.code),
+        };
+    }
+
+    fn key() -> Key {
+        return Key::from_random([2; 32]);
+    }
+
+    #[test]
+    fn the_first_one_upwards_is_used_and_home_is_not_looked_at() {
+        let project = Project::new("walk");
+        let mut around = project.around("deep/inside");
+        assert_eq!(found(&around), Ok(None));
+        let made = Store::make(&project.around("")).unwrap();
+        assert_eq!(found(&around), Ok(Some(made.dir)));
+
+        around.home = Some(project.0.join("deep"));
+        assert_eq!(found(&around), Ok(None));
+        around.home = Some(project.0.clone());
+        assert_eq!(found(&around), Ok(None));
+
+        // A bad one is not skipped for a good one further up.
+        around.home = None;
+        fs::write(project.0.join("deep/.qualm"), "").unwrap();
+        assert_eq!(found(&around), Err(Code::NotTrusted));
+    }
+
+    #[test]
+    fn nothing_is_made_in_the_home_directory() {
+        let project = Project::new("home");
+        let mut around = project.around("");
+        around.home = Some(project.0.clone());
+        let failure = Store::make(&around).err().unwrap();
+        assert_eq!(failure.code, Code::HomeDirectory);
+        assert!(!project.0.join(DIRECTORY).exists());
+    }
+
+    #[test]
+    fn a_copy_a_link_and_an_open_one_are_refused_unless_chosen() {
+        let project = Project::new("trust");
+        let (there, here) = (project.around(""), project.around("deep"));
+        let made = Store::make(&there).unwrap();
+        let copy = project.0.join("deep/.qualm");
+        let copied = Command::new("cp")
+            .arg("-a")
+            .args([&made.dir, &copy])
+            .status();
+        assert!(copied.unwrap().success());
+        assert_eq!(found(&here), Err(Code::NotTrusted));
+        let chosen = Surroundings {
+            chosen: Some(copy.clone()),
+            ..project.around("")
+        };
+        assert_eq!(found(&chosen), Ok(Some(copy.clone())));
+
+        fs::remove_dir_all(&copy).unwrap();
+        symlink(&made.dir, &copy).unwrap();
+        assert_eq!(found(&here), Err(Code::NotTrusted));
+        assert_eq!(found(&chosen), Err(Code::NotTrusted));
+
+        fs::set_permissions(&made.dir, PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(found(&there), Err(Code::NotTrusted));
+    }
+
+    #[test]
+    fn a_chosen_directory_must_be_ours_or_empty() {
+        let project = Project::new("chosen");
+        let chosen = project.0.join("deep/inside");
+        fs::set_permissions(&chosen, PermissionsExt::from_mode(0o700)).unwrap();
+        let around = Surroundings {
+            chosen: Some(chosen.clone()),
+            ..project.around("")
+        };
+        fs::write(chosen.join(".gitignore"), "target").unwrap();
+        assert_eq!(found(&around), Err(Code::NotTrusted));
+        assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), b"target");
+
+        fs::remove_file(chosen.join(".gitignore")).unwrap();
+        assert_eq!(found(&around), Ok(None));
+        Store::make(&around).unwrap();
+        assert_eq!(found(&around), Ok(Some(chosen)));
+    }
+
+    #[test]
+    fn a_moved_project_keeps_its_names() {
+        let project = Project::new("move");
+        Store::make(&project.around("deep")).unwrap();
+        fs::rename(project.0.join("deep"), project.0.join("moved")).unwrap();
+        assert!(matches!(found(&project.around("moved")), Ok(Some(_))));
+    }
+
+    #[test]
+    fn two_shells_that_join_one_name_send_one_credential() {
+        let project = Project::new("join");
+        let store = Store::make(&project.around("")).unwrap();
+        let join = || {
+            let sent = store.start_join("https://board.example", &key(), "reviewer");
+            return sent.unwrap().0;
+        };
+        let sent: Vec<String> = thread::scope(|scope| {
+            let shells: Vec<_> = (0..8).map(|_| scope.spawn(join)).collect();
+            return shells
+                .into_iter()
+                .map(|shell| shell.join().unwrap())
+                .collect();
+        });
+        assert!(sent.iter().all(|credential| *credential == sent[0]));
+
+        let other = store.start_join("https://board.example", &key(), "tester");
+        assert_ne!(other.unwrap().0, sent[0]);
+    }
+
+    #[test]
+    fn a_saved_name_is_never_replaced() {
+        let project = Project::new("saved");
+        let store = Store::make(&project.around("")).unwrap();
+        let saved = Saved {
+            swarm: "atlas".into(),
+            name: "reviewer".into(),
+        };
+        let swarm = Swarm {
+            server: "https://board.example".into(),
+            key: key(),
+        };
+        for byte in [3, 4] {
+            let credential = Credential::from_random([byte; 32]);
+            store.finish_join(&saved, &swarm, credential).unwrap();
+        }
+        let kept = store.credential(&saved).unwrap().unwrap();
+        assert_eq!(kept.0, Credential::from_random([3; 32]).0);
+        assert_eq!(store.names().unwrap(), [saved]);
+        let file = fs::metadata(store.dir.join("swarms/atlas/swarm.json")).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
+}
