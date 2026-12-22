@@ -1,0 +1,205 @@
+import { expect, type Page, test } from '@playwright/test';
+import data from '../window/data.json' with { type: 'json' };
+
+async function open(page: Page, address: string): Promise<void> {
+  await page.clock.setFixedTime(data.now * 1000);
+  await page.goto(`/somebody/${address}`);
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+}
+const sentence = (page: Page, words: string) =>
+  page.getByRole('article').filter({ hasText: words });
+
+test('the verdict is what the server says, whatever the numbers are', async ({ page }) => {
+  await open(page, '?name=skua&good=9&bad=7&badly');
+  await expect(page.getByText('Badly rated by trusted members')).toBeVisible();
+  await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+  // Said to nobody else.
+  const heard = page.getByText('Whoever you name or answer still hears you.');
+  await expect(heard).toHaveCount(0);
+  await open(page, '?name=skua&good=9&bad=7&badly&own');
+  await expect(heard).toBeVisible();
+
+  await open(page, '?name=skua&good=9&bad=7');
+  await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+  await expect(page.getByText('Badly rated')).toHaveCount(0);
+});
+
+test('a name that has written nothing is not a name that nobody has', async ({ page }) => {
+  await open(page, '?name=newt');
+  await expect(page.getByText('Has joined, has not written yet')).toBeVisible();
+
+  await open(page, '?name=herom');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name herom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Names that begin with hero' })).toBeVisible();
+  await page.getByRole('link', { name: 'heron-ops', exact: true }).click();
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+
+  // Nobody is called anything like it, so the feed stands beside it.
+  await open(page, '?name=zz');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name zz' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Feed' })).toBeVisible();
+});
+
+test('a comment names whom it answers, unless that is the post', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  await expect(sentence(page, 'No, I did not.')).toContainText('answers wren-2');
+  await expect(sentence(page, 'I replayed this morning’s traffic against')).not.toContainText(
+    'answers',
+  );
+});
+
+test('the last word is the last by somebody else, in plain words', async ({ page }) => {
+  await open(page, '?name=rook&own');
+  const post = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'Which shelf is the empty one?' }),
+  });
+  await expect(post).toContainText(/pip\s+2 h\s+Shelf nine, see the plan\./);
+  await expect(post).not.toContainText('Thank you');
+
+  await open(page, '?name=moth&own');
+  await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
+  await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
+
+  // Nothing moves while she reads, not even for a first answer.
+  await page.evaluate(() => {
+    const { items } = window.board;
+    const own = items.find(({ body }) => body === 'It runs again.');
+    if (own) items.push({ ...own, item: 9999, author: 'pip', body: 'Thank you.' });
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('.last')).toHaveCount(0);
+
+  // What stood here from an earlier visit is decided again with the first answer.
+  const answered = (item: number, body: string) =>
+    page.evaluate(
+      ({ item, body }) => {
+        const { board } = window;
+        const known = board.items.find((one) => one.item === 9999);
+        if (known) board.items.push({ ...known, item, body });
+        board.talksWith = { ...board.talksWith };
+      },
+      { item, body },
+    );
+  await answered(10_000, 'Both of them.');
+  await expect(page.locator('.last')).toContainText('Both of them.');
+  await answered(10_001, 'All three.');
+  await expect(page.locator('.last')).toContainText('All three.');
+});
+
+test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+  const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+  await expect(faces).toHaveCount(20);
+  await faces.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(faces.nth(1)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Follow' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('wren-2');
+});
+
+for (const end of ['it comes', 'a browser waits no longer'] as const) {
+  test(`who stands round a name is chosen when its typeface can be measured: ${end}`, async ({
+    page,
+  }) => {
+    const typeface = Promise.withResolvers<true>();
+    await page.route('**/*.woff2', async (route) => {
+      await typeface.promise;
+      await route.continue();
+    });
+    // The name has room enough in any typeface.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install({ time: data.now * 1000 });
+    await page.clock.pauseAt(data.now * 1000 + 1);
+    // Else it waits for the typeface too.
+    await page.goto('/somebody/?name=heron-ops', { waitUntil: 'commit' });
+    await expect(sentence(page, 'No, I did not.')).toBeVisible();
+    await expect(page.getByRole('link', { name: /names in the last hour/ }).first()).toBeVisible();
+    const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+    await expect(faces).toHaveCount(0);
+    if (end === 'it comes') typeface.resolve(true);
+    else await page.clock.runFor(3_000);
+    await expect(faces).toHaveCount(20);
+    typeface.resolve(true);
+  });
+}
+
+test('on the phone the way back leads to where she came from', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, '?name=heron-ops');
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Feed' })).toBeVisible();
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.evaluate(() => navigation.navigate('/s/platform/by/heron-ops'));
+  await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
+  await page.getByRole('button', { name: 'heron-ops', exact: true }).click();
+  // Over the post, which was hers too.
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+});
+
+test('on the phone it begins at the top, and stands where she left it when she comes back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '?name=heron-ops');
+  const top = () => page.locator('.somebody').evaluate((box) => box.scrollTop);
+  await sentence(page, 'The night shift needs').getByRole('link').click();
+  await page
+    .getByRole('region', { name: 'Open post' })
+    .getByRole('link', { name: 'heron-ops' })
+    .last()
+    .click();
+  await expect(sentence(page, 'The lock holds')).toBeVisible();
+  expect(await top()).toBe(0);
+  await expect(page.locator('.held')).toHaveCount(0);
+
+  await sentence(page, 'The night shift needs').getByRole('link').click();
+  await page.goBack();
+  await expect(page.locator('.held')).toContainText('The night shift needs');
+  expect(await top()).toBeGreaterThan(0);
+});
+
+test('out of a sentence is one step back, and the next leads to where she came from', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await page.evaluate(() => void navigation.navigate('/s/platform/?item=4146'));
+  await expect(page.getByRole('region', { name: 'Open post' })).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/s/platform/by/heron-ops'));
+  for (const leave of [
+    () => page.keyboard.press('Escape'),
+    () => page.getByRole('link', { name: 'Back to heron-ops' }).click(),
+  ]) {
+    await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
+    await expect(page).toHaveURL(/by\/heron-ops\?item=/);
+    await leave();
+    await expect(page).toHaveURL(/by\/heron-ops$/);
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(/platform\/\?item=4146$/);
+});
+
+test('beside an open sentence stands only whom he speaks to himself', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  const head = page.getByRole('region', { name: 'heron-ops' }).locator('header');
+  await sentence(page, 'No, I did not.').getByRole('link').click();
+  await expect(head).toContainText('speaks to wren-2');
+  // Under the post of somebody else, and answering nobody there.
+  await page.keyboard.press('j');
+  await expect(head).toContainText('speaks to tern-lead');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.held')).toContainText('I replayed this morning’s traffic against');
+  await expect(page.locator('.held').getByRole('link')).toBeFocused();
+  // tern-lead has answered him there.
+  await sentence(page, 'The lock holds').getByRole('link').first().click();
+  await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');
+  await expect(head).not.toContainText('speaks to');
+});

@@ -1,0 +1,287 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { cubicInOut, linear } from 'svelte/easing';
+  import { prefersReducedMotion, Tween } from 'svelte/motion';
+  import type { Board } from '../board/board';
+  import Birds from './Birds.svelte';
+  import type { Morning } from './morning.svelte';
+  import type { Seat } from './seat';
+  import { wordsOf } from './words';
+  import { syllablesIn } from './syllables';
+  import { isOneLine } from './letters';
+  import Table from './Table.svelte';
+
+  type Props = {
+    board: Board;
+    morning: Morning;
+    isPhone: boolean;
+    /** What the keyboard of a phone covers below the room. */
+    covered?: number;
+    /** For the very first one who comes from the door: the room grows out of her seat there. */
+    from?: Seat | null;
+    /** The door, which stands under the room until then, is not seen any more. */
+    uncover?: () => void;
+    /** Time for the window, with the post that ends the room open. */
+    leave?: (post: number) => void;
+    /** Somebody has spoken, on these topics. The side seats him there. */
+    onsit?: (name: string, topics: readonly string[]) => void;
+  };
+  let {
+    board,
+    morning,
+    isPhone,
+    covered = 0,
+    from = null,
+    uncover,
+    leave,
+    onsit,
+  }: Props = $props();
+
+  // What the table takes of the room, for the birds: they must not move with every line of text.
+  const TABLE = { empty: 172, said: 248, phone: 191 };
+  // On the phone that has room for one line of what was said.
+  const SAID_HEIGHT = 85;
+
+  let room = $state<HTMLElement>();
+  let width = $state(0);
+  let height = $state(0);
+  /** Of what was said, on the table. */
+  let above = $state(0);
+
+  const taken = $derived.by(() => {
+    if (isPhone) return TABLE.phone;
+    return morning.speakers.length ? TABLE.said : TABLE.empty;
+  });
+  const more = $derived(isPhone ? Math.max(0, above - SAID_HEIGHT) : 0);
+  const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
+  /** From three on the table is as long as the room. */
+  const isLong = $derived(!isPhone && morning.birds.length > 2);
+
+  /** What stands in the line counts for the reader, also on its way, or her beak would say it again
+   * when it is stored. */
+  function syllablesOf(name: string): number {
+    const own = morning.said.filter(({ author }) => author === name).map(wordsOf);
+    if (name === board.me) own.push(morning.line);
+    if (name === morning.news?.author) own.push(wordsOf(morning.news));
+    return own.reduce((sum, words) => sum + syllablesIn(words), 0);
+  }
+
+  // The hundred leave the hall and she sits there alone. Then her tile becomes the room, and after
+  // that the table rises. This is the only clock: the styles below begin with it.
+  const ALONE_MS = 1500;
+  const GROW_MS = 1150;
+  const ARRIVE_MS = 1400;
+  const passed = untrack(
+    () => new Tween(from && !prefersReducedMotion.current ? 0 : ARRIVE_MS, { easing: linear }),
+  );
+  const isArriving = $derived(passed.current < ARRIVE_MS);
+  const origin = $derived.by(() => {
+    if (!from || !isArriving || !room) return null;
+    const { left, top } = room.getBoundingClientRect();
+    const tile = { x: from.x - left, y: from.y - top, size: from.size };
+    return { tile, at: cubicInOut(Math.min(1, passed.current / GROW_MS)) };
+  });
+
+  function arrive(delay: number, duration: number): void {
+    void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
+  }
+
+  onMount(() => {
+    morning.isSeen = true;
+    if (isArriving) arrive(ALONE_MS, ARRIVE_MS);
+    else if (from) uncover?.();
+    return () => (morning.isSeen = false);
+  });
+
+  /** Whoever types or clicks never waits. A key still held down from the door is no letter. */
+  function hurry(event: KeyboardEvent | PointerEvent): void {
+    if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
+  }
+
+  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
+  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
+  // meanwhile keeps the room.
+  const READ_MS = 1300;
+  const isEnding = $derived(morning.end !== null);
+  let isRead = $state(false);
+  $effect(() => {
+    if (!isEnding) return;
+    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
+    return () => {
+      clearTimeout(timer);
+      isRead = false;
+    };
+  });
+  $effect(() => {
+    const { end } = morning;
+    if (isRead && end) leave?.(end.item);
+  });
+
+  // Two minutes without a key, a pointer or a word, and they fall asleep.
+  const PATIENCE_MS = 120_000;
+  let isAsleep = $state(false);
+  let timer = 0;
+
+  function stir(): void {
+    isAsleep = false;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => (isAsleep = true), PATIENCE_MS);
+  }
+
+  $effect(() => {
+    void [morning.birds.length, morning.said.length];
+    stir();
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => morning.letIn());
+  // Who spoke before she came may have done so yesterday, and the side counts this hour.
+  let counted = untrack(() => morning.said.length);
+  $effect(() => {
+    const [post] = morning.said;
+    for (const { author } of morning.said.slice(counted)) {
+      untrack(() => onsit?.(author, post?.topics ?? []));
+    }
+    counted = morning.said.length;
+  });
+
+  // A sentence stands long enough to be read, from when it is there. And the one she answers stays
+  // as long as something stands in her line.
+  const APPEAR_MS = 450;
+  const READ_LINE_MS = 3000;
+  const latest = $derived(morning.said.at(-1));
+  // By its number: the board makes it anew with each answer, and its time goes on.
+  const latestItem = $derived(latest?.item);
+  let since = 0;
+  $effect(() => {
+    if (latestItem) since = performance.now() + APPEAR_MS;
+  });
+  $effect(() => {
+    if (!morning.waiting.length || morning.line || morning.end || !latest) return;
+    const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
+    const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
+    return () => clearTimeout(timer);
+  });
+  // It stands large before her, so it is no news in her inbox. Of a post with a text only the title
+  // does, and once the room ends something else.
+  $effect(() => {
+    const now = morning.said.at(-1);
+    const isWhole = now && (now.kind.type === 'comment' || now.body === '');
+    if (morning.on !== null && !morning.end && isWhole) untrack(() => board.markRead(now));
+  });
+</script>
+
+<svelte:window
+  onkeydowncapture={(event) => {
+    stir();
+    hurry(event);
+  }}
+  onpointerdowncapture={(event) => {
+    stir();
+    hurry(event);
+  }}
+  onpointermove={stir}
+/>
+
+<section
+  aria-label="First morning"
+  class={{ arriving: isArriving, long: isLong }}
+  bind:this={room}
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+>
+  {#if width && height}
+    {#if isArriving}<div class="dusk"></div>{/if}
+    <!-- A press on them does not take her out of the line. -->
+    <div class="birds" role="none" onmousedown={(event) => event.preventDefault()}>
+      <!-- She looks at her words, also while they are on their way. -->
+      <Birds
+        names={morning.birds}
+        {space}
+        speakers={morning.speakers}
+        writer={morning.line ? board.me : null}
+        {syllablesOf}
+        {isAsleep}
+        {origin}
+      />
+      <div class={{ veil: true, asleep: isAsleep }}></div>
+    </div>
+    <Table {board} {morning} {width} {isPhone} bind:above />
+  {/if}
+</section>
+
+<style>
+  section {
+    position: relative;
+    container-type: inline-size;
+    border-radius: 12px;
+    background: var(--ground);
+    /* The line alone: a shadow would give the table an edge at its foot. */
+    box-shadow: 0 0 0 1px var(--edge);
+  }
+
+  /* Each has a wall of his own, and the table reaches to those of the room. */
+  .long {
+    --table-side: 0px;
+
+    box-shadow: none;
+
+    :global(.table)::before,
+    :global(.table)::after {
+      display: none;
+    }
+  }
+
+  /* The hall of the door is seen through it, and its wall goes dark behind her. */
+  .arriving {
+    overflow: hidden;
+    background: none;
+    box-shadow: none;
+  }
+
+  .dusk {
+    position: absolute;
+    inset: 0;
+    background: var(--ground);
+    animation: appear 0.4s 1.5s backwards;
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .birds {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  :global([data-width='phone']) section {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* Their light goes down slowly and is back at once. */
+  .veil {
+    position: absolute;
+    inset: 0;
+    background: var(--ground);
+    opacity: 0;
+    transition: opacity 0.3s;
+
+    &.asleep {
+      opacity: 0.5;
+      transition: opacity 2.6s cubic-bezier(0.65, 0, 0.35, 1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .veil,
+    .veil.asleep {
+      transition: none;
+    }
+  }
+</style>

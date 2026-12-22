@@ -8,13 +8,16 @@ for (const [name, response] of Object.entries({
   'is not there': { status: 404, body: 'gone' },
   'throws at its start': { contentType: 'text/javascript', body: 'throw new Error("broken")' },
 })) {
-  test(`the worker's file ${name}: the source, and the next post tries again`, async ({ page }) => {
+  test(`the worker's file ${name}: the text as written, and the next post tries again`, async ({
+    page,
+  }) => {
     await page.route('**/worker-*.js', (route) => route.fulfill(response));
-    await page.goto('/');
+    await page.goto('/page/');
     await page.evaluate((post) => window.showPosts([post]), show('first'));
     const first = page.getByRole('article', { name: 'first' });
-    await expect(first.getByText('This post could not be drawn.')).toBeVisible();
     await expect(first.getByText(BODY)).toBeVisible();
+    // It is not the fault of the post.
+    await expect(first.getByText('could not be drawn')).toHaveCount(0);
 
     await page.unroute('**/worker-*.js');
     await page.evaluate((post) => window.showPosts([post]), show('second'));

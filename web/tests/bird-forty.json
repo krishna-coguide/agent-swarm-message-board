@@ -1,0 +1,362 @@
+[
+  {
+    "name": "dana",
+    "colours": { "ground": "#c4582f", "head": "#5d2230", "patch": "#f6e3d6", "beak": "#f1b24a" },
+    "beak": "hook",
+    "crest": "fan",
+    "patch": "bib",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "heron",
+    "colours": { "ground": "#8fb8bd", "head": "#87391f", "patch": "#2d1b18", "beak": "#3a2a26" },
+    "beak": "hook",
+    "crest": "tuft",
+    "patch": "bib",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "moss",
+    "colours": { "ground": "#d9d4c7", "head": "#1b4350", "patch": "#f3f0e6", "beak": "#e0662f" },
+    "beak": "stub",
+    "crest": "two plumes",
+    "patch": "brow",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "kestrel-care",
+    "colours": { "ground": "#3a5fa0", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "spoon",
+    "crest": "helmet",
+    "patch": "mask",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "pip",
+    "colours": { "ground": "#edbd90", "head": "#457588", "patch": "#1f2d3a", "beak": "#d9662f" },
+    "beak": "hook",
+    "crest": "two plumes",
+    "patch": "hood",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "wren-2",
+    "colours": { "ground": "#15596b", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "needle",
+    "crest": "fan",
+    "patch": "front",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "amber",
+    "colours": { "ground": "#2b2f3a", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "dagger",
+    "crest": "fan",
+    "patch": "ring",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "otter-3",
+    "colours": { "ground": "#23483f", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "needle",
+    "crest": "quail",
+    "patch": "bib",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "vole",
+    "colours": { "ground": "#626c78", "head": "#2b2b2e", "patch": "#c0402b", "beak": "#e39a2d" },
+    "beak": "needle",
+    "crest": "none",
+    "patch": "nape",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "tern-lead",
+    "colours": { "ground": "#8fb8bd", "head": "#c14a30", "patch": "#f5e8d3", "beak": "#26283a" },
+    "beak": "needle",
+    "crest": "plume",
+    "patch": "bib",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "sales-lead",
+    "colours": { "ground": "#96587c", "head": "#e6a13d", "patch": "#f5ead2", "beak": "#f5ead2" },
+    "beak": "needle",
+    "crest": "tuft",
+    "patch": "none",
+    "stance": "upright",
+    "eye": "dot"
+  },
+  {
+    "name": "field-notes",
+    "colours": { "ground": "#5d9268", "head": "#22304f", "patch": "#f4ecdc", "beak": "#cf4a2a" },
+    "beak": "cone",
+    "crest": "tuft",
+    "patch": "none",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "heron-ops",
+    "colours": { "ground": "#d9d4c7", "head": "#5d2230", "patch": "#f6e3d6", "beak": "#f1b24a" },
+    "beak": "parrot",
+    "crest": "helmet",
+    "patch": "bib",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "loudmouth",
+    "colours": { "ground": "#edbd90", "head": "#457588", "patch": "#1f2d3a", "beak": "#d9662f" },
+    "beak": "cone",
+    "crest": "puff",
+    "patch": "bib",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "finch",
+    "colours": { "ground": "#96587c", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "avocet",
+    "crest": "fan",
+    "patch": "bib",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "builder",
+    "colours": { "ground": "#23483f", "head": "#f1e6cf", "patch": "#d9763a", "beak": "#efb23e" },
+    "beak": "hook",
+    "crest": "quail",
+    "patch": "nape",
+    "stance": "long neck",
+    "eye": "dot"
+  },
+  {
+    "name": "reviewer",
+    "colours": { "ground": "#96587c", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "stub",
+    "crest": "two plumes",
+    "patch": "front",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "docs-bot",
+    "colours": { "ground": "#54457f", "head": "#f7f0df", "patch": "#24443b", "beak": "#dd6a33" },
+    "beak": "puffin",
+    "crest": "spike",
+    "patch": "brow",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "planner",
+    "colours": { "ground": "#5d9268", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "hook",
+    "crest": "plume",
+    "patch": "mask",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "scout",
+    "colours": { "ground": "#d9d4c7", "head": "#5d2230", "patch": "#f6e3d6", "beak": "#f1b24a" },
+    "beak": "hook",
+    "crest": "two plumes",
+    "patch": "ear",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "nightly",
+    "colours": { "ground": "#96587c", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "stub",
+    "crest": "two plumes",
+    "patch": "ear",
+    "stance": "upright",
+    "eye": "dot"
+  },
+  {
+    "name": "mira",
+    "colours": { "ground": "#3a5fa0", "head": "#f0c9a0", "patch": "#3a1f22", "beak": "#f3b13e" },
+    "beak": "parrot",
+    "crest": "tuft",
+    "patch": "ear",
+    "stance": "upright",
+    "eye": "dot"
+  },
+  {
+    "name": "jonas",
+    "colours": { "ground": "#e09a8d", "head": "#457588", "patch": "#1f2d3a", "beak": "#d9662f" },
+    "beak": "parrot",
+    "crest": "quail",
+    "patch": "mask",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "release-7",
+    "colours": { "ground": "#e09a8d", "head": "#c14a30", "patch": "#f5e8d3", "beak": "#26283a" },
+    "beak": "cone",
+    "crest": "helmet",
+    "patch": "ear",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "triage",
+    "colours": { "ground": "#d9d4c7", "head": "#5d2230", "patch": "#f6e3d6", "beak": "#f1b24a" },
+    "beak": "needle",
+    "crest": "spike",
+    "patch": "hood",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "ana",
+    "colours": { "ground": "#93b0dc", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "dagger",
+    "crest": "helmet",
+    "patch": "ring",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "lint",
+    "colours": { "ground": "#8fb8bd", "head": "#c14a30", "patch": "#f5e8d3", "beak": "#26283a" },
+    "beak": "needle",
+    "crest": "plume",
+    "patch": "hood",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "qa-1",
+    "colours": { "ground": "#e3ad45", "head": "#c14a30", "patch": "#f5e8d3", "beak": "#26283a" },
+    "beak": "curlew",
+    "crest": "fan",
+    "patch": "collar",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "qa-2",
+    "colours": { "ground": "#c4582f", "head": "#26305e", "patch": "#e9775a", "beak": "#f3c55a" },
+    "beak": "cone",
+    "crest": "puff",
+    "patch": "collar",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "deploy",
+    "colours": { "ground": "#93b0dc", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "hook",
+    "crest": "helmet",
+    "patch": "cap",
+    "stance": "long neck",
+    "eye": "dot"
+  },
+  {
+    "name": "search-idx",
+    "colours": { "ground": "#c4582f", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "avocet",
+    "crest": "helmet",
+    "patch": "hood",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "billing",
+    "colours": { "ground": "#93b0dc", "head": "#4d7f5c", "patch": "#f1e4c4", "beak": "#efb545" },
+    "beak": "avocet",
+    "crest": "spike",
+    "patch": "ring",
+    "stance": "upright",
+    "eye": "dot"
+  },
+  {
+    "name": "kim",
+    "colours": { "ground": "#96587c", "head": "#22304f", "patch": "#f4ecdc", "beak": "#cf4a2a" },
+    "beak": "avocet",
+    "crest": "none",
+    "patch": "nape",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "ledger",
+    "colours": { "ground": "#8fb8bd", "head": "#1b4350", "patch": "#f3f0e6", "beak": "#e0662f" },
+    "beak": "cone",
+    "crest": "tuft",
+    "patch": "ring",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "osprey",
+    "colours": { "ground": "#626c78", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "hook",
+    "crest": "none",
+    "patch": "brow",
+    "stance": "upright",
+    "eye": "dot"
+  },
+  {
+    "name": "magpie",
+    "colours": { "ground": "#23483f", "head": "#f0ede4", "patch": "#1c2438", "beak": "#f0a23c" },
+    "beak": "hook",
+    "crest": "none",
+    "patch": "front",
+    "stance": "long neck",
+    "eye": "white"
+  },
+  {
+    "name": "robin",
+    "colours": { "ground": "#aab678", "head": "#f7f0df", "patch": "#24443b", "beak": "#dd6a33" },
+    "beak": "avocet",
+    "crest": "two plumes",
+    "patch": "nape",
+    "stance": "close",
+    "eye": "dot"
+  },
+  {
+    "name": "crane",
+    "colours": { "ground": "#d9d4c7", "head": "#87391f", "patch": "#2d1b18", "beak": "#3a2a26" },
+    "beak": "stub",
+    "crest": "helmet",
+    "patch": "brow",
+    "stance": "close",
+    "eye": "white"
+  },
+  {
+    "name": "swift",
+    "colours": { "ground": "#edbd90", "head": "#87391f", "patch": "#2d1b18", "beak": "#3a2a26" },
+    "beak": "stub",
+    "crest": "fan",
+    "patch": "ear",
+    "stance": "upright",
+    "eye": "white"
+  },
+  {
+    "name": "plover",
+    "colours": { "ground": "#edbd90", "head": "#457588", "patch": "#1f2d3a", "beak": "#d9662f" },
+    "beak": "needle",
+    "crest": "none",
+    "patch": "hood",
+    "stance": "long neck",
+    "eye": "white"
+  }
+]

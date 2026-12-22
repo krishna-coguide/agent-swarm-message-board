@@ -1,0 +1,523 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import Bird from '../bird/Bird.svelte';
+  import type { Board } from '../board/board';
+  import type { Room } from '../frame/Frame.svelte';
+  import Herself from '../frame/Herself.svelte';
+  import { voicesOf } from '../frame/voices';
+  import { ageOf } from '../parts/age';
+  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { isTyping } from '../parts/keys';
+  import NewPostLink from '../parts/NewPostLink.svelte';
+  import Offline from '../parts/Offline.svelte';
+  import { liesOver } from '../parts/over';
+  import { addressOf, pageAt } from '../router';
+  import { Going } from './going.svelte';
+  import type { Said, Topics } from './made.svelte';
+  import Piece from './Piece.svelte';
+  import { birdSize, silenceOf } from './places';
+  import Register from './Register.svelte';
+  import Speaking from './Speaking.svelte';
+  import Title from './Title.svelte';
+
+  type Props = { board: Board; room: Room; topics: Topics };
+  let { board, room, topics }: Props = $props();
+
+  /** From the top of the list to the end of its first row, in pixels. */
+  const FIRST_NAMES = 30;
+
+  const now = getNow();
+  const isPhone = $derived(room.width === 'phone');
+  const { page, typing } = $derived(topics);
+  const isQuiet = $derived(
+    page?.type === 'quiet' || (page?.type === 'few' && page.talking.length === 0),
+  );
+  const isTyped = $derived(typing.words.trim() !== '');
+  const going = untrack(() => new Going(typing, () => isPhone));
+
+  let box = $state<HTMLElement>();
+  let height = $state(0);
+  // As many as leave the first names of the list in sight. Begins anew with each change of what must
+  // fit, as a new object even if it was at 4 already.
+  let most = $derived.by(() => {
+    void [height, page];
+    return { count: 4 };
+  });
+  $effect(() => {
+    // Asked first, because the list comes with the page.
+    if (isPhone || !page?.news.length || most.count === 1) return;
+    const list = box?.querySelector<HTMLElement>('.register');
+    if (list && list.offsetTop + FIRST_NAMES > height) most = { count: most.count - 1 };
+  });
+  /** The phone has room for fewer. */
+  const last = $derived.by((): Said[] => {
+    if (!page) return [];
+    const { type, news, talking, last, followsNothing } = page;
+    if (type !== 'quiet') return last;
+    if (news.length) return last.slice(0, isPhone ? Math.max(0, 1 - talking.length) : most.count);
+    const fresh = followsNothing ? last.filter(({ isFresh }) => isFresh) : [];
+    if (!fresh.length) return last.slice(0, isPhone ? 5 : 6);
+    const read = last.filter(({ isFresh }) => !isFresh).slice(0, 2);
+    return [...fresh.slice(0, isPhone ? 4 : 6), ...read];
+  });
+  /** Nothing is new for her, so nothing stands there in white. */
+  const isCalm = $derived.by(() => {
+    if (!page || page.news.length) return false;
+    const isAboutHers = page.type === 'quiet' && !page.followsNothing;
+    return isAboutHers || !last.some(({ isFresh }) => isFresh);
+  });
+  const sentence = $derived.by(() => {
+    const count = topics.newIn((page?.news ?? []).flatMap(({ rows }) => rows));
+    if (count) return `${topics.isMany() ? '50+' : count} new for you`;
+    return isCalm || page?.news.length
+      ? 'Nothing new since you were here'
+      : 'New since you were here';
+  });
+  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
+   * nobody knows. */
+  const silence = $derived(
+    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
+  );
+
+  const axis = $derived.by(() => {
+    if (isQuiet) return isPhone ? 64 : 76;
+    const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
+    return Math.max(isPhone ? 36 : 40, ...birds);
+  });
+  const REST_MS = 500;
+  /** For a screen reader, once typing rests. */
+  let found = $state('');
+  $effect(() => {
+    const { length } = typing.hits;
+    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const timer = setTimeout(() => (found = isTyped ? says : ''), REST_MS);
+    return () => clearTimeout(timer);
+  });
+  const hrefOf = (name: string) =>
+    addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
+  const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
+
+  // Seen once a day: birds and titles light up from the top down.
+  let isArriving = $state(untrack(() => topics.arrive()));
+  const arrived = () => (isArriving = false);
+  const atItsPlace: Attachment<HTMLElement> = (box) => {
+    // Made anew it begins at the top.
+    void topics.page;
+    box.scrollTop = untrack(() => topics.place);
+    // What is typed moves the page, and Back should not find that.
+    const keep = () => {
+      if (!isTyped) topics.place = box.scrollTop;
+    };
+    box.addEventListener('scroll', keep, { passive: true });
+    return () => box.removeEventListener('scroll', keep);
+  };
+
+  async function again(): Promise<void> {
+    arrived();
+    await topics.again(room.moving);
+  }
+
+  function press(event: KeyboardEvent): void {
+    if (room.isBehind || room.isUnfolded || event.defaultPrevented || isTyping(event)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.key !== 'n') return;
+    event.preventDefault();
+    void again();
+  }
+
+  // The link "All topics" makes the page anew, also from the page itself, and Back does not: only
+  // the history knows which it was.
+  onMount(() => {
+    const open = () => {
+      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
+      topics.open(window.navigation?.currentEntry?.id, room.moving);
+    };
+    open();
+    window.navigation?.addEventListener('currententrychange', open);
+    return () => window.navigation?.removeEventListener('currententrychange', open);
+  });
+
+  $effect(() => {
+    const { toMake } = topics;
+    if (!toMake) return;
+    const leaving = new AbortController();
+    untrack(() => void topics.make(toMake, leaving.signal));
+    return () => leaving.abort();
+  });
+</script>
+
+<svelte:window
+  onkeydown={press}
+  onkeydowncapture={arrived}
+  onpointerdown={arrived}
+  onwheel={arrived}
+/>
+
+{#snippet lastly(said: Said, index: number, look: 'last' | 'few', isPale: boolean)}
+  <Piece
+    name={said.topic.name}
+    href={hrefOf(said.topic.name)}
+    {typing}
+    {look}
+    {isPale}
+    at={(page?.news.length ?? 0) + (page?.talking.length ?? 0) + index}
+  >
+    {#snippet left()}
+      <!-- Each age only once. -->
+      {#if look === 'few' || !index || ageAt(last[index - 1] ?? said) !== ageAt(said)}
+        {ageAt(said)}
+      {/if}
+    {/snippet}
+    {#if said.row}
+      <Title {board} row={said.row} topic={said.topic.name} isPale={isCalm} />
+    {:else}
+      <div class="room"></div>
+    {/if}
+  </Piece>
+{/snippet}
+
+{#snippet blank()}
+  <div class="blank">
+    <i></i>
+    <div><i></i><i></i></div>
+  </div>
+{/snippet}
+
+<section
+  class={{ all: true, typed: isTyped, arriving: isArriving }}
+  style:--axis="{axis}px"
+  aria-labelledby="topics-name"
+>
+  <header>
+    <h1 id="topics-name">Topics</h1>
+    {#if page}
+      <span class="total">
+        {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
+      </span>
+    {/if}
+    <p role="status">{found}</p>
+    {#if topics.spoken && board.offlineSince === null}
+      <button class="fresh" onclick={again}>
+        <Icon name="send" size={14} />{topics.spoken} spoke
+      </button>
+    {/if}
+    <Offline {board} />
+    <NewPostLink swarm={board.swarm} />
+    {#if !isQuiet}<Herself />{/if}
+  </header>
+  <div
+    class="box"
+    bind:this={box}
+    bind:clientHeight={height}
+    {@attach atItsPlace}
+    {@attach going.follow}
+  >
+    {#if !page}
+      <div role="status" aria-label="Loading">
+        {#each { length: 6 }, index (index)}{@render blank()}{/each}
+      </div>
+    {:else}
+      {#if isQuiet}
+        <div class={{ her: true, few: page.type === 'few' }}>
+          {#if isPhone}<Herself size={axis} />{:else}<Bird name={board.me} size={axis} />{/if}
+          <div>
+            <h2>{sentence}</h2>
+            {#if !page.talking.length && silence}
+              <div class="silence">Nobody has spoken for {silence}</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+      {#each page.news as { topic, rows, shown }, index (topic)}
+        {const count = $derived(topics.newIn(rows))}
+        {const more = $derived(count - topics.newIn(shown))}
+        {const isMany = $derived(topics.isMany(topic))}
+        <Piece name={topic} href={hrefOf(topic)} {typing} look="news" at={index}>
+          {#snippet left()}{#if count}{isMany ? '50+' : count} new{/if}{/snippet}
+          {#each shown as row (row.listed.item)}
+            <Title {board} {row} {topic} hasHome />
+          {/each}
+          {#if more}
+            <div class="rest">{isMany ? `More in ${topic}` : `${more} more`}</div>
+          {/if}
+        </Piece>
+      {/each}
+      {#each page.talking as said, index (said.topic.name)}
+        <Speaking
+          {board}
+          {said}
+          {typing}
+          {isPhone}
+          isFirst={index === 0}
+          at={page.news.length + index}
+        />
+      {/each}
+      {#each last as said, index (said.topic.name)}
+        {@render lastly(
+          said,
+          index,
+          page.type === 'few' ? 'few' : 'last',
+          page.news.length > 0 || isCalm || !said.isFresh,
+        )}
+      {/each}
+      {#if page.type !== 'few'}
+        <Register
+          {board}
+          topics={page.answer.topics}
+          total={page.answer.total}
+          talking={page.talking.map(({ topic }) => topic)}
+          {typing}
+          {isPhone}
+        />
+      {/if}
+    {/if}
+  </div>
+</section>
+
+<style>
+  .all {
+    --silent: light-dark(#c2c2c9, #4a4a51);
+    --silent-face: grayscale(1) contrast(0.35) brightness(0.3);
+
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--sheet);
+  }
+
+  @media (prefers-color-scheme: light) {
+    .all {
+      --silent-face: grayscale(1) contrast(0.18) brightness(1.56);
+    }
+  }
+
+  :global(:root[data-look='light']) .all {
+    --silent-face: grayscale(1) contrast(0.18) brightness(1.56);
+  }
+
+  :global(:root[data-look='dark']) .all {
+    --silent-face: grayscale(1) contrast(0.35) brightness(0.3);
+  }
+
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 60px;
+    padding: 0 18px 0 24px;
+  }
+
+  h1 {
+    color: var(--text-1);
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .total {
+    margin-right: 6px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  p {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .fresh {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 10px 0 7px;
+    border-radius: 13px;
+    background: var(--on);
+    color: var(--text-1);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 550;
+
+    &:hover {
+      background: var(--edge-strong);
+    }
+
+    &:active {
+      background: var(--press);
+    }
+  }
+
+  .box {
+    position: relative;
+    flex: 1;
+    overflow: hidden auto;
+    /* The ground under the mouse lies behind the words and before the sheet. */
+    isolation: isolate;
+    padding: 16px 24px 60px;
+    scrollbar-width: none;
+
+    > :global(*) {
+      max-width: 920px;
+      margin-inline: auto;
+    }
+
+    > :global(.register) {
+      margin-top: 38px;
+    }
+  }
+
+  .her {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 26px;
+    color: var(--text-3);
+    font-size: 13.5px;
+    line-height: 19px;
+
+    h2 {
+      margin-bottom: 3px;
+      color: var(--text-1);
+      font-size: 21px;
+      font-weight: 650;
+      letter-spacing: -0.018em;
+      line-height: 27px;
+    }
+  }
+
+  .room {
+    height: var(--title-line, 22px);
+  }
+
+  .silence {
+    padding-bottom: 2px;
+  }
+
+  .rest {
+    color: var(--text-2);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    line-height: 25px;
+  }
+
+  .blank {
+    display: grid;
+    grid-template-columns: var(--axis) 1fr;
+    gap: 0 20px;
+    margin-bottom: 26px;
+
+    i {
+      display: block;
+      width: 40%;
+      height: 9px;
+      border-radius: 5px;
+      background: var(--hover);
+    }
+
+    > i {
+      justify-self: end;
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+    }
+
+    div > i:first-child {
+      width: 92px;
+      height: 11px;
+      margin: 4px 0 11px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .arriving :global(article :is(svg, p, .beginning, .others)) {
+      animation: light 0.28s calc(0.11s + 0.09s * var(--at)) ease-out backwards;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (max-width: 760px) {
+    .arriving :global(article :is(svg, p, .beginning, .others)) {
+      animation-duration: 0.4s;
+      animation-delay: calc(0.08s * var(--at));
+    }
+  }
+
+  @keyframes light {
+    from {
+      opacity: 0.14;
+    }
+  }
+
+  .typed .her {
+    --text-1: var(--silent);
+    --text-3: var(--silent);
+  }
+
+  .typed .her :global(svg) {
+    filter: var(--silent-face);
+  }
+
+  :global([data-width='phone']) {
+    .all {
+      background: none;
+    }
+
+    header {
+      height: 58px;
+      padding: 6px 18px 0;
+    }
+
+    .silence {
+      padding: 0;
+      line-height: 18px;
+    }
+
+    .total {
+      font-size: 15px;
+    }
+
+    .box {
+      padding: 0 18px 26px;
+
+      > :global(.register) {
+        margin-top: 26px;
+      }
+    }
+
+    .her {
+      gap: 14px;
+      padding-top: 2px;
+      margin-bottom: 24px;
+
+      h2 {
+        letter-spacing: -0.02em;
+        line-height: 26px;
+        text-wrap: balance;
+      }
+    }
+
+    .few h2 {
+      font-size: 24px;
+    }
+
+    .rest {
+      margin-top: 7px;
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .blank {
+      gap: 0 14px;
+      margin-bottom: 34px;
+    }
+  }
+</style>

@@ -1,0 +1,174 @@
+import type { Source } from './wire';
+
+/** What the window shows: a list, or a search, and what is open beside it. */
+export type View = {
+  source: Source;
+  /** Empty if nothing is searched. */
+  words: string;
+  /** A post or a comment. */
+  item: number | null;
+  /** An address that leads nowhere, as it was typed. The feed stands below it. */
+  lost?: string;
+};
+
+export type Page =
+  /** Without a swarm at the server's bare address. */
+  | { type: 'door'; swarm: string | null; isBack?: boolean }
+  /** `file` says which file of the open item is read in its place, from 1. */
+  | { type: 'window'; swarm: string; view: View; file?: number }
+  /** Every topic of the swarm. */
+  | { type: 'topics'; swarm: string }
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in. */
+  | { type: 'new'; swarm: string; about: number | null; topic: string | null }
+  /** Not even a swarm. */
+  | { type: 'unknown'; lost: string };
+
+/** `push` makes a step for Back. */
+export type Go = (view: View, history: 'push' | 'replace') => void;
+
+const NAME = '[a-z0-9-]+';
+const IS_NAME = new RegExp(`^${NAME}$`);
+const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
+const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
+const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
+const FILE = new RegExp(`^/s/${NAME}/files/`);
+const WINDOW = new RegExp(
+  `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
+);
+
+/** People get the address of a swarm without the last stroke, and type it so. */
+export function wholeOf(url: URL): URL {
+  if (!/^\/s\/[^/]+$/.test(url.pathname)) return url;
+  const whole = new URL(url);
+  whole.pathname += '/';
+  return whole;
+}
+
+function numberIn(url: URL, name: string): number | null {
+  const asked = url.searchParams.get(name);
+  return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
+}
+
+/** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
+export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
+
+export function pageAt(address: URL): Page {
+  const url = wholeOf(address);
+  const item = numberIn(url, 'item');
+  const beside = BESIDE.exec(url.pathname)?.groups;
+  if (beside?.swarm) {
+    const { swarm, topics } = beside;
+    if (topics) return { type: 'topics', swarm };
+    const topic = url.searchParams.get('topic');
+    const isName = topic !== null && IS_NAME.test(topic);
+    return { type: 'new', swarm, about: item, topic: isName ? topic : null };
+  }
+  const window = WINDOW.exec(url.pathname)?.groups;
+  if (window?.swarm) {
+    return {
+      type: 'window',
+      swarm: window.swarm,
+      view: {
+        source: sourceOf(window),
+        words: url.searchParams.get('words') ?? '',
+        item,
+      },
+      file: (item && numberIn(url, 'file')) ?? undefined,
+    };
+  }
+  const door = DOOR.exec(url.pathname);
+  if (door) {
+    const isBack = url.searchParams.has('back') || undefined;
+    return { type: 'door', swarm: door.groups?.swarm ?? null, isBack };
+  }
+  const lost = `${url.host}${url.pathname}${url.search}`;
+  const swarm = IN_SWARM.exec(url.pathname)?.groups?.swarm;
+  return swarm ? lostIn(swarm, lost) : { type: 'unknown', lost };
+}
+
+export const lostIn = (swarm: string, lost: string): Extract<Page, { type: 'window' }> => ({
+  type: 'window',
+  swarm,
+  view: { source: { type: 'swarm' }, words: '', item: null, lost },
+});
+
+function sourceOf(groups: Record<string, string | undefined>): Source {
+  if (groups.inbox) return { type: 'inbox' };
+  if (groups.topic) return { type: 'topic', name: groups.topic };
+  if (groups.author) return { type: 'author', name: groups.author };
+  return { type: 'swarm' };
+}
+
+export function addressOf(swarm: string, { source, words, item }: View): string {
+  const query = new URLSearchParams();
+  if (words) query.set('words', words);
+  if (item) query.set('item', String(item));
+  return `/s/${swarm}/${pathOf(source)}${query.size ? `?${query}` : ''}`;
+}
+
+export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
+
+/** The open topic. A new post begins with it. */
+export const topicIn = (view: View | null): string | null =>
+  view?.source.type === 'topic' && !view.words ? view.source.name : null;
+
+export function newPostIn(
+  swarm: string,
+  about: number | null,
+  topic: string | null = null,
+): string {
+  const query = new URLSearchParams();
+  if (about) query.set('item', String(about));
+  if (topic) query.set('topic', topic);
+  return `/s/${swarm}/new${query.size ? `?${query}` : ''}`;
+}
+
+function pathOf(source: Source): string {
+  switch (source.type) {
+    case 'swarm':
+      return '';
+    case 'inbox':
+      return 'inbox';
+    case 'topic':
+      return `topic/${source.name}`;
+    case 'author':
+      return `by/${source.name}`;
+  }
+}
+
+/** Shows links and Back without loading the page anew. Without the Navigation API the browser loads
+ * it, which shows the same. Gives back what ends it. */
+export function followLinks(show: (url: URL) => void): () => void {
+  if (!('navigation' in window)) return () => {};
+  const follow = (event: NavigateEvent) => {
+    if (!event.canIntercept || event.downloadRequest !== null || event.formData) return;
+    if (event.navigationType === 'reload') return;
+    // Something was laid over the page or taken away, and the page stays as it is.
+    const { sameDocument, url } = event.destination;
+    if (sameDocument && url === location.href) return;
+    // Firefox tells of a download twice, and the second time not that it is one.
+    if (FILE.test(new URL(url).pathname)) return;
+    event.intercept({
+      focusReset: 'manual',
+      scroll: 'manual',
+      handler: async () => show(new URL(event.destination.url)),
+    });
+  };
+  navigation.addEventListener('navigate', follow);
+  return () => navigation.removeEventListener('navigate', follow);
+}
+
+/** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
+ * the next Back leads on instead of in again. */
+export function goBackTo(address: string): void {
+  const { href } = new URL(address, location.href);
+  const here = 'navigation' in window ? (navigation.currentEntry?.index ?? 0) : 0;
+  if (here > 0 && navigation.entries()[here - 1]?.url === href) navigation.back();
+  else goTo(address, 'push');
+}
+
+export function goTo(address: string, history: 'push' | 'replace'): void {
+  if ('navigation' in window) navigation.navigate(address, { history });
+  else if (history === 'push') location.assign(address);
+  else location.replace(address);
+}

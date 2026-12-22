@@ -1,0 +1,50 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Frame from '../../src/frame/Frame.svelte';
+  import { addressOf, followLinks, type Go, goTo, pageAt } from '../../src/router';
+  import { Choice } from '../../src/window/choice.svelte';
+  import Window from '../../src/window/Window.svelte';
+  import NewPost from '../../src/writing/NewPost.svelte';
+  import { DATA, type ScriptedBoard } from '../window/scripted.svelte';
+
+  let { board }: { board: ScriptedBoard } = $props();
+
+  let url = $state.raw(new URL(location.href));
+  const page = $derived(pageAt(url));
+  const choice = untrack(() => new Choice(board));
+  $effect(() => followLinks((next) => (url = next)));
+
+  const go: Go = (view, history) => goTo(addressOf(DATA.swarm, view), history);
+  const feed = (item: number | null) => ({ source: { type: 'swarm' }, words: '', item }) as const;
+
+  const SWARMS = [
+    { name: 'platform', news: 0 },
+    { name: 'support', news: 5 },
+    { name: 'office', news: 1 },
+  ];
+</script>
+
+<Frame
+  {board}
+  view={page.type === 'window' ? page.view : null}
+  {go}
+  swarms={SWARMS}
+  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
+  isBare={page.type === 'new'}
+>
+  {#snippet children(room)}
+    {#if page.type === 'new'}
+      <NewPost
+        {board}
+        about={page.about}
+        topic={page.topic}
+        width={room.width}
+        onclose={() => go(feed(page.about), 'push')}
+        onopen={(item) => go(feed(item), 'push')}
+        onsit={(name, topics) => room.moving.sit(name, topics)}
+      />
+    {:else if page.type === 'window'}
+      <Window {board} {choice} view={page.view} {go} {room} />
+    {/if}
+  {/snippet}
+</Frame>

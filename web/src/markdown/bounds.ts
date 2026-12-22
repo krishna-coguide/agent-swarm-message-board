@@ -8,6 +8,15 @@ export const MAX_CHARACTERS = 300_000;
 // Drawing goes as deep as the post does, and a browser's stack ends somewhere.
 export const MAX_DEPTH = 100;
 
+// A Markdown file that goes with a post can have 1 MiB, sixteen times a body. It is drawn over many
+// frames, so its bounds are as much larger.
+export const PAPER_TIMES = 16;
+// Colours take longer than the text, and nobody reads so much code.
+export const MAX_COLOURED = 65_536;
+
+// A bird is a dozen elements, and 64 KB name an agent nine thousand times.
+export const MAX_BIRDS = 1_000;
+
 const RIGHT_TO_LEFT_WITHOUT_SPACE =
   /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}][^ \n]{500}/u;
 

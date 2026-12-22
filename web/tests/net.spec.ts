@@ -14,7 +14,7 @@ test('a reading that never ends shows its source, colours that never end stay aw
       };`;
     await route.fulfill({ response, body: `${stuck}\n${await response.text()}` });
   });
-  await page.goto('/');
+  await page.goto('/page/');
   const posts = [
     { id: 'stuck', body: 'stuck', mentions: [] },
     { id: 'colours', body: '**noon**\n\n```js\nconst late = 1;\n```', mentions: [] },

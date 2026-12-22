@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import Code from './Code.svelte';
   import Inlines from './Inlines.svelte';
+  import Picture from './Picture.svelte';
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
@@ -23,6 +25,12 @@
 {#each blocks as block (block)}
   {#if block.kind === 'paragraph'}
     <p><Inlines inlines={block.children} /></p>
+  {:else if block.kind === 'pictures'}
+    <div class="pictures">
+      {#each block.pictures as picture (picture)}<Picture {picture} />{/each}
+    </div>
+  {:else if block.kind === 'files'}
+    <Attached files={block.files} />
   {:else if block.kind === 'line'}
     <Inlines inlines={block.children} />
   {:else if block.kind === 'written'}
@@ -124,6 +132,10 @@
   ul.flat > li > :global(p:first-child),
   .flat > li > .number + :global(p) {
     display: inline;
+  }
+
+  .pictures:not(:first-child) {
+    padding-top: 4px;
   }
 
   .written {

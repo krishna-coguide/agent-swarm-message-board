@@ -1,0 +1,418 @@
+<script lang="ts">
+  import Bird from '../bird/Bird.svelte';
+  import type { Board } from '../board/board';
+  import { LIMITS } from '../board/contract';
+  import { plainOf } from '../markdown/plain';
+  import Icon from '../parts/Icon.svelte';
+  import { namesOnly } from '../parts/name';
+  import type { Topic } from '../wire';
+
+  type Props = {
+    board: Board;
+    chosen: string[];
+    /** Those of the post that was open. */
+    offeredFirst: string[];
+    /** Nobody has said anything in those chosen. */
+    isFirst: boolean;
+    isLocked: boolean;
+    /** Whoever is around it shows the other names: see `offers`. */
+    isOfferOutside: boolean;
+    onadd: (name: string) => void;
+    onremove: (name: string) => void;
+    /** Missing if the server takes no files. */
+    onfiles?: ((chosen: File[]) => void) | undefined;
+    /** From here on into the text. */
+    onenter: () => void;
+    onsend: () => void;
+  };
+  let {
+    board,
+    chosen,
+    offeredFirst,
+    isFirst,
+    isLocked,
+    isOfferOutside,
+    onadd,
+    onremove,
+    onfiles,
+    onenter,
+    onsend,
+  }: Props = $props();
+
+  const MOST_MOVING = 6;
+  const MOST_TYPED = 5;
+
+  let input = $state<HTMLInputElement>();
+  let line = $state<HTMLInputElement>();
+  const id = $props.id();
+
+  let isOpen = $state(false);
+  /** The caret is in it. */
+  let isHere = $state(false);
+  let typed = $state('');
+  /** She has taken the grey rest away: it is this word and no longer one. */
+  let isExact = $state(false);
+  /** Which of the names an arrow has put into her word. */
+  let lit = $state<number | null>(null);
+
+  const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
+  const topics = $derived(board.topics?.topics ?? []);
+  const voicesIn = ({ recent_authors }: Topic) => recent_authors.length;
+
+  /** What she comes from, what she follows, and where people are talking now. */
+  const near = $derived([
+    ...offeredFirst,
+    ...(board.following?.topics ?? []),
+    ...topics
+      .filter((topic) => voicesIn(topic) > 0)
+      .toSorted((a, b) => voicesIn(b) - voicesIn(a) || b.last - a.last)
+      .slice(0, MOST_MOVING)
+      .map(({ name }) => name),
+  ]);
+  const names = $derived.by(() => {
+    const others = topics.toSorted((a, b) => b.last - a.last).map(({ name }) => name);
+    return [...new Set(typed ? [...near, ...others] : near)]
+      .filter((name) => name.startsWith(typed) && !chosen.includes(name))
+      .toSorted((a, b) => Number(b === typed) - Number(a === typed));
+  });
+  /** The name that her word becomes. */
+  const taken = $derived.by(() => {
+    if (!isHere || isExact) return names.find((name) => name === typed) ?? null;
+    return names[lit ?? (typed ? 0 : -1)] ?? null;
+  });
+  const others = $derived(
+    isHere && !isExact
+      ? names.filter((name) => name !== taken).slice(0, typed ? MOST_TYPED - 1 : undefined)
+      : [],
+  );
+  /** Certain only if the server has sent them all. */
+  const isNew = $derived(
+    isHere &&
+      typed !== '' &&
+      !taken &&
+      !chosen.includes(typed) &&
+      board.topics !== null &&
+      board.topics.total === topics.length,
+  );
+  const only = $derived(
+    typed && taken && others.length === 0 ? topics.find(({ name }) => name === taken) : undefined,
+  );
+
+  /** What was said there last tells whether it is the right one. */
+  let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
+  const lastItem = $derived(only?.last_item);
+  $effect(() => {
+    if (lastItem === undefined) return;
+    const left = new AbortController();
+    const read = async (item: number) => {
+      const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
+      const answer = await board.ask(call, left.signal);
+      if (answer.type !== 'read') return;
+      const { author, kind } = answer.item;
+      const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
+      if (!left.signal.aborted) last = { item, author, words };
+    };
+    // Nothing stands there then.
+    read(lastItem).catch(() => {});
+    return () => left.abort();
+  });
+
+  const nameOnly = namesOnly((name) => {
+    typed = name;
+    isExact = false;
+    lit = null;
+  });
+
+  /** The other names, on a phone above the keyboard. Null while she chooses nothing. */
+  export function offers(): { taken: string | null; others: string[]; take: typeof take } | null {
+    return isHere ? { taken: taken ?? (isNew ? typed : null), others, take } : null;
+  }
+
+  /** True if a word stands here that is no topic yet. It is not left out in silence. */
+  export function leadsBack(): boolean {
+    if (!isOpen || typed === '') return false;
+    line?.focus();
+    return true;
+  }
+
+  function take(name: string): void {
+    onadd(name);
+    leave();
+  }
+
+  function leave(): void {
+    typed = '';
+    [isOpen, isExact, lit] = [false, false, null];
+    onenter();
+  }
+
+  /** On the event of the field, because the keyboard of a phone tells no key. */
+  function onbeforeinput(event: InputEvent): void {
+    if (event.inputType !== 'deleteContentBackward' || isExact) return;
+    const { selectionStart, selectionEnd } = event.currentTarget as HTMLInputElement;
+    if (selectionStart !== selectionEnd || !taken || taken === typed) return;
+    event.preventDefault();
+    [isExact, lit] = [true, null];
+  }
+
+  function onkeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
+    const does = actionOf(event);
+    if (!does) return;
+    event.preventDefault();
+    does();
+  }
+
+  function actionOf(event: KeyboardEvent): (() => void) | undefined {
+    const { key, ctrlKey, metaKey, shiftKey } = event;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (step && names.length > 0) {
+      const from = taken ? names.indexOf(taken) : step > 0 ? -1 : 0;
+      return () => {
+        lit = (from + step + names.length) % names.length;
+        isExact = false;
+      };
+    }
+    if (key === 'Escape') return leave;
+    if (key === 'Backspace' && typed === '') {
+      if (lit !== null) return () => (lit = null);
+      const name = chosen.at(-1);
+      return name === undefined ? undefined : () => onremove(name);
+    }
+    if (key === 'Enter' && (ctrlKey || metaKey)) return onsend;
+    const name = taken ?? (chosen.includes(typed) ? '' : typed);
+    if (key === 'Enter') return name ? () => take(name) : leave;
+    return key === 'Tab' && !shiftKey && name ? () => take(name) : undefined;
+  }
+</script>
+
+<div class={{ choosing: isHere }}>
+  {#each chosen as name (name)}
+    <button
+      type="button"
+      class="chosen"
+      disabled={isLocked}
+      aria-label="Take #{name} away"
+      onclick={() => onremove(name)}
+    >
+      #{name}
+    </button>
+  {/each}
+  {#if isOpen && !isFull && !isLocked}
+    <span class="word">
+      #<span class="typed">
+        <span aria-hidden="true">{typed}</span><input
+          bind:this={line}
+          value={typed}
+          maxlength={LIMITS.name_max_chars}
+          role="combobox"
+          aria-label="Topic"
+          aria-autocomplete="inline"
+          aria-expanded={others.length > 0 && !isOfferOutside}
+          aria-controls="{id}-others"
+          autocapitalize="none"
+          autocomplete="off"
+          spellcheck="false"
+          {onkeydown}
+          {onbeforeinput}
+          onfocus={() => (isHere = true)}
+          onblur={() => {
+            isHere = false;
+            lit = null;
+            if (!typed) isOpen = false;
+          }}
+          {@attach (input) => input.focus({ preventScroll: true })}
+          {@attach nameOnly}
+        />
+      </span>{#if isHere && taken}<span class="rest" aria-hidden="true">
+          {taken.slice(typed.length)}
+        </span>{/if}
+      {#if only && voicesIn(only)}<span class="voices">{voicesIn(only)}</span>{/if}
+    </span>
+    {#if isHere}
+      <!-- As many as fit whole: the next line is out of sight. -->
+      <span class="behind" id="{id}-others">
+        {#if isNew}
+          <span class="note">Nobody has spoken here yet</span>
+        {:else if last && last.item === lastItem}
+          <span class="said"><Bird name={last.author} size={18} /><span>{last.words}</span></span>
+        {:else if !isOfferOutside}
+          {#each others as name (name)}
+            <button
+              type="button"
+              tabindex="-1"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => take(name)}
+            >
+              {name}
+            </button>
+          {/each}
+        {/if}
+      </span>
+    {/if}
+    <span class="spoken" role="status">
+      {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
+    </span>
+  {:else if !isFull && !isLocked}
+    <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
+    <button
+      type="button"
+      class="add"
+      data-part="leaves"
+      onfocus={({ currentTarget }) => {
+        if (currentTarget.matches(':focus-visible')) isOpen = true;
+      }}
+      onclick={() => (isOpen = true)}
+    >
+      <Icon name="plus" size={15} />Topic
+    </button>
+  {/if}
+  {#if onfiles && !isLocked && !isHere}
+    <!-- The caret stays in the text: there the file goes. -->
+    <button
+      type="button"
+      class="add"
+      data-part="leaves"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => input?.click()}
+    >
+      <Icon name="plus" size={15} />File
+    </button>
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      hidden
+      onchange={({ currentTarget }) => {
+        onfiles([...(currentTarget.files ?? [])]);
+        // Or the same one could not be chosen a second time.
+        currentTarget.value = '';
+      }}
+    />
+  {/if}
+  {#if isFirst && !isHere}
+    <span class="first">Nobody has spoken here yet. You are the first.</span>
+  {/if}
+</div>
+
+<style>
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .chosen {
+    font-weight: 500;
+
+    &:hover:enabled {
+      color: var(--text-1);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+
+  /* So that nobody takes them for offers. */
+  .choosing .chosen {
+    color: var(--text-1);
+  }
+
+  .add {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+
+    &:hover {
+      color: var(--text-1);
+    }
+  }
+
+  .first {
+    margin-left: 4px;
+  }
+
+  :global([data-size='phone']) .first {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+  }
+
+  .word {
+    display: flex;
+    color: var(--text-1);
+    white-space: pre;
+  }
+
+  /* As wide as what is typed, and the caret behind it. */
+  .typed {
+    position: relative;
+
+    > span {
+      visibility: hidden;
+    }
+  }
+
+  input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% + 3px);
+    color: var(--text-1);
+    caret-color: var(--text-1);
+
+    &:focus-visible {
+      outline: 0;
+    }
+  }
+
+  .typed:has(> span:empty) {
+    width: 2px;
+  }
+
+  .rest {
+    color: var(--text-2);
+  }
+
+  .voices {
+    margin-left: 5px;
+    color: var(--text-3);
+  }
+
+  .behind {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    min-width: 0;
+    height: 18px;
+    overflow: hidden;
+
+    button {
+      color: var(--text-2);
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  .word:has(.rest) + .behind button:not(:hover) {
+    color: var(--text-3);
+  }
+
+  .said {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+</style>

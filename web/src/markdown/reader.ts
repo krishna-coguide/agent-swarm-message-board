@@ -6,36 +6,51 @@ import type { Answer, Question } from './worker';
 // too long.
 const NET_MS = 6_000;
 
+/** Said to the window when the worker's file is not there, and not for want of a connection. */
+export const FILE_GONE = 'filegone';
+
 let worker: Worker | undefined;
 let isReady = false;
 let lastAnswer: Promise<unknown> = Promise.resolve();
+
+/** Starts the worker. The page does so at once: after an update the server no longer has its file,
+ * and a second one comes out of the browser's cache. */
+export function startReader(): Worker {
+  const started = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  worker = started;
+  isReady = false;
+  started.onmessage = () => (isReady = true);
+  started.onerror = () => (worker = undefined);
+  return started;
+}
 
 /** Gives the tree to draw, or undefined if the source must be shown. Never rejects. */
 export function read(question: Question, left: AbortSignal): Promise<Block[] | undefined> {
   // One worker reads one post at a time.
   const answer = lastAnswer.then(() => (left.aborted ? undefined : ask(question)));
-  lastAnswer = answer;
+  // Nothing of a post is kept here once it is read.
+  lastAnswer = answer.then(() => undefined);
   return answer;
 }
 
 function ask(question: Question): Promise<Block[] | undefined> {
   return new Promise((resolve) => {
-    const asked = (worker ??= new Worker(new URL('./worker.ts', import.meta.url), {
-      type: 'module',
-    }));
+    const asked = worker ?? startReader();
     let blocks: Block[] | undefined;
     let net: ReturnType<typeof setTimeout> | undefined;
     const giveUp = () => {
       clearTimeout(net);
       asked.terminate();
       worker = undefined;
-      isReady = false;
-      resolve(blocks);
+      if (isReady) return resolve(blocks);
+      // Its file is not there, or is broken: not the fault of the post, which stands as it was
+      // written until the page is loaded again. The next one tries again.
+      if (navigator.onLine) dispatchEvent(new Event(FILE_GONE));
+      resolve(asWritten(question));
     };
     const hangNet = () => {
       net = setTimeout(giveUp, NET_MS);
     };
-    // Its file is not there, or is broken. The next post tries again.
     asked.onerror = giveUp;
     asked.onmessage = ({ data }: MessageEvent<Answer>) => {
       if (data === 'ready') {
@@ -45,6 +60,7 @@ function ask(question: Question): Promise<Block[] | undefined> {
       } else if (data === 'done') {
         clearTimeout(net);
         resolve(blocks);
+        blocks = undefined;
       } else {
         blocks = data;
       }
@@ -53,3 +69,8 @@ function ask(question: Question): Promise<Block[] | undefined> {
     asked.postMessage(question);
   });
 }
+
+const asWritten = ({ body, files }: Question): Block[] => [
+  { kind: 'written', children: [{ kind: 'unbroken', text: body }] },
+  ...files.map((name): Block => ({ kind: 'files', files: [{ name, sentence: '' }] })),
+];

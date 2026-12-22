@@ -1,0 +1,9 @@
+import type { Seat } from '../../src/first/seat';
+import type { Data } from '../window/scripted.svelte';
+
+declare global {
+  interface Window {
+    /** `from` is her seat at the door, if she comes from there. */
+    start?: Partial<Data> & { from?: Seat };
+  }
+}

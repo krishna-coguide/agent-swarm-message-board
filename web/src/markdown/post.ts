@@ -1,12 +1,34 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { isUnbroken, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
-import { type InlineToken, lex, NAME } from './lex';
-import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
+import {
+  isUnbroken,
+  MAX_BIRDS,
+  MAX_CELLS,
+  MAX_CHARACTERS,
+  MAX_COLOURED,
+  MAX_DEPTH,
+  PAPER_TIMES,
+} from './bounds';
+import { hiddenIn, withoutHidden } from './hidden';
+import { type InlineToken, lex, namesInPlain } from './lex';
+import type {
+  Block,
+  Cell,
+  Code,
+  CodePart,
+  Inline,
+  LinkText,
+  Phrase,
+  Picture,
+  Styled,
+  Text,
+} from './tree';
 
+const NO_DESCRIPTION = 'A picture without a description';
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
+const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
 // They have a width and no ink, and a browser does not close them up as it does spaces.
@@ -30,13 +52,34 @@ type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 export class Post {
   readonly blocks: Block[];
   private readonly mentions: Set<string>;
+  /** Those that nobody has named so far, and those that still have no place of their own. */
+  private readonly unnamed: Set<string>;
+  private readonly unplaced: Set<string>;
   private readonly plainCode: { block: Code; language: string }[] = [];
+  private readonly times: number;
   private characters = 0;
+  private birds = 0;
   private depth = 0;
 
-  constructor(body: string, mentions: string[]) {
+  /** `files` are the names of those that go with the post. No two are alike. `isPaper`: the text is
+   * one of them, and does not answer for the others. */
+  constructor(
+    body: string,
+    mentions: string[],
+    private readonly files: string[] = [],
+    isPaper = false,
+  ) {
+    this.times = isPaper ? PAPER_TIMES : 1;
     this.mentions = new Set(mentions);
-    this.blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
+    this.unnamed = new Set(files);
+    this.unplaced = new Set(files);
+    const blocks = this.readBlocks(
+      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+    );
+    const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
+    this.blocks = rest.length
+      ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
+      : blocks;
   }
 
   get namesLanguage(): boolean {
@@ -50,7 +93,9 @@ export class Post {
   }
 
   private readBlocks(tokens: Token[]): Block[] {
-    return this.nested(() => (tokens as MarkedToken[]).flatMap((token) => this.readBlock(token)));
+    return this.nested(() =>
+      withFilesJoined((tokens as MarkedToken[]).flatMap((token) => this.readBlock(token))),
+    );
   }
 
   private readBlock(token: MarkedToken): Block[] {
@@ -64,7 +109,7 @@ export class Post {
       case 'checkbox':
         return [{ kind: 'line', children: this.readInlines([token]) }];
       case 'paragraph':
-        return [{ kind: 'paragraph', children: this.readInlines(token.tokens) }];
+        return this.readParagraph(token.tokens);
       case 'heading':
         return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
       case 'blockquote':
@@ -80,6 +125,57 @@ export class Post {
       default:
         return [this.readWritten(token.raw)];
     }
+  }
+
+  /** Pictures and files stand by themselves if nothing else is in their paragraph. */
+  private readParagraph(tokens: Token[]): Block[] {
+    const standing = tokens.filter((token) => token.type !== 'br' && token.raw.trim() !== '');
+    const isAlone = (token: Token) => isPicture(token) || this.fileOf(token) !== undefined;
+    if (!standing.length || !standing.every(isAlone)) {
+      return [{ kind: 'paragraph', children: this.readInlines(tokens) }];
+    }
+    const blocks: Block[] = [];
+    for (const token of standing as (Tokens.Link | Tokens.Image)[]) {
+      const last = blocks.at(-1);
+      const name = this.fileOf(token);
+      if (name === undefined) {
+        const pictures = this.readPictures([token]);
+        if (last?.kind === 'pictures') last.pictures.push(...pictures);
+        else blocks.push({ kind: 'pictures', pictures });
+      } else if (this.unplaced.delete(name)) {
+        this.unnamed.delete(name);
+        blocks.push({
+          kind: 'files',
+          files: [{ name, sentence: this.readSentence(token, name), hidden: hiddenOf(token) }],
+        });
+      } else {
+        blocks.push({ kind: 'paragraph', children: this.readInlines([token]) });
+      }
+    }
+    return blocks;
+  }
+
+  private fileOf(token: Token): string | undefined {
+    if (this.files.length === 0 || (token.type !== 'link' && token.type !== 'image')) return;
+    if (isLiteral(token as Tokens.Link)) return;
+    const { href } = token as Tokens.Link;
+    const name = decode(href);
+    return [href, name, name.replaceAll('%20', ' ')].find((one) => this.files.includes(one));
+  }
+
+  /** What stands in the brackets, letter for letter. The name alone says nothing about it. */
+  private readSentence(token: Tokens.Link | Tokens.Image, name: string): string {
+    // In one pass, or an `&amp;` that was typed with a backslash before it ends as `&`.
+    const written = token.text.replace(
+      ESCAPED_OR_REFERENCE,
+      (found, sign?: string) => sign ?? decode(found),
+    );
+    const sentence = withoutGaps(written).trim();
+    return this.text((sentence === name ? '' : sentence) + this.readTitle(token)).text.trim();
+  }
+
+  private readTitle({ title, raw }: Tokens.Link | Tokens.Image): string {
+    return title && raw.endsWith(')') ? ` "${withoutGaps(decode(title))}"` : '';
   }
 
   private readWritten(raw: string): Block {
@@ -113,7 +209,7 @@ export class Post {
     const block: Code = { kind: 'code', text: token.text };
     const info = token.lang ?? '';
     const language = info.split(/\s/)[0];
-    if (language && lowlight.registered(language)) {
+    if (language && lowlight.registered(language) && token.text.length <= MAX_COLOURED) {
       this.plainCode.push({ block, language });
     }
     if (info === '' || lowlight.registered(info)) return [block];
@@ -152,23 +248,46 @@ export class Post {
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
+    const name = this.fileOf(token);
+    if (name !== undefined) {
+      this.unnamed.delete(name);
+      const children = this.readLinkText(token.tokens);
+      const title = this.readTitle(token);
+      if (title) children.push(this.text(title));
+      const isNamed = token.text === name;
+      return { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
+    }
     const url = webAddress(token);
     if (!url) return this.text(token.raw);
     const isLong = token.text.length > LONG_LINK;
-    this.addCharacters(url.href.length + url.host.length);
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
-    if (token.type === 'image') children.unshift(this.text('image: '));
-    return {
-      kind: 'link',
-      address: url.href,
-      site: url.host,
-      isLong,
-      // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
-      title: token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '',
-      children,
-    };
+    if (token.type === 'image') {
+      if (url.protocol !== 'https:') children.unshift(this.text('image: '));
+      else if (token.text.trim() === '') children.push(this.text(NO_DESCRIPTION));
+    }
+    return { kind: 'link', isLong, children, ...this.readPlace(token, url) };
+  }
+
+  private readPictures(tokens: Token[]): Picture[] {
+    return tokens.filter(isPicture).flatMap((token) => {
+      const url = webAddress(token);
+      if (!url) return [];
+      // As it was written, marks and all: what stands there is also what is read aloud.
+      const description = this.text(withoutGaps(decode(token.text)).trim() || NO_DESCRIPTION).text;
+      return [{ description, ...this.readPlace(token, url) }];
+    });
+  }
+
+  private readPlace(token: Tokens.Link | Tokens.Image, url: URL) {
+    this.addCharacters(url.href.length + url.host.length);
+    // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
+    const title =
+      token.title && token.raw.endsWith(')')
+        ? this.text(withoutHidden(decode(token.title))).text
+        : '';
+    return { address: url.href, site: url.host, title, hidden: hiddenOf(token) };
   }
 
   // Nothing in it may part the link from the site behind it.
@@ -190,7 +309,10 @@ export class Post {
         }),
       ),
     );
-    for (const node of nodes) if ('text' in node) node.text = withoutGaps(node.text);
+    for (const node of nodes) {
+      if ('text' in node) node.text = withoutGaps(node.text);
+      if (node.kind === 'mention') node.isInLink = true;
+    }
     return nodes;
   }
 
@@ -219,14 +341,23 @@ export class Post {
   }
 
   private readText(raw: string): Phrase[] {
-    // Splitting at a pattern with one group puts the names at the odd places.
-    return decode(raw)
-      .split(NAME)
-      .map((part, index) => {
-        if (index % 2 === 0) return this.text(part);
-        if (!this.mentions.has(part)) return this.text(`@${part}`);
-        return { kind: 'mention', name: this.text(part).text };
+    const text = decode(raw);
+    const phrases: Phrase[] = [];
+    let start = 0;
+    for (const { name, start: sign, end } of namesInPlain(text)) {
+      if (!this.mentions.has(name)) continue;
+      if (sign > start) phrases.push(this.text(text.slice(start, sign)));
+      this.birds += 1;
+      phrases.push({
+        kind: 'mention',
+        name: this.text(name).text,
+        hasBird: this.birds <= MAX_BIRDS,
+        isInLink: false,
       });
+      start = end;
+    }
+    if (start < text.length) phrases.push(this.text(text.slice(start)));
+    return phrases;
   }
 
   private readRaw(raw: string): Phrase[] {
@@ -247,7 +378,7 @@ export class Post {
 
   private addCharacters(count: number): void {
     this.characters += count;
-    if (this.characters > MAX_CHARACTERS) throw new RangeError('too many characters');
+    if (this.characters > MAX_CHARACTERS * this.times) throw new RangeError('too many characters');
   }
 
   private nested<Result>(read: () => Result): Result {
@@ -259,14 +390,25 @@ export class Post {
   }
 }
 
+const isPicture = (token: Token): token is Tokens.Image =>
+  token.type === 'image' && webAddress(token as Tokens.Image)?.protocol === 'https:';
+
 function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   const url = URL.parse(isLiteral(token) ? token.href : decode(token.href));
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
 }
 
+/** A reference has its address and its title at its definition, and that is drawn too. */
+function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined {
+  const found = hiddenIn(raw, href.includes('\u00ad'));
+  return found.map(([run]) => run).join('') || undefined;
+}
+
 function withoutGaps(text: string): string {
   // The last one has no ink, but ends an isolation: the text could then turn the site round.
-  return text.replace(BLANK, ' ').replace(WITHOUT_WIDTH, '$1').replaceAll('\u2069', '');
+  return withoutHidden(text.replace(BLANK, ' '))
+    .replace(WITHOUT_WIDTH, '$1')
+    .replaceAll('\u2069', '');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {
@@ -284,6 +426,16 @@ function decode(text: string): string {
     const character = decodeHTMLStrict(reference);
     return INVISIBLE.test(character) ? reference : character;
   });
+}
+
+function withFilesJoined(blocks: Block[]): Block[] {
+  const result: Block[] = [];
+  for (const block of blocks) {
+    const last = result.at(-1);
+    if (block.kind === 'files' && last?.kind === 'files') last.files.push(...block.files);
+    else result.push(block);
+  }
+  return result;
 }
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.

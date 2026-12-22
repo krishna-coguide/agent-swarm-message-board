@@ -1,0 +1,672 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
+  import type { Board, Sent } from '../board/board';
+  import type { Item } from '../wire';
+  import { stoppedAt } from '../parts/age';
+  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
+  import { SEND_KEYS } from '../parts/keys';
+  import { splitPieces } from '../parts/fileLine';
+  import Outdated from '../parts/Outdated.svelte';
+  import { commentProblem, namesProblem } from '../parts/limits';
+  import { filesProblem } from '../writing/filesProblem';
+  import Text from '../writing/Text.svelte';
+  import { followTold, Names } from '../writing/told.svelte';
+
+  type Props = {
+    board: Board;
+    post: Item;
+    /** Who wrote the comment that is answered. Null answers the post. */
+    answers: string | null;
+    /** Offered after a bare `@`. */
+    people: () => string[];
+    /** Somebody else than the author has commented on the post. */
+    hasOthers: boolean;
+    /** The comment somebody came for. The reply answers it, if nothing was begun before. */
+    came: number | null;
+    isPhone: boolean;
+    /** It is being written, no longer only lying there. */
+    ontouch: () => void;
+    onsent: (sent: Sent) => void;
+  };
+  let { board, post, answers, people, hasOthers, came, isPhone, ontouch, onsent }: Props = $props();
+
+  const now = getNow();
+  const draft = $derived(board.draft(post.item));
+  const isOffline = $derived(board.offlineSince !== null);
+  const answered = $derived(answers ?? post.author);
+  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
+  let field = $state<Text>();
+  let isReading = $state(false);
+  let input = $state<HTMLInputElement>();
+
+  untrack(() => {
+    if (!draft.body) draft.to = came;
+  });
+
+  // A text that was left here lies there pale until it is touched. So nobody sends it before the
+  // line about secrets has stood under it.
+  let left = $state.raw(
+    untrack(() =>
+      draft.body && draft.changedAt ? stoppedAt(draft.changedAt / 1000, now()) : null,
+    ),
+  );
+  let thrownAway = $state.raw<{ body: string; to: number | null } | null>(null);
+  // Does the note fit behind the last word? If not, it stands below.
+  let isNoteBehind = $state(true);
+
+  const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
+  const written = followTold(names, () => ({
+    title: '',
+    named: field?.named() ?? [],
+    unfinished: field?.unfinished() ?? null,
+  }));
+  const told = $derived(
+    // Whom she answers first. The author of the post hears of every comment.
+    [answered, post.author, ...written.told].filter(
+      (name, index, all) => name !== board.me && all.indexOf(name) === index,
+    ),
+  );
+  const uploads = $derived(board.uploads(post.item));
+  let isFileRefused = $state(false);
+  /** Pictures and their words stand here as they will stand there. */
+  const isAsSent = $derived(
+    uploads.list.length > 0 && splitPieces(draft.body, uploads.names).texts.every((text) => !text),
+  );
+  const problem = $derived(
+    commentProblem(draft.body) ??
+      namesProblem(written.named.length) ??
+      filesProblem([...uploads.list, ...uploads.adding], isOffline),
+  );
+  const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
+
+  let form = $state<HTMLFormElement>();
+  /** The caret is in it. */
+  let isHere = $state(false);
+  let width = $state(Infinity);
+  // Below it less than 240 is left beside a picture, and what stands there would lie under the arrow.
+  const NARROW_PX = 578;
+  const isNarrow = $derived(isPhone || (uploads.list.length > 0 && width < NARROW_PX));
+  /** On a phone her words have the whole width, and what she needs stands below them from the first
+   * moment on, so that nothing moves while she writes. */
+  const isOpen = $derived(isNarrow && (isHere || draft.body !== '' || thrownAway !== null));
+  let isScrolled = $state(false);
+
+  /** A button takes the caret away before its press counts, and what stands there without words
+   * would be gone. */
+  function keepCaret(event: MouseEvent): void {
+    if (isNarrow) event.preventDefault();
+  }
+
+  function addFiles(chosen: File[], at?: number): void {
+    touch();
+    if (board.takesFiles) void field?.enclose(chosen, at);
+    else isFileRefused = true;
+  }
+
+  export async function focus(): Promise<void> {
+    isReading = false;
+    await tick();
+    field?.focus();
+  }
+
+  /** It is being written now, and no longer lies there pale. */
+  export function touch(): void {
+    left = null;
+    ontouch();
+  }
+
+  function send(): void {
+    if (left) {
+      touch();
+      void focus();
+    } else if (canSend) {
+      const call: Sent['call'] = {
+        type: 'comment',
+        to: draft.to ?? post.item,
+        body: draft.body,
+        files: uploads.attached,
+      };
+      const sent = board.send(call, post.item);
+      draft.body = '';
+      uploads.startAnew();
+      draft.to = null;
+      isReading = false;
+      isFileRefused = false;
+      onsent(sent);
+    }
+  }
+
+  /** A double click is one press too, and does not take the focus out of the field again. */
+  function onlyFirst(event: MouseEvent): void {
+    if (event.detail > 1) event.preventDefault();
+  }
+
+  function throwAway(): void {
+    thrownAway = { body: draft.body, to: draft.to };
+    draft.body = '';
+    draft.to = null;
+    touch();
+    void focus();
+  }
+
+  function bringBack(): void {
+    Object.assign(draft, thrownAway);
+    thrownAway = null;
+    void focus();
+  }
+</script>
+
+<form
+  bind:this={form}
+  bind:clientWidth={width}
+  data-key="r"
+  data-drop
+  class={{
+    left,
+    high: draft.body !== '' || thrownAway,
+    holds: uploads.list.length > 0,
+    open: isOpen,
+  }}
+  onfocusin={({ target }) => {
+    if (target instanceof HTMLTextAreaElement) isHere = true;
+  }}
+  onfocusout={({ relatedTarget }) => {
+    // Choosing a file takes only the window away, and the caret comes back with it.
+    const isIn = (node: EventTarget | null) => node instanceof Node && form?.contains(node);
+    if (!isIn(relatedTarget) && !isIn(document.activeElement)) isHere = false;
+  }}
+  onsubmit={(event) => {
+    event.preventDefault();
+    send();
+  }}
+  onkeydowncapture={(event) => {
+    // A key that is held down is one press: the first one may only wake what was left.
+    const isLine = event.target instanceof HTMLTextAreaElement && !event.ctrlKey && !event.metaKey;
+    if (event.key !== 'Enter' || !event.repeat || isLine) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }}
+  {@attach !isReading && intoWords(() => field?.focus())}
+>
+  <span class="me"><Bird name={board.me} size={isNarrow ? 28 : 26} /></span>
+  <div
+    class={{ box: true, reading: isReading, scrolled: isScrolled }}
+    onscroll={({ currentTarget }) => (isScrolled = currentTarget.scrollTop > 0)}
+  >
+    <Text
+      bind:this={field}
+      bind:text={draft.body}
+      bind:isNoteBehind
+      {uploads}
+      swarm={board.swarm}
+      onfiles={addFiles}
+      {isOffline}
+      isSaidBeside
+      asksWords="{whom}: what does it show?"
+      label={whom}
+      placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
+      note={left}
+      {people}
+      find={names.find}
+      known={(name) => names.exists(name) === true}
+      reading={isReading}
+      ontouch={() => {
+        touch();
+        thrownAway = null;
+        isFileRefused = false;
+      }}
+      onsend={send}
+    />
+  </div>
+  {#if draft.to !== null}
+    {#if isOpen}<span class="whom">to {answered}</span>{/if}
+    <button
+      type="button"
+      class="close"
+      aria-label="Reply to the post instead"
+      onmousedown={keepCaret}
+      onclick={() => (draft.to = null)}
+    >
+      <Icon name="close" size={isOpen ? 14 : 16} />
+    </button>
+  {/if}
+  {#if draft.body && !left && !isAsSent}
+    <button
+      type="button"
+      class="see"
+      aria-label={isReading ? 'Write' : 'Read it'}
+      disabled={uploads.adding.length > 0}
+      onmousedown={keepCaret}
+      onclick={() => (isReading ? focus() : (isReading = true))}
+    >
+      <Icon name={isReading ? 'pen' : 'eye'} size={18} />
+    </button>
+  {/if}
+  {#if board.takesFiles && !left}
+    <button
+      type="button"
+      class="add"
+      aria-label="Add a file"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => input?.click()}
+    >
+      <Icon name="plus" size={18} />
+    </button>
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      hidden
+      onchange={({ currentTarget }) => {
+        addFiles([...(currentTarget.files ?? [])]);
+        currentTarget.value = '';
+      }}
+    />
+  {/if}
+  <button
+    class="send"
+    aria-label="Reply"
+    disabled={!canSend}
+    onmousedown={onlyFirst}
+    onclick={onlyFirst}
+  >
+    <Icon name="send" />
+  </button>
+  {#if left}
+    <p class="foot">
+      <span class={{ spoken: isNoteBehind }}>{left}.</span>
+      Nobody has seen this. {uploads.list.length ? '' : 'Only this browser has it.'}
+      <button type="button" class="away" onclick={throwAway}>Throw it away</button>
+    </p>
+  {:else if thrownAway}
+    <p class="foot">
+      Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+    </p>
+  {:else if problem}
+    {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
+    <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
+  {:else if (draft.body || isOpen) && isOffline}
+    <p class="hint">
+      {#if board.isOutdated}
+        <Outdated unkept={board.unkept} />
+      {:else}
+        No connection. What you wrote stays here.
+      {/if}
+    </p>
+  {:else if draft.body || isOpen || isFileRefused}
+    <div class="hint">
+      <div>
+        <p role="status">
+          {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+        </p>
+        <p>
+          {uploads.list.length
+            ? 'Words stay for good, so no secrets. Files stay while there is room.'
+            : 'It stays for good, so no secrets.'}
+        </p>
+      </div>
+      <span class="how">{SEND_KEYS}</span>
+    </div>
+  {/if}
+</form>
+
+{#snippet whoIsTold()}
+  {#if written.nobody.length}
+    <b>Nobody here is called {written.nobody.join(', ')}.</b>
+  {:else if told.length || hasOthers}
+    {#each told as name, index (name)}
+      {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
+    {/each}
+    {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
+    will be told.
+  {/if}
+{/snippet}
+
+<style>
+  form {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    /* 12 further out on both sides than the text above it. */
+    margin: 0 max(44px, 50% - 352px) 14px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 12px;
+    background: var(--field);
+    box-shadow:
+      inset 0 0 0 1px var(--edge-strong),
+      0 -14px 22px 6px var(--sheet);
+
+    &:focus-within {
+      box-shadow:
+        inset 0 0 0 1px var(--text-3),
+        0 -14px 22px 6px var(--sheet);
+    }
+  }
+
+  .me {
+    align-self: flex-start;
+    margin-top: 3px;
+  }
+
+  .box {
+    flex: 1;
+    min-width: 0;
+    max-height: 160px;
+    /* Room for the line that Field draws at the left of a wrapped quote. */
+    margin-left: -10px;
+    padding: 5px 0 5px 10px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  .reading {
+    max-height: 220px;
+
+    :global(.markdown > * + *) {
+      margin-top: 9px;
+    }
+  }
+
+  .close,
+  .see,
+  .add,
+  .send {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .close,
+  .see,
+  .add {
+    color: var(--text-3);
+
+    &:hover:enabled {
+      background: var(--on);
+      color: var(--text-1);
+    }
+  }
+
+  .see:enabled {
+    color: var(--text-2);
+  }
+
+  /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
+  .holds {
+    --picture-width: 260px;
+    --picture-height: 180px;
+    --file-above: 0px;
+    --file-below: 8px;
+    --file-facts: flex-start;
+
+    position: relative;
+
+    .box {
+      flex-basis: calc(100% - 38px);
+      max-height: 372px;
+    }
+
+    .box :global(.empty:not(:focus-within, .held)) {
+      height: 0;
+      margin: 0;
+    }
+
+    .box :global(.parts > :last-child) {
+      margin-right: 128px;
+    }
+
+    /* Over the text, which reaches below them. */
+    .box ~ button {
+      position: relative;
+      margin-block: -44px 12px;
+    }
+
+    .box + button {
+      margin-left: auto;
+    }
+
+    .box :global(figure p) {
+      margin-right: 84px;
+    }
+
+    .hint {
+      margin-top: -25px;
+    }
+  }
+
+  .add,
+  .see + .send {
+    margin-left: -6px;
+  }
+
+  .send {
+    background: var(--ink);
+    color: var(--on-ink);
+
+    &:disabled {
+      background: var(--on);
+      color: var(--text-3);
+      cursor: default;
+    }
+  }
+
+  .hint {
+    display: flex;
+    flex-basis: 100%;
+    gap: 6px;
+    align-items: flex-end;
+    margin: -8px 0 0 38px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+
+  .hint :global(:is(b, button)) {
+    color: var(--text-1);
+    font-weight: 600;
+  }
+
+  .how {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .foot {
+    display: flex;
+    flex-basis: 100%;
+    gap: 7px;
+    margin-top: -6px;
+    padding: 0 6px 3px 38px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+
+    button {
+      color: var(--text-1);
+      font-weight: 500;
+    }
+
+    .away {
+      margin-left: auto;
+      color: var(--text-2);
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  /* Higher than a line it reaches into the comments, and its shadow has to lie over them. */
+  .high {
+    position: relative;
+  }
+
+  .left {
+    &:focus-within {
+      box-shadow:
+        inset 0 0 0 1px var(--text-3),
+        0 -18px 18px 6px var(--sheet);
+    }
+
+    .send:enabled {
+      background: var(--hover);
+      color: var(--text-2);
+    }
+  }
+
+  :global([data-width='middle']) form {
+    margin: 0 max(22px, 50% - 352px) 14px;
+  }
+
+  :global([data-width='narrow']) form {
+    margin: 0 16px 14px;
+  }
+
+  :global([data-width='phone']) {
+    form {
+      margin: 0 10px 10px;
+    }
+
+    .box {
+      padding-block: 7px;
+      font-size: 16px;
+    }
+
+    .see,
+    .add,
+    .send {
+      width: 36px;
+      height: 36px;
+    }
+
+    .me {
+      margin-top: 4px;
+    }
+
+    .how {
+      display: none;
+    }
+  }
+
+  .open {
+    gap: 0 10px;
+    padding: 10px 10px 9px 12px;
+
+    &,
+    &:focus-within {
+      box-shadow:
+        inset 0 0 0 1px var(--edge-strong),
+        0 -14px 22px 6px var(--sheet);
+    }
+
+    .me {
+      margin-top: 0;
+    }
+
+    .box {
+      flex: none;
+      width: calc(100% - 32px);
+      max-height: 146px;
+      padding-block: 2px 0;
+      line-height: 24px;
+    }
+
+    .box:not(.reading) {
+      --text-body: var(--text-1);
+    }
+
+    .scrolled {
+      mask-image: linear-gradient(transparent, #000 20px);
+    }
+
+    .box ~ button {
+      margin-block: 6px 0;
+    }
+
+    /* The first of those at the right. */
+    .whom + .close + *,
+    .box + :not(.whom) {
+      margin-left: auto;
+    }
+
+    .whom {
+      margin: 6px -8px 0 38px;
+      color: var(--text-2);
+      font-size: 14px;
+      line-height: 36px;
+    }
+
+    .close {
+      width: 24px;
+      height: 36px;
+    }
+
+    /* To a thumb each is 44. */
+    button {
+      position: relative;
+
+      &::after {
+        position: absolute;
+        inset: -4px;
+        content: '';
+      }
+    }
+
+    /* Everything said here has the same height, so that the signs above it stay where they are. */
+    .hint,
+    .foot {
+      min-height: 36px;
+      margin: 7px 0 0 38px;
+      padding: 0;
+      font-size: 13px;
+    }
+
+    .add {
+      color: var(--text-2);
+    }
+
+    .foot {
+      display: block;
+    }
+
+    .hint {
+      align-items: flex-start;
+
+      div :global(b) {
+        color: var(--text-2);
+      }
+
+      p {
+        display: inline;
+      }
+    }
+  }
+
+  .open.holds {
+    --file-gap: 16px;
+    --picture-width: 120px;
+    --picture-height: 96px;
+
+    .box {
+      max-height: 372px;
+    }
+
+    .hint {
+      min-height: 54px;
+    }
+
+    .box :global(:is(figure p, .parts > :last-child)) {
+      margin-right: 0;
+    }
+  }
+</style>

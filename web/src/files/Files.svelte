@@ -1,0 +1,136 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import Large from './Large.svelte';
+  import { Motion } from './motion.svelte';
+  import Picture from './Picture.svelte';
+  import Row from './Row.svelte';
+  import { getOwner, inPieces, isReadable, lineOf, type Shown } from './shown';
+
+  /** Files that stand directly after one another. */
+  let { shown }: { shown: Shown[] } = $props();
+
+  const owner = getOwner();
+  /** Its name. It stays, even if it goes while somebody looks at it. */
+  let opened = $state<string | null>(null);
+  const large = $derived(shown.find(({ file }) => file.name === opened));
+
+  function step(by: 1 | -1) {
+    const at = shown.findIndex(({ file }) => file.name === opened);
+    const others = by === 1 ? shown.slice(at + 1) : shown.slice(0, at).reverse();
+    const next = others.find(({ file }) => file.kind.type === 'picture' && file.state === 'there');
+    opened = next?.file.name ?? opened;
+  }
+
+  const motions: Record<string, Motion> = {};
+  function motionOf({ file, address }: Shown): Motion | null {
+    if (file.kind.type !== 'picture' || !file.kind.moves) return null;
+    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
+  }
+  onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
+</script>
+
+{#snippet one(it: Shown, isSmall = false)}
+  {#if it.file.state !== 'there'}
+    <div class={{ gone: true, alone: !it.sentence }}>
+      {#if it.sentence}<p>{it.sentence}</p>{/if}
+      <p class="small">{lineOf(it.file)}</p>
+    </div>
+  {:else if it.file.kind.type === 'picture'}
+    <Picture
+      address={it.address}
+      name={it.file.name}
+      sentence={it.sentence}
+      width={it.file.kind.width}
+      height={it.file.kind.height}
+      {isSmall}
+      waits={it.waits}
+      motion={motionOf(it)}
+      onlarge={() => (opened = it.file.name)}
+    />
+  {:else}
+    {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
+    <Row
+      address={it.address}
+      name={it.file.name}
+      size={it.file.size}
+      isTooLarge={it.file.kind.type === 'too_large'}
+      opens={isReadable(it.file) ? owner?.pageOf?.(it.file) : undefined}
+      onsave={owner?.readAgain}
+    />
+  {/if}
+{/snippet}
+
+<div class="files">
+  <!-- No two files of a post have the same name. -->
+  {#each inPieces(shown) as { first, small } (first.file.name)}
+    {#if small}
+      <div class="few">
+        {#each small as it (it.file.name)}{@render one(it, true)}{/each}
+      </div>
+    {:else}
+      {@render one(first)}
+    {/if}
+  {/each}
+  <!-- In here, or the text around gives it the distance of a paragraph. -->
+  {#if large}
+    <Large
+      shown={large}
+      motion={motionOf(large)}
+      {step}
+      author={owner?.author}
+      readAgain={owner?.readAgain}
+      onclose={() => (opened = null)}
+    />
+  {/if}
+</div>
+
+<style>
+  /* The margins of what stands first in here join that of the text around it. */
+  .files > :global(figure),
+  .gone {
+    margin-top: 16px;
+  }
+
+  .files > :global(figure + figure) {
+    margin-top: 18px;
+  }
+
+  .files:first-child > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .above:not(:first-child) {
+    margin-top: 16px;
+  }
+
+  .few {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .small {
+    margin-top: 4px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .alone {
+    margin-top: -3px;
+
+    .small {
+      margin: 0;
+    }
+  }
+
+  .files > :global(* + .row),
+  :global(*) + .alone {
+    margin-top: 9px;
+  }
+
+  :global([data-width='phone']) .small {
+    line-height: 26px;
+  }
+</style>

@@ -1,0 +1,59 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Frame from '../../src/frame/Frame.svelte';
+  import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
+  import Somebody from '../../src/somebody/Somebody.svelte';
+  import { Choice } from '../../src/window/choice.svelte';
+  import Nobody from '../../src/window/Nobody.svelte';
+  import Window from '../../src/window/Window.svelte';
+  import type { ScriptedBoard } from '../window/scripted.svelte';
+
+  let { board }: { board: ScriptedBoard } = $props();
+
+  let url = $state.raw(new URL(location.href));
+  const page = $derived(pageAt(url));
+  const view = $derived(page.type === 'window' ? page.view : null);
+  const nobody = $derived.by(() => {
+    if (view?.source.type !== 'author' || view.words) return null;
+    return board.list(view.source, '').rows === 'gone' ? view.source.name : null;
+  });
+  const choice = untrack(() => new Choice(board));
+  $effect(() => followLinks((next) => (url = next)));
+
+  const go: Go = (view, history) => {
+    navigation.navigate(addressOf(board.swarm, view), { history });
+  };
+
+  const SWARMS = [
+    { name: 'platform', news: 0 },
+    { name: 'support', news: 5 },
+    { name: 'office', news: 1 },
+  ];
+</script>
+
+{#if view}
+  <Frame
+    {board}
+    {view}
+    {go}
+    swarms={SWARMS}
+    signOut={{
+      swarms: ['platform'],
+      isSeveral: true,
+      stake: () => 'nothing',
+      out: async () => false,
+    }}
+  >
+    {#snippet children(room)}
+      {#if nobody !== null}
+        {#key nobody}<Nobody {board} {choice} name={nobody} {go} {room} />{/key}
+      {:else if view.source.type === 'author' && !view.words && view.item === null}
+        {#key view.source.name}
+          <Somebody {board} {choice} name={view.source.name} {room} />
+        {/key}
+      {:else}
+        <Window {board} {choice} {view} {go} {room} />
+      {/if}
+    {/snippet}
+  </Frame>
+{/if}

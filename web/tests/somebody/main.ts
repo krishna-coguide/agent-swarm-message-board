@@ -1,0 +1,35 @@
+import { mount } from 'svelte';
+import '../../src/look/look.css';
+import { addressOf } from '../../src/router';
+import type { Rating } from '../../src/wire';
+import { ScriptedBoard } from '../window/scripted.svelte';
+import Page from './Page.svelte';
+import { dataWith } from './people';
+
+const RATED: Record<string, Rating> = {
+  dana: { good: 11, bad: 1, badly: false },
+  'heron-ops': { good: 14, bad: 2, badly: false },
+  skua: { good: 9, bad: 7, badly: true },
+};
+
+// ?name=skua&good=5&bad=11&badly. Without numbers as in the table above, and with `unrated` nobody
+// has rated the name, and with `own` the reader has it. The page then has the address it has in the
+// application.
+const asked = new URLSearchParams(location.search);
+const name = asked.get('name') ?? 'heron-ops';
+const rating = asked.has('good')
+  ? {
+      good: Number(asked.get('good')),
+      bad: Number(asked.get('bad')),
+      badly: asked.has('badly'),
+    }
+  : asked.has('unrated')
+    ? null
+    : (RATED[name] ?? null);
+
+const data = dataWith(name, rating);
+window.board = new ScriptedBoard({ ...data, me: asked.has('own') ? name : data.me });
+const view = { source: { type: 'author', name }, words: '', item: null } as const;
+history.replaceState(null, '', addressOf(window.board.swarm, view));
+if (!asked.has('silent')) window.board.answer();
+mount(Page, { target: document.body, props: { board: window.board } });
