@@ -480,6 +480,53 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   );
 });
 
+test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({
+  dana,
+  page,
+}) => {
+  const answers: (() => void)[] = [];
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        // It has nothing of it any more.
+        answers.push(() => say({ type: 'answer', id, answer: { type: 'has', has: 0 } }));
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((on) => {
+    const draft = window.board.draft(on);
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    draft.files = [{ name: 'lost.png', file: 'a'.repeat(64), size: 2048, kind, remarks: [] }];
+    draft.body = 'Here:\n\n![](<lost.png>)';
+  }, CHECKOUT);
+  const words = dana.post.getByRole('textbox', { name: 'What lost.png shows' });
+  const question = dana.post.getByText('What does it show?');
+  const again = dana.post.getByRole('button', { name: 'Add it again' });
+  await words.focus();
+  await expect(question).toBeVisible();
+  await expect.poll(() => answers.length).toBeGreaterThan(0);
+  for (const answer of answers) answer();
+  await expect(again).toBeVisible();
+
+  await page.keyboard.type('u');
+  await expect(words).toHaveValue('u');
+  await page.keyboard.press('Backspace');
+  await expect(words).toBeFocused();
+  await dana.post.getByRole('textbox').first().focus();
+  await expect(words).not.toBeInViewport();
+});
+
 test('where a picture leaves no room, Take out does not lie under the arrow', async ({
   dana,
   page,
