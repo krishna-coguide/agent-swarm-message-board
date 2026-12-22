@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
@@ -261,6 +261,13 @@
     const name = pieces.files[index]?.name;
     put(...without(pieces, index));
     if (name !== undefined) uploads.takeOut?.(name);
+  }
+
+  async function again(name: string, chosen: File): Promise<void> {
+    // A refused text becomes a draft again with this, and has other uploads then.
+    set(text);
+    await tick();
+    await uploads.again?.(name, chosen);
   }
 
   /** A field has changed by itself. */
@@ -733,7 +740,7 @@
             {isOffline}
             {words}
             takeOut={() => takeOut(index - 1)}
-            again={(chosen) => uploads.again?.(file.name, chosen)}
+            again={(chosen) => again(file.name, chosen)}
           />
         {/if}
       {/if}

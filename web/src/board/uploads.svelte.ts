@@ -378,7 +378,12 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
   const list = files.map((file) => {
     const upload = new Upload(file.name, null, file, uplink.source(file.file));
     upload.stage = 'there';
-    return { upload, state: upload.stage };
+    return {
+      upload,
+      get state() {
+        return upload.stage as UploadState;
+      },
+    };
   });
   return { names: files.map(({ name }) => name), list, adding: [], shown: shownOf(list) };
 }
