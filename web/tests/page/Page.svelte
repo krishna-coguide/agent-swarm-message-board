@@ -12,6 +12,7 @@
   };
   window.showPaper = (next) => {
     paper = next;
+    title = undefined;
     hasFailed = false;
   };
 </script>

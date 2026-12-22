@@ -21,6 +21,7 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
+  import ShowHidden from './ShowHidden.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
@@ -569,11 +570,7 @@
 {#snippet word()}
   {#if hidden}
     <span class="hidden" data-key="w">
-      <Unfold onclick={turnOver}>
-        {isOpened
-          ? 'Show less'
-          : `Show ${hidden} invisible ${hidden === 1 ? 'character' : 'characters'}`}
-      </Unfold>
+      <ShowHidden count={hidden} {isOpened} onclick={turnOver} />
     </span>
   {/if}
 {/snippet}

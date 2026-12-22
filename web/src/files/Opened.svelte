@@ -1,10 +1,12 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import Hidden from '../markdown/Opened.svelte';
   import Paper from '../markdown/Paper.svelte';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import Prose from '../parts/Prose.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import ShowHidden from '../window/ShowHidden.svelte';
   import type { Opened } from './opened';
   import { addressOf, sizeOf } from './shown';
 
@@ -21,6 +23,8 @@
   let tries = $state(0);
   let title = $state<string | null>();
   let isTooMuch = $state(false);
+  let hidden = $state(0);
+  let isOpened = $state(false);
   let scroll = $state<HTMLElement>();
 
   /** Null if it is no text. */
@@ -44,6 +48,11 @@
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - 90) });
   }
 
+  /** What `w` does. Nothing where nobody hides anything. */
+  export function look(): void {
+    if (hidden) isOpened = !isOpened;
+  }
+
   /** The focus goes back to the row that opened it. */
   function takeFocus(heading: HTMLElement) {
     const before = document.activeElement;
@@ -63,8 +72,10 @@
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
       <span class="late">{file.name}</span>
+    {:else if title && !isTooMuch}
+      {#if isOpened}<Hidden text={title} />{:else}{title}{/if}
     {:else}
-      {isTooMuch ? file.name : (title ?? file.name)}
+      {file.name}
     {/if}
   </h1>
   <div class="by">
@@ -77,6 +88,9 @@
     </div>
     <a class="save" href={address} download={file.name}><Icon name="save" size={17} />Save</a>
   </div>
+  {#if hidden}
+    <div class="hidden"><ShowHidden count={hidden} {isOpened} onclick={look} /></div>
+  {/if}
   {#await text}
     <div class="bars late"><i></i><i></i><i></i></div>
   {:then text}
@@ -84,7 +98,18 @@
       {@render instead('This file cannot be shown here.')}
     {:else}
       <Prose>
-        <Paper {text} {swarm} files={owner.files} bind:title onfail={() => (isTooMuch = true)} />
+        <!-- Anew, step by step: all of a long one at once and a browser stands still. -->
+        {#key isOpened}
+          <Paper
+            {text}
+            {swarm}
+            files={owner.files}
+            bind:title
+            {isOpened}
+            onhidden={(count) => (hidden = count)}
+            onfail={() => (isTooMuch = true)}
+          />
+        {/key}
       </Prose>
     {/if}
   {:catch}
@@ -201,6 +226,10 @@
       color: var(--text-1);
       font-weight: 500;
     }
+  }
+
+  .hidden {
+    margin-bottom: 18px;
   }
 
   /* A quick answer comes first. */
