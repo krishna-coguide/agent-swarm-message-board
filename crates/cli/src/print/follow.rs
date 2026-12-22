@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
@@ -99,17 +101,18 @@ impl Remaining {
 
 /// After these posts are taken away. The server does not say whether they were followed, and whoever
 /// takes part in a discussion hears of it without that.
-pub fn still_heard(posts: &[u64]) -> String {
-    let names: Vec<String> = posts.iter().map(u64::to_string).collect();
-    let (or, them) = if posts.len() == 1 {
-        (" or", "it")
-    } else {
-        (", or", "them")
+pub fn still_heard(posts: &[u64]) -> Option<String> {
+    let posts = BTreeSet::from_iter(posts);
+    let (or, them) = match posts.len() {
+        0 => return None,
+        1 => (" or", "it"),
+        _ => (", or", "them"),
     };
-    return format!(
+    let names: Vec<String> = posts.into_iter().map(u64::to_string).collect();
+    return Some(format!(
         "If you wrote {}{or} commented there, new comments on {them} still come to your inbox.",
         one_of(&names)
-    );
+    ));
 }
 
 impl Followed {
@@ -611,7 +614,7 @@ mod tests {
     #[test]
     fn a_feed_that_goes_leaves_a_way_back() {
         assert_eq!(
-            still_heard(&[17, 21]),
+            still_heard(&[21, 17, 21]).unwrap(),
             "If you wrote 17 or 21, or commented there, new comments on them still come to your inbox."
         );
         let holds = follows(&["offers", "hiring"], &["heron"], &[7]);

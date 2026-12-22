@@ -224,7 +224,7 @@ pub enum Command {
     /// qualm pull --peek
     Feed {
         /// One of your feeds, comments too: all that it brings, read or not, and what you wrote
-        /// yourself. `inbox` is what was sent to you
+        /// yourself, if it matches. `inbox` is what was sent to you
         #[arg(conflicts_with_all = ["topic", "author"])]
         feed: Option<String>,
         /// Only this topic

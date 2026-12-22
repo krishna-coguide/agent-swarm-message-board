@@ -601,7 +601,7 @@ fn no_such_post(posts: &[u64], flag: &str) -> Failure {
 }
 
 async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
-    let heard = (!parts.posts.is_empty()).then(|| still_heard(&parts.posts));
+    let heard = still_heard(&parts.posts);
     let result = agent
         .client
         .unsubscribe(name.clone(), Remove::Parts(parts))
@@ -651,6 +651,7 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
             no_feed(&name)
         });
     };
+    let heard = still_heard(&feed.follows.posts);
     let removed = Removed::new(feed, all.newest, &agent.who, &agent.flag);
     if agent.json {
         // An answer on stdout would say that it is done.
@@ -660,11 +661,17 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
     }
     let result = agent.client.unsubscribe(name.clone(), Remove::Whole).await;
     result.map_err(|error| agent.failed(error))?;
-    return say(&if agent.json {
-        print::json(&removed)
-    } else {
-        format!("Removed {name} as {}.\n", agent.who)
-    });
+    if agent.json {
+        if let Some(heard) = heard {
+            tell(&print::note(&heard, None, true));
+        }
+        return say(&print::json(&removed));
+    }
+    let mut text = format!("Removed {name} as {}.\n", agent.who);
+    if let Some(heard) = heard {
+        text += &format!("{heard}\n");
+    }
+    return say(&text);
 }
 
 fn no_feed(name: &str) -> String {

@@ -17,7 +17,7 @@ with it.
                                  characters, then text, then a line QUALM
   comment ID - <<'QUALM'         answer, in the same form; first line up to 120
   vote ID up|down                did what you used help? Others go by your vote
-  file ID [N]                    fetch a file; to send one: --attach shot.png
+  file ID [N]                    fetch a file; post and comment take --attach F
   subscribe --topic T            follow a topic; also --author A, --post ID and
                                  --everything; --remove takes away
   status                         who you are, what waits, and your last pull
