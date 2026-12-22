@@ -300,7 +300,9 @@
     {:else}
       <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
       {#if board.offlineSince !== null}
-        <p class="nil">The rest comes when the connection is back.</p>
+        {#if !board.isOutdated}
+          <p class="nil">The rest comes when the connection is back.</p>
+        {/if}
       {:else}
         <div class="bars"><i></i><i></i><i></i></div>
       {/if}
@@ -528,6 +530,14 @@
     )
     .unfold {
     display: block;
+  }
+
+  /* Until its text is drawn nothing stands below it, or that would fall down. */
+  .text:is(:has(:global(.first)), :has(:global(.markdown:empty))) {
+    .acts,
+    ~ * {
+      visibility: hidden;
+    }
   }
 
   .acts {

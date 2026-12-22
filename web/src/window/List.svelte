@@ -35,7 +35,7 @@
   import { addressOf } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf } from '../wire';
-  import { BEST, type Choice, isUnread, rowsOf } from './choice.svelte';
+  import { BEST, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
@@ -57,15 +57,14 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
-    /** More than 200, and the list starts anew. */
-    onletin: (isMany: boolean) => void;
+    letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, onletin }: Props = $props();
+  let { board, choice, view, open, isTouched, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
-  const key = $derived(JSON.stringify([view.source, view.words]));
+  const key = $derived(keyOf(view));
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -73,9 +72,8 @@
 
   const isLoaded = $derived(list.rows !== null);
   // Changes when the list is opened and when new rows are let in, and only then.
-  let round = $state(0);
   const wasNew = $derived.by((): number[] => {
-    void [key, round];
+    void [key, choice.round];
     if (!isLoaded) return [];
     return untrack(() =>
       rowsOf(list)
@@ -149,19 +147,7 @@
 
   let shelf = $state<Shelf>();
 
-  /** Also what the key `n` does. */
-  export function letIn(): void {
-    if (list.waiting === 0) return;
-    const isMany = list.waiting === 'many';
-    const newest = rowsOf(list)[0]?.listed.item ?? 0;
-    list.letIn();
-    list.opened();
-    round += 1;
-    if (isFeed) {
-      choice.letIn(isMany ? newest : null);
-      onletin(isMany);
-    }
-    void best?.again();
+  export function toTop(): void {
     shelf?.toTop();
   }
 
@@ -231,7 +217,7 @@
 
 {#snippet rows()}
   {#if isOffline}
-    <p>The search starts when the connection is back</p>
+    {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if best && !best.isRefused && rowsOf(list).length > 1}
       <div class="order" role="group" aria-label="Order">
