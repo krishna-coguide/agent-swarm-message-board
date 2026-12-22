@@ -2,7 +2,7 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
-import { lex } from './lex';
+import { type InlineToken, lex } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
 const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
@@ -61,18 +61,13 @@ export class Post {
       case 'def':
         return [this.readWritten(token.raw)];
       case 'text':
-        return [
-          {
-            kind: 'line',
-            children: this.readLine({ text: token.text, tokens: token.tokens ?? [token] }),
-          },
-        ];
+        return [{ kind: 'line', children: this.readInlines(token.tokens ?? [token]) }];
       case 'checkbox':
         return [{ kind: 'line', children: this.readInlines([token]) }];
       case 'paragraph':
-        return [{ kind: 'paragraph', children: this.readLine(token) }];
+        return [{ kind: 'paragraph', children: this.readInlines(token.tokens) }];
       case 'heading':
-        return [{ kind: 'heading', level: token.depth, children: this.readLine(token) }];
+        return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
       case 'blockquote':
         return [{ kind: 'quote', children: this.readBlocks(token.tokens) }];
       case 'hr':
@@ -110,7 +105,7 @@ export class Post {
 
   private readTable(token: Tokens.Table): Block {
     const readRow = (cells: Tokens.TableCell[]): Cell[] =>
-      cells.map((cell) => ({ align: cell.align, children: this.readLine(cell) }));
+      cells.map((cell) => ({ align: cell.align, children: this.readInlines(cell.tokens) }));
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
@@ -139,19 +134,20 @@ export class Post {
     );
   }
 
-  private readLine({ text, tokens }: { text: string; tokens: Token[] }): Inline[] {
-    // lex.ts leaves a block without tokens if it is too long.
-    return tokens.length === 0 && text !== '' ? [this.long(text)] : this.readInlines(tokens);
-  }
-
   private readInlines(tokens: Token[]): Inline[] {
     return this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): Inline[] =>
-          token.type === 'link' || token.type === 'image'
-            ? [this.readLink(token)]
-            : this.readPhrase(token, (children) => this.readInlines(children)),
-        ),
+        (tokens as InlineToken[]).flatMap((token): Inline[] => {
+          switch (token.type) {
+            case 'long':
+              return [this.long(token.raw)];
+            case 'link':
+            case 'image':
+              return [this.readLink(token)];
+            default:
+              return this.readPhrase(token, (children) => this.readInlines(children));
+          }
+        }),
       ),
     );
   }

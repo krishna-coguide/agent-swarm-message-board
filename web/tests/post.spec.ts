@@ -24,6 +24,7 @@ for (const [name, body] of Object.entries({
 for (const [name, body] of Object.entries({
   'marks of emphasis': `${'*a **b '.repeat(2_000)}x${'** *'.repeat(2_000)}`,
   'a list item of 30 KB': `- Notes:\n${'  the export writes one file for each shop\n'.repeat(700)}`,
+  'a ticked paragraph': `- [x] ${'copied one file, no errors. '.repeat(150)}\n\n- [ ] short`,
   'letters in two directions without a space': 'a\u05d0'.repeat(1_000),
 })) {
   test(`a block that is too long is not read: ${name}`, () => {

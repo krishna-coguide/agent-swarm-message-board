@@ -1,7 +1,9 @@
-import { Marked, type Token, Tokenizer } from 'marked';
+import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
 import { isTooLong, MAX_CELLS } from './bounds';
 
-/** A paragraph, heading, cell or line of a list that is too long comes back without tokens. */
+/** What stands in a paragraph, heading, cell or line of a list. A text that is too long is not read. */
+export type InlineToken = MarkedToken | { type: 'long'; raw: string };
+
 export function lex(body: string): Token[] {
   let cells = 0;
   const marked = new Marked({
@@ -43,7 +45,11 @@ export function lex(body: string): Token[] {
   const lexer = new marked.Lexer(marked.defaults);
   lexer.blockTokens(body.replace(/\r\n?/g, '\n'), lexer.tokens);
   // Before marked reads inside them: some it reads as slowly as a browser lays them out.
-  lexer.inlineQueue = lexer.inlineQueue.filter(({ src }) => !isTooLong(src));
+  lexer.inlineQueue = lexer.inlineQueue.filter(({ src, tokens }) => {
+    if (!isTooLong(src)) return true;
+    tokens.push({ type: 'long', raw: src } satisfies InlineToken);
+    return false;
+  });
   // Nothing more to find: this reads the queue.
   return lexer.lex('');
 }
