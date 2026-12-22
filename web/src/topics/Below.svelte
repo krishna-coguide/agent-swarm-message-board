@@ -15,7 +15,12 @@
   const stay = (event: Event) => event.preventDefault();
 </script>
 
-{#snippet none()}<span class="none">No topic is called <b>{words}</b></span>{/snippet}
+<!-- Until that is known only its place is there. -->
+{#snippet none()}
+  <span class="none" style:visibility={typing.isUnsure ? 'hidden' : null}>
+    No topic is called <b>{words}</b>
+  </span>
+{/snippet}
 
 {#if words && isPhone}
   <div class="ways">

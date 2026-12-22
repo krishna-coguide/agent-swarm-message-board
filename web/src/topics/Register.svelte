@@ -105,20 +105,40 @@
 
   li {
     display: flex;
-    min-height: 26px;
     padding-right: 16px;
     break-inside: avoid;
   }
 
   a {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    grid-auto-flow: column;
     align-items: center;
+    justify-content: start;
     gap: 7px;
     min-width: 0;
     color: var(--text-2);
     font-size: 15px;
     text-decoration: none;
     transition: color 0.15s;
+  }
+
+  /* The name once more, unseen: its lines are as high as rows, so a longer name takes whole ones and
+   * nothing below it leaves the grid. */
+  a::before,
+  a > :global(.name) {
+    grid-area: 1 / 1;
+  }
+
+  a::before {
+    visibility: hidden;
+    line-height: 26px;
+    overflow-wrap: anywhere;
+    content: attr(data-topic);
+  }
+
+  a > :global(.name) {
+    justify-self: start;
   }
 
   .news {
@@ -177,15 +197,19 @@
     }
 
     li {
-      min-height: 40px;
       padding-right: 8px;
     }
 
     a {
       margin-left: -9px;
-      padding: 0 0 0 9px;
+      padding: 10px 0 10px 9px;
       border-radius: 9px;
       font-size: 16px;
+    }
+
+    /* With 10 above and below each line stands level with one of the other column by itself. */
+    a::before {
+      content: none;
     }
 
     /* A place for a thumb: the ground lies under the whole row. */

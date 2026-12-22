@@ -25,7 +25,7 @@ export class Going {
     this.before ??= box.scrollTop;
     const links = [...box.querySelectorAll<HTMLElement>('[data-topic]')];
     const placesOf = (name: string) => links.filter(({ dataset }) => dataset.topic === name);
-    const [first, last] = best === null ? [] : [placesOf(best)[0], placesOf(best).at(-1)];
+    const [first, last] = best ? [placesOf(best)[0], placesOf(best).at(-1)] : [];
     if (!first || !last) {
       box.scrollTop = 0;
       return;
