@@ -67,7 +67,7 @@
     text-decoration: none;
     scroll-margin: 12px;
 
-    &:is(a):hover {
+    &:where(a):hover {
       background: var(--hover);
     }
 
