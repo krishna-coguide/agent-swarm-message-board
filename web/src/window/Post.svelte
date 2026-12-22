@@ -305,10 +305,12 @@
     if (sent.state.type !== 'refused') {
       own = [...own, sent];
       sent.retry();
+      followed = sent;
       return;
     }
     // Dropped last, so that it is never nowhere.
-    own = [...own, board.send(sent.call, sent.on)];
+    followed = board.send(sent.call, sent.on);
+    own = [...own, followed];
     sent.throwAway();
   }
 
@@ -384,21 +386,36 @@
     reply?.focus();
   }
 
-  async function showSent(sent: Sent) {
+  function showSent(sent: Sent) {
     // What came before it stands above it.
     if (thread.waiting.length) thread.letIn();
     own = [...own, sent];
     isComing = false;
-    if (isOpenEnded) return;
-    await tick();
-    goToEnd();
+    followed = sent;
   }
 
-  /** The last comment stands above the field. */
+  /** What she has just sent stays in sight until it is stored: then it stands elsewhere, below those
+   * that are not shown. That can take minutes, so only until she does anything. */
+  let followed = $state.raw<Sent | null>(null);
+  $effect(() => {
+    if (!followed) return;
+    if (followed.state.type === 'stored') followed = null;
+    untrack(goToEnd);
+    const acting = new AbortController();
+    for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove'])
+      addEventListener(type, () => (followed = null), { passive: true, signal: acting.signal });
+    return () => acting.abort();
+  });
+
+  /** The last comment stands above the field, or hers if those after it are not shown. */
   function goToEnd(): void {
     const comments = scroll?.querySelector<HTMLElement>('.comments');
     if (!comments) return;
-    const toEnd = () => scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    const toEnd = () => {
+      const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      if (last) last.scrollIntoView({ block: 'nearest' });
+      else scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    };
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
     // The last text may grow below the edge, and of that nobody tells the watcher.
