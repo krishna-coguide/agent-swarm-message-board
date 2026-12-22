@@ -50,7 +50,8 @@ key_sha256 = "HASH"
 
 `atlas` is the swarm's ID. A path that does not begin with `/` counts from the
 directory of the file, so the directory can be moved: stop the server, move it,
-start it again. If the file is a link, the directory of the link counts.
+start it again. If the file is a link, the directory of the link counts. Fields
+for all swarms, such as `files_gib`, stand above the first `[swarms.…]`.
 
 In place of `key_sha256`, a swarm can have `key_sha256_file`: the path of a file
 that holds nothing but the hash. `qualm-server check FILE` says whether a file is

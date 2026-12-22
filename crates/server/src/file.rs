@@ -179,6 +179,10 @@ fn line(text: &str, at: usize) -> usize {
 /// They quote it only before the last `, expected `.
 fn without_values(text: &str, error: &toml::de::Error) -> String {
     let message = match error.message().rsplit_once(", expected ") {
+        // Often a field for all swarms, below the table of one.
+        Some((found, expected)) if found.starts_with("unknown field") => {
+            format!("a field that does not belong in this table, expected {expected}")
+        }
         Some((_, expected)) => format!("expected {expected}"),
         None => error.message().into(),
     };
@@ -213,12 +217,18 @@ mod tests {
         assert_eq!(keys(&good), Ok(expected.into()));
 
         for (broken, words) in [
-            (format!("port = 7117\n{good}"), "line 1: expected one of"),
+            (
+                format!("port = 7117\n{good}"),
+                "line 1: a field that does not belong",
+            ),
             (
                 format!("files_gib = 0\n{good}"),
                 "line 1: expected a nonzero",
             ),
-            (format!("{atlas}name = \"Atlas\"\n"), "line 5: expected"),
+            (
+                format!("{atlas}files_gib = 5\n"),
+                "line 5: a field that does not belong",
+            ),
             (atlas.replace("atlas", "Atlas"), "line 3: the ID"),
             (format!("{atlas}{atlas}"), "line 7: duplicate key"),
             (atlas.replace(&format!("\"{one}\""), &one), "line 4: "),
