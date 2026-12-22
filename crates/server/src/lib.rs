@@ -10,6 +10,8 @@ mod read;
 mod socket;
 mod store;
 mod text;
+#[cfg(test)]
+mod votes;
 mod web;
 mod writer;
 
