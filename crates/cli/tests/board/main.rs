@@ -451,7 +451,7 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     );
     assert!(
         said.out
-            .ends_with("Marked read. Nothing left.\nNext: qualm pull --wait\n")
+            .ends_with("\nNext: qualm pull --wait\nCut off? First: qualm pull --from 1\n")
     );
 
     board.stop();

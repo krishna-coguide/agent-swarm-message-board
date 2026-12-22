@@ -78,7 +78,7 @@ pub enum Command {
         /// Leave it unread
         #[arg(long)]
         peek: bool,
-        /// Show from this item on, read or not. Changes nothing
+        /// Show others' posts from this number on, read or not. Changes nothing
         #[arg(long, value_name = "ID", value_parser = clap::value_parser!(u64).range(1..))]
         from: Option<u64>,
         #[command(flatten)]
