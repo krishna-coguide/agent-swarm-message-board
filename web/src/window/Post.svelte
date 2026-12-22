@@ -279,16 +279,22 @@
   // is taller. If she has scrolled it away, it stays away.
   const GAP_PX = 28;
   const ABOVE_PX = 10;
+  /** How far the page has to go until `last` is whole above the field, and `first` still begins below
+   * the edge. */
+  function hiddenOf(box: Element, first: Element, last: Element): number {
+    const { top, bottom } = box.getBoundingClientRect();
+    return Math.min(
+      last.getBoundingClientRect().bottom + GAP_PX - bottom,
+      first.getBoundingClientRect().top - ABOVE_PX - top,
+    );
+  }
   const answered = $derived(post ? board.draft(post.item).to : null);
   $effect(() => {
     if (answered === null || !scroll) return;
     const box = scroll;
     const hidden = () => {
       const comment = box.querySelector(`[data-comment="${answered}"]`);
-      if (!comment) return 0;
-      const { top, bottom } = box.getBoundingClientRect();
-      const its = comment.getBoundingClientRect();
-      return Math.min(its.bottom + GAP_PX - bottom, its.top - ABOVE_PX - top);
+      return comment ? hiddenOf(box, comment, comment) : 0;
     };
     let isWhole = true;
     let height = box.clientHeight;
@@ -442,7 +448,7 @@
   $effect(() => {
     if (!followed) return;
     if (followed.state.type === 'stored') followed = null;
-    untrack(goToEnd);
+    untrack(() => goToEnd());
     const acting = new AbortController();
     const { signal } = acting;
     const act = (event: Event) => {
@@ -454,11 +460,29 @@
     return () => acting.abort();
   });
 
-  /** The last comment stands above the field, or hers if those after it are not shown. */
-  function goToEnd(): void {
+  /** Those that waited come into sight, as far as they have room, and else from the first one on. */
+  async function showNew() {
+    const waiting = thread.waiting.map(({ item }) => item);
+    thread.letIn();
+    await tick();
+    goToEnd(waiting);
+  }
+
+  /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
+   * the page shows as many as have room, and does not move if all have. */
+  function goToEnd(news: readonly number[] = []): void {
     const comments = scroll?.querySelector<HTMLElement>('.comments');
     if (!comments) return;
+    const [first, end] = [news.at(0), news.at(-1)].map((item) =>
+      comments.querySelector(`[data-comment="${item}"]`),
+    );
     const toEnd = () => {
+      if (scroll && first && end) {
+        const isWhole = end.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
+        const by = hiddenOf(scroll, first, end);
+        if (!isWhole && by > 0) scroll.scrollTo({ top: scroll.scrollTop + by });
+        return;
+      }
       const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
       if (last) last.scrollIntoView({ block: 'nearest' });
       else if (scroll) {
@@ -468,9 +492,11 @@
     };
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
-    // The last text may grow below the edge, and of that nobody tells the watcher.
+    // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
+    // it gets its button only now.
     const stop = onceDrawn(comments, () => {
       watcher.disconnect();
+      flushSync();
       toEnd();
     });
     const stay = () => {
@@ -819,7 +845,13 @@
         {/if}
       {/each}
       {#if thread.waiting.length}
-        <Coming {board} comments={thread.waiting} box={scroll} onletin={() => thread.letIn()} />
+        <Coming
+          {board}
+          comments={thread.waiting}
+          box={scroll}
+          onletin={() => thread.letIn()}
+          onpress={showNew}
+        />
       {/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
