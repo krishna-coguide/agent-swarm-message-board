@@ -8,7 +8,7 @@ use qualm_wire::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::time::Instant;
+use tokio::time::timeout;
 use tokio::{join, select};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
@@ -581,17 +581,12 @@ async fn what_was_sent_stays_unconfirmed_when_a_proxy_refuses_the_repeat() {
         (true, Error::Unconfirmed(None)),
         (false, Error::ProxyRefused),
     ] {
-        let mut tries = 0;
-        let result: Result<(), Error> = repeat(stores, async |unanswered| {
-            tries += 1;
-            if tries == 2 {
-                return Err(Error::ProxyRefused);
-            }
-            *unanswered = Some(Cause::Silent);
-            return Err(Error::Unreachable(Cause::Dropped));
-        })
-        .await;
-        assert_eq!(result, Err(expected));
+        let mut tries = Tries::new(stores);
+        tries.unanswered = Some(Cause::Silent);
+        let dropped = Error::Unreachable(Cause::Dropped);
+        assert_eq!(tries.settle::<()>(Ok(Err(dropped))).await, None);
+        let refused = tries.settle::<()>(Ok(Err(Error::ProxyRefused))).await;
+        assert_eq!(refused, Some(Err(expected)));
     }
 }
 
@@ -654,6 +649,10 @@ async fn without_an_answer_a_call_ends_after_30_s() {
     let mut client = peer.client();
     let start = Instant::now();
     let (result, _line) = join!(post(&mut client), async {
+        // All tries share the 30 s.
+        for _ in 0..2 {
+            peer.welcome().await.hear().await;
+        }
         let mut line = peer.welcome().await;
         line.hear().await;
         return line;
@@ -721,7 +720,7 @@ async fn whoever_is_dropped_before_the_call_was_sent_tries_three_times_more() {
     let mut tries = 0;
     let dropping = async {
         loop {
-            peer.0.accept().await.unwrap();
+            peer.accept().await.hear().await;
             tries += 1;
         }
     };
