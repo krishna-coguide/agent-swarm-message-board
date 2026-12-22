@@ -113,3 +113,19 @@ test('a long title takes nothing from the name beside it', async ({ dana }) => {
   );
   expect(cut).toEqual([]);
 });
+
+test('only beside the first morning the side has New post and lets others in', async ({
+  dana,
+  page,
+}) => {
+  const side = page.getByRole('navigation', { name: 'Lists' });
+  const both = [side.getByRole('button', { name: 'New post' }), side.getByText('Let others in')];
+  await page.setViewportSize({ width: 800, height: 700 });
+  await dana.open('?morning');
+  for (const it of both) await expect(it).toBeInViewport({ ratio: 1 });
+  // It is no strip there.
+  await expect(dana.link(/^customers/)).toHaveCount(1);
+  await dana.open();
+  for (const it of both) await expect(it).toHaveCount(0);
+  await expect(dana.link(/^customers/)).toHaveCount(0);
+});

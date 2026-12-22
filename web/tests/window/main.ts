@@ -14,4 +14,7 @@ history.replaceState(null, '', addressOf(DATA.swarm, view));
 window.board = new ScriptedBoard();
 if (asked.has('later')) window.board.talkOn();
 if (!asked.has('silent')) window.board.answer();
-mount(Page, { target: document.body, props: { board: window.board } });
+mount(Page, {
+  target: document.body,
+  props: { board: window.board, isMorning: asked.has('morning') },
+});

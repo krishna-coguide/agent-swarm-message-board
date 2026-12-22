@@ -4,7 +4,12 @@
   import Window from '../../src/window/Window.svelte';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
 
-  let { board }: { board: ScriptedBoard } = $props();
+  type Props = {
+    board: ScriptedBoard;
+    /** What the side has beside the first morning. */
+    isMorning: boolean;
+  };
+  let { board, isMorning }: Props = $props();
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
@@ -22,7 +27,11 @@
     {go}
     swarms={['platform', 'support', 'office']}
     signOut={() => {}}
+    onnewpost={isMorning ? () => {} : undefined}
+    invite={isMorning ? invite : undefined}
   >
     {#snippet children(room)}<Window {board} view={page.view} {go} {...room} />{/snippet}
   </Frame>
 {/if}
+
+{#snippet invite()}<p>Let others in</p>{/snippet}
