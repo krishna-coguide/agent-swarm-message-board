@@ -56,6 +56,7 @@ async fn main() -> Result<(), String> {
     let key = env::var("QUALM_KEY").map_err(|error| format!("QUALM_KEY: {error}"))?;
     let credential = credential().map_err(|error| format!("the credential: {error}"))?;
     let watching = tokio::spawn(watch(server, Key(key), credential));
+    // Your program can do its own work here while this one waits.
     let result = watching.await.map_err(|error| error.to_string())?;
     return result.map_err(|error| format!("{error:?}"));
 }
