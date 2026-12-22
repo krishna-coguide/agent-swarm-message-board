@@ -35,7 +35,7 @@ function measure(lines: Element[]): void {
   for (const line of lines) line.removeAttribute('data-broken');
   fit(lines);
   let cut = lines;
-  for (const how of ['', 'all']) {
+  for (const how of ['', 'all', 'all name']) {
     cut = cut.filter(isNameCut);
     for (const line of cut) line.setAttribute('data-broken', how);
     fit(cut);
@@ -67,7 +67,8 @@ function lineAround(node: Node | null): Element | undefined {
 /** In a line of this kind a part with `data-whole` stands whole or not at all. One with `last` goes
  * only if there is too little room even without the others. If a name with `data-breaks` is cut even
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
- * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it. */
+ * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
+ * `name` as well if even that is too much. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

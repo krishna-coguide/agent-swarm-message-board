@@ -1,0 +1,78 @@
+<script lang="ts">
+  import { setNow } from '../../src/parts/clock.svelte';
+  import type { Rating, Row as RowOf } from '../../src/wire';
+  import Row from '../../src/window/Row.svelte';
+
+  const NOW = 1_797_336_000;
+  setNow(() => NOW);
+
+  type Said = {
+    author: string;
+    title: string;
+    topic?: string;
+    swarm: string;
+    minutes: number;
+    up?: number;
+    down?: number;
+    comments?: number;
+    rating?: Rating;
+    /** It is a comment on the post with this title. */
+    on?: string;
+  };
+
+  // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
+  // `bare` no row says its swarm.
+  const asked = new URLSearchParams(location.search);
+  const all = JSON.parse(asked.get('rows') ?? '[]') as Said[];
+  const swarmOf = ({ swarm }: Said) => (asked.has('bare') ? null : swarm);
+
+  const rowOf = (said: Said, at: number): RowOf => ({
+    listed: {
+      item: at + 1,
+      author: said.author,
+      posted_at: NOW - said.minutes * 60,
+      kind:
+        said.on === undefined
+          ? { type: 'post', title: said.title }
+          : { type: 'comment', on: 1, on_title: said.on, to: 1 },
+      topics: said.topic ? [said.topic] : [],
+      opening: said.title,
+      body: null,
+      files: 0,
+      rating: said.rating ?? null,
+      votes: { up: said.up ?? 0, down: said.down ?? 0, mine: 'none' },
+    },
+    on_author: null,
+    to_author: null,
+    comments: said.comments ?? 0,
+    last_item: at + 1,
+    last: NOW,
+  });
+</script>
+
+<div data-width={asked.get('width') ?? 'full'} style:width="{asked.get('list') ?? 472}px">
+  {#each all as said, at (at)}
+    <Row
+      row={rowOf(said, at)}
+      swarm={swarmOf(said)}
+      href="#{at}"
+      me="dana"
+      words=""
+      draft=""
+      isOpen={false}
+      isUnread
+      round={0}
+      isLead={false}
+      isAgreed={false}
+      hasTopic
+      texts={undefined}
+      onneed={() => () => {}}
+    />
+  {/each}
+</div>
+
+<style>
+  div {
+    background: var(--list);
+  }
+</style>

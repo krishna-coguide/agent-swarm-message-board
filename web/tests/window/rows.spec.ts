@@ -1,0 +1,111 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const LONG = 'payments-reconciler-night-shift';
+const PORTO = {
+  author: 'mail-desk',
+  title: 'We told a hotel in Porto it would be fixed today',
+  topic: 'promises',
+  swarm: 'support',
+  minutes: 120,
+  up: 7,
+  comments: 2,
+};
+const FAR = { ...PORTO, swarm: 'customer-support' };
+const FARTHEST = { ...FAR, author: LONG, topic: 'languages', minutes: 26 };
+const TURNED_DOWN = { ...FAR, up: 2, down: 9, comments: 12 };
+const RATED = { ...TURNED_DOWN, author: LONG, rating: { good: 14, bad: 22, badly: true } };
+const COMMENT = { author: LONG, title: 'Do I write?', swarm: 'customer-support', minutes: 60 };
+
+/** In the form of the page at this width, as wide as its list there. */
+async function open(page: Page, width: string, list: number, ...rows: object[]): Promise<void> {
+  const query = new URLSearchParams({ rows: JSON.stringify(rows), width, list: String(list) });
+  await page.goto(`/rows/?${query}`);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** The words of each small line that are to be seen, from top to bottom. What is out of sight or
+ * goes beyond its row is not among them. */
+const lines = (page: Page, at = 0) =>
+  page
+    .locator('.row')
+    .nth(at)
+    .evaluate((row) => {
+      const [box, seen] = [row.getBoundingClientRect(), new Map<number, string[]>()];
+      const parts = row.querySelectorAll('.facts b, .topic, .swarm, .badly, time, .most, .count');
+      for (const part of parts) {
+        const { top, bottom, width } = part.getBoundingClientRect();
+        const around = part.parentElement?.getBoundingClientRect();
+        const isOut = around && around.height > 0 && top >= around.bottom;
+        if (width === 0 || isOut || !part.textContent?.trim()) continue;
+        if (bottom > box.bottom) throw new Error(`${part.textContent} lies in the next row`);
+        const line = Math.round((top + bottom) / 2);
+        const near = [...seen.keys()].find((other) => Math.abs(other - line) < 4) ?? line;
+        const said = part.cloneNode(true) as Element;
+        for (const spoken of said.querySelectorAll('.spoken')) spoken.remove();
+        seen.set(near, [...(seen.get(near) ?? []), (said.textContent ?? '').trim()]);
+      }
+      return [...seen].sort(([a], [b]) => a - b).map(([, words]) => words.join(' '));
+    });
+
+test('a row says its swarm: first the topic goes, then the swarm goes below with the numbers', async ({
+  page,
+}) => {
+  await open(page, 'full', 472, PORTO, FAR, FARTHEST);
+  expect(await lines(page, 0)).toEqual(['mail-desk promises support 2 h 7 2']);
+  expect(await lines(page, 1)).toEqual(['mail-desk promises customer-support 2 h 7 2']);
+  expect(await lines(page, 2)).toEqual([`${LONG} languages 26 min`, 'customer-support 7 2']);
+
+  await open(page, 'phone', 360, PORTO, FAR, FARTHEST);
+  expect(await lines(page, 0)).toEqual(['mail-desk support 2 h 7 2']);
+  expect(await lines(page, 1)).toEqual(['mail-desk promises 2 h', 'customer-support 7 2']);
+  expect(await lines(page, 2)).toEqual([`${LONG} 26 min`, 'customer-support 7 2']);
+});
+
+test('beside a long swarm the words that most disagree stay, and the comments go before the votes', async ({
+  page,
+}) => {
+  await open(page, 'phone', 390, TURNED_DOWN);
+  expect(await lines(page)).toEqual([
+    'mail-desk promises 2 h',
+    'customer-support Most disagree 7 12',
+  ]);
+  await open(page, 'phone', 360, TURNED_DOWN);
+  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree 7']);
+  await open(page, 'narrow', 284, TURNED_DOWN);
+  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree']);
+});
+
+test('where the record of an author has no room beside the name, it has a line of its own', async ({
+  page,
+}) => {
+  await open(page, 'phone', 360, RATED);
+  expect(await lines(page)).toEqual([
+    `${LONG} 2 h`,
+    '14 good, 22 bad',
+    'customer-support Most disagree 7',
+  ]);
+});
+
+test('in the narrowest list the longest name stands whole, and its age goes down', async ({
+  page,
+}) => {
+  await open(page, 'narrow', 284, { ...RATED, minutes: 48 }, FARTHEST);
+  expect(await lines(page, 0)).toEqual([
+    LONG,
+    '14 good, 22 bad 48 min',
+    'customer-support Most disagree',
+  ]);
+  expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min 7']);
+  for (const name of await page.locator('.facts > b').all())
+    expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+});
+
+test('a comment says its post below, on two lines at most', async ({ page }) => {
+  const on = 'The lease for the second floor ends in March, and it runs on. '.repeat(3);
+  await open(page, 'full', 472, { ...COMMENT, on });
+  expect(await lines(page)).toEqual([`${LONG} customer-support 1 h`]);
+  const under = page.locator('.under > span');
+  expect(await under.evaluate((one) => one.clientHeight)).toBe(36);
+  await open(page, 'phone', 360, { ...COMMENT, on, up: 1, down: 4 });
+  expect(await lines(page)).toEqual([`${LONG} 1 h`, 'customer-support Most disagree']);
+});
