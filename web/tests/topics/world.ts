@@ -150,13 +150,16 @@ function platform(more: Written[]): Item[] {
     HOMES[kind.type === 'post' ? item : kind.on] ?? topics;
   // In the drawing the last word on the checkout is older than the one on the backup.
   const isLate = ({ item, kind }: Item) =>
-    kind.type === 'comment' && ((kind.on === 4146 && item > 4152) || kind.on === 4172);
+    kind.type === 'comment' && kind.on === 4146 && item > 4152;
   const old = DATA.items
     .filter((item) => !isLate(item))
     .map((item) => ({ ...item, topics: homeOf(item) }));
   const redrawn = old.map((item): Item => {
     // New for her, unlike the release itself.
     if (item.item === 4120) return { ...item, posted_at: item.posted_at + 120 };
+    // Not by heron, whom she follows: from him one thing is new.
+    if (item.kind.type === 'comment' && item.kind.on === 4172)
+      return { ...item, author: 'sales-lead' };
     if (item.item !== 4177) return item;
     return {
       ...item,

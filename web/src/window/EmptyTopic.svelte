@@ -26,7 +26,7 @@
     <header>
       <div>
         <h1 tabindex="-1">{name}</h1>
-        <Follow {board} {source} />
+        <Follow {board} {source} look="word" />
         <Offline {board} />
       </div>
       <!-- Somebody may be first while she is still writing. -->
