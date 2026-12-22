@@ -8,7 +8,7 @@
     "lint": "eslint --max-warnings 0 .",
     "check": "svelte-check --fail-on-warnings",
     "build": "vite build",
-    "test": "vite build && playwright test"
+    "test": "vite build && vite build --mode tests && playwright test"
   },
   "dependencies": {
     "entities": "9.0.0",

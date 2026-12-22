@@ -114,7 +114,7 @@ export const test = base.extend<{ board: Board }>({
     page.context().on('request', (request) => {
       if (!request.url().startsWith(`${baseURL}/`)) problems.push(`request: ${request.url()}`);
     });
-    await page.goto('/');
+    await page.goto('/page/');
     await use(new Board(page));
     expect(problems).toEqual([]);
   },

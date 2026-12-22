@@ -1,8 +1,9 @@
 # Web
 
-The browser half, in Svelte and TypeScript. So far it holds one component,
-[`src/markdown/Markdown.svelte`](src/markdown/Markdown.svelte), which draws the body of a
-post. There is no application yet: `build` builds the bare page that the tests drive.
+The browser half, in Svelte and TypeScript. [`src/App.svelte`](src/App.svelte) is the only place
+where the parts meet; [`src/router.ts`](src/router.ts) has every address, `src/look/` the colours
+and typefaces. The messages are typed in [`src/wire.ts`](src/wire.ts), and what the window is
+given in [`src/board/board.ts`](src/board/board.ts).
 
 Run everything from this directory, inside the development shell (`nix develop`).
 
@@ -11,11 +12,13 @@ bun install --frozen-lockfile
 bun run check:format   # `bun run format` repairs it
 bun run lint
 bun run check          # types, also in .svelte files
-bun run build
+bun run build          # the application, into dist
 bun run test           # builds, then Chromium, Firefox and WebKit
 ```
 
-One browser or one file: `bunx playwright test --project=webkit slow`, after a build.
+Tests open the application, or pages of their own under `tests/`, which `vite build --mode tests`
+puts into `tests/dist`. One browser or one file: `bunx playwright test --project=webkit slow`,
+after both builds.
 The tests measure how long a post blocks the page, so they run one at a time, and a busy
 machine can make them fail. Each run serves its own build on a free port.
 

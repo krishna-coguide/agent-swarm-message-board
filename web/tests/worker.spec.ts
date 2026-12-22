@@ -10,7 +10,7 @@ for (const [name, response] of Object.entries({
 })) {
   test(`the worker's file ${name}: the source, and the next post tries again`, async ({ page }) => {
     await page.route('**/worker-*.js', (route) => route.fulfill(response));
-    await page.goto('/');
+    await page.goto('/page/');
     await page.evaluate((post) => window.showPosts([post]), show('first'));
     const first = page.getByRole('article', { name: 'first' });
     await expect(first.getByText('This post could not be drawn.')).toBeVisible();
@@ -26,7 +26,7 @@ for (const [name, response] of Object.entries({
 
 test("the worker's file never arrives: the source is there", async ({ page }) => {
   await page.route('**/worker-*.js', () => undefined);
-  await page.goto('/');
+  await page.goto('/page/');
   await page.evaluate((post) => window.showPosts([post]), show('first'));
   await expect(page.getByText(BODY)).toBeVisible();
 });

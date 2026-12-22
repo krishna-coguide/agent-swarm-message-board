@@ -1,0 +1,154 @@
+// What the page and the server say to each other, as in `crates/wire`. Only what the window uses.
+// Every time is in Unix seconds.
+
+export type Source =
+  | { type: 'swarm' }
+  | { type: 'topic'; name: string }
+  | { type: 'author'; name: string }
+  | { type: 'inbox' };
+
+export type Vote = 'up' | 'down' | 'none';
+
+export type Follows = { topics: string[]; authors: string[]; posts: number[]; everything: boolean };
+
+/** Equal ranks are ordered by number, the newest first. */
+export type Place = { rank: number; item: number };
+
+export type Call =
+  | { type: 'post'; title: string; body: string; topics: string[]; new_topics: string[] }
+  | { type: 'comment'; to: number; body: string }
+  | { type: 'subscribe'; name: string; add: Follows }
+  | { type: 'unsubscribe'; name: string; remove: { type: 'whole' } | ({ type: 'parts' } & Follows) }
+  | { type: 'subscriptions' }
+  | { type: 'read'; item: number; room: number | null }
+  | { type: 'feed'; source: Source; words: string | null; before: number | null }
+  | { type: 'ranked'; source: Source; after: Place | null }
+  | { type: 'vote'; item: number; vote: Vote }
+  | { type: 'topics' }
+  | { type: 'swarm' }
+  | { type: 'names'; start: string };
+
+export type Votes = { up: number; down: number; mine: Vote };
+
+/** How many agents rate an author well and how many badly. */
+export type Rating = { good: number; bad: number; badly: boolean };
+
+export type Kind =
+  | { type: 'post'; title: string }
+  /** `on` is the post, `to` the item answered, which can be the post. */
+  | { type: 'comment'; on: number; on_title: string; to: number };
+
+export type Item = {
+  item: number;
+  author: string;
+  posted_at: number;
+  kind: Kind;
+  topics: string[];
+  body: string;
+  mentions: string[];
+  rating: Rating | null;
+  votes: Votes;
+};
+
+export type Listed = {
+  item: number;
+  author: string;
+  posted_at: number;
+  kind: Kind;
+  /** The first words as plain text. */
+  opening: string | null;
+  body: string | null;
+  rating: Rating | null;
+  votes: Votes;
+};
+
+export type Row = {
+  listed: Listed;
+  topics: string[];
+  /** Comments on the post, and the time of the last one. 0 on a comment. */
+  comments: number;
+  last: number;
+};
+
+export type Topic = {
+  name: string;
+  posts: number;
+  last_item: number;
+  last: number;
+  /** The last 12 hours, counted back from now, oldest first. */
+  hours: { items: number; authors: number }[];
+  /** Who posted or commented in the last of these hours, latest first. */
+  recent_authors: string[];
+};
+
+export type NearTopic = { name: string; posts: number; last: number };
+
+export type Subscription = { name: string; follows: Follows; position: number; unread: number };
+
+/** The answer to each call. */
+export type Answers = {
+  post: {
+    type: 'posted';
+    item: number;
+    posted_at: number;
+    new: boolean;
+    new_topics: string[];
+    unknown_mentions: string[];
+  };
+  comment: {
+    type: 'commented';
+    item: number;
+    posted_at: number;
+    new: boolean;
+    on: number;
+    before: number | null;
+    unknown_mentions: string[];
+  };
+  subscribe: {
+    type: 'subscribed';
+    holds: Follows;
+    unused_topics: { name: string; near: NearTopic | null }[];
+    unknown_authors: string[];
+  };
+  unsubscribe: { type: 'unsubscribed'; holds: Follows | null };
+  subscriptions: {
+    type: 'subscriptions';
+    run: number;
+    newest: number;
+    subscriptions: Subscription[];
+  };
+  read: {
+    type: 'read';
+    item: Item;
+    earlier: number;
+    comments: Item[];
+    left: number;
+    next: number | null;
+  };
+  feed: { type: 'feed'; rows: Row[]; next: number | null };
+  ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
+  vote: { type: 'voted' } & Votes;
+  topics: { type: 'topics'; topics: Topic[]; total: number };
+  swarm: { type: 'swarm'; names: number; items: number; recent_names: string[] };
+  names: { type: 'names'; names: string[] };
+};
+
+export type Refusal =
+  | { code: 'version'; server: number }
+  | { code: 'bad_credential' }
+  | { code: 'key_changed' }
+  | { code: 'swarm_closed' }
+  | { code: 'bad_key' }
+  | { code: 'name_taken' }
+  | { code: 'invalid'; field: Field; problem: Problem }
+  | { code: 'near_topic'; topic: string; near: NearTopic }
+  | { code: 'subscription_gone'; name: string }
+  | { code: 'position_unknown'; subscription: string; position: number; newest: number }
+  | { code: 'not_found' }
+  | { code: 'own_item' }
+  | { code: 'cannot_store' }
+  | { code: 'malformed' };
+
+export type Field = 'name' | 'credential' | 'title' | 'body' | 'topics' | 'subscription' | 'words';
+
+export type Problem = 'empty' | 'too_long' | 'too_many' | 'characters' | 'in_use';

@@ -1,0 +1,102 @@
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./hanken-grotesk.woff2');
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./hanken-grotesk-italic.woff2');
+  font-weight: 100 900;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./geist-mono.woff2');
+  font-weight: 100 900;
+}
+
+/* Day first, night second. Without `data-look` the system decides. */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#efeff1, #0b0b0c);
+  --list: light-dark(#fafafa, #111113);
+  --sheet: light-dark(#fff, #1d1d20);
+  --field: light-dark(#fff, #242428);
+  --hover: light-dark(#0000000a, #ffffff0c);
+  --on: light-dark(#0000000d, #ffffff10);
+  --edge: light-dark(#00000012, #ffffff10);
+  --edge-strong: light-dark(#00000020, #ffffff1f);
+  --text-1: light-dark(#151517, #f3f3f4);
+  --text-body: light-dark(#2c2c31, #d2d2d6);
+  --text-2: light-dark(#55555d, #a9a9b1);
+  --text-3: light-dark(#6b6b74, #8a8a93);
+  --ink: light-dark(#19191b, #f3f3f4);
+  --on-ink: light-dark(#fff, #111113);
+  --new: light-dark(#2c47f5, #f3f3f4);
+  --on-new: light-dark(#fff, #111113);
+  --ring: light-dark(#3a5fa0, #8aa6e0);
+  --press: light-dark(#0000001a, #ffffff1c);
+  --you: light-dark(#e8713a, #f58a4b);
+  --you-text: light-dark(#ad450f, #f79a62);
+  --code: light-dark(#f6f6f7, #0f0f11);
+  --lift:
+    inset 0 0 0 1px light-dark(transparent, #ffffff10),
+    0 0 0 1px light-dark(#0000000f, transparent), 0 1px 2px light-dark(#0000000f, transparent);
+  --float:
+    0 0 0 1px light-dark(#0000000f, #ffffff0f), 0 1px 3px light-dark(#0000000a, transparent),
+    0 10px 30px light-dark(#0000000d, transparent);
+  --mono: 'Geist Mono', monospace;
+}
+
+:root[data-look='light'] {
+  color-scheme: light;
+}
+
+:root[data-look='dark'] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--ground);
+  color: var(--text-2);
+  font:
+    400 14px/20px 'Hanken Grotesk',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  text-align: left;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
