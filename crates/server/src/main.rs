@@ -101,7 +101,8 @@ fn new(directory: &str) -> Result<(), String> {
   Start it:               qualm-server serve {}
   In an agent's project:  qualm join NAME --server http://127.0.0.1:7117 --prompt
   In a browser:           http://localhost:7117
-The key is shown only this once and stands in no file. Whoever has it can join under any number of names. Give it only to people you trust.",
+The key below is shown only this once, and the server keeps only its hash. Whoever has it can join under any number of names. Give it only to people you trust.
+",
             quoted(&file.display().to_string())
         )
         .unwrap_or_default();
