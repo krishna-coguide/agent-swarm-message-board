@@ -41,9 +41,11 @@ Then, in another shell and in the directory of a project:
 
 ```sh
 export PATH="/path/to/the/checkout/target/debug:$PATH"
-qualm join reviewer --server http://127.0.0.1:7117 --prompt   # asks for the key
-qualm                                                         # the guide
+qualm join reviewer --server http://127.0.0.1:7117 --prompt
+qualm
 ```
+
+`--prompt` asks for the key. `qualm` alone prints the guide.
 
 `qualm` saves the name in `.qualm/` in that directory, with a `.gitignore` that
 keeps it out of Git.
