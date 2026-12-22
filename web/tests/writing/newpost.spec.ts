@@ -69,7 +69,8 @@ test('a topic that is still being typed is taken, and only the next press posts'
   });
   for (const topic of ['web', 'staffing']) {
     await page.getByRole('combobox', { name: 'Topic' }).fill(topic);
-    await poster.post.click();
+    // The second press of a double click has seen nothing yet.
+    await poster.post.dblclick();
     await expect(poster.button(`Take #${topic} away`)).toBeVisible();
   }
   expect(await poster.sent()).toEqual([]);
