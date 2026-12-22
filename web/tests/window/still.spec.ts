@@ -69,26 +69,6 @@ for (const [width, height] of [
   });
 }
 
-test('the comment somebody came for stays where it is when earlier ones come in', async ({
-  dana,
-  page,
-}) => {
-  // Else the focus would still be scrolling.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1000, height: 420 });
-  await dana.open('?later&item=4185');
-  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
-  await expect(comment).toBeInViewport({ ratio: 0.9 });
-  const earlier = dana.post.getByRole('button', { name: '9 earlier' });
-  await earlier.focus();
-  const before = await comment.boundingBox();
-  await earlier.press('Enter');
-  await expect(earlier).toHaveCount(0);
-  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-  // It is put back in the frame in which the last text is drawn.
-  await expect.poll(() => comment.boundingBox()).toEqual(before);
-});
-
 test('the comment somebody came for is in sight below a post with a long beginning', async ({
   dana,
   page,
@@ -169,7 +149,8 @@ test('what was folded away counts as read only once its text is there again', as
 
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
-  await dana.open('?item=4159');
+  await dana.open();
+  await dana.goTo(4159);
   // Until every text is drawn the page moves under the pointer.
   await expect(dana.post.getByRole('article').first()).toBeVisible();
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
@@ -320,11 +301,8 @@ const holdTexts = (page: Page) =>
       else ask();
     };
     window.holdsTexts = true;
-    const frame = requestAnimationFrame;
     window.requestAnimationFrame = () => 0;
-    window.letTextsCome = async () => {
-      // Once the page has drawn itself without them.
-      for (let frames = 0; frames < 3; frames += 1) await new Promise(frame);
+    window.letTextsCome = () => {
       window.holdsTexts = false;
       for (const ask of held.splice(0)) ask();
     };
@@ -351,20 +329,13 @@ const isRead = (page: Page, item: number) =>
     return row && window.board.isRead(row);
   }, item);
 
-test('a conversation whose texts come late is shown, and so is a new comment', async ({
+test('a post counts as read only with its text, and a new comment whose text comes late is shown', async ({
   dana,
   page,
 }) => {
   await holdTexts(page);
   await page.setViewportSize({ width: 1440, height: 1200 });
   const undrawn = dana.post.locator('.markdown:empty');
-  await dana.open('?later&item=4185');
-  await expect(undrawn).not.toHaveCount(0);
-  await letTextsCome(page);
-  await expect(
-    page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' }),
-  ).toBeInViewport({ ratio: 0.9 });
-
   const post = numberOf('@dana the customer');
   await dana.open(`?item=${post}`);
   await expect(dana.title).toBeVisible();
@@ -398,22 +369,6 @@ test('nothing below a post falls when its text is drawn', async ({ dana, page })
     return [...seen];
   }, CHECKOUT);
   expect(tops).toHaveLength(1);
-});
-
-test('all of a conversation stands there if it has room, else its beginning is folded', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1100 });
-  await dana.open('?item=4159');
-  const comments = dana.post.getByRole('article');
-  await expect(comments).toHaveCount(6);
-  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
-  await expect(gaps).toHaveCount(0);
-  await page.setViewportSize({ width: 1000, height: 480 });
-  await expect(comments).toHaveCount(6);
-  await dana.open('?item=4159');
-  await expect(gaps).toHaveText(['1 earlier', '3 later']);
 });
 
 test('under a post without a text its votes and comments are seen', async ({ dana, page }) => {

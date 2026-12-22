@@ -6,7 +6,7 @@ declare global {
     board: ScriptedBoard;
     /** Where a test holds the texts back. */
     holdsTexts?: boolean;
-    letTextsCome: () => Promise<void>;
+    letTextsCome: () => void;
     /** The second ends in which all of a conversation may still come at once. */
     isLate?: boolean;
     /** What signing out would lose. */

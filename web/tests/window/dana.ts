@@ -18,6 +18,12 @@ class Dana {
     await expect(this.list.getByRole('heading', { level: 1 })).toBeVisible();
   }
 
+  /** From the open list. Drawing the page for the first time takes seconds on a slow machine, and
+   * whoever asks for a whole conversation does not ask for that. */
+  async goTo(item: number): Promise<void> {
+    await this.page.evaluate((item) => void navigation.navigate(`/s/platform/?item=${item}`), item);
+  }
+
   get list(): Locator {
     return this.page.locator('section.list');
   }
