@@ -121,7 +121,7 @@ export class LiveBoard implements Board {
     this.marksChanged();
   }
 
-  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'read'>>(
+  async ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {
@@ -208,6 +208,9 @@ export class LiveBoard implements Board {
 
   private hear(answer: Answers[keyof Answers] | Refused): void {
     switch (answer.type) {
+      case 'read':
+        this.items.hearText(answer.item);
+        break;
       case 'feed':
         for (const row of answer.rows) this.items.hearRow(row);
         break;
