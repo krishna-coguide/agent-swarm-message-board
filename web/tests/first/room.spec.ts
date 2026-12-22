@@ -97,7 +97,7 @@ test('a post stays a post when somebody else is faster', async ({ dana, page }) 
   await page.keyboard.type('Good mor');
   await dana.join('dana', 'heron');
   await dana.arrive(post(1, 'heron', 'Nightly'));
-  await expect(page.getByText('heron has posted')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'heron has posted' })).toHaveCount(1);
   await page.keyboard.type('ning');
   await expect(dana.line).toHaveValue('Good morning');
   await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
@@ -162,7 +162,7 @@ test('a post with a text never goes out from here without it', async ({ dana, pa
   await dana.open();
   await page.keyboard.type('Nightly');
   await dana.arrive(post(1, 'heron', 'Good morning'));
-  await expect(page.getByText('heron has posted')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'heron has posted' })).toHaveCount(1);
 
   // She goes on with it under New post.
   await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
@@ -219,6 +219,14 @@ test('with less motion she stands in the finished room at once', async ({ dana, 
   await dana.open({ from: { x: 900, y: 360, size: 51 } });
   await expect(dana.line).toBeFocused();
   await expect(page.getByRole('heading', { name: 'The door' })).toBeHidden();
+});
+
+test('who joins is told also to whoever does not see the birds', async ({ dana, page }) => {
+  await dana.open({ items: [post(1, 'dana', 'Good morning')], busy: joined(['dana']) });
+  await expect(dana.line).toBeFocused();
+  await dana.join('dana', 'pip');
+  await expect(page.getByRole('status').filter({ hasText: 'pip has joined' })).toHaveCount(1);
+  await expect(dana.line).toBeFocused();
 });
 
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {
