@@ -5,14 +5,14 @@ use std::time::SystemTime;
 
 use qualm_wire::{
     Commented, Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN,
-    SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
+    SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::Board;
+use crate::board::{Board, Page};
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
@@ -60,6 +60,13 @@ pub enum Write {
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics { swarm: String, reply: Reply<Topics> },
+    /// As `Topics`.
+    Page {
+        swarm: String,
+        source: Source,
+        before: Option<u64>,
+        reply: Reply<Page>,
+    },
 }
 
 pub struct NewPost {
@@ -187,6 +194,14 @@ pub async fn write(
             }
             Write::Topics { swarm, reply } => {
                 answer(reply, Ok(boards[&swarm].topics(now())))?;
+            }
+            Write::Page {
+                swarm,
+                source,
+                before,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].page(&source, before)))?;
             }
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
