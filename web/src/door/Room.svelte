@@ -196,7 +196,10 @@
   bind:clientWidth={width}
   bind:clientHeight={height}
 >
-  <p class="heard" role="status">{scene.speaks ? scene.says[0] : ''}</p>
+  <!-- Not with every letter of a name. -->
+  <p class="heard" role="status">
+    {scene.speaks && (scene.isAlone || scene.bird === scene.name) ? scene.says[0] : ''}
+  </p>
   {#if hall && door && called}
     <div
       class="scene"

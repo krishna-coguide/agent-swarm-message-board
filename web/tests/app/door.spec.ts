@@ -79,7 +79,7 @@ test('a wrong key, a taken name, then yes: the key stays, and the password shown
   await keyField(page).press('Enter');
   expect(server.sent).toHaveLength(1);
 
-  await keyField(page).fill(KEY.replace('9c', '9d'));
+  await keyField(page).fill(`${KEY.replace('9c', '9d')} `);
   await keyField(page).press('Enter');
   await expect(nameField(page)).toHaveAccessibleDescription(/^dana is taken\./);
   await expect(qualm(page)).toHaveText('There is a dana already.');
@@ -94,12 +94,19 @@ test('a wrong key, a taken name, then yes: the key stays, and the password shown
   expect(new Set(passwords).size).toBe(1);
   await expect(passwordField(page)).toHaveValue(passwords[0] ?? '');
   expect(server.sent.map(({ path }) => path)).toEqual(Array(3).fill('/s/atlas/join'));
+  expect(server.sent[1]?.body.key).toBe(KEY.replace('9c', '9d'));
 });
 
-test('the browser does not keep the cookie: the page says so, and the password stays in view', async ({
+test('the browser keeps neither cookie nor storage: the page says so, and the password stays in view', async ({
   page,
   server,
 }) => {
+  await page.addInitScript(() => {
+    const get = () => {
+      throw new DOMException('Refused.', 'SecurityError');
+    };
+    Object.defineProperty(window, 'localStorage', { get, configurable: true });
+  });
   await page.goto('/s/atlas/enter');
   server.answers = [welcome('dana')];
   await join(page, 'dana');
