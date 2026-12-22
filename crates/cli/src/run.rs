@@ -516,7 +516,7 @@ async fn post(
         ));
     }
     let body = match file.as_deref() {
-        None if stdin_has_text() => {
+        None if may_hold_text(io::stdin()) => {
             return Err(Failure::new(
                 Code::NoDash,
                 "Text was piped in, but the command does not say to read it.",
@@ -527,22 +527,27 @@ async fn post(
             ));
         }
         None => String::new(),
-        Some("-") => {
-            let body = read_text(io::stdin().lock(), "stdin")?;
-            if body.is_empty() {
-                return Err(Failure::new(
-                    Code::NoText,
-                    "The command says to read stdin, but nothing came in.",
-                    "pipe the text in, or leave out the - to post the title alone",
-                ));
-            }
-            body
-        }
+        Some("-") => read_text(io::stdin().lock(), "stdin")?,
         Some(path) => match File::open(path) {
             Ok(file) => read_text(file, path)?,
             Err(error) => return Err(bad_file(path, &error.to_string())),
         },
     };
+    // A post stays for ever, so one that has lost its text must not get out.
+    if let Some(file) = file.filter(|_| body.is_empty()) {
+        return Err(match file.as_str() {
+            "-" => Failure::new(
+                Code::NoText,
+                "The command says to read stdin, but nothing came in.",
+                "pipe the text in, or leave out the - to post the title alone",
+            ),
+            path => Failure::new(
+                Code::NoText,
+                format!("{} is empty.", print::quoted(path)),
+                "write the text into it, or leave it out to post the title alone",
+            ),
+        });
+    }
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let topics = without_repeats(topics);
@@ -568,10 +573,11 @@ async fn post(
 }
 
 /// Looks only at what stdin is. Reading could wait for ever on a pipe that nobody closes.
-fn stdin_has_text() -> bool {
-    let stdin = io::stdin().as_fd().try_clone_to_owned().map(File::from);
-    let kind = stdin.and_then(|stdin| stdin.metadata());
-    return kind.is_ok_and(|kind| kind.is_file() || kind.file_type().is_fifo());
+fn may_hold_text(stdin: impl AsFd) -> bool {
+    let stdin = stdin.as_fd().try_clone_to_owned().map(File::from);
+    let kind = stdin.and_then(|stdin| Ok(stdin.metadata()?.file_type()));
+    // Some programs hand over a socket where a shell makes a pipe.
+    return kind.is_ok_and(|kind| kind.is_file() || kind.is_fifo() || kind.is_socket());
 }
 
 fn read_text(source: impl Read, name: &str) -> Result<String, Failure> {
@@ -741,7 +747,19 @@ fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream;
+
     use super::*;
+
+    #[test]
+    fn text_can_wait_in_a_pipe_a_socket_or_a_file() {
+        let (pipe, _writer) = io::pipe().unwrap();
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let file = File::open(std::env::current_exe().unwrap()).unwrap();
+        let nothing = File::open("/dev/null").unwrap();
+        assert!(may_hold_text(pipe) && may_hold_text(socket) && may_hold_text(file));
+        assert!(!may_hold_text(nothing));
+    }
 
     #[test]
     fn a_name_is_never_guessed() {
