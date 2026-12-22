@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
 test('white space is drawn where it was written, and nowhere else', async ({ board }) => {
-  await board.show({ body: '**a**b*c*`d`~~e~~ @heron. `  f  g  `', mentions: ['heron'] });
+  await board.show({
+    body: '**a**b*c*`d`~~e~~ @heron. `  f  g  ` h\u2028i\vj',
+    mentions: ['heron'],
+  });
   const drawn = await board
     .post()
     .getByRole('paragraph')
     .evaluate((p) => p.textContent);
-  expect(drawn).toBe('abcde @heron.  f  g ');
+  expect(drawn).toBe('abcde @heron.  f  g  h i j');
 });
 
 test('headings, emphasis and paragraphs', async ({ board }) => {

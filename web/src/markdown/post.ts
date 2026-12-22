@@ -15,6 +15,8 @@ const LONG_LINK = 300;
 const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
 // Between two spaces they would keep those apart.
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
+// A browser draws them as nothing, so the words at both sides would become one.
+const SPACE_WITHOUT_WIDTH = /[\v\f\x85\u2028\u2029]/g;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
@@ -39,7 +41,7 @@ export class Post {
 
   constructor(body: string, mentions: string[]) {
     this.mentions = new Set(mentions);
-    this.blocks = this.readBlocks(lex(body));
+    this.blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
   }
 
   get namesLanguage(): boolean {
