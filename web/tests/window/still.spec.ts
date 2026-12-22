@@ -503,6 +503,49 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
+test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const box = dana.post.locator('.scroll');
+  const pill = dana.post.getByRole('button', { name: / new$/ });
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half a reply');
+  /** From the end of the page, where the button stands right above the field. */
+  const press = async (count: number) => {
+    await expect(pill).toHaveText(`${count} new`);
+    await box.evaluate((box) => box.scrollTo(0, box.scrollHeight));
+    await pill.click();
+    await expect(pill).toHaveCount(0);
+    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  };
+  await arrive(page, 'I have it too. '.repeat(12));
+  // Long enough to be folded, and its button comes after its text.
+  await arrive(
+    page,
+    `${'And since this morning again. '.repeat(12)}\n\n${'More of it. '.repeat(12)}`,
+  );
+  await press(2);
+  await expect(dana.post.getByText('I have it too.')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByText('And since this morning')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' }).last()).toBeInViewport({
+    ratio: 1,
+  });
+
+  await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await press(1);
+  const last = dana.post.getByRole('article').last();
+  const under = async () =>
+    ((await last.boundingBox())?.y ?? 0) - ((await box.boundingBox())?.y ?? 0);
+  await expect.poll(under).toBeCloseTo(10, 0);
+  await expect(field).toHaveValue('Half a reply');
+  await expect(field).toBeFocused();
+});
+
 test('whoever presses what is new or a button of the list while she writes goes on writing, and votes for nothing', async ({
   dana,
   page,
