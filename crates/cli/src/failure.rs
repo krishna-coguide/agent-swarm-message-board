@@ -374,7 +374,7 @@ impl Failure {
             Refusal::TakesNoFiles => Failure::new(
                 Code::TakesNoFiles,
                 "This server takes no files.",
-                "say in the text where the file is",
+                "post without --attach, and say in the text where the file is",
             ),
             Refusal::FilesMissing { .. } => Failure::new(
                 Code::FilesMissing,

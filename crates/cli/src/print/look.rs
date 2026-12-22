@@ -7,6 +7,7 @@ use qualm_wire::{
 };
 use serde::Serialize;
 
+use super::file::{self, FileLine, numbered};
 use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
@@ -30,6 +31,7 @@ pub struct Discussed {
     title: Option<String>,
     topics: Vec<String>,
     body: String,
+    files: Vec<FileLine>,
     /// Comments on the same post before this one.
     earlier: u64,
     comments: Vec<Comment>,
@@ -47,6 +49,7 @@ struct Comment {
     #[serde(flatten)]
     what: What,
     body: String,
+    files: Vec<FileLine>,
 }
 
 impl Discussed {
@@ -58,6 +61,7 @@ impl Discussed {
             kind,
             topics,
             body,
+            files,
             rating,
             votes,
             ..
@@ -74,6 +78,7 @@ impl Discussed {
             title,
             topics,
             body,
+            files: numbered(&files),
             earlier: discussion.earlier,
             comments: discussion.comments.into_iter().map(Comment::new).collect(),
             left: discussion.left,
@@ -126,7 +131,7 @@ impl Discussed {
         if !self.body.is_empty() {
             text += &barred(&self.body);
         }
-        return text;
+        return text + &file::text(id, &self.files, flag);
     }
 
     /// The first `count` comments, and the way to the others.
@@ -138,7 +143,7 @@ impl Discussed {
             text += &format!("\n{}\n", plural(self.after(), "comment"));
         }
         for comment in shown {
-            text += &comment.text(now);
+            text += &comment.text(flag, now);
         }
         let left = self.left + hidden.len() as u64;
         let mut end = String::new();
@@ -177,18 +182,24 @@ impl Comment {
             votes: item.votes,
             what: What::new(item.kind).0,
             body: item.body,
+            files: numbered(&item.files),
         };
     }
 
-    fn text(&self, now: u64) -> String {
+    fn text(&self, flag: &str, now: u64) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => answered(on, to),
         };
         let (age, at) = (age(self.at, now), moment(self.at));
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
-        let body = barred(&self.body);
-        return format!("{} {age} {author}{place}, {at}\n{body}", self.id);
+        // Files can stand alone.
+        let body = match self.body.as_str() {
+            "" => String::new(),
+            body => barred(body),
+        };
+        let files = file::text(self.id, &self.files, flag);
+        return format!("{} {age} {author}{place}, {at}\n{body}{files}", self.id);
     }
 }
 
