@@ -49,6 +49,13 @@ export const test = base.extend<{ dana: Dana }>({
     });
     page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
     await page.clock.setFixedTime(data.now * 1000);
+    // Whether a conversation is read in time is up to the test, not to the machine. This stops every
+    // timer of 500 ms, and so far Post has the only one here.
+    await page.addInitScript((patience) => {
+      const { setTimeout } = window;
+      window.setTimeout = ((then: () => void, ms?: number) =>
+        ms === patience && !window.isLate ? 0 : setTimeout(then, ms)) as typeof setTimeout;
+    }, 500);
     await use(new Dana(page));
     expect(problems).toEqual([]);
   },

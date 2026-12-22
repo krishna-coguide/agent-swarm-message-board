@@ -36,32 +36,63 @@ for (const [width, height] of [
   // Too low for the whole conversation.
   [1000, 420],
 ] as const) {
-  test(`the comment somebody came for is in sight and stays there, ${width} wide`, async ({
+  test(`the comment somebody came for stands there before its text, and stays there, ${width} wide`, async ({
     dana,
     page,
   }) => {
+    await holdTexts(page);
+    await page.addInitScript(() => (window.isLate = true));
     // Else the focus would still be scrolling.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
     await expect(comment).toBeInViewport({ ratio: 0.9 });
-    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    const earlier = dana.post.getByRole('button', { name: '9 earlier' });
-    await earlier.focus();
-    const before = await comment.boundingBox();
+    const shown = dana.post.getByRole('article');
+    await expect(shown).toHaveCount(1);
+    const later = dana.post.getByRole('button', { name: '162 later' });
+    await expect(later).toBeHidden();
+    const isRead = () =>
+      page.evaluate(() => {
+        const row = window.board.row(4185);
+        return row && window.board.isRead(row);
+      });
+    expect(await isRead()).toBe(false);
+    const top = async () => (await comment.boundingBox())?.y;
+    const before = await top();
 
-    await earlier.press('Enter');
-    await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+    await letTextsCome(page);
+    await expect(later).toBeVisible();
+    await expect.poll(isRead).toBe(true);
+    await expect(shown).toHaveCount(2);
+    expect(await top()).toBe(before);
+
+    await dana.post.getByRole('button', { name: '12 earlier' }).press('Enter');
+    await expect(shown).toHaveCount(14);
     await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    // It is put back in the frame in which the last text is drawn, before anybody sees it. A test
-    // can look in between.
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
-    expect(await comment.boundingBox()).toEqual(before);
+    await expect.poll(top).toBe(before);
   });
 }
+
+test('the comment somebody came for stays where it is when earlier ones come in', async ({
+  dana,
+  page,
+}) => {
+  // Else the focus would still be scrolling.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await dana.open('?later&item=4185');
+  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+  await expect(comment).toBeInViewport({ ratio: 0.9 });
+  const earlier = dana.post.getByRole('button', { name: '9 earlier' });
+  await earlier.focus();
+  const before = await comment.boundingBox();
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  // It is put back in the frame in which the last text is drawn.
+  await expect.poll(() => comment.boundingBox()).toEqual(before);
+});
 
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
@@ -203,7 +234,8 @@ test('a new comment waits if it would push down what is not confirmed', async ({
 
 /**
  * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
- * browser says nothing of the size of what cannot be seen, but for the first time.
+ * browser says nothing of the size of what cannot be seen, but for the first time. Nor does the page
+ * ever get a frame.
  */
 const holdTexts = (page: Page) =>
   page.addInitScript(() => {
@@ -215,7 +247,11 @@ const holdTexts = (page: Page) =>
       else ask();
     };
     window.holdsTexts = true;
-    window.letTextsCome = () => {
+    const frame = requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    window.letTextsCome = async () => {
+      // Once the page has drawn itself without them.
+      for (let frames = 0; frames < 3; frames += 1) await new Promise(frame);
       window.holdsTexts = false;
       for (const ask of held.splice(0)) ask();
     };
@@ -234,12 +270,7 @@ const holdTexts = (page: Page) =>
     };
   });
 
-/** Once the page has drawn itself without them. */
-const letTextsCome = (page: Page) =>
-  page.evaluate(async () => {
-    for (let frames = 0; frames < 3; frames += 1) await new Promise(requestAnimationFrame);
-    window.letTextsCome();
-  });
+const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
 
 test('a conversation whose texts come late is shown, and so is a new comment', async ({
   dana,

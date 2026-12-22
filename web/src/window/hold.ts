@@ -1,8 +1,14 @@
 /** Brings one comment into sight and, once the reader has done something, keeps it where it stands
  * on the screen, whatever comes in above it or is drawn late. A browser does so only once the
  * page is scrolled. `room` lies below the comments: without it the page could not scroll far enough
- * when little stands under the comment. */
-export function hold(comments: HTMLElement, room: HTMLElement, item: number, isOn: () => boolean) {
+ * when little stands under the comment. Once `isSeen` it stays where it is from the beginning. */
+export function hold(
+  comments: HTMLElement,
+  room: HTMLElement,
+  item: number,
+  isOn: () => boolean,
+  isSeen: () => boolean,
+) {
   const box = comments.parentElement;
   if (!box) return;
   const leaving = new AbortController();
@@ -29,7 +35,7 @@ export function hold(comments: HTMLElement, room: HTMLElement, item: number, isO
     const held = find();
     if (!held) return;
     if (isOpening) {
-      held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else {
       const wanted = held.offsetTop - place;
       const most = box.scrollHeight - room.offsetHeight - box.clientHeight;
