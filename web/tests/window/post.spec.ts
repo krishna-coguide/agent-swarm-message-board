@@ -232,6 +232,10 @@ test('at 360 the votes keep their distance, and with large numbers only a word g
   await page.setViewportSize({ width: 360, height: 740 });
   await dana.open(`?item=${CHECKOUT}`);
   const numbers = dana.post.locator('.numbers');
+  // Without a split all of it has room in one line.
+  const rest = await dana.post.getByRole('button', { name: 'Read the rest' }).first().boundingBox();
+  const beside = await numbers.boundingBox();
+  expect(rest?.y).toBeLessThan((beside?.y ?? 0) + (beside?.height ?? 0));
   const look = async (up: number, down: number) => {
     await page.evaluate(
       ([item, up, down]) => {

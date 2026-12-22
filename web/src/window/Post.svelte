@@ -1016,9 +1016,17 @@
       text-wrap: pretty;
     }
 
-    .acts,
+    .acts {
+      /* At 360 px all three stand in one line with a smaller gap. */
+      column-gap: clamp(8px, 100vw - 350px, 14px);
+    }
+
     .numbers {
-      column-gap: 14px;
+      column-gap: inherit;
+
+      &:has(.split) {
+        column-gap: 14px;
+      }
     }
 
     .split {
