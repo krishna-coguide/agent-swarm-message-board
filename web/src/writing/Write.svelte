@@ -28,7 +28,7 @@
     outline: string;
     onclose: () => void;
     /** Whom it will tell, and who had asked. */
-    onsent: (sent: PostSent, told: string[], asker: string | null) => void;
+    onsent: (sent: PostSent, asker: string | null) => void;
   };
   let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
 
@@ -244,9 +244,8 @@
   }
 
   function sendOut(call: PostSent['call']): void {
-    const { told } = who;
     const sent = board.send(call, null);
-    if (isPost(sent)) onsent(sent, told, asked?.author ?? null);
+    if (isPost(sent)) onsent(sent, asked?.author ?? null);
   }
 
   function sendDraft(): void {

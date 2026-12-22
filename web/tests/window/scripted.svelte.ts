@@ -273,7 +273,7 @@ export class ScriptedBoard implements Board {
       }
       case 'subscriptions': {
         const follows = this.following ?? this.data.following;
-        const held = { name: 'following', follows, position: 0, unread: 0 };
+        const held = { name: 'following', follows, position: 0, unread: 0, held: 0 };
         return { type: 'subscriptions', run: 1, newest: this.newest, subscriptions: [held] };
       }
       case 'names': {
@@ -340,6 +340,7 @@ export class ScriptedBoard implements Board {
       item: this.newest + 1,
       posted_at: Math.floor(Date.now() / 1000),
       new: true,
+      told: mentions.filter((name) => name !== this.me),
       unknown_mentions: named.filter((name) => !isHere(name)),
     };
     const written = {
@@ -428,7 +429,6 @@ export class ScriptedBoard implements Board {
         body: null,
         files: item.files.length,
       },
-      topics: item.topics,
       on_author: on?.author ?? null,
       to_author: to === on ? null : (to?.author ?? null),
       comments: comments.length,

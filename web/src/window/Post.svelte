@@ -72,7 +72,7 @@
     if (!known) return '';
     return known.type === 'post' ? known.title : known.on_title;
   });
-  const topics = $derived(post?.topics ?? row?.topics ?? []);
+  const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
   const parts = $derived(thread.parts);
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
@@ -360,7 +360,7 @@
               note={noteOn(part)}
               onreply={() => answer(part)}
             />
-            <Told mentions={part.mentions} unknown={answerTo(part)?.unknown_mentions} />
+            <Told answer={answerTo(part)} />
           </div>
         {/if}
       {/each}

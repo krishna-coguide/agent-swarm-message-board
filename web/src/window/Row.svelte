@@ -130,8 +130,8 @@
           {#if lift === 'author'}<span>you follow</span>{/if}
           {#if typeof lift === 'object' && lift}
             <span class="topic" data-whole>you follow {lift.topic}</span>
-          {:else if hasTopic && row.topics[0]}
-            <span class="topic" data-whole>{row.topics[0]}</span>
+          {:else if hasTopic && listed.topics[0]}
+            <span class="topic" data-whole>{listed.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />
         {:else}

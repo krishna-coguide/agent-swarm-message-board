@@ -98,7 +98,8 @@
     unsettled = now;
     for (const { call, on, state } of left) {
       if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
-      const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
+      const topics =
+        call.type === 'post' ? call.topics : on !== null && board.row(on)?.listed.topics;
       untrack(() => moving.sit(board.me, topics || []));
     }
   });
