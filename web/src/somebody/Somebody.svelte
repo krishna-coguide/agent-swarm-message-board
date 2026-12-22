@@ -109,8 +109,9 @@
   };
 
   function letIn(): void {
-    if (list.waiting === 0) return;
+    const { waiting } = list;
     list.letIn();
+    if (waiting === 0) return;
     round += 1;
     choice.places[place] = 0;
     box?.scrollTo(0, 0);
