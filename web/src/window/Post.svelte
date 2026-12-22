@@ -616,7 +616,10 @@
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
-    {ontouch}
+    ontouch={() => {
+      use();
+      ontouch();
+    }}
     onsent={showSent}
   />
 {/if}
