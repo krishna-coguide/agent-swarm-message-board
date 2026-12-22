@@ -27,6 +27,8 @@
     /** The files that a line can name. */
     files?: readonly string[];
     label: string;
+    /** The label, if it is not said. */
+    placeholder?: string;
     /** Stands behind the last word of a text that was left here. It lies there pale meanwhile. */
     note: string | null;
     /** False if there is no room for the note. */
@@ -53,6 +55,7 @@
     text = $bindable(),
     files = [],
     label,
+    placeholder = label,
     note,
     isNoteBehind = $bindable(true),
     people,
@@ -556,7 +559,7 @@
             text={own}
             looks={looksOf(part)}
             label={file ? `${label} below ${file.name}` : label}
-            placeholder={pieces.files.length ? '' : label}
+            placeholder={pieces.files.length ? '' : placeholder}
             note={index === pieces.files.length ? note : null}
             bind:isNoteBehind={
               () => isNoteBehind,

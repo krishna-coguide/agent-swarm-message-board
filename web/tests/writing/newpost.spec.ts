@@ -34,6 +34,19 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   ]);
 });
 
+test('from the title Tab leads into the text, and only then to the topics', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await expect(page.getByPlaceholder('Write the rest')).toBeHidden();
+  await page.keyboard.type('The test machines are off tomorrow');
+  await expect(page.getByPlaceholder('Write the rest')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('They are back at noon.');
+  await expect(poster.text).toHaveValue('They are back at noon.');
+  await page.keyboard.press('Tab');
+  await expect(poster.button('Topic')).toBeFocused();
+});
+
 test('a press leads into the draft she comes back to', async ({ poster }) => {
   const { page } = poster;
   await poster.open();
