@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Drawing cannot be stopped, so what is drawn is bounded. No honest post meets the first three.
 
 // 64 KB hold at most 32,768 cells. More are made up by marked, which fills short rows.
@@ -25,6 +28,11 @@ export const MAX_IN_LINE = 300;
 // nothing any more: letters around a name or code would turn it.
 export const MAX_TURNS = 20;
 
+// Letters of a paragraph that can turn and still gets even ends (`text-wrap: pretty`). WebKit's time for
+// them grows with the square: 64 KB of Hebrew and English in turn take 27 seconds in one paragraph, and
+// 0.7 in paragraphs of 1,000.
+export const MAX_EVEN = 1_000;
+
 // Not the signs from \ufe00 to \ufe6f: one of them follows many an emoji.
 const TURNING = String.raw`[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]`;
 const HAS_TURNING = new RegExp(TURNING, 'u');
@@ -35,7 +43,8 @@ export const canTurn = (text: string) => HAS_TURNING.test(text);
 
 /**
  * A browser lays out a paragraph, heading, cell or line of a list at once. 64 KB of prose in one
- * take it well under a second, whatever the language. Not so letters of two directions with no
+ * take it a tenth of a second in one direction, and WebKit a second in two, without even ends (see
+ * MAX_EVEN; measured on the page as it is served). Not so letters of two directions with no
  * space to break a line at: ten blocks of 4,000, a Latin and a Hebrew one in turn, take WebKit 13
  * seconds. Such a block stands in its place as it was written, in the boxes of Text.svelte.
  */

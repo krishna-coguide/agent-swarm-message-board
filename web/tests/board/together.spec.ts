@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, type Server } from './server';
@@ -46,6 +49,33 @@ test('the number at a swarm: what came since it was open, not her own, not what 
   support.store('moss', null, 'While the line was down');
   await waitOnce(page);
   await expect(page.getByText('support: 2')).toBeVisible();
+});
+
+test('on a slow line none is late before one has answered', async ({ page, swarms }) => {
+  const { platform, support } = swarms;
+  const held = [platform, support].map((server) => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    let isAsked = false;
+    server.onCall = ({ type }) => {
+      if (type !== 'feed') return true;
+      isAsked = true;
+      return promise;
+    };
+    return { isAsked: () => isAsked, letGo: () => resolve(true) };
+  });
+  post(platform, 'heron', 'Refunds fail', T);
+  post(support, 'mail-desk', 'Promises', T + 10);
+  await page.addInitScript(() =>
+    localStorage.setItem('of/platform/dana/opened/swarm/', '{"item":0,"posted_at":0}'),
+  );
+  await page.goto('/together/');
+  for (const { isAsked } of held) await expect.poll(isAsked).toBe(true);
+  await waitOnce(page);
+  held[0]?.letGo();
+  await expect(page.getByText('platform: 1')).toBeVisible();
+  await expect(posts(page)).toHaveCount(0);
+  held[1]?.letGo();
+  await expect(posts(page)).toHaveText(['Promises in support', 'Refunds fail in platform']);
 });
 
 test('a slow swarm holds up no other, and its posts wait when they come', async ({

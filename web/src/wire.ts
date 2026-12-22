@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // What the page and the server say to each other, as in `crates/wire`. Only what the window uses.
 // Every time is in Unix seconds.
 

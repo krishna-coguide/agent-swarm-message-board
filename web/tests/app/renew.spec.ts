@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { buildServer, Server } from './program';

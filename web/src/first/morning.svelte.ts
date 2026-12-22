@@ -1,5 +1,9 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board, Draft, Sent } from '../board/board';
 import type { Item, Listed } from '../wire';
+import { isElsewhere } from '../writing/sent';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
@@ -169,10 +173,13 @@ export class Morning {
   });
 
   /** What was written here and is not stored for certain. Until it is, the room stays with its post. A
-   * post with a text is not from here: only its title would be seen, and sent. */
+   * post with a text is not from here: only its title would be seen, and sent. Nor is one that was
+   * begun while no swarm was open: the first letter would take it away from here. */
   readonly sent = $derived.by((): Sent | null => {
-    const isFromHere = ({ call, on }: Sent) =>
-      call.type === 'post' ? call.body === '' : on === (this.#lastOn ?? this.#first);
+    const isFromHere = ({ call, on, from }: Sent) =>
+      call.type === 'post'
+        ? call.body === '' && from === null
+        : on === (this.#lastOn ?? this.#first);
     return this.#board.unsettled.find(isFromHere) ?? null;
   });
 
@@ -298,12 +305,14 @@ export class Morning {
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
     // A text begun under New post would be sent without anybody seeing it here, and one that was not
-    // stored would be forgotten.
+    // stored would be forgotten. Of one that was begun while no swarm was open that is true of its title too.
     if (this.#rows.length === 0) {
       const isUnstored = this.#board.unsettled.some(
-        ({ call }) => call.type === 'post' && call.body,
+        (sent) => sent.call.type === 'post' && (sent.from ? !isElsewhere(sent) : sent.call.body),
       );
-      return this.#newPost.body === '' && !isUnstored;
+      // The first hello gets a topic from here, and to some only she may give one.
+      const isHello = this.#newPost.body === '' && !this.#newPost.awaitsPlace;
+      return isHello && !isUnstored;
     }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;

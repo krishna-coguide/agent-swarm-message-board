@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // A name is shown and never a path, and `<` or `>` would end it in the text. The rest is what the
 // server takes in no name: see `limits.ts`.
 const FORBIDDEN = /[/\\<>\p{Cc}\u2028\u2029\u{202d}\u{202e}\u{e0000}-\u{e01ef}]/gu;

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::path::Path;
 
 use qualm_wire::{ALSO_IN_MAX, File, FileKind, FileState, Item, is_hidden};
@@ -274,7 +277,7 @@ mod tests {
             votes: Votes::default(),
         });
         let title = "│ The till shows the wrong total\n";
-        assert_eq!(line.text(0, ""), format!("52 now moth, 1 file {title}"));
+        assert_eq!(line.text(0, ""), format!("52 0m moth, 1 file {title}"));
         assert_eq!(line.name_and_title(), format!("52 moth, 1 file {title}"));
 
         let file = |name: &str, size, kind, state| File {

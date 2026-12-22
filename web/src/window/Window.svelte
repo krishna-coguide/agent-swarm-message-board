@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
@@ -5,7 +8,7 @@
   import { addressOf, type Go, newPostIn, topicIn, type View } from '../router';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
-  import List, { nameOf } from './List.svelte';
+  import List, { nameIn } from './List.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = {
@@ -77,6 +80,7 @@
     if (open !== null) choice.lastOpen = open;
   });
 
+  const closed = $derived(addressOf(board.swarm, { ...view, item: null }));
   const back = $derived.by((): View | null => {
     if (view.source.type === 'author' && view.item !== null) return { ...view, item: null };
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
@@ -89,7 +93,8 @@
     listed?.toTop();
     const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
     // After too many the list only begins to load.
-    if (newest && count !== 'many') columns?.showFresh(newest.listed.item);
+    if (newest && count !== 'many')
+      columns?.showFresh(addressOf(board.swarm, { ...view, item: newest.listed.item }));
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -102,11 +107,12 @@
 <Columns
   bind:this={columns}
   {room}
-  name={nameOf(view)}
+  name={nameIn(board.swarm, view, room.isSeveral)}
   open={open === null ? null : { board, item: open, file }}
   lost={view.lost}
   {nobody}
-  closed={addressOf(board.swarm, { ...view, item: null })}
+  {closed}
+  beside={closed}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
@@ -126,7 +132,9 @@
       {open}
       {isTouched}
       isPhone={width === 'phone'}
+      isNarrow={width === 'narrow'}
       search={room.search}
+      isSeveral={room.isSeveral}
       {letIn}
     />
   {/snippet}

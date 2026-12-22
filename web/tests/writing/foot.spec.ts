@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { canPost, type Facts, footOf } from '../../src/writing/foot';
 
@@ -5,11 +8,13 @@ const WRITTEN: Facts = {
   sent: null,
   isLeft: false,
   isThrownAway: false,
+  shut: null,
   isOffline: false,
   problem: null,
   isFileRefused: false,
   unfinished: null,
   topics: 1,
+  isPlaceOpen: false,
   told: ['sales-lead'],
   nobody: [],
   missed: [],
@@ -23,6 +28,7 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ sent: { type: 'sending' } }, 'posting'],
     [{ isLeft: true }, 'left'],
     [{ isThrownAway: true }, 'thrown away'],
+    [{ shut: 'new key' }, 'shut'],
     [{ isOffline: true }, 'offline'],
     [{ problem: 'Too long.' }, 'problem'],
     [{ unfinished: 'rel' }, 'unfinished'],

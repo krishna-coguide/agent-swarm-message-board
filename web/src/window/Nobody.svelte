@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
@@ -37,6 +40,7 @@
     open={null}
     nobody={name}
     closed={here}
+    beside={here}
     back={addressOf(board.swarm, FEED)}
     isSearch={false}
     isUnasked={false}

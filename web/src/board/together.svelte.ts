@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import { forget, onRemembered, type Remembered, swarms } from '../remembered';
@@ -12,7 +15,7 @@ import { Kept } from './kept';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
 import { isInside, Presence } from './presence.svelte';
-import { LiveSession, unkeptIn } from './session.svelte';
+import { isTooOld, LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
@@ -53,6 +56,7 @@ export class LiveTogether implements Together {
   );
   private readonly inside = $derived(this.known.filter(isInside));
   readonly boards = $derived(this.known.flatMap(({ board }) => board ?? []));
+  readonly isTooOld = $derived(this.known.some(({ refusal }) => isTooOld(refusal)));
   readonly silent = $derived.by(() => {
     // Whoever comes in at the door is remembered from then on.
     void this.boards;
@@ -200,6 +204,15 @@ export class LiveTogether implements Together {
     if (mine) return mine.words;
     const who = this.whoIn(swarm);
     return who ? wordsOf(new Kept(who.swarm, who.name)) : [];
+  }
+
+  isPostToCome(id: string | null): boolean {
+    return this.known.some((session) => {
+      if (session.mine || !isInside(session) || session.silence) return false;
+      const who = this.whoIn(session.swarm);
+      const letters = who ? new Kept(who.swarm, who.name).letters() : [];
+      return letters.some((letter) => (id ? letter.id === id : letter.from !== null));
+    });
   }
 
   /** Whoever is in here signs out, also if another tab has signed somebody else in since, or if the

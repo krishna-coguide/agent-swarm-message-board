@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
@@ -385,6 +388,8 @@ export class Uploads {
     this.adding = [...this.adding, ...read];
     const chosen = await Promise.all(files.map(asSent));
     this.adding = this.adding.filter((file) => !read.includes(file));
+    // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
+    this.draft.catchUp();
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);

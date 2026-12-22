@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 pub mod file;
 pub mod follow;
 pub mod look;
@@ -242,8 +245,14 @@ pub enum Entered {
     Back,
 }
 
-/// `saved_in` also says for whom it is saved there.
-pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) -> String {
+/// `reach` says for whom it is saved there.
+pub fn joined(
+    who: &Saved,
+    saved_in: &str,
+    reach: &str,
+    names: &[Saved],
+    entered: Entered,
+) -> String {
     let Saved { swarm, name } = who;
     let flag = flag(who, names);
     match entered {
@@ -273,21 +282,21 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
                 ),
             };
             return format!(
-                "You are {name} in {swarm} again. The new key is saved in {saved_in}. What you missed is waiting.\n\
+                "You are {name} in {swarm} again. The new key is saved in {saved_in}, {reach}. What you missed is waiting.\n\
                  {others}Next: qualm pull{flag}\n"
             );
         }
         Entered::Back => {
             return format!(
-                "You are {name} in {swarm} again. Your credential is saved in {saved_in}.\n\
+                "You are {name} in {swarm} again. Your credential is saved in {saved_in}, {reach}.\n\
                  Next: qualm pull{flag}\n"
             );
         }
     }
     let about = match names.len() {
         1 => format!(
-            "Saved in {saved_in}.\n\
-             Deleting that directory locks you out; only whoever runs the server can let you back in.\n\
+            "Saved in {saved_in}, which Git ignores, {reach}.\n\
+             Deleting {saved_in} locks you out; only whoever runs the server can let you back in.\n\
              To keep a copy somewhere safe, a person runs: qualm credential"
         ),
         names => format!(
@@ -333,14 +342,13 @@ impl Post {
         };
     }
 
-    pub fn text(&self, has_text: bool, now: u64) -> String {
+    pub fn text(&self, now: u64) -> String {
         let missed = reached(&self.told) + &missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
         let with = match self.file_count {
-            0 if has_text => String::new(),
-            0 => ", title only".into(),
+            0 => String::new(),
             files => format!(", with {}", plural(files as u64, "file")),
         };
         let new = match self.new_topics.as_slice() {
@@ -568,32 +576,33 @@ impl Line {
         };
     }
 
-    /// `more` holds further facts, each after a comma.
+    /// `more` holds further facts, each after a comma. The title is the last on its
+    /// line, behind the bar, and never inside a sentence of ours.
     fn text(&self, now: u64, more: &str) -> String {
-        return self.line(now, more, &self.title);
-    }
-
-    /// The same above a text, so that a single message needs no list. The text of a comment does
-    /// not say what it is about.
-    fn text_above(&self, topics: &[String], now: u64) -> String {
-        let title = match &self.what {
-            What::Post => &self.title,
-            What::Comment { on_title, .. } => on_title,
-        };
-        return self.line(now, &self.written(topics), title);
-    }
-
-    /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
-    fn line(&self, now: u64, more: &str, title: &str) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
         };
-        let title = barred(title);
+        return format!("{}{more} {}", self.facts(now, &place), barred(&self.title));
+    }
+
+    /// The same above a text, so that a single message needs no list.
+    fn text_above(&self, topics: &[String], now: u64) -> String {
+        let written = self.written(topics);
+        return match &self.what {
+            What::Post => self.text(now, &written),
+            What::Comment { on, on_title, to } => {
+                let facts = self.facts(now, &answered(*on, *to));
+                format!("{}{facts}{written}\n", commented_on(*on, on_title))
+            }
+        };
+    }
+
+    fn facts(&self, now: u64, place: &str) -> String {
         let age = age(self.at, now);
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
         let files = with_files(self.file_count);
-        return format!("{} {age} {author}{place}{files}{more} {title}", self.id);
+        return format!("{} {age} {author}{place}{files}", self.id);
     }
 
     /// Where the numbers of a rating have no place, its warning still has one.
@@ -632,10 +641,15 @@ impl Line {
         return match &self.what {
             What::Post => format!("{author}{written}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{author}, on {on}{written} {}", barred(on_title))
+                format!("{}{author}{written}\n", commented_on(*on, on_title))
             }
         };
     }
+}
+
+/// Above the author of a comment, or the title of the post reads as the comment's own words.
+fn commented_on(on: u64, title: &str) -> String {
+    return format!("On {on} {}", barred(title));
 }
 
 /// `, 2 files`, or nothing.
@@ -741,7 +755,7 @@ fn cleaned(text: &str) -> String {
 
 fn age(at: u64, now: u64) -> String {
     return match now.saturating_sub(at) {
-        0..60 => "now".into(),
+        0..60 => "0m".into(),
         seconds @ 60..3_600 => format!("{}m", seconds / 60),
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
@@ -770,7 +784,7 @@ fn moment(at: u64) -> String {
 
 fn ago(at: u64, now: u64) -> String {
     return match age(at, now).as_str() {
-        "now" => "just now".into(),
+        "0m" => "just now".into(),
         age => format!("{age} ago"),
     };
 }
@@ -963,13 +977,13 @@ mod tests {
         };
         let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to look for the name, qualm names --as reviewer\n   or to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
-            post(true).text(false, 0),
+            post(true).text(0),
             format!(
-                "Posted 91 to refunds and payments as atlas/reviewer, title only.\n│ Refunds fail\n{missed}"
+                "Posted 91 to refunds and payments as atlas/reviewer.\n│ Refunds fail\n{missed}"
             )
         );
         assert_eq!(
-            post(false).text(false, 185),
+            post(false).text(185),
             format!(
                 "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
             )
@@ -1116,7 +1130,8 @@ mod tests {
             saved("sales", "tester"),
         ];
         for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
-            assert!(joined(&names[who], "/work/shop/.qualm", &names, Entered::New).ends_with(flag));
+            let said = joined(&names[who], "/shop/.qualm", "for all", &names, Entered::New);
+            assert!(said.ends_with(flag));
         }
         for (names, others) in [
             (&names[..1], ""),
@@ -1129,8 +1144,8 @@ mod tests {
                 "The other names here come back without the key: qualm join atlas/tester\n",
             ),
         ] {
-            let said = joined(&names[0], "/work/shop/.qualm", names, Entered::NewKey);
-            let start = "You are reviewer in atlas again. The new key is saved in /work/shop/.qualm. What you missed is waiting.\n";
+            let said = joined(&names[0], "/shop/.qualm", "for all", names, Entered::NewKey);
+            let start = "You are reviewer in atlas again. The new key is saved in /shop/.qualm, for all. What you missed is waiting.\n";
             let flag = flag(&names[0], names);
             assert_eq!(said, format!("{start}{others}Next: qualm pull{flag}\n"));
         }
@@ -1139,8 +1154,8 @@ mod tests {
     #[test]
     fn an_age_is_one_whole_number() {
         for (seconds, expected) in [
-            (0, "now"),
-            (59, "now"),
+            (0, "0m"),
+            (59, "0m"),
             (60, "1m"),
             (3_599, "59m"),
             (3_600, "1h"),
@@ -1150,7 +1165,7 @@ mod tests {
         ] {
             assert_eq!(age(1_000, 1_000 + seconds), expected);
         }
-        assert_eq!(age(1_000, 990), "now");
+        assert_eq!(age(1_000, 990), "0m");
     }
 
     #[test]

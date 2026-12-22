@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type { Step } from '../../src/feeds/press';
@@ -44,6 +47,8 @@ export class Server {
   mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
+  /** The topics in it. */
+  followedTopics: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** Those with a name. */
@@ -66,6 +71,8 @@ export class Server {
   onCall: (call: AnyCall) => boolean | Promise<boolean> = () => true;
   /** False: the answer gets lost on the way. */
   onAnswer: (call: AnyCall) => boolean = () => true;
+  /** This page alone finds no way to it. */
+  away: Page | null = null;
   private lines: Line[] = [];
 
   constructor(private readonly swarm = 'atlas') {}
@@ -77,6 +84,7 @@ export class Server {
 
   async open(page: Page): Promise<void> {
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
+      if (this.away === page) return void route.close();
       const line: Line = { route, name: '' };
       route.onClose(() => {
         this.lines = this.lines.filter((other) => other !== line);
@@ -277,10 +285,13 @@ export class Server {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
       }
+      case 'names':
+        return { type: 'names', names: [] };
+      case 'swap':
+        return { type: 'swapped' };
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
-    throw new Error(call.type);
   }
 
   private held(type: string, call: Step): object {
@@ -296,14 +307,15 @@ export class Server {
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length && { following }),
+      ...(this.following.length + this.followedTopics.length && { following }),
       ...Object.fromEntries(this.feeds),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
 
   private follows(): Follows {
-    return { topics: [], authors: [], posts: [...this.following], everything: false };
+    const topics = [...this.followedTopics];
+    return { topics, authors: [], posts: [...this.following], everything: false };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

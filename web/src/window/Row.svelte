@@ -1,8 +1,11 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import { unturned } from '../markdown/hidden';
+  import { drawnWords } from '../markdown/words';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
@@ -93,7 +96,7 @@
     // The one line of a post has room for a dozen letters in the narrowest list.
     const before = kind.type === 'post' ? 5 : undefined;
     const found = fromFirstFound(all || (listed.opening ?? ''), sought, before);
-    return piecesOf(unturned(found), words);
+    return piecesOf(drawnWords(found), words);
   });
   /** To the end of the first word that is marked, and of those that follow directly. */
   const upTo = $derived.by(() => {

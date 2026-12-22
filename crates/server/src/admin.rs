@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What whoever runs the server does with its database: copy it and replace a lost credential while
 //! the server runs, and put a copy back while none does.
 

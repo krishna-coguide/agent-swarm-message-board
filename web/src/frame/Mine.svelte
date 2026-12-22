@@ -1,7 +1,11 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
+  import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
@@ -16,11 +20,13 @@
     /** Those in which what she follows stands here. */
     boards: readonly Board[];
     at: Board;
+    isCommon: boolean;
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
   };
-  let { boards, at, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
@@ -68,7 +74,7 @@
         leadTo(name, { type: 'swarm' }),
         'swarm',
         news,
-        signOut.swarms.length === 1 && name === at.swarm,
+        !isCommon && name === at.swarm,
       )}
     {/each}
   {/if}
@@ -100,11 +106,12 @@
         </label>
       {/each}
     </fieldset>
-    {#if signOut.swarms.length === 1}
+    {#if renewing}
       <NewPassword me={at.me} swarm={at.swarm} isSeveral={signOut.isSeveral} {renewing} sign={18} />
     {/if}
     <SignOut me={at.me} {signOut} sign={18} />
   </div>
+  <div class="credit"><Credit /></div>
   <Ways bind:this={ways} {signOut} />
 </section>
 
@@ -215,6 +222,10 @@
       text-align: left;
       overflow-wrap: anywhere;
     }
+  }
+
+  .credit {
+    margin: 22px 10px 0;
   }
 
   fieldset {

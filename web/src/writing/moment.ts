@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type Box, sheetPath, type Step } from './sheet';
 import {
   BEAK_OPEN,

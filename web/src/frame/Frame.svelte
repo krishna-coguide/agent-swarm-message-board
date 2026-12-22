@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Width } from './width';
 
@@ -17,6 +20,9 @@
     /** The side lies over what stands beside it, or on the phone what is hers in its place. */
     isUnfolded: boolean;
     isBehind: boolean;
+    /** This browser remembers more than one swarm, so "Feed" is that of all, and that of one has the
+     * name of its swarm. */
+    isSeveral: boolean;
     /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
     covered: number;
     /** Chosen anew by whoever lets new posts in. */
@@ -48,8 +54,10 @@
   type Props = {
     /** Whose topics and people stand in the side. */
     boards: readonly Board[];
-    /** Of the swarm she is in. */
+    /** Of the swarm she is in, or was in last. */
     at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon?: boolean;
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     /** There the row stays lit that she came by. */
@@ -61,7 +69,8 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -79,6 +88,7 @@
   let {
     boards,
     at,
+    isCommon = false,
     view,
     cameBy = null,
     go,
@@ -103,6 +113,7 @@
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = new Moving(() => boards);
   $effect(() => moving.follow());
+  $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(at.list({ type: 'inbox' }, '').news);
@@ -176,8 +187,8 @@
   const hers = $derived({
     me: at.me,
     isGrey: at.isBadlyRated,
-    swarm: swarms.length > 1 ? at.swarm : null,
-    hasNews: swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
+    swarm: swarms.length > 1 && !isCommon ? at.swarm : null,
+    hasNews: !isCommon && swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;
       layOver('hers');
@@ -267,12 +278,13 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {boards} {at} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {isCommon} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
       {boards}
       {at}
+      {isCommon}
       {news}
       {moving}
       view={view ?? cameBy}
@@ -294,6 +306,7 @@
       width,
       isUnfolded,
       isBehind,
+      isSeveral: swarms.length > 1,
       covered: keyboard?.covered ?? 0,
       moving,
       search: {
@@ -319,7 +332,15 @@
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
     {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {at} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
+      <Tabs
+        {at}
+        {isCommon}
+        isSeveral={swarms.length > 1}
+        {news}
+        {view}
+        isTopics={finding !== undefined}
+        {isUnfolded}
+      />
     {/if}
   {/if}
   <Keys

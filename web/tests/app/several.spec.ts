@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test as base } from '@playwright/test';
 import { changePassword, Server } from '../board/server';
 
@@ -356,7 +359,7 @@ test('a post that waits goes out while she is in another swarm, and the page can
   await page.getByRole('button', { name: 'Post to support' }).click();
   await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
   await leaveItToWait(page, support);
-  await expect(page.getByRole('region', { name: 'Feed' }).getByText('It waits')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'support' }).getByText('It waits')).toHaveCount(1);
   await expect(page.getByText(/not posted yet/i)).toHaveCount(0);
 });
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Page } from '@playwright/test';
 import type { Stake } from '../../src/board/stake';
 import { expect, test } from './dana';
@@ -21,6 +24,23 @@ test('signing out of one of several asks, and Escape is Stay', async ({ dana, pa
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
 });
 
+for (const [files, says] of [
+  [['october.png'], 'october.png'],
+  [['october.png', 'roof.jpg'], 'october.png and roof.jpg'],
+  [['october.png', 'roof.jpg', 'plan.md'], 'its 3 files'],
+  [['the-wall-of-the-hall-in-october.png'], 'the-wall-of-the-hal….png'],
+] as const)
+  test(`what she writes elsewhere stays, without ${says}`, async ({ dana, page }) => {
+    await begin(page, false, 'begun');
+    await page.addInitScript((files) => Object.assign(window, { lostFiles: files }), files);
+    await dana.open();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out of platform' }).click();
+    const lines = page.getByRole('alert').getByRole('paragraph');
+    await expect(lines.nth(1)).toHaveText('Signing out clears what you have not posted.');
+    await expect(lines.nth(2)).toHaveText(`What you are writing stays, without ${says}.`);
+  });
+
 test('signing out of all: the line drops before the last, and that one is named', async ({
   dana,
   page,
@@ -40,4 +60,29 @@ test('signing out of all: the line drops before the last, and that one is named'
   await expect(page.getByRole('button', { name: 'Sign out of office' })).toBeVisible();
   await expect(dana.link(/^support/)).toHaveCount(0);
   await expect(dana.link(/^office/)).toBeVisible();
+});
+
+test('the second press of a double one never signs out, wherever the answer comes', async ({
+  dana,
+  page,
+}) => {
+  await begin(page, false, 'begun');
+  await dana.open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // Looked at within the page: a second press from here could come too late.
+  const isHit = await page
+    .getByRole('button', { name: 'Sign out of platform' })
+    .evaluate(async (row: HTMLElement) => {
+      const menu = row.closest('[popover]');
+      row.click();
+      await new Promise(requestAnimationFrame);
+      const answer = [...(menu?.querySelectorAll('[role=group] button') ?? [])].at(-1);
+      if (answer?.textContent.trim() !== 'Sign out') throw new Error('it does not ask');
+      const { x, y, width, height } = answer.getBoundingClientRect();
+      return answer.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+  expect(isHit).toBe(false);
+  await expect(dana.link(/^platform$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(dana.link(/^platform$/)).toHaveCount(0);
 });

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { File, Item } from '../../src/wire';
 import type { Data } from '../window/scripted.svelte';
@@ -151,23 +154,19 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
-test('what she types in the topic takes the place of the hello', async ({ dana, page }) => {
-  const topic = page.getByRole('textbox', { name: 'Topic' });
+test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
   await dana.open();
-  for (const [key, typed, posted] of [
-    ['Tab', 'shop', 'shop'],
-    ['Enter', '', 'hello'],
-  ] as const) {
-    await page.keyboard.type('Good morning');
-    await page.keyboard.press(key);
-    await expect(topic).toBeFocused();
-    await page.keyboard.type(typed);
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Say more')).toBeVisible();
-    expect(await page.evaluate(() => window.board.items.at(-1)?.topics)).toEqual([posted]);
-    await page.reload();
-  }
+  await page.keyboard.type('Good morning');
+  await dana.room.getByRole('button', { name: 'Post' }).dblclick();
+  await expect(page.getByText('Say more')).toBeVisible();
+  await page.keyboard.type('and on');
+  await expect(dana.line).toHaveValue('and on');
+  expect(await page.evaluate(() => window.board.items.length)).toBe(1);
+
+  await page.evaluate(() => (window.board.fate = 'late'));
+  await dana.room.getByRole('button', { name: 'Reply' }).click();
+  await dana.room.getByRole('button', { name: 'Replying' }).click();
+  await expect(dana.line).toBeFocused();
 });
 
 test('a long topic takes a second line on the phone and leaves the button its place', async ({
@@ -439,6 +438,8 @@ for (const [width, swarm, me, isBack] of [
     await turn({ type: 'queued', limit, until, isAgain: false });
     const why = me === LONG ? `${me} has posted 240 times` : `${swarm} is very busy.`;
     await expect(dana.room.getByText(why)).toBeVisible();
+    // The place below her words gets its height with the frame, and WebKit answers before it.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
     const before = await places();
     if (isBack) {
       await dana.room.getByRole('button', { name: 'Take back' }).click();
@@ -1177,6 +1178,43 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
   await expect(dana.window).toBeVisible();
 });
+
+/** Sent from New post among all swarms, and nobody knows whether it is stored. */
+const beginWithoutSwarm = (page: Page, body: string, swarms: string[]) =>
+  page.evaluate(
+    ([body, swarms]) => {
+      for (const swarm of ['platform', 'support']) localStorage.removeItem(`name/${swarm}`);
+      for (const swarm of swarms) localStorage.setItem(`name/${swarm}`, 'dana');
+      const { board } = window;
+      board.fate = 'silence';
+      const call = { type: 'post', title: 'The export', body } as const;
+      const sent = board.send({ ...call, topics: ['exports'], new_topics: [], files: [] }, null);
+      Object.assign(sent, { from: 'a draft without a swarm' });
+      board.fate = 'stored';
+    },
+    [body, swarms] as const,
+  );
+
+for (const body of ['', 'March is not possible.'])
+  test(`a post begun while no swarm was open is not taken for hers here, ${body ? 'with' : 'without'} a text`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open();
+    await beginWithoutSwarm(page, body, ['platform', 'support']);
+    await expect(dana.line).toHaveValue('');
+    await page.keyboard.type('Good morning');
+    await dana.room.getByRole('button', { name: 'Post' }).click();
+    await expect(page.getByText('Say more')).toBeVisible();
+    expect((await dana.stored()).map(({ words }) => words)).toEqual(['Good morning']);
+    expect(await page.evaluate(() => window.board.unsettled.length)).toBe(1);
+
+    // With one swarm left it is shown nowhere else, and there is no room for it here.
+    await page.reload();
+    await expect(dana.line).toBeVisible();
+    await beginWithoutSwarm(page, body, ['platform']);
+    await expect(dana.window).toBeVisible();
+  });
 
 test('a post with a text that was not stored is not hidden by the room', async ({ dana, page }) => {
   await dana.open();

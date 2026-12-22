@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv6Addr};
 
@@ -248,8 +251,7 @@ fn cause(error: &SocketError) -> Cause {
             match tls {
                 Some(rustls::Error::InvalidCertificate(_)) => Cause::Certificate,
                 Some(_) => Cause::NotQualm,
-                // This machine has no certificates to check with.
-                None if io.kind() == ErrorKind::NotFound => Cause::Certificate,
+                None if io.kind() == ErrorKind::NotFound => Cause::NoCertificates,
                 None => Cause::Dropped,
             }
         }

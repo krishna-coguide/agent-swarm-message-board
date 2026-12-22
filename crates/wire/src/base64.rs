@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 //! Bytes as text in JSON: `#[serde(with = "base64")]`.
 
 use serde::{Deserialize, Deserializer, Serializer, de::Error};

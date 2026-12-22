@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
@@ -34,7 +37,12 @@
     { name: 'office', news: 1 },
   ]}
   renewing={{ ask: async () => 'no answer', drop: () => {} }}
-  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
+  signOut={{
+    swarms: ['platform'],
+    isSeveral: true,
+    stake: () => ({ stake: 'nothing', files: [] }),
+    out: async () => true,
+  }}
   finding={page.type === 'topics'
     ? {
         words: typing.words,

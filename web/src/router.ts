@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Source } from './wire';
 
 /** What the window shows: a list, or a search, and what is open beside it. */
@@ -21,6 +24,8 @@ export type Page =
   /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in.
    * `sent` is a post of hers that is not stored yet, by its `id`. */
   | { type: 'new'; swarm: string; about: number | null; topic: string | null; sent: string | null }
+  /** All swarms together. What is open beside the list says its swarm. */
+  | { type: 'all'; open: { swarm: string; item: number } | null; file?: number }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -52,11 +57,14 @@ function numberIn(url: URL, name: string): number | null {
   return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
 }
 
-/** An address without a swarm is no page yet. It leads to the one that it names or else to the one that
- * was open last, with the same list and search. */
-export function wayInto(url: URL, last: string | null): string | null {
+/** An address without a swarm leads to the one that it names or else to the one that was open last, with
+ * the same list and search. With several swarms (`mine`) the feed is a page of its own, of all of them. */
+export function wayInto(url: URL, last: string | null, mine: readonly string[]): string | null {
   const bare = BARE.exec(url.pathname);
   if (!bare) return null;
+  const open = openIn(url);
+  // One that is not hers has a door.
+  if (mine.length > 1 && isAll(url) && (!open || mine.includes(open.swarm))) return null;
   const named = url.searchParams.get('in');
   const isNamed = named !== null && IS_NAME.test(named);
   const swarm = isNamed ? named : last;
@@ -74,9 +82,30 @@ export function wayInto(url: URL, last: string | null): string | null {
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 
+/** The feed of all swarms, also with something open beside it. */
+const isAll = (url: URL) =>
+  url.pathname === '/' &&
+  !url.searchParams.get('words') &&
+  (openIn(url) || !url.searchParams.has('in'));
+
+function openIn(url: URL): { swarm: string; item: number } | null {
+  const [swarm, item] = [url.searchParams.get('in'), numberIn(url, 'item')];
+  return swarm !== null && IS_NAME.test(swarm) && item ? { swarm, item } : null;
+}
+
+/** Null: only the list. */
+export const besideAll = (swarm: string | null, item: number | null = null): string => {
+  if (swarm === null) return '/';
+  return `/?${new URLSearchParams({ in: swarm, ...(item && { item: String(item) }) })}`;
+};
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
+  if (isAll(url)) {
+    const open = openIn(url);
+    return { type: 'all', open, file: (open && numberIn(url, 'file')) ?? undefined };
+  }
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
     const { swarm, topics } = beside;

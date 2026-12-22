@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::io::{self, BufRead, IsTerminal};
 use std::process::{Command as Program, Stdio};
 
@@ -91,7 +94,7 @@ pub async fn join(
             Some(_) => "for every command with this QUALM_DIR",
             None => "for this directory and everything below it",
         };
-        print::joined(&who, &format!("{saved_in}, {reach}"), &names, entered)
+        print::joined(&who, &saved_in, reach, &names, entered)
     });
 }
 
@@ -468,7 +471,7 @@ fn key(text: String, what: &str) -> Result<Key, Failure> {
 fn read_hidden() -> io::Result<String> {
     let script = r#"trap 'stty echo 2>/dev/null' EXIT; trap 'exit 1' INT TERM
 stty -echo || exit 1
-printf 'Key or new credential: ' >&2; IFS= read -r key; echo >&2
+printf 'Key, or a credential if you have one: ' >&2; IFS= read -r key; echo >&2
 printf %s "$key""#;
     let output = Program::new("sh")
         .args(["-c", script])

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { once } from 'node:events';
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };

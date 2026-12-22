@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board, List, Thread } from './board/board';
 import type { LiveSession } from './board/session.svelte';
 
@@ -18,7 +21,10 @@ const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 
 /** The board before the server's first word, so that the window can stand there already. Nobody can
  * do anything with it. */
-export const silentBoard = (session: LiveSession, me: string): Board => ({
+export const silentBoard = (
+  session: Pick<LiveSession, 'swarm' | 'offlineSince' | 'waitsForTab'>,
+  me: string,
+): Board => ({
   swarm: session.swarm,
   me,
   get offlineSince() {

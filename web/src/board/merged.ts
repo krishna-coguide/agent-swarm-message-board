@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Named } from './named';
 
 /** A post and its swarm, because two swarms give out the same numbers. */

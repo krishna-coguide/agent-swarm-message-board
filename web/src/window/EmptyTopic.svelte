@@ -1,5 +1,8 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
-  import type { Board } from '../board/board';
+  import type { Board, Together } from '../board/board';
   import type { Width } from '../frame/width';
   import Offline from '../parts/Offline.svelte';
   import NewPost from '../writing/NewPost.svelte';
@@ -7,13 +10,14 @@
 
   type Props = {
     board: Board;
+    together: Together;
     name: string;
     width: Width;
     /** To the feed, with this open beside it. */
     onopen: (item: number | null) => void;
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, name, width, onopen, onsit }: Props = $props();
+  let { board, together, name, width, onopen, onsit }: Props = $props();
 
   const source = $derived({ type: 'topic', name } as const);
   let post = $state<NewPost>();
@@ -38,6 +42,7 @@
   <NewPost
     bind:this={post}
     {board}
+    {together}
     about={null}
     topic={name}
     {width}

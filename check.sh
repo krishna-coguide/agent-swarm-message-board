@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Both parts pass before a branch is handed off to a PR. Run it inside `nix develop`:
 # `./check.sh` for both, `./check.sh crates` or `./check.sh web` for one.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+if git grep -L 'SPDX-License-Identifier: ' -- '*.rs' '*.ts' '*.js' '*.svelte' '*.css' '*.nix' '*.sh' '*.yml'; then
+  echo 'these files do not name their license in their first lines' >&2
+  exit 1
+fi
 
 crates() {
   if git submodule status | grep '^[-+U]'; then

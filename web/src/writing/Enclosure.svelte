@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script module lang="ts">
   const isOnTheWay = (state: UploadState) => state === 'waiting' || state === 'sending';
   const isKept = (state: UploadState) => isOnTheWay(state) || state === 'there';
@@ -21,7 +24,10 @@
     file: FileLine;
     upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
-    swarm: string;
+    /** The swarm from which it can be shown. */
+    home: string | null;
+    /** False: the text goes nowhere yet, so the file waits for nothing that would have to be said. */
+    isPlaced: boolean;
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
@@ -36,7 +42,8 @@
     file,
     upload,
     state: status,
-    swarm,
+    home,
+    isPlaced,
     isMarked,
     isLocked,
     isStuck,
@@ -45,7 +52,7 @@
     again,
   }: Props = $props();
 
-  const isOnItsWay = $derived(isOnTheWay(status));
+  const isOnItsWay = $derived(isPlaced && isOnTheWay(status));
   const isIn = $derived(isKept(status));
   const isPicture = $derived(file.words !== null);
   const size = $derived.by(() => {
@@ -139,8 +146,8 @@
       >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
-        {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
+        {:else if upload.hash && home !== null}
+          <img src={addressOf(home, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}
       </div>

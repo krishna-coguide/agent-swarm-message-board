@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use std::time::Duration;
 
 use qualm_wire::{Answer, Call, Pin, Pulled, Refusal, Subscription, Wait};
@@ -10,9 +13,9 @@ impl Client {
     /// Waits until something is unread, through any number of lost connections, and through
     /// `over_limit`: after a short drop of the network the dead ones still count for a while. Only
     /// another refusal by the server or a proxy, a broken protocol or a certificate that this
-    /// machine does not accept ends it with an error. After `limit` it returns whatever a last pull
-    /// finds, which can be nothing. If the connection is lost at that moment, `link` does not hear
-    /// `Back`, even when the last pull succeeds.
+    /// machine does not accept or cannot check ends it with an error. After `limit` it returns
+    /// whatever a last pull finds, which can be nothing. If the connection is lost at that moment,
+    /// `link` does not hear `Back`, even when the last pull succeeds.
     ///
     /// With `collect` it goes on for that long once something is unread, and returns all of it
     /// together. Only what names the agent or answers an item of its own ends that early.
@@ -73,10 +76,11 @@ impl Client {
                 Err(error) => Err(error),
             };
             let (why, at_least) = match result {
-                // Mostly only a person can mend a certificate, and nobody tells one who sleeps.
-                Err(Error::Unreachable(cause)) if cause != Cause::Certificate => {
-                    (Link::Lost(cause), 0)
+                // Mostly only a person can mend this, and nobody tells one who sleeps.
+                Err(Error::Unreachable(Cause::Certificate | Cause::NoCertificates)) => {
+                    return result;
                 }
+                Err(Error::Unreachable(cause)) => (Link::Lost(cause), 0),
                 Err(Error::Refused(Refusal::OverLimit { limit, seconds })) => {
                     (Link::Busy(limit), seconds)
                 }

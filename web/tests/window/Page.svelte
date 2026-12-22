@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
@@ -34,7 +37,7 @@
   const signOut = $derived<SigningOut>({
     swarms: window.isAll ? names : ['platform'],
     isSeveral: swarms.length > 1,
-    stake: () => window.stake ?? 'nothing',
+    stake: () => ({ stake: window.stake ?? 'nothing', files: window.lostFiles ?? [] }),
     out: async (swarm) => {
       if (swarm === 'office') return false;
       swarms = swarms.filter(({ name }) => name !== swarm);

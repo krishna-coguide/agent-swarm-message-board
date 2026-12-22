@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Stake } from '../../src/board/stake';
 import type { ScriptedBoard } from './scripted.svelte';
 
@@ -14,6 +17,8 @@ declare global {
     measure: () => void;
     /** What signing out would lose. */
     stake?: Stake;
+    /** Without which a text would stay. */
+    lostFiles?: string[];
     /** She looks at all of her swarms. */
     isAll?: boolean;
   }

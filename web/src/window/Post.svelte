@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -23,6 +26,7 @@
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
+  import { DOUBLE_MS, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -51,6 +55,8 @@
     isUnasked: boolean;
     /** Beside the Inbox it still counts as unread as long as it lies open. */
     isInInbox: boolean;
+    /** Rows of several swarms stand beside it, so the reply says where it goes. */
+    isSeveral?: boolean;
     /** Whose page stands beside it, with a button of its own to follow him. */
     besideAuthor: string | null;
     /** It lies over the list, as on the phone. */
@@ -71,6 +77,7 @@
     news,
     isUnasked,
     isInInbox,
+    isSeveral = false,
     besideAuthor,
     isCovering,
     covered,
@@ -345,16 +352,21 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
-  const DOUBLE_MS = 500;
   /** When she last pressed a button beside a text that is not posted. */
   let pressedAt = -DOUBLE_MS;
   /** After a press another of these buttons can come under her hand, of the same text or of the next
    * one, and the second press of a double one would do what she never meant. */
-  function unlessDouble(act: () => void): void {
+  async function unlessDouble(act: () => void): Promise<void> {
     const at = performance.now();
     const isDouble = at - pressedAt < DOUBLE_MS;
     pressedAt = at;
-    if (!isDouble) act();
+    if (isDouble) return;
+    const isByKey = document.activeElement?.matches('button:focus-visible');
+    act();
+    await tick();
+    // The button is gone, and what she types on would be keys, and vote.
+    const isWriting = post && board.draft(post.item).body !== '';
+    if (isByKey && isWriting && document.activeElement === document.body) reply?.focus();
   }
 
   function retry(sent: Sent) {
@@ -452,6 +464,9 @@
     own = [...own, sent];
     isComing = false;
     followed = sent;
+    // The field is lower now, and the second press of a double one would fall on a comment.
+    const comments = scroll?.querySelector<HTMLElement>('.comments');
+    if (comments) notAtOnce(comments);
   }
 
   /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
@@ -986,6 +1001,7 @@
     bind:this={reply}
     {board}
     {post}
+    {isSeveral}
     {people}
     {hasOthers}
     commented={loaded.map(({ author }) => author)}

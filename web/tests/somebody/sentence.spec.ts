@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { firstSentenceOf, wordsIn } from '../../src/somebody/sentence';
 
@@ -8,7 +11,7 @@ test('the first sentence ends at its sign or where its paragraph ends', () => {
       ['I looked at all three.', 'The first had lost it.'],
     ],
     [
-      'I looked at all three · The first had lost it.',
+      'I looked at all three\u00a0· The first had lost it.',
       ['I looked at all three', 'The first had lost it.'],
     ],
     [
@@ -34,7 +37,7 @@ test('what the server has cut ends with a whole word', () => {
   const long = 'word '.repeat(54);
   for (const [end, expected] of [
     ['and the exports', 'and the…'],
-    ['at noon · Th'.padEnd(10), 'at noon…'],
+    ['at noon\u00a0· Th', 'at noon…'],
   ] as const) {
     const opening = long.slice(0, 280 - end.length) + end;
     expect(wordsIn(opening).words.endsWith(expected), end).toBe(true);

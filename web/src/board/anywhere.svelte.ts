@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
 import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';
@@ -46,6 +49,11 @@ export class Anywhere implements Shelf, Moving {
       return null;
     }
     return this.goTo(found);
+  }
+
+  /** Not joined yet: until then the later of two texts that crossed stays, as it was written. */
+  heard(): null {
+    return null;
   }
 
   keep(text: Text | null): void {
@@ -245,6 +253,14 @@ export class LivePlaceless extends LiveDraft implements Placeless {
 
   get place(): string | null {
     return this.anywhere.place?.swarm ?? null;
+  }
+
+  get me(): string | null {
+    return this.anywhere.place?.name ?? null;
+  }
+
+  homesOf(file: string): readonly string[] {
+    return this.anywhere.homesOf(file);
   }
 
   showCurrent(): void {

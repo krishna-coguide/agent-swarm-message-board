@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { View } from '../router';
   import type { Source } from '../wire';
@@ -15,6 +18,11 @@
         return source.name;
     }
   }
+
+  /** As the way back to it is called, and its head where that has the room. The feed alone is that of all
+   * swarms, if there are several. */
+  export const nameIn = (swarm: string, view: View, isSeveral: boolean): string =>
+    isSeveral && view.source.type === 'swarm' && !view.words ? swarm : nameOf(view);
 
   /** The long list of the feed. Its two orders stand in the place of a heading. */
   const ALL = 'all';
@@ -74,10 +82,25 @@
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
     isPhone: boolean;
+    /** Then New post is always its sign. */
+    isNarrow?: boolean;
     search: Search;
+    /** The feed is headed by its swarm. */
+    isSeveral?: boolean;
     letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, isPhone, search, letIn }: Props = $props();
+  let {
+    board,
+    choice,
+    view,
+    open,
+    isTouched,
+    isPhone,
+    isNarrow = false,
+    search,
+    isSeveral = false,
+    letIn,
+  }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -97,7 +120,8 @@
 
   const isLoaded = $derived(list.rows !== null);
 
-  // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
+  // The name of a topic stands whole, and so does that of a swarm, which has no Follow, and where what is
+  // new goes down beside the first heading. When it gets tight, first what is new goes down beside Newest
   // and Best, then New post becomes its sign, then the name takes two lines if it has a hyphen, then
   // the word of Follow goes, and last the word of what is new. Where a single post needs no Newest
   // and Best, what is new goes down only if a part of the name would break otherwise, and that line
@@ -106,8 +130,10 @@
   // does not follow, or a press on it would move the others.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
-  const newPostPx = $derived(isPhone ? 0 : 112);
-  const signPx = $derived(isPhone ? 0 : 37);
+  /** Her bird, which stands at the end of the head on the phone. */
+  const birdPx = $derived(isFeed ? 48 : 0);
+  const signPx = $derived(isPhone ? birdPx : 37);
+  const newPostPx = $derived(isPhone || (isFeed && isNarrow) ? signPx : 112);
   const morePx = $derived(isPhone ? 8 : 0);
   const arrowPx = $derived(56 + morePx);
   const newPx = $derived(80 + morePx);
@@ -116,16 +142,27 @@
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
   const isTopic = $derived(view.source.type === 'topic' && !view.words);
+  /** Null where the head has a word of the house. */
+  const title = $derived.by(() => {
+    if (view.source.type === 'topic' && !view.words) return view.source.name;
+    return isFeed && isSeveral ? board.swarm : null;
+  });
+  // Behind the name of a swarm only the gap.
+  const bellPx = $derived(isTopic ? BELL_PX : 12);
+  const followPx = $derived(isTopic ? FOLLOW_PX : 12);
   const left = $derived(
-    isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
+    title && roomWidth ? roomWidth - nameWidth - (isPhone ? bellPx : followPx) : Infinity,
   );
-  const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
+  const canBreak = $derived(title !== null && hyphensIn(title).length > 0);
   const isFreshBelow = $derived.by(() => {
-    if (hasOrders) return left < newPostPx + freshPx;
+    if (hasOrders || isFeed) return left < newPostPx + freshPx;
     if (left === Infinity || isPhone) return false;
     const partWidth = canBreak ? brokenWidth : nameWidth;
-    return roomWidth - partWidth - BELL_PX < signPx + arrowPx;
+    return roomWidth - partWidth - bellPx < signPx + arrowPx;
   });
+  /** Wider than what is new, and in the same place. */
+  const OFFLINE_PX = 188;
+  const isOfflineBelow = $derived(isFeed && (isFreshBelow || left < newPostPx + OFFLINE_PX));
   // Never because something new came: where there is no line for it below, its place is kept.
   const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
@@ -133,20 +170,20 @@
   const least = $derived(signPx + (isFreshKept ? arrowPx : 0));
   const isBroken = $derived.by(() => {
     if (left >= needed) return false;
-    return canBreak || (!isPhone && roomWidth - nameWidth - BELL_PX < least);
+    return canBreak || (!isPhone && roomWidth - nameWidth - bellPx < least);
   });
   // Not wider than what stands beside it leaves, also before something new is there.
   const titleWidth = $derived(
     left >= needed
       ? null
-      : Math.min(isBroken ? brokenWidth : nameWidth, roomWidth - BELL_PX - least),
+      : Math.min(isBroken ? brokenWidth : nameWidth, roomWidth - bellPx - least),
   );
   /** Beside the name, on as many lines as it takes. */
   const beyond = $derived(
     left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
   );
-  const hasWord = $derived(beyond - FOLLOW_PX >= (isPhone ? newPx : needed));
-  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
+  const hasWord = $derived(beyond - followPx >= (isPhone ? newPx : needed));
+  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - bellPx < needed);
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
    * the middle itself, and on the phone it ends in dots. */
@@ -347,7 +384,7 @@
   const head = $derived.by(() => {
     if (apart) return apart.head;
     if (isOffline) return view.words;
-    return isWaiting && rested === view.words ? 'Searching' : nameOf(view);
+    return isWaiting && rested === view.words ? 'Searching' : (title ?? nameOf(view));
   });
 
   /** The list stands at its top then, and the hand stays on the word it has pressed, unless she is
@@ -376,19 +413,21 @@
 {/snippet}
 
 {#snippet beside()}
-  {#if isFeed || isInbox}<InSwarm />{/if}
+  {#if isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
-    {const halves = $derived(halvesOf(view.source.name))}
     <span class={{ bell: !hasWord }}>
       <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />
     </span>
+  {/if}
+  {#if title}
+    {const halves = $derived(halvesOf(title))}
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
-      <b bind:clientWidth={nameWidth}>{view.source.name}</b>
+      <b bind:clientWidth={nameWidth}>{title}</b>
       <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
     </div>
   {/if}
   {#if !isFreshBelow}{@render fresh()}{/if}
-  <Offline {board} />
+  {#if !isOfflineBelow}<Offline {board} />{/if}
   <NewPostLink
     swarm={board.swarm}
     about={open}
@@ -400,6 +439,7 @@
 {/snippet}
 
 {#snippet why()}
+  {#if !groups && isOfflineBelow}<div class="loading">{@render corner()}</div>{/if}
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
@@ -460,7 +500,17 @@
       <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
         Best
       </button>
+      {#if isFreshBelow && !isFeed}{@render fresh()}{/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- What has no room in the head of a swarm, at the end of the first line below it. -->
+{#snippet corner()}
+  {#if isOfflineBelow}
+    <div class={{ corner: true, low: isFreshBelow }}>
       {#if isFreshBelow}{@render fresh()}{/if}
+      <Offline {board} />
     </div>
   {/if}
 {/snippet}
@@ -471,7 +521,7 @@
   {:else if isOffline}
     {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
-    {#if !isFeed}{@render orders()}{/if}
+    {#if isFeed}{@render corner()}{:else}{@render orders()}{/if}
     {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
     {#if members && (!lone || rested === view.words)}
@@ -500,6 +550,8 @@
           {@render orders()}
         {:else if groups.length > 1}
           <h2>Newest</h2>
+        {:else if isFreshBelow}
+          <div class="order alone"></div>
         {/if}
       {:else if name}
         <h2>{name}</h2>
@@ -656,6 +708,29 @@
     }
   }
 
+  .corner {
+    position: absolute;
+    top: 0;
+    right: 18px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    height: 26px;
+  }
+
+  .loading {
+    position: relative;
+  }
+
+  :global([data-width='middle']) .corner,
+  :global([data-width='narrow']) .corner {
+    right: 14px;
+  }
+
+  :global([data-width='phone']) .corner {
+    height: 34px;
+  }
+
   .bell > :global(button) {
     width: 15px;
   }
@@ -690,7 +765,7 @@
     line-height: 16px;
 
     /* As the heading whose place it takes. */
-    &:not(:first-child) {
+    &:not(:first-child, .corner + *) {
       padding-top: 16px;
     }
 

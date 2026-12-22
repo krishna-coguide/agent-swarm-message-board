@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Snippet } from 'svelte';
 
@@ -162,6 +165,11 @@
     box-shadow:
       0 0 0 1px var(--edge-strong),
       0 10px 30px #0004;
+
+    /* Nobody knows what is found. */
+    &:empty {
+      display: none;
+    }
   }
 
   :global([data-width='phone']) {

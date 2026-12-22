@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { MAX_TURNS } from './bounds';
 
 // Characters that nobody sees. Most of them belong where they stand: they join an emoji, or a script

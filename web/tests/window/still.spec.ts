@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Locator, Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
@@ -974,6 +977,10 @@ test.describe('by finger and by mouse', () => {
         const at = [x + width / 2, y + height / 2] as const;
         const press = () =>
           hand === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at);
+        // A button that has just come takes no press yet.
+        const take = (name: string) =>
+          sent.first().getByRole('button', { name, exact: true }).click({ trial: true });
+        await take(name);
         // However slow the machine is, no time passes between the two.
         await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
         await press();
@@ -989,6 +996,7 @@ test.describe('by finger and by mouse', () => {
         expect(at[1]).toBeLessThan(under.y + under.height);
 
         await page.clock.runFor(500);
+        await take(isHers ? name : 'Throw it away');
         await press();
         await expect(sent).toHaveCount(0);
       });

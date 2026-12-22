@@ -1,4 +1,9 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
@@ -7,10 +12,16 @@
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
+  import AddFile from './AddFile.svelte';
+  import type { Shut } from './foot';
 
   type Props = {
-    board: Board;
+    /** Null in a swarm that has not let her in yet. */
+    board: Board | null;
     chosen: string[];
+    /** Where they are, if she has said it with the first of them. `word`: why nothing can go there now.
+     * `as`: her name there, if it is another one. */
+    place: { swarm: string; word: Shut | null; as: string | null } | null;
     /** Those of the post that was open. */
     offeredFirst: string[];
     /** Nobody has said anything in those chosen. */
@@ -25,10 +36,13 @@
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
+    /** Said behind it, or below it. */
+    after?: Snippet | null;
   };
   let {
     board,
     chosen,
+    place,
     offeredFirst,
     isFirst,
     isLocked,
@@ -38,12 +52,12 @@
     onfiles,
     onenter,
     onsend,
+    after = null,
   }: Props = $props();
 
   const MOST_MOVING = 6;
   const MOST_TYPED = 5;
 
-  let input = $state<HTMLInputElement>();
   let line = $state<HTMLInputElement>();
   const id = $props.id();
 
@@ -59,13 +73,13 @@
   let lit = $state<number | null>(null);
 
   const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
-  const topics = $derived(board.topics?.topics ?? []);
+  const topics = $derived(board?.topics?.topics ?? []);
   const voicesIn = ({ recent_authors }: Topic) => recent_authors.length;
 
   /** What she comes from, what she follows, and where people are talking now. */
   const near = $derived([
     ...offeredFirst,
-    ...(board.following?.topics ?? []),
+    ...(board?.following?.topics ?? []),
     ...topics
       .filter((topic) => voicesIn(topic) > 0)
       .toSorted((a, b) => voicesIn(b) - voicesIn(a) || b.last - a.last)
@@ -94,22 +108,63 @@
       typed !== '' &&
       !taken &&
       !chosen.includes(typed) &&
-      board.topics !== null &&
-      board.topics.total === topics.length,
+      board?.topics?.total === topics.length,
   );
   const only = $derived(
     typed && taken && others.length === 0 ? topics.find(({ name }) => name === taken) : undefined,
   );
 
+  const canAdd = $derived(!isFull && !isLocked && board !== null && !place?.word);
+
+  let width = $state(0);
+  /** Her name has no room beside the topics. */
+  let isApart = $derived.by(() => {
+    void [width, chosen, place, canAdd];
+    return false;
+  });
+  /** How high it was at this width while she was let in. */
+  let stood = { width: 0, height: 0 };
+  /** A swarm shuts by itself, and her text below may not move by it: what goes leaves its room, and the
+   * side's word stands here only if it makes no new line. The foot says it too. */
+  const fit: Attachment<HTMLElement> = (line) => {
+    void [chosen, canAdd, isFirst, isHere, after];
+    if (!place && !after) return;
+    if (stood.width !== width) stood = { width, height: 0 };
+    line.style.minHeight = '';
+    // Where it has no room at rest it stays below while she chooses, when there would be some.
+    const next = line.querySelector<HTMLElement>(':scope > .next');
+    if (next && !isHere) {
+      next.style.flexBasis = '';
+      if (next.offsetTop > (line.firstElementChild as HTMLElement).offsetTop)
+        next.style.flexBasis = '100%';
+    }
+    const word = line.querySelector<HTMLElement>(':scope > .why');
+    if (word) word.hidden = true;
+    const room = Math.max(stood.height, line.clientHeight);
+    if (word) {
+      word.hidden = false;
+      word.hidden = line.clientHeight > room;
+    }
+    // Let in again, nobody knows at once whether she is the first.
+    if (word || !board?.topics) line.style.minHeight = `${room}px`;
+    else stood.height = line.clientHeight;
+    const all = [
+      ...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .next, .spoken, [hidden])'),
+    ];
+    if (!isApart && place?.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1)
+      isApart = true;
+  };
+
   /** What was said there last tells whether it is the right one. */
   let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
   const lastItem = $derived(only?.last_item);
   $effect(() => {
-    if (lastItem === undefined || !isHere) return;
+    const there = board;
+    if (!there || lastItem === undefined || !isHere) return;
     const left = new AbortController();
     const read = async (item: number) => {
       const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
-      const answer = await board.ask(call, left.signal);
+      const answer = await there.ask(call, left.signal);
       if (answer.type !== 'read') return;
       const { author, kind } = answer.item;
       const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
@@ -206,19 +261,29 @@
   }
 </script>
 
-<div class={{ choosing: isHere }}>
+<div class={{ choosing: isHere, placed: place || after }} bind:clientWidth={width} {@attach fit}>
   {#each chosen as name (name)}
     <button
       type="button"
       class="chosen"
       disabled={isLocked}
       aria-label="Take #{name} away"
-      onclick={() => onremove(name)}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={({ detail }) => {
+        onremove(name);
+        // The keyboard's focus went with the button.
+        if (detail === 0) onenter();
+      }}
     >
       #{name}
     </button>
   {/each}
-  {#if isOpen && !isFull && !isLocked}
+  {#if place}
+    <span class="place"><Icon name="swarm" size={12} />{place.swarm}</span>
+    {#if place.word}<span class="why">{place.word}</span>{/if}
+    {#if place.as}<span class={{ apart: isApart }}>as {place.as}</span>{/if}
+  {/if}
+  {#if isOpen && canAdd}
     <span class="word">
       #<span class="typed">
         <span aria-hidden="true">{typed}</span><input
@@ -273,7 +338,7 @@
     <span class="spoken" role="status">
       {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
     </span>
-  {:else if !isFull && !isLocked}
+  {:else if canAdd}
     <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
     <button
       type="button"
@@ -287,32 +352,11 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
-  {#if onfiles && !isLocked && !isHere}
-    <!-- The caret stays in the text: there the file goes. -->
-    <button
-      type="button"
-      class="add"
-      data-part="leaves"
-      onmousedown={(event) => event.preventDefault()}
-      onclick={() => input?.click()}
-    >
-      <Icon name="plus" size={15} />File
-    </button>
-    <input
-      bind:this={input}
-      type="file"
-      multiple
-      hidden
-      onchange={({ currentTarget }) => {
-        onfiles([...(currentTarget.files ?? [])]);
-        // Or the same one could not be chosen a second time.
-        currentTarget.value = '';
-      }}
-    />
-  {/if}
+  {#if onfiles && !isLocked && !isHere}<AddFile {onfiles} />{/if}
   {#if isFirst && !isHere}
     <span class="first">Nobody has spoken here yet. You are the first.</span>
   {/if}
+  {@render after?.()}
 </div>
 
 <style>
@@ -323,6 +367,28 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  /* So that what goes onto a line of its own stands where the other draft's sentence does. */
+  .placed {
+    align-content: start;
+    row-gap: 7px;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .apart {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .placed > .first {
+    order: 1;
+    margin: 0;
   }
 
   .chosen {

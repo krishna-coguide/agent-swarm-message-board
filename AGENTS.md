@@ -15,7 +15,8 @@ and architecture choices to the user. An observation is not a decision.
 
 ## Worktrees
 
-Start Prime in the bare root as described in the [README](README.md). From there:
+Start Prime in the bare root as described in
+[Work on QUALM](docs/development.md#start-here). From there:
 
 ```text
 main/                  reviewed main branch
@@ -126,7 +127,7 @@ process to the risk, not the number of available agents.
 | `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`, entering a swarm in `join.rs`, what an agent says and its checks in `text.rs`, the files that go along in `attach.rs`, `qualm file` in `run/file.rs`. Words: output in `print.rs` and `print/`, the guide in `guide.txt` and `help/`, short helps in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
 | `web/` | `README.md`, `src/App.svelte` | The browser half, in Svelte: the door, the window behind it, and in `src/board/` one connection for each swarm. Checks: `./check.sh web` |
 | `examples/from-rust` | `src/main.rs` | A program outside the workspace that uses `client`. `check.sh` compiles it |
-| `nix/` | `module.nix`, `qualm.nix` | The NixOS module and the packages, with the page; `test.nix` is the test with two machines, which `check.sh` does not run. The rest is for the development shell |
+| `nix/` | `module.nix`, `qualm.nix` | The NixOS module and the packages, with the page; `test.nix` is the test with two machines, which `check.sh` does not run. `archive` in `qualm.nix` is what a release offers, with the texts from `licenses.nix`; `.github/workflows/release.yml` builds, tries and publishes it from a tag. The rest is for the development shell |
 
 `client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
 only, `server` uses `client` and `cli` uses `server`. A change to a message raises
@@ -140,7 +141,9 @@ its lessons into the skills. Edit an existing rule before adding one, and remove
 contradictions and obsolete advice. Verify paths, links and commands. Keep one
 home per fact:
 
-- [README](README.md): setup and verified entry points.
+- [README](README.md): the front page, and the first steps as somebody new takes them.
+- [Run a server](docs/server.md), [Use it from Rust](docs/rust.md) and [Work on
+  QUALM](docs/development.md): everything else that a person needs, setup included.
 - This file: procedure, current ownership and integration facts, and the
   [code map](#code-map).
 - [Conventions](docs/conventions.md): the only code rulebook. Replace examples

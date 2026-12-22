@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -176,7 +179,8 @@
   }
 
   /* What is new is higher than its line there, and would be cut above. */
-  .rows:has(> :global(.order > .fresh)) {
+  .rows:has(> :global(.order > .fresh)),
+  .rows:has(> :global(.corner)) {
     margin-top: -3px;
     padding-top: 3px;
   }
@@ -189,8 +193,13 @@
     line-height: 16px;
   }
 
-  .rows > :global(h2:first-child) {
+  .rows > :global(:is(h2:first-child, .corner + h2)) {
     padding-top: 2px;
+  }
+
+  /* From the start, or the rows would move when something new stands beside it. */
+  .rows > :global(.low + :is(h2, .order)) {
+    padding-bottom: 13px;
   }
 
   .rows > :global(p) {
@@ -322,7 +331,8 @@
       line-height: 27px;
     }
 
-    .rows:has(> :global(.order > .fresh)) {
+    .rows:has(> :global(.order > .fresh)),
+    .rows:has(> :global(.corner)) {
       margin-top: -7px;
       padding-top: 7px;
     }
@@ -338,6 +348,10 @@
 
     .rows > :global(h2) {
       padding-inline: 18px;
+    }
+
+    .rows > :global(.low + :is(h2, .order)) {
+      padding-bottom: 5px;
     }
 
     .rows > :global(p) {

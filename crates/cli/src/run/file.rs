@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! `qualm file`: one file of a post or a comment, fetched or taken back.
 
 use std::fs;

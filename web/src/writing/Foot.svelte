@@ -1,12 +1,17 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { clockOf } from '../parts/age';
-  import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
   import { sleeps } from '../parts/sleeps';
-  import { canPost, type Foot } from './foot';
+  import { canPost, type Foot, type Shut } from './foot';
+  import WhereRow from './WhereRow.svelte';
 
   type Props = {
     foot: Foot;
@@ -16,8 +21,16 @@
     offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
     topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
-    swarm: string;
-    me: string;
+    /** The same while no swarm is chosen. */
+    places?: ComponentProps<typeof WhereRow> | null;
+    /** Null as long as she has not said where it goes. */
+    swarm: string | null;
+    /** The topic line says it too. */
+    isSwarmSaid: boolean;
+    /** What a post waits for, and until when. */
+    wait: readonly [why: string, until: string] | null;
+    /** Her name there. */
+    who: string;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
     /** There is something to read. */
@@ -39,14 +52,20 @@
     ontakeback: () => void;
     onthrowaway: () => void;
     onbringback: () => void;
+    /** To the door of the swarm it goes to. */
+    ondoor: () => void;
+    onelsewhere: () => void;
   };
   let {
     foot,
     reason,
     offer,
     topics = null,
+    places = null,
     swarm,
-    me,
+    isSwarmSaid,
+    wait,
+    who,
     note,
     hasText,
     hasFiles,
@@ -63,10 +82,35 @@
     ontakeback,
     onthrowaway,
     onbringback,
+    ondoor,
+    onelsewhere,
   }: Props = $props();
 
   const AND = new Intl.ListFormat('en-GB');
   const OR = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+
+  /** As it stands on the button there. */
+  const WAYS: Partial<Record<Shut, string>> = {
+    'new key': 'Go in',
+    'signed out': 'Sign in',
+    closed: 'Choose another topic',
+  };
+
+  let width = $state(0);
+  /** On a phone a second row would lift the foot while she writes. Where something has no room, the name
+   * of the swarm goes, which the topic line says too, and before it the eye, but only while nothing can be
+   * posted: it is her last look before what she cannot take back. In what she reads it is the way out. */
+  let tight = $derived.by(() => {
+    void [width, foot, swarm, hasText, reading, offer, topics, places];
+    return 0;
+  });
+  const fit: Attachment<HTMLElement> = (footer) => {
+    void [tight, width, foot, swarm, hasText, reading, offer, topics, places];
+    const rows = [...footer.querySelectorAll('button')].map(({ offsetTop }) => offsetTop);
+    if (isPhone && isSwarmSaid && tight < 2 && new Set(rows).size > 1) tight += 1;
+  };
+  const hasEye = $derived(tight === 0 || reading || canPost(foot));
+  const isShort = $derived(tight === 2 || (tight === 1 && canPost(foot)));
 
   // The foot stands right under what is open above it. If a press closed that first, the button would
   // move away under it, and no click would come. On a phone the keyboard stays as well.
@@ -86,7 +130,7 @@
   );
 </script>
 
-<footer data-part="leaves">
+<footer data-part="leaves" bind:clientWidth={width} {@attach fit}>
   <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
     <p class="first" role="status">
       {#if isOutdated}
@@ -102,12 +146,11 @@
         <b>Not confirmed.</b>
         {reason ?? 'It may be there already.'}
       {:else if foot.says === 'queued'}
-        {const [why, until] = $derived(waitOf(foot.wait, { swarm, by: me }))}
-        <b>{why}</b>
-        {until}
+        <b>{wait?.[0]}</b>
+        {wait?.[1]}
       {:else if foot.says === 'late'}
         <b>Not posted yet.</b>
-        {lateOf(foot.limit, { swarm, by: me })}
+        {reason}
       {:else if foot.says === 'near'}
         <b>Did you mean #{foot.near.name}?</b>
         It has {foot.near.posts}
@@ -120,19 +163,33 @@
         {#if !hasFiles}Only this browser has it.{/if}
       {:else if foot.says === 'thrown away'}
         <b>Thrown away.</b>
+      {:else if foot.says === 'waits'}
+        <!-- Nothing is known that could be said. -->
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
-      {:else if foot.says === 'problem' || foot.says === 'left'}
-        {const problem = $derived(foot.says === 'left' ? foot.missing : foot.problem)}
-        {const [what, ...how] = $derived(problem?.split(/(?<=\.) /) ?? [])}
+      {:else if foot.says === 'shut'}
+        {#if foot.why === 'new key'}
+          <b>{swarm} has a new key.</b>
+        {:else if foot.why === 'signed out'}
+          <b>{swarm} needs your password again.</b>
+        {:else if foot.why === 'closed'}
+          <b>{swarm} is closed.</b>
+        {:else if foot.why === 'too many open'}
+          <b>{swarm} is open ten times as {who}.</b>
+        {:else}
+          <b>A new password for {swarm} is in another tab.</b> Go on there.
+        {/if}
+      {:else if foot.says === 'problem' || foot.says === 'left' || foot.says === 'no topic'}
+        {const problem = $derived(
+          foot.says === 'left' ? foot.missing : foot.says === 'problem' ? foot.problem : foot.ask,
+        )}
+        {const [what, ...how] = $derived(problem?.split(/(?<=\.|^Where\?) /) ?? [])}
         <b>{what}</b>
         {how.join(' ')}
       {:else if foot.says === 'no files'}
         <b>This server takes no files.</b>
       {:else if foot.says === 'unfinished'}
         <b>Finish #{foot.topic}, or take it out</b>
-      {:else if foot.says === 'no topic'}
-        <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
         <b>Nobody here is called {OR.format(foot.names)}.</b>
       {:else if foot.name}
@@ -159,6 +216,15 @@
       <button onmousedown={keepFocus} type="button" class="tell" onclick={onthrowaway}>
         Throw it away
       </button>
+    {:else if foot.says === 'shut' && WAYS[foot.why]}
+      <button
+        onmousedown={keepFocus}
+        type="button"
+        class="tell"
+        onclick={foot.why === 'closed' ? onelsewhere : ondoor}
+      >
+        {WAYS[foot.why]}
+      </button>
     {:else if foot.says === 'thrown away'}
       <button onmousedown={keepFocus} type="button" class="tell" onclick={onbringback}>
         Bring it back
@@ -179,9 +245,16 @@
             {#if note}{note}.{/if}
             Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
           {/if}
+        {:else if foot.says === 'shut' && foot.why === 'too many open'}
+          Close one and I let you in.
         {:else if !isGone}
-          Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
-          {#if hasFiles}<br />Files stay while there is room.{/if}
+          {const isRefused = $derived(foot.says === 'thrown away' && foot.isFileRefused)}
+          <!-- Before "Thrown away." it would say that of her file. -->
+          <span class="why" role="status">{isRefused ? 'This server takes no files.' : ''}</span>
+          {#if !isRefused}
+            Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
+            {#if hasFiles}<br />Files stay while there is room.{/if}
+          {/if}
         {/if}
       </p>
     {/if}
@@ -199,6 +272,8 @@
         </button>
       {/each}
     </span>
+  {:else if places}
+    <WhereRow {...places} />
   {:else if foot.says === 'near'}
     {const { topic, near } = $derived(foot)}
     <button
@@ -231,7 +306,7 @@
       Take back
     </button>
   {:else}
-    {#if hasText && !isGone}
+    {#if hasText && !isGone && hasEye}
       <button
         onmousedown={keepFocus}
         type="button"
@@ -248,7 +323,7 @@
     <button
       onmousedown={keepFocus}
       type="button"
-      class={{ post: true, pale: leadsBack }}
+      class={{ post: true, pale: leadsBack, open: swarm === null }}
       disabled={isRetry || isLate ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
       onclick={({ detail }) => {
         if (detail < 2) (isRetry || isLate ? onretry : onpost)();
@@ -256,7 +331,9 @@
       onkeydown={ignoreHeld}
     >
       <!-- It keeps its width whatever it says. -->
-      <span>Post to {swarm}</span>
+      <span>
+        Post{#if swarm !== null}<span class={{ spoken: isShort }}>{` to ${swarm}`}</span>{/if}
+      </span>
       {#if isRetry}<b>Retry</b>{:else if foot.says === 'posting'}<b>Posting</b>{/if}
     </button>
   {/if}
@@ -303,6 +380,11 @@
   b {
     color: var(--text-1);
     font-weight: 600;
+  }
+
+  .why {
+    color: var(--text-1);
+    font-weight: 500;
   }
 
   button {
@@ -378,6 +460,11 @@
     &:disabled {
       cursor: default;
     }
+  }
+
+  /* As wide as with a swarm in it, so that nothing moves once it is chosen. */
+  .open {
+    min-width: 127px;
   }
 
   .post:has(b) span {
@@ -472,6 +559,10 @@
         color: var(--text-1);
         font-weight: 500;
       }
+    }
+
+    .open {
+      min-width: 0;
     }
 
     .sign {

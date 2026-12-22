@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { tick } from 'svelte';
   import First from '../../src/first/First.svelte';
@@ -71,7 +74,7 @@
   signOut={{
     swarms: ['platform'],
     isSeveral: false,
-    stake: () => 'nothing',
+    stake: () => ({ stake: 'nothing', files: [] }),
     out: async () => false,
   }}
   isBare={isRoom}

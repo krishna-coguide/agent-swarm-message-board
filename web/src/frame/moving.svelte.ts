@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board } from '../board/board';
 import { FromEach } from '../board/fromEach.svelte';
 import type { Answers } from '../wire';
@@ -54,6 +57,11 @@ export class Moving {
   /** Called when a swarm has come or gone. */
   follow(): void {
     this.#answers.follow();
+  }
+
+  /** The page is left. */
+  close(): void {
+    this.#answers.close();
   }
 
   /** In a new swarm the first topic is seen as soon as it is there. */

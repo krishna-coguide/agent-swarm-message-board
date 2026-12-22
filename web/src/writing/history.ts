@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 const MOST_STEPS = 200;
 
 /** `other` always is a step of its own: a paste, a name taken by Tab, a file put in. */

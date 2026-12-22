@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page } from '@playwright/test';
 import type { Board } from '../../src/board/board';
 import { liveliestOf } from '../../src/frame/voices';
@@ -63,6 +66,7 @@ test('a swarm that does not answer holds nobody up, and moves nothing when it do
   platform.speaking = ['heron', 'pip', 'tern'];
   await again(page);
   await expect.poll(next.isAsked).toBe(true);
+  await page.evaluate(() => window.together.session('platform').board?.ask({ type: 'topics' }));
   expect(await moving(page)).toEqual(['refunds support', 'release platform']);
   await waitOnce(page);
   await expect.poll(() => moving(page)).toEqual(['release platform', 'refunds support']);
@@ -117,6 +121,16 @@ test('one that never answers holds up none of the others, however late they are'
   await begin(page, { early: 200, never: null }, true);
   await page.clock.runFor(500);
   await expect.poll(() => madeUp(page)).toEqual(['early']);
+});
+
+test('on a slow line none is late before one has answered', async ({ page }) => {
+  await page.goto('/together/?moving');
+  await expect(page.getByRole('list', { name: 'Moving' })).toBeAttached();
+  for (const comeLater of [false, true]) {
+    await begin(page, { first: 1_500, second: 2_000, third: 4_000 }, comeLater);
+    await page.clock.runFor(5_000);
+    await expect.poll(() => madeUp(page)).toEqual(['first', 'second']);
+  }
 });
 
 test('the topics of a swarm that lets her in no more go at once, and the others stay', async ({

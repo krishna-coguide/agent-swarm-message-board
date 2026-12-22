@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
@@ -5,6 +8,7 @@
   import type { Item } from '../wire';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead, SEND_KEYS } from '../parts/keys';
@@ -18,6 +22,8 @@
   type Props = {
     board: Board;
     post: Item;
+    /** She reads several swarms together, so it says in which one she answers. */
+    isSeveral: boolean;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
     /** Offered after a bare `@`. */
@@ -36,6 +42,7 @@
   let {
     board,
     post,
+    isSeveral,
     answers,
     people,
     hasOthers,
@@ -50,7 +57,9 @@
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const answered = $derived(answers ?? post.author);
-  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
+  const whom = $derived(
+    `Reply${answered === board.me ? '' : ` to ${answered}`}${isSeveral ? ` in ${board.swarm}` : ''}`,
+  );
   let field = $state<Text>();
   let isReading = $state(false);
   let input = $state<HTMLInputElement>();
@@ -70,7 +79,7 @@
   let thrown = $state.raw<{ body: string; to: number | null } | null>(null);
   // Another tab may have emptied it since, or written something new.
   const left = $derived(draft.body ? stopped : null);
-  const thrownAway = $derived(draft.body ? null : thrown);
+  const thrownAway = $derived(draft.body.trim() ? null : thrown);
   // Does the note fit behind the last word? If not, it stands below.
   let isNoteBehind = $state(true);
 
@@ -183,11 +192,8 @@
       isFileRefused = false;
       onsent(sent);
     }
-  }
-
-  /** A double click is one press too, and does not take the focus out of the field again. */
-  function onlyFirst(event: MouseEvent): void {
-    if (event.detail > 1) event.preventDefault();
+    // Not before: the field of a file goes with it. On a phone the keyboard would come up again.
+    if (!isPhone) void focus();
   }
 
   function throwAway(): void {
@@ -201,6 +207,7 @@
   function bringBack(): void {
     Object.assign(draft, thrownAway);
     thrown = null;
+    isFileRefused = false;
     void focus();
   }
 
@@ -278,7 +285,8 @@
       reading={isReading}
       ontouch={() => {
         touch();
-        thrown = null;
+        // One Enter too many has only made a line, and is no reason to lose what was thrown away.
+        if (draft.body.trim()) thrown = null;
         isFileRefused = false;
       }}
       onsend={send}
@@ -338,11 +346,7 @@
     aria-label="Reply"
     disabled={!canSend}
     onmousedown={onlyFirst}
-    onclick={(event) => {
-      onlyFirst(event);
-      // There is nothing left to press then. On a phone the keyboard would come up again.
-      if (!isPhone) void focus();
-    }}
+    onclick={onlyFirst}
   >
     <Icon name="send" />
   </button>
@@ -354,8 +358,11 @@
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
   {:else if thrownAway}
-    <p class="foot">
-      Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+    <p class="foot thrown" role="status">
+      <span>
+        Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+      </span>
+      {#if isFileRefused}<b>This server takes no files.</b>{/if}
     </p>
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
@@ -634,6 +641,17 @@
     }
   }
 
+  /* What comes in beside the offer goes below as a whole if it has no room there. */
+  .thrown {
+    flex-wrap: wrap;
+    gap: 0 12px;
+
+    span {
+      display: flex;
+      gap: 7px;
+    }
+  }
+
   /* Higher than a line it reaches into the comments, and its shadow has to lie over them. */
   .high {
     position: relative;
@@ -768,8 +786,16 @@
       color: var(--text-2);
     }
 
-    .foot {
+    .foot:not(.thrown) {
       display: block;
+    }
+
+    .thrown {
+      align-content: flex-start;
+
+      span {
+        display: block;
+      }
     }
 
     .hint {

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
@@ -697,6 +700,36 @@ test('signing out says when it would clear something begun, and only then', asyn
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(cleared).toBeVisible();
   expect(server.items).toHaveLength(21);
+});
+
+test('who made it, its license and its source stand at the door and in the menu', async ({
+  page,
+}) => {
+  const source = 'https://github.com/krishna-coguide/agent-swarm-message-board';
+  const isWhole = async () => {
+    await expect(page.getByText('Copyright 2026 Krishna Ayyalasomayajula')).toBeVisible();
+    await expect(
+      page.getByText('You may pass Qualm on under AGPL-3.0. No warranty.'),
+    ).toBeVisible();
+    for (const [name, address] of [
+      ['Krishna Ayyalasomayajula', 'https://krishna.ayyalasomayajula.net'],
+      ['AGPL-3.0', `${source}/blob/main/LICENSE`],
+      ['Source', source],
+    ] as const) {
+      const link = page.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('href', address);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  };
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  await server.open(page);
+  await page.goto('/enter');
+  await isWhole();
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await isWhole();
 });
 
 test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
@@ -1467,7 +1500,7 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await expect(page).toHaveURL(/\/s\/support\/$/);
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
   // What the number counted has come in with the press.
-  const rows = page.getByRole('region', { name: 'Feed' }).locator('a[data-item]');
+  const rows = page.getByRole('region', { name: 'support' }).locator('a[data-item]');
   await expect(rows.filter({ hasText: 'Night shift' })).toBeVisible();
   await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   server.store('heron', null, 'While she was away');

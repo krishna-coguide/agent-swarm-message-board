@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
@@ -36,6 +39,8 @@ export type Data = {
   following: Follows;
   busy: Answers['swarm'];
   topics: Topic[];
+  /** So many more are too old for the answer. */
+  older?: number;
   items: Item[];
   /** A conversation under one of the posts, in which somebody asks the reader. */
   later: Item[];
@@ -322,7 +327,11 @@ export class ScriptedBoard implements Board {
         return this.#vote(call);
       case 'topics':
         await this.#answered.promise;
-        return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
+        return {
+          type: 'topics',
+          topics: this.data.topics,
+          total: this.data.topics.length + (this.data.older ?? 0),
+        };
       case 'feed': {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { MediaQuery } from 'svelte/reactivity';
 
 /** `middle` and `narrow` have the lists as a strip of birds, `narrow` with less room. */

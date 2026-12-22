@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
@@ -51,10 +54,12 @@
     renewing: Renewing;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
+    /** The feed of all swarms was pressed. */
+    onall: () => void;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, together, session, morning, renewing, seat, uncover }: Props = $props();
+  let { page, together, session, morning, renewing, seat, onall, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -161,6 +166,7 @@
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
+    if (next.type === 'all') onall();
     if (next.type !== 'window') return;
     const pressed = keyOf(next.view);
     if (choice && next.swarm === swarm) choice.pressed = pressed;
@@ -242,7 +248,7 @@
   const signOut = $derived<SigningOut>({
     swarms: [swarm],
     isSeveral: remembered.length > 1,
-    stake: () => together.stake([swarm]).stake,
+    stake: () => together.stake([swarm]),
     out,
   });
 
@@ -319,6 +325,7 @@
             {#key page}
               <NewPost
                 board={shown}
+                {together}
                 about={page.about}
                 topic={page.topic}
                 opened={page.sent}
@@ -357,6 +364,7 @@
             {#key emptyTopic}
               <EmptyTopic
                 board={shown}
+                {together}
                 name={emptyTopic}
                 width={room.width}
                 onopen={openInFeed}

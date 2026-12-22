@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
@@ -124,7 +127,11 @@ export class LiveBoard implements Board {
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
     const { signal } = this.closed;
-    window.addEventListener('storage', () => this.look(), { signal });
+    const hear = (event: StorageEvent) => {
+      this.look();
+      for (const [, draft] of this.drafts.entries()) draft.crossed(event);
+    };
+    window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
     document.addEventListener('visibilitychange', () => this.look(), { signal });
@@ -327,6 +334,9 @@ export class LiveBoard implements Board {
     this.offlineSince = null;
     this.isOutdated = false;
     this.takesFiles = takesFiles;
+    // What another tab has taken back must not go out from here, and one that slept may not have
+    // heard of it.
+    this.look();
     this.calls.connected((id, call) => connection.call(id, call));
     this.uplink.connect();
     // Before anything is read, or what is stored in between would never be heard of.
@@ -482,6 +492,7 @@ export class LiveBoard implements Board {
     return {
       read: () => kept.draft(on),
       newer: (than) => kept.newer(on, than),
+      heard: (event) => kept.heard(on, event),
       keep: (text) => kept.keepDraft(on, text),
     };
   }

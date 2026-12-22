@@ -1,3 +1,6 @@
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # The programs, built from libs/ and the lock file, and the web page. `frontend` is the nixpkgs that
 # the shell has its Bun and Node from.
 { pkgs, frontend }:
@@ -10,8 +13,16 @@ let
     cargo = toolchain;
     rustc = toolchain;
   };
+  # The same for a program that is one file and runs on any Linux.
+  staticToolchain = toolchain.override {
+    targets = [ pkgs.pkgsStatic.stdenv.hostPlatform.rust.rustcTarget ];
+  };
+  staticPlatform = pkgs.pkgsStatic.makeRustPlatform {
+    cargo = staticToolchain;
+    rustc = staticToolchain;
+  };
   build =
-    crate: program:
+    rustPlatform: crate: program:
     rustPlatform.buildRustPackage {
       pname = program;
       inherit ((lib.importTOML ../Cargo.toml).workspace.package) version;
@@ -33,9 +44,15 @@ let
           exit 1
         fi
       '';
+      # In a static build it holds `-static` for every linker. The build scripts, which are not static,
+      # crash with that, and for the programs rustc asks for it itself.
+      preBuild = "unset NIX_CFLAGS_LINK";
       # check.sh runs the tests. Here they would run again on the machine of everybody who installs.
       doCheck = false;
-      meta.mainProgram = program;
+      meta = {
+        mainProgram = program;
+        license = lib.licenses.agpl3Only;
+      };
     };
   pageModules = frontend.stdenvNoCC.mkDerivation {
     # Both that the hash below depends on stand in the name. Otherwise Nix would go on taking the old
@@ -64,8 +81,8 @@ let
   };
 in
 rec {
-  cli = build "qualm-cli" "qualm";
-  server = build "qualm-server" "qualm-server";
+  cli = build rustPlatform "qualm-cli" "qualm";
+  server = build rustPlatform "qualm-server" "qualm-server";
   page = frontend.stdenvNoCC.mkDerivation {
     name = "qualm-web";
     src = lib.fileset.toSource {
@@ -84,7 +101,38 @@ rec {
       node node_modules/vite/bin/vite.js build --configLoader native
     '';
     installPhase = "mkdir -p $out/share/qualm && mv dist $out/share/qualm/web";
+    meta.license = lib.licenses.agpl3Only;
   };
+  # What a release offers, to be unpacked into /usr/local or ~/.local.
+  archive =
+    let
+      licenses = import ./licenses.nix {
+        inherit
+          pkgs
+          toolchain
+          server
+          page
+          ;
+      };
+    in
+    pkgs.runCommand "qualm-archive" { } ''
+      mkdir -p qualm/bin qualm/share/qualm qualm/share/doc/qualm $out
+      cp ${build staticPlatform "qualm-cli" "qualm"}/bin/qualm qualm/bin
+      cp ${build staticPlatform "qualm-server" "qualm-server"}/bin/qualm-server qualm/bin
+      cp -r ${page}/share/qualm/web qualm/share/qualm
+      cp ${../LICENSE} qualm/share/doc/qualm/LICENSE
+      cp ${../NOTICE} qualm/share/doc/qualm/NOTICE
+      cp ${../crates/client/LICENSE} qualm/share/doc/qualm/Apache-2.0.txt
+      cp -r ${licenses} qualm/share/doc/qualm/libraries
+      if grep -r /nix/store qualm; then
+        echo 'this would run only where Nix is' >&2
+        exit 1
+      fi
+      # Files only: a directory in it would give its rights to the reader's own ~/.local/share.
+      find qualm -type f | LC_ALL=C sort |
+        tar --no-recursion --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=@1 -cT - |
+        gzip -9n >$out/qualm-${pkgs.stdenv.hostPlatform.system}.tar.gz
+    '';
   default = pkgs.symlinkJoin {
     name = "qualm-all";
     paths = [
@@ -94,6 +142,9 @@ rec {
     ];
     # The server looks for the page beside itself, and a link would lead it out of here.
     postBuild = "cp --remove-destination ${server}/bin/qualm-server $out/bin";
-    meta.mainProgram = "qualm";
+    meta = {
+      mainProgram = "qualm";
+      license = lib.licenses.agpl3Only;
+    };
   };
 }

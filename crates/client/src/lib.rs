@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 //! Talks to a QUALM server: signs in, reconnects, repeats what is safe to repeat, and waits.
 //!
 //! The WebSocket library writes whole messages to `log` at trace level. A program that installs a
@@ -55,7 +58,10 @@ pub enum Cause {
     NoServer,
     /// Nothing at the proxy's address answers like a proxy, or not in time.
     NoProxy,
+    /// This machine does not trust the server's certificate.
     Certificate,
+    /// This machine has no root certificates to check any server with.
+    NoCertificates,
     /// Something answered, but not a QUALM server.
     NotQualm,
     Silent,
