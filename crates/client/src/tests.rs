@@ -1,7 +1,10 @@
 use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
-use qualm_wire::{Listed, ServerMessage};
+use qualm_wire::{
+    BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, ROOM_MAX_CHARS,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage,
+};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::{join, select};
 use tokio_tungstenite::{WebSocketStream, accept_async};
@@ -102,16 +105,21 @@ fn posted(item: u64) -> Posted {
         item,
         posted_at: 1_797_902_000,
         new: true,
+        new_topics: Vec::new(),
+        unknown_mentions: Vec::new(),
     };
 }
 
-fn part(from: u64, items: &[u64]) -> Part {
-    return Part {
-        subscription: "payments".into(),
+fn pull_of(from: u64, items: &[u64]) -> Pulled {
+    return Pulled {
         run: 7,
-        from,
-        to: items.last().copied().unwrap_or(from),
-        left: 0,
+        parts: vec![Part {
+            subscription: "payments".into(),
+            from,
+            to: items.last().copied().unwrap_or(from),
+            left: 0,
+            items: items.to_vec(),
+        }],
         items: items.iter().copied().map(listed).collect(),
     };
 }
@@ -121,38 +129,60 @@ fn listed(item: u64) -> Listed {
         item,
         author: "heron".into(),
         posted_at: 1_797_902_000,
-        title: "Refunds fail".into(),
+        kind: Kind::Post {
+            title: "Refunds fail".into(),
+        },
+        opening: None,
         body: None,
+    };
+}
+
+fn on_refunds() -> Follows {
+    return Follows {
+        topics: vec!["refunds".into()],
+        ..Follows::default()
     };
 }
 
 fn subscription(position: u64) -> Subscription {
     return Subscription {
         name: "payments".into(),
-        topics: vec!["refunds".into()],
+        follows: on_refunds(),
         position,
+        unread: 0,
     };
 }
 
 fn at(position: u64) -> Answer {
     return Answer::Subscriptions {
+        run: 7,
+        newest: position,
         subscriptions: vec![subscription(position)],
     };
 }
 
-fn pulled(part: Part) -> Answer {
-    return Answer::Pulled { parts: vec![part] };
+fn pulled(from: u64, items: &[u64]) -> Answer {
+    return Answer::Pulled(pull_of(from, items));
 }
 
 fn answer_text(id: u32, answer: Answer) -> String {
     return serde_json::to_string(&ServerMessage::Answer { id, answer }).unwrap();
 }
 
-fn waiting_after(after: u64) -> Call {
+fn pull_after(after: u64, wait: Wait) -> Call {
     return Call::Pull {
-        after: Some(after),
-        wait: true,
+        only: None,
+        after: vec![Pin {
+            subscription: "payments".into(),
+            after,
+        }],
+        wait,
+        room: None,
     };
+}
+
+fn waiting_after(after: u64) -> Call {
+    return pull_after(after, Wait::Unread);
 }
 
 async fn post(client: &mut Client) -> Result<Posted, Error> {
@@ -277,9 +307,9 @@ async fn without_a_server_a_call_fails_at_once_and_a_wait_goes_on() {
         let peer = Peer(closed.listen(1).unwrap());
         let mut line = peer.welcome().await;
         line.answer(at(40)).await;
-        line.answer(pulled(part(40, &[52]))).await;
+        line.answer(pulled(40, &[52])).await;
     });
-    assert_eq!(result, Ok(vec![part(40, &[52])]));
+    assert_eq!(result, Ok(pull_of(40, &[52])));
     assert_eq!(links, [Link::Lost(Cause::NoServer), Link::Back]);
 }
 
@@ -297,10 +327,10 @@ async fn a_wait_keeps_its_first_position() {
             let call = peer.welcome().await.hear_call().await.1;
             assert_eq!(call, waiting_after(40));
         }
-        let call = peer.welcome().await.answer(pulled(part(40, &[52]))).await;
+        let call = peer.welcome().await.answer(pulled(40, &[52])).await;
         assert_eq!(call, waiting_after(40));
     });
-    assert_eq!(result, Ok(vec![part(40, &[52])]));
+    assert_eq!(result, Ok(pull_of(40, &[52])));
 }
 
 #[tokio::test(start_paused = true)]
@@ -308,6 +338,7 @@ async fn a_wait_ends_when_the_server_lost_its_position() {
     let peer = Peer::new().await;
     let mut client = peer.client();
     let refusal = || Refusal::PositionUnknown {
+        subscription: "payments".into(),
         position: 50,
         newest: 53,
     };
@@ -326,16 +357,15 @@ async fn a_repeated_confirm_carries_the_part_it_was_given() {
     let peer = Peer::new().await;
     let mut client = peer.client();
     let refusal = || Refusal::PositionUnknown {
+        subscription: "payments".into(),
         position: 40,
         newest: 60,
     };
-    let given = part(40, &[52, 57]);
-    let (result, ()) = join!(client.confirm(&given), async {
+    let parts = || pull_of(40, &[52, 57]).parts;
+    let (result, ()) = join!(client.confirm(7, parts()), async {
         let expected = Call::Confirm {
-            subscription: "payments".into(),
             run: 7,
-            from: 40,
-            to: 57,
+            parts: parts(),
         };
         assert_eq!(peer.welcome().await.hear_call().await.1, expected);
         let mut line = peer.welcome().await;
@@ -366,7 +396,7 @@ async fn times_away(lasting: Duration) -> Vec<Duration> {
             drop(line);
             line = peer.welcome().await;
         }
-        line.answer(pulled(part(40, &[52]))).await;
+        line.answer(pulled(40, &[52])).await;
     });
     assert!(result.is_ok());
     return away;
@@ -403,7 +433,7 @@ async fn a_silent_line_is_lost_after_45_s_and_beats_keep_it() {
             line.say(ServerMessage::Beat).await;
             assert_eq!(line.hear().await, r#"{"type":"beat"}"#);
         }
-        peer.welcome().await.answer(pulled(part(40, &[52]))).await;
+        peer.welcome().await.answer(pulled(40, &[52])).await;
         return line;
     });
     assert!(result.is_ok());
@@ -416,7 +446,7 @@ async fn a_connection_idle_for_45_s_is_not_used() {
     let mut client = peer.client();
     let mut line = join!(client.pull(None), async {
         let mut line = peer.welcome().await;
-        line.answer(pulled(part(40, &[]))).await;
+        line.answer(pulled(40, &[])).await;
         return line;
     })
     .1;
@@ -447,23 +477,27 @@ async fn an_abandoned_wait_leaves_no_answer_behind() {
     );
     assert!(abandoned.is_err());
     let (id, _) = line.hear_call().await;
-    let late = answer_text(id, pulled(part(40, &[52])));
+    let late = answer_text(id, pulled(40, &[52]));
     // The connection is gone, so this may or may not fail.
     line.0.send(Message::text(late)).await.ok();
     let (results, ()) = join!(
         async {
             let posted = post(&mut client).await;
             let parts = client.pull(None).await;
-            return (posted, parts, client.confirm(&part(40, &[53])).await);
+            return (
+                posted,
+                parts,
+                client.confirm(7, pull_of(40, &[53]).parts).await,
+            );
         },
         async {
             let mut line = peer.welcome().await;
             line.answer(Answer::Posted(posted(53))).await;
-            line.answer(pulled(part(40, &[]))).await;
+            line.answer(pulled(40, &[])).await;
             line.answer(Answer::Confirmed).await;
         }
     );
-    assert_eq!(results, (Ok(posted(53)), Ok(vec![part(40, &[])]), Ok(())));
+    assert_eq!(results, (Ok(posted(53)), Ok(pull_of(40, &[])), Ok(())));
 }
 
 #[tokio::test(start_paused = true)]
@@ -481,12 +515,11 @@ async fn a_line_that_dies_before_the_limit_hides_nothing() {
             line.hear().await;
         }
         // From here on `line` is dead, and 52 is posted.
-        let call = peer.welcome().await.answer(pulled(part(40, &[52]))).await;
-        let after = Some(40);
-        assert_eq!(call, Call::Pull { after, wait: false });
+        let call = peer.welcome().await.answer(pulled(40, &[52])).await;
+        assert_eq!(call, pull_after(40, Wait::No));
         return line;
     });
-    assert_eq!(result, Ok(vec![part(40, &[52])]));
+    assert_eq!(result, Ok(pull_of(40, &[52])));
 }
 
 #[tokio::test(start_paused = true)]
@@ -498,10 +531,10 @@ async fn a_limit_tells_quiet_from_unreachable() {
         let mut line = peer.welcome().await;
         line.answer(at(40)).await;
         line.hear_call().await;
-        peer.welcome().await.answer(pulled(part(40, &[]))).await;
+        peer.welcome().await.answer(pulled(40, &[])).await;
         return line;
     });
-    assert_eq!(result, Ok(vec![part(40, &[])]));
+    assert_eq!(result, Ok(pull_of(40, &[])));
 
     let result = client.wait(limit, |_| {}).await;
     assert_eq!(result, Err(Error::Unreachable(Cause::Silent)));
@@ -522,7 +555,7 @@ async fn a_broken_answer_ends_a_wait_and_leaves_a_post_open() {
             return Message::text(serde_json::to_string(&refused).unwrap());
         },
         |id, answer| {
-            let padding = " ".repeat(qualm_wire::SERVER_MESSAGE_MAX_BYTES);
+            let padding = " ".repeat(SERVER_MESSAGE_MAX_BYTES);
             return Message::text(answer_text(id, answer) + &padding);
         },
     ];
@@ -534,7 +567,7 @@ async fn a_broken_answer_ends_a_wait_and_leaves_a_post_open() {
             let mut line = peer.welcome().await;
             line.answer(at(40)).await;
             let (id, _) = line.hear_call().await;
-            let message = make(id, pulled(part(40, &[52])));
+            let message = make(id, pulled(40, &[52]));
             line.0.send(message).await.unwrap();
         });
         assert_eq!(result, Err(Error::Unexpected));
@@ -552,32 +585,65 @@ async fn a_broken_answer_ends_a_wait_and_leaves_a_post_open() {
 async fn calls_share_a_connection_and_differ_in_their_id() {
     let peer = Peer::new().await;
     let mut client = peer.client();
-    let item = || Item {
-        item: 52,
+    let item = |item, kind, body| Item {
+        item,
         author: "heron".into(),
         posted_at: 1_797_902_000,
+        kind,
         topics: vec!["refunds".into()],
-        title: "Refunds fail".into(),
-        // The largest there is: each of these takes six characters of JSON.
-        body: "\u{1}".repeat(qualm_wire::BODY_MAX_BYTES),
+        body,
+        mentions: Vec::new(),
+    };
+    let discussion = || Discussion {
+        item: item(
+            52,
+            Kind::Post {
+                title: "Refunds fail".into(),
+            },
+            // Each of these takes six characters of JSON.
+            "\u{1}".repeat(BODY_MAX_BYTES),
+        ),
+        earlier: 0,
+        comments: vec![item(
+            55,
+            Kind::Comment {
+                on: 52,
+                on_title: "Refunds fail".into(),
+                to: 52,
+            },
+            "\u{1f600}".repeat(ROOM_MAX_CHARS as usize - 1_000),
+        )],
+        left: 0,
+        next: None,
+    };
+    // More than a client may send.
+    assert!(serde_json::to_vec(&discussion()).unwrap().len() > CLIENT_MESSAGE_MAX_BYTES);
+    let subscribed = || Subscribed {
+        holds: on_refunds(),
+        unused_topics: Vec::new(),
+        unknown_authors: Vec::new(),
     };
     let subscribe = Call::Subscribe {
         name: "payments".into(),
-        topics: vec!["refunds".into()],
+        add: on_refunds(),
+    };
+    let read = Call::Read {
+        item: 52,
+        room: None,
     };
     join!(
         async {
-            let topics = vec!["refunds".into()];
-            assert_eq!(client.subscribe("payments".into(), topics).await, Ok(()));
+            let result = client.subscribe("payments".into(), on_refunds()).await;
+            assert_eq!(result, Ok(subscribed()));
             assert_eq!(client.subscriptions().await, Ok(vec![subscription(40)]));
-            assert_eq!(client.read(52).await, Ok(item()));
+            assert_eq!(client.read(52).await, Ok(discussion()));
         },
         async {
             let mut line = peer.welcome().await;
             for (id, call, answer) in [
-                (1, subscribe, Answer::Subscribed),
+                (1, subscribe, Answer::Subscribed(subscribed())),
                 (2, Call::Subscriptions, at(40)),
-                (3, Call::Read { item: 52 }, Answer::Item(item())),
+                (3, read, Answer::Read(discussion())),
             ] {
                 assert_eq!(line.hear_call().await, (id, call));
                 line.say(ServerMessage::Answer { id, answer }).await;
@@ -590,14 +656,14 @@ async fn calls_share_a_connection_and_differ_in_their_id() {
 async fn an_answer_to_another_kind_of_call_is_unexpected() {
     let peer = Peer::new().await;
     let mut client = peer.client();
-    let given = part(40, &[52]);
+    let given = pull_of(40, &[52]).parts;
     join!(
         async {
-            let result = client.subscribe("payments".into(), vec!["refunds".into()]);
+            let result = client.subscribe("payments".into(), on_refunds());
             assert_eq!(result.await, Err(Error::Unexpected));
             assert_eq!(client.subscriptions().await, Err(Error::Unexpected));
             assert_eq!(client.pull(None).await, Err(Error::Unexpected));
-            assert_eq!(client.confirm(&given).await, Err(Error::Unexpected));
+            assert_eq!(client.confirm(7, given).await, Err(Error::Unexpected));
             assert_eq!(client.read(52).await, Err(Error::Unexpected));
         },
         async {
@@ -610,15 +676,23 @@ async fn an_answer_to_another_kind_of_call_is_unexpected() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_wait_without_a_subscription_is_refused() {
+async fn a_wait_without_a_subscription_ends_at_once() {
     let peer = Peer::new().await;
     let mut client = peer.client();
+    let nothing = || Answer::Subscriptions {
+        run: 7,
+        newest: 40,
+        subscriptions: Vec::new(),
+    };
     let (result, _) = join!(client.wait(None, |_| {}), async {
-        let mut line = peer.welcome().await;
-        let subscriptions = Vec::new();
-        line.answer(Answer::Subscriptions { subscriptions }).await
+        peer.welcome().await.answer(nothing()).await
     });
-    assert_eq!(result, Err(Error::Refused(Refusal::NoSubscription)));
+    let no_parts = Pulled {
+        run: 7,
+        parts: Vec::new(),
+        items: Vec::new(),
+    };
+    assert_eq!(result, Ok(no_parts));
 }
 
 #[tokio::test(start_paused = true)]
@@ -672,7 +746,7 @@ async fn a_refusal_without_an_id_is_for_the_call_in_hand() {
 async fn a_post_or_a_join_outside_the_limits_never_leaves() {
     let peer = Peer::new().await;
     let mut client = peer.client();
-    let body = "b".repeat(qualm_wire::BODY_MAX_BYTES + 1);
+    let body = "b".repeat(BODY_MAX_BYTES + 1);
     let result = client
         .post("Long".into(), body, vec!["refunds".into()])
         .await;

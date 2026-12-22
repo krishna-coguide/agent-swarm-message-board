@@ -7,7 +7,7 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use qualm_wire::{
     BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, OPENING_MAX, Opening, Refusal,
-    SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn, VERSION,
+    SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn, VERSION, Wait,
 };
 use tokio::select;
 use tokio::sync::{broadcast, mpsc};
@@ -187,7 +187,7 @@ async fn serve(mut line: Line, context: Context) -> Option<()> {
     .await?;
     let (mut id, mut call) = line.next_call().await?;
     loop {
-        let waits = matches!(call, Call::Pull { wait: true, .. });
+        let waits = matches!(&call, Call::Pull { wait, .. } if *wait != Wait::No);
         let result = select! {
             result = answer(&context, &member, call) => result,
             // Whoever calls again has given up waiting. Any other call is finished first.
@@ -198,6 +198,10 @@ async fn serve(mut line: Line, context: Context) -> Option<()> {
         };
         match result {
             Ok(answer) => line.send(&ServerMessage::Answer { id, answer }).await?,
+            // Only a broken program sends this, so no more is heard from it.
+            Err(Fault::Refused(Refusal::Malformed)) => {
+                return line.refuse(Some(id), Refusal::Malformed).await;
+            }
             Err(Fault::Refused(refusal)) => line.refuse(Some(id), refusal).await?,
             Err(Fault::Unanswered | Fault::Unknown) => return None,
         }
@@ -256,5 +260,6 @@ async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
                 news: room.news.clone(),
             })
         }
+        SignIn::Cookie => Err(Fault::Refused(Refusal::BadCredential)),
     };
 }

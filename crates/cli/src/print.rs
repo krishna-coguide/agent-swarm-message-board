@@ -1,4 +1,4 @@
-use qualm_wire::{Item, Listed, Part, Posted, Subscription, is_hidden};
+use qualm_wire::{Item, Kind, Listed, Posted, Pulled, Subscription, is_hidden};
 use serde::Serialize;
 
 use crate::args::Limit;
@@ -27,7 +27,6 @@ pub struct Joined {
 pub struct Followed {
     pub name: String,
     pub topics: Vec<String>,
-    pub dropped: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -218,9 +217,6 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
 
 pub fn followed(feed: &Followed, is_new: bool, flag: &str) -> String {
     let mut text = format!("Saved {}: {}.", feed.name, topics(&feed.topics));
-    if !feed.dropped.is_empty() {
-        text += &format!(" No longer followed: {}.", feed.dropped.join(", "));
-    }
     if is_new {
         text += " Posts by others count as unread from now on.";
     }
@@ -240,7 +236,7 @@ impl Following {
     pub fn new(subscriptions: Vec<Subscription>) -> Following {
         let feed = |subscription: Subscription| Feed {
             name: subscription.name,
-            topics: subscription.topics,
+            topics: subscription.follows.topics,
         };
         return Following {
             subscriptions: subscriptions.into_iter().map(feed).collect(),
@@ -298,7 +294,7 @@ impl Read {
             author: item.author,
             at: item.posted_at,
             topics: item.topics,
-            title: item.title,
+            title: title(item.kind),
             body: item.body,
         };
     }
@@ -320,31 +316,28 @@ impl Read {
 }
 
 impl Pull {
-    pub fn new(parts: Vec<Part>, who: &Saved) -> Pull {
-        let feeds = parts
-            .iter()
+    pub fn new(pulled: Pulled, who: &Saved) -> Pull {
+        let left: u64 = pulled.parts.iter().map(|part| part.left).sum();
+        let feeds = pulled
+            .parts
+            .into_iter()
             .map(|part| PullFeed {
-                name: part.subscription.clone(),
+                name: part.subscription,
                 // The number to give --from to see the same again.
                 from: part.from + 1,
                 to: part.to,
                 left: part.left,
-                items: part.items.iter().map(|item| item.item).collect(),
+                items: part.items,
             })
             .collect();
         let item = |item: Listed| PullItem {
             id: item.item,
             at: item.posted_at,
             author: item.author,
-            title: item.title,
+            title: title(item.kind),
             body: item.body,
         };
-        let left: u64 = parts.iter().map(|part| part.left).sum();
-        let items: Vec<PullItem> = parts
-            .into_iter()
-            .flat_map(|part| part.items)
-            .map(item)
-            .collect();
+        let items: Vec<PullItem> = pulled.items.into_iter().map(item).collect();
         let listed: u64 = items.iter().map(|_| 1).sum();
         return Pull {
             r#as: who.to_string(),
@@ -534,6 +527,14 @@ impl PullItem {
     }
 }
 
+/// A comment goes by the title of its post.
+fn title(kind: Kind) -> String {
+    return match kind {
+        Kind::Post { title } => title,
+        Kind::Comment { on_title, .. } => on_title,
+    };
+}
+
 /// The command that shows everything from `id` on.
 fn from(id: u64, flag: &str) -> String {
     return format!("qualm pull --from {id}{flag}");
@@ -646,7 +647,7 @@ mod tests {
     use std::io::ErrorKind;
     use std::process::Command;
 
-    use qualm_wire::{Answer, NAME_MAX_CHARS, PULLED_MAX_CHARS, TITLE_MAX_CHARS};
+    use qualm_wire::{NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS};
 
     use super::*;
 
@@ -666,23 +667,32 @@ mod tests {
         };
     }
 
+    fn pulled(name: &str, from: u64, to: u64, left: u64, items: Vec<Listed>) -> Pulled {
+        return Pulled {
+            run: 7,
+            parts: vec![Part {
+                subscription: name.into(),
+                from,
+                to,
+                left,
+                items: items.iter().map(|listed| listed.item).collect(),
+            }],
+            items,
+        };
+    }
+
     fn pull(bodies: &[&str], left: u64) -> Pull {
         let items = (4..).zip(bodies).map(|(item, body)| Listed {
             item,
             author: "kestrel".into(),
             posted_at: 0,
-            title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
+            kind: Kind::Post {
+                title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
+            },
+            opening: None,
             body: Some((*body).into()),
         });
-        let part = Part {
-            subscription: "support".into(),
-            run: 7,
-            from: 1,
-            to: 9,
-            left,
-            items: items.collect(),
-        };
-        return Pull::new(vec![part], &who());
+        return Pull::new(pulled("support", 1, 9, left, items.collect()), &who());
     }
 
     #[test]
@@ -741,9 +751,12 @@ support
             item: 4,
             author: "kestrel".into(),
             posted_at: 0,
+            kind: Kind::Post {
+                title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
+            },
             topics: vec!["refunds".into(), "payments".into()],
-            title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
             body: body.into(),
+            mentions: Vec::new(),
         };
         let title = "4 kestrel  2m ago  refunds, payments\n│ Refunds [2Jfail\n";
         assert_eq!(Read::new(item("")).text(120), title);
@@ -754,26 +767,22 @@ support
     }
 
     #[test]
-    fn a_feed_says_what_changed() {
-        let names = |names: &[&str]| names.iter().copied().map(String::from).collect();
-        for (topics, dropped, is_new, expected) in [
+    fn a_feed_says_what_it_holds() {
+        for (topics, is_new, expected) in [
             (
                 &["refunds"][..],
-                &[][..],
                 true,
                 "Saved support: topic refunds. Posts by others count as unread from now on.\n",
             ),
             (
-                &["refunds", "payments"],
-                &["billing", "returns"],
+                &["payments", "refunds"],
                 false,
-                "Saved support: topics refunds, payments. No longer followed: billing, returns.\n",
+                "Saved support: topics payments, refunds.\n",
             ),
         ] {
             let feed = Followed {
                 name: "support".into(),
-                topics: names(topics),
-                dropped: names(dropped),
+                topics: topics.iter().copied().map(String::from).collect(),
             };
             let text = followed(&feed, is_new, " --as reviewer");
             assert!(text.starts_with(expected), "{text}");
@@ -927,14 +936,6 @@ support
 
     #[test]
     fn who_has_read_nothing_is_not_sent_back_to_it() {
-        let part = |from, to| Part {
-            subscription: "support".into(),
-            run: 7,
-            from,
-            to,
-            left: 0,
-            items: Vec::new(),
-        };
         let nothing = "Nothing unread for atlas/reviewer.";
         let back = |read| {
             return format!(
@@ -947,7 +948,7 @@ support
             (How::Peek, 0, 3, format!("{nothing}\n")),
             (How::Peek, 2, 3, back(2)),
         ] {
-            let pull = Pull::new(vec![part(from, to)], &who());
+            let pull = Pull::new(pulled("support", from, to, 0, Vec::new()), &who());
             assert_eq!(pull.ending(&asked(how), true), expected);
         }
     }
@@ -981,28 +982,22 @@ support
         };
         let last = (1 << 53) - 1;
         for title in ["t".into(), "t".repeat(TITLE_MAX_CHARS)] {
-            let part = |count: u64| {
+            let items = |count: u64| -> Vec<Listed> {
                 let listed = |back| Listed {
                     item: last - back,
                     author: if back == 0 { long.clone() } else { "a".into() },
                     posted_at: 1_797_902_000,
-                    title: String::clone(&title),
+                    kind: Kind::Post {
+                        title: String::clone(&title),
+                    },
+                    opening: None,
                     body: None,
                 };
-                return Part {
-                    subscription: long.clone(),
-                    run: u32::MAX,
-                    from: last - count,
-                    to: last,
-                    left: last,
-                    items: (0..count).rev().map(listed).collect(),
-                };
+                return (0..count).rev().map(listed).collect();
             };
             let fits = |count: &u64| {
-                let answer = Answer::Pulled {
-                    parts: vec![part(*count)],
-                };
-                return serde_json::to_string(&answer).unwrap().len() <= PULLED_MAX_CHARS;
+                let json = serde_json::to_string(&items(*count)).unwrap();
+                return json.len() <= ROOM_DEFAULT_CHARS as usize;
             };
             let count = (1..).take_while(fits).last().unwrap();
             let flag = format!(" --as {who}");
@@ -1012,7 +1007,7 @@ support
                 again: format!("qualm pull --wait --for {}s{flag}", u32::MAX),
                 flag,
             };
-            let pull = Pull::new(vec![part(count)], &who);
+            let pull = Pull::new(pulled(&long, last - count, last, last, items(count)), &who);
             let text = pull.items(&asked, 2_000_000_000) + &pull.ending(&asked, true);
             assert!(text.contains("Too long to show here: "), "{text}");
             assert!(text.chars().count() < PULL_MAX_CHARS, "{text}");

@@ -1,7 +1,7 @@
 use qualm_client::{Cause, Error};
 use qualm_wire::{
-    BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal,
-    SUBSCRIPTION_MAX_TOPICS, TITLE_MAX_CHARS, VERSION,
+    BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, TITLE_MAX_CHARS,
+    VERSION, WORDS_MAX_CHARS,
 };
 
 /// What went wrong, and what to do now.
@@ -28,6 +28,8 @@ pub enum Code {
     Invalid,
     NameTaken,
     NoSubscription,
+    SubscriptionGone,
+    NearTopic,
     NotFound,
     PositionUnknown,
     OneFeed,
@@ -65,6 +67,8 @@ impl Code {
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
             Code::NoSubscription => "no_subscription",
+            Code::SubscriptionGone => "subscription_gone",
+            Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
             Code::PositionUnknown => "position_unknown",
             Code::OneFeed => "one_feed",
@@ -102,6 +106,8 @@ impl Code {
             | Code::Invalid
             | Code::NameTaken
             | Code::NoSubscription
+            | Code::SubscriptionGone
+            | Code::NearTopic
             | Code::NotFound
             | Code::PositionUnknown
             | Code::OneFeed
@@ -230,17 +236,22 @@ impl Failure {
             } => Failure::new(
                 Code::OneFeed,
                 "Only one subscription for now.",
-                format!("qualm subscribe{flag} shows it. Change its topics instead"),
+                format!("qualm subscribe{flag} shows it. Add to its topics instead"),
             ),
             Refusal::Invalid { field, problem } => Failure::new(
                 Code::Invalid,
                 limit(&field, &problem),
                 "change it and run the command again",
             ),
-            Refusal::NoSubscription => Failure::new(
-                Code::NoSubscription,
-                "You follow nothing yet, so nothing can arrive.",
-                format!("qualm subscribe FEED --topic TOPIC{flag}"),
+            Refusal::NearTopic { topic, near } => Failure::new(
+                Code::NearTopic,
+                format!("The topic {topic} does not exist, but {} does.", near.name),
+                format!("use {}, or choose a name that differs more", near.name),
+            ),
+            Refusal::SubscriptionGone { name } => Failure::new(
+                Code::SubscriptionGone,
+                format!("The feed {name} is gone. The server may have lost its latest changes."),
+                format!("qualm subscribe {name} --topic TOPIC{flag}"),
             ),
             Refusal::PositionUnknown { .. } => Failure::new(
                 Code::PositionMoved,
@@ -294,9 +305,9 @@ fn limit(field: &Field, problem: &Problem) -> String {
             "A title is 1 to {TITLE_MAX_CHARS} characters on one line, without control characters or spaces at its ends."
         ),
         (Field::Body, _) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
-        (Field::Topics, Problem::TooMany) => format!(
-            "A post has at most {POST_MAX_TOPICS} topics, and a feed {SUBSCRIPTION_MAX_TOPICS}."
-        ),
+        (Field::Topics, Problem::TooMany) => {
+            format!("A post has at most {POST_MAX_TOPICS} topics.")
+        }
         (Field::Subscription, Problem::InUse) => {
             "The feed name inbox is kept for what is sent to you. That comes in a later version."
                 .into()
@@ -304,12 +315,15 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Name, _) => name("name"),
         (Field::Subscription, _) => name("feed"),
         (Field::Topics, _) => name("topic"),
+        (Field::Words, _) => format!("A search has 1 to {WORDS_MAX_CHARS} characters."),
         (Field::Credential, _) => "A saved credential is qualm_agent_ and 64 characters.".into(),
     };
 }
 
 #[cfg(test)]
 mod tests {
+    use qualm_wire::NearTopic;
+
     use super::*;
 
     /// No row for "anything else", so that a new answer does not compile without one.
@@ -333,7 +347,8 @@ mod tests {
                 Refusal::BadKey => (Code::BadKey, 4),
                 Refusal::CannotStore => (Code::CannotStore, 4),
                 Refusal::NameTaken => (Code::NameTaken, 2),
-                Refusal::NoSubscription => (Code::NoSubscription, 2),
+                Refusal::NearTopic { .. } => (Code::NearTopic, 2),
+                Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
                 Refusal::Malformed => (Code::Internal, 1),
@@ -357,9 +372,20 @@ mod tests {
             Refusal::BadKey,
             Refusal::CannotStore,
             Refusal::NameTaken,
-            Refusal::NoSubscription,
+            Refusal::NearTopic {
+                topic: "refund".into(),
+                near: NearTopic {
+                    name: "refunds".into(),
+                    posts: 14,
+                    last: 1_797_902_000,
+                },
+            },
+            Refusal::SubscriptionGone {
+                name: "support".into(),
+            },
             Refusal::NotFound,
             Refusal::PositionUnknown {
+                subscription: "support".into(),
                 position: 5,
                 newest: 3,
             },
@@ -421,7 +447,7 @@ mod tests {
             (
                 Field::Topics,
                 Problem::TooMany,
-                "A post has at most 5 topics, and a feed 50.".into(),
+                "A post has at most 5 topics.".into(),
             ),
         ] {
             assert_eq!(limit(&field, &problem), expected);

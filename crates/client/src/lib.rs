@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Item, Key, Part, Posted, Refusal, SignIn,
-    Subscription, VERSION,
+    Answer, Call, ClientMessage, Credential, Discussion, Follows, Key, Part, Pin, Posted, Pulled,
+    Refusal, SignIn, Subscribed, Subscription, VERSION, Wait,
 };
 use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -111,6 +111,7 @@ impl Client {
             title,
             body,
             topics,
+            new_topics: Vec::new(),
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
@@ -118,57 +119,54 @@ impl Client {
         };
     }
 
-    pub async fn subscribe(&mut self, name: String, topics: Vec<String>) -> Result<(), Error> {
-        return match self.call(Call::Subscribe { name, topics }).await? {
-            Answer::Subscribed => Ok(()),
+    /// Adds to what the subscription follows, and makes it if it is not there.
+    pub async fn subscribe(&mut self, name: String, add: Follows) -> Result<Subscribed, Error> {
+        return match self.call(Call::Subscribe { name, add }).await? {
+            Answer::Subscribed(subscribed) => Ok(subscribed),
             _ => Err(Error::Unexpected),
         };
     }
 
     pub async fn subscriptions(&mut self) -> Result<Vec<Subscription>, Error> {
         return match self.call(Call::Subscriptions).await? {
-            Answer::Subscriptions { subscriptions } => Ok(subscriptions),
+            Answer::Subscriptions { subscriptions, .. } => Ok(subscriptions),
             _ => Err(Error::Unexpected),
         };
     }
 
     /// Returns what is unread after `after`, or after the saved position, also when it is nothing.
-    pub async fn pull(&mut self, after: Option<u64>) -> Result<Vec<Part>, Error> {
-        return match self.call(Call::Pull { after, wait: false }).await? {
-            Answer::Pulled { parts } => Ok(parts),
+    /// Without a subscription there are no parts.
+    pub async fn pull(&mut self, after: Option<Pin>) -> Result<Pulled, Error> {
+        return match self.call(pull(after, Wait::No)).await? {
+            Answer::Pulled(pulled) => Ok(pulled),
             _ => Err(Error::Unexpected),
         };
     }
 
-    /// Marks a part as read. Call it once its items are where they cannot be lost.
-    pub async fn confirm(&mut self, part: &Part) -> Result<(), Error> {
-        let confirm = Call::Confirm {
-            subscription: part.subscription.clone(),
-            run: part.run,
-            from: part.from,
-            to: part.to,
-        };
-        return match self.call(confirm).await? {
+    /// Marks the parts of a pull as read. Call it once their items are where they cannot be lost.
+    pub async fn confirm(&mut self, run: u32, parts: Vec<Part>) -> Result<(), Error> {
+        return match self.call(Call::Confirm { run, parts }).await? {
             Answer::Confirmed => Ok(()),
             _ => Err(Error::Unexpected),
         };
     }
 
-    pub async fn read(&mut self, item: u64) -> Result<Item, Error> {
-        return match self.call(Call::Read { item }).await? {
-            Answer::Item(item) => Ok(item),
+    pub async fn read(&mut self, item: u64) -> Result<Discussion, Error> {
+        return match self.call(Call::Read { item, room: None }).await? {
+            Answer::Read(discussion) => Ok(discussion),
             _ => Err(Error::Unexpected),
         };
     }
 
     /// Waits until something is unread, through any number of lost connections. After `limit` it
     /// returns whatever a last pull finds, which can be nothing. If the connection is lost at that
-    /// moment, `link` does not hear `Back`, even when the last pull succeeds.
+    /// moment, `link` does not hear `Back`, even when the last pull succeeds. Without a subscription
+    /// it returns at once, with no parts.
     pub async fn wait(
         &mut self,
         limit: Option<Duration>,
         link: impl FnMut(Link),
-    ) -> Result<Vec<Part>, Error> {
+    ) -> Result<Pulled, Error> {
         let mut after = None;
         let waiting = self.wait_for_unread(&mut after, link);
         let Some(limit) = limit else {
@@ -182,9 +180,9 @@ impl Client {
 
     async fn wait_for_unread(
         &mut self,
-        after: &mut Option<u64>,
+        after: &mut Option<Pin>,
         mut link: impl FnMut(Link),
-    ) -> Result<Vec<Part>, Error> {
+    ) -> Result<Pulled, Error> {
         let mut lost = false;
         let mut failures = 0;
         loop {
@@ -221,28 +219,34 @@ impl Client {
     async fn wait_on(
         &mut self,
         mut connection: Connection,
-        after: &mut Option<u64>,
-    ) -> Result<Vec<Part>, Error> {
+        after: &mut Option<Pin>,
+    ) -> Result<Pulled, Error> {
         if after.is_none() {
             let (id, message) = self.number(Call::Subscriptions);
-            let Answer::Subscriptions { subscriptions } = connection.exchange(id, &message).await?
+            let Answer::Subscriptions {
+                run, subscriptions, ..
+            } = connection.exchange(id, &message).await?
             else {
                 return Err(Error::Unexpected);
             };
-            let Some(subscription) = subscriptions.first() else {
-                return Err(Error::Refused(Refusal::NoSubscription));
+            let Some(subscription) = subscriptions.into_iter().next() else {
+                return Ok(Pulled {
+                    run,
+                    parts: Vec::new(),
+                    items: Vec::new(),
+                });
             };
-            *after = Some(subscription.position);
+            *after = Some(Pin {
+                subscription: subscription.name,
+                after: subscription.position,
+            });
         }
-        let (id, message) = self.number(Call::Pull {
-            after: *after,
-            wait: true,
-        });
-        let Answer::Pulled { parts } = connection.exchange(id, &message).await? else {
+        let (id, message) = self.number(pull(after.clone(), Wait::Unread));
+        let Answer::Pulled(pulled) = connection.exchange(id, &message).await? else {
             return Err(Error::Unexpected);
         };
         self.idle = Some(connection);
-        return Ok(parts);
+        return Ok(pulled);
     }
 
     async fn call(&mut self, call: Call) -> Result<Answer, Error> {
@@ -278,6 +282,15 @@ impl Client {
         let (connection, _) = Connection::open(&self.server, &self.hello, &mut None).await?;
         return Ok(connection);
     }
+}
+
+fn pull(after: Option<Pin>, wait: Wait) -> Call {
+    return Call::Pull {
+        only: None,
+        after: after.into_iter().collect(),
+        wait,
+        room: None,
+    };
 }
 
 /// Save it before joining with it.

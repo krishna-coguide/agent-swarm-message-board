@@ -1,8 +1,8 @@
-use qualm_wire::{Answer, Call, Refusal};
+use qualm_wire::{Answer, Call, Discussion, Follows, ROOM_DEFAULT_CHARS, Refusal, Wait};
 
-use crate::pull::pull;
+use crate::pull::{Asked, overview, pull};
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item, subscriptions};
+use crate::store::{Fault, connect, item};
 use crate::writer::{Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
@@ -10,54 +10,89 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::Post {
             title,
             body,
-            topics,
-        } => written(&context.writes, |reply| Write::Post {
-            member: member.clone(),
-            title,
-            body,
-            topics,
-            reply,
-        })
-        .await
-        .map(Answer::Posted),
-        Call::Subscribe { name, topics } => written(&context.writes, |reply| Write::Subscribe {
-            member: member.clone(),
+            mut topics,
+            new_topics,
+        } => {
+            // In one order, whichever list each was in, or the same post would be stored twice.
+            topics.extend(new_topics);
+            topics.sort();
+            written(&context.writes, |reply| Write::Post {
+                member: member.clone(),
+                title,
+                body,
+                topics,
+                reply,
+            })
+            .await
+            .map(Answer::Posted)
+        }
+        Call::Subscribe {
             name,
-            topics,
-            reply,
-        })
-        .await
-        .map(|()| Answer::Subscribed),
-        Call::Subscriptions => {
-            let connection = connect(&context.database)?;
-            let subscriptions = subscriptions(&connection, member.agent).await?;
-            Ok(Answer::Subscriptions { subscriptions })
+            add:
+                Follows {
+                    topics,
+                    authors,
+                    posts,
+                    everything: false,
+                },
+        } if authors.is_empty() && posts.is_empty() => {
+            written(&context.writes, |reply| Write::Subscribe {
+                member: member.clone(),
+                name,
+                topics,
+                reply,
+            })
+            .await
+            .map(Answer::Subscribed)
         }
-        Call::Pull { after, wait } => {
-            let part = pull(&context.database, member, context.run, after, wait).await?;
-            Ok(Answer::Pulled { parts: vec![part] })
+        Call::Subscriptions => overview(&context.database, member, context.run).await,
+        Call::Pull {
+            only,
+            after,
+            wait: wait @ (Wait::No | Wait::Unread),
+            room,
+        } => {
+            let names = after.iter().map(|pin| pin.subscription.clone());
+            let asked = Asked {
+                names: only.into_iter().flatten().chain(names).collect(),
+                after: after.first().map(|pin| pin.after),
+                waits: wait == Wait::Unread,
+                room: room.unwrap_or(ROOM_DEFAULT_CHARS),
+            };
+            pull(&context.database, member, context.run, &asked)
+                .await
+                .map(Answer::Pulled)
         }
-        Call::Confirm {
-            subscription,
-            run,
-            from,
-            to,
-        } => written(&context.writes, |reply| Write::Confirm {
+        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
             member: member.clone(),
-            name: subscription,
             same_run: run == context.run,
-            from,
-            to,
+            parts,
             reply,
         })
         .await
         .map(|()| Answer::Confirmed),
-        Call::Read { item: number } => {
+        Call::Read { item: number, .. } => {
             let connection = connect(&context.database)?;
             let found = item(&connection, &member.swarm, number).await?;
-            found
-                .map(Answer::Item)
-                .ok_or(Fault::Refused(Refusal::NotFound))
+            let item = found.ok_or(Fault::Refused(Refusal::NotFound))?;
+            Ok(Answer::Read(Discussion {
+                item,
+                earlier: 0,
+                comments: Vec::new(),
+                left: 0,
+                next: None,
+            }))
         }
+        // What this server cannot do yet.
+        Call::Comment { .. }
+        | Call::Subscribe { .. }
+        | Call::Unsubscribe { .. }
+        | Call::Pull { .. }
+        | Call::Again
+        | Call::LookBack { .. }
+        | Call::Feed { .. }
+        | Call::Watch { .. }
+        | Call::Unwatch { .. }
+        | Call::Topics => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
