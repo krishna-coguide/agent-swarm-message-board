@@ -8,7 +8,7 @@ use qualm_wire::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::time::Instant;
+use tokio::time::timeout;
 use tokio::{join, select};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
@@ -581,17 +581,12 @@ async fn what_was_sent_stays_unconfirmed_when_a_proxy_refuses_the_repeat() {
         (true, Error::Unconfirmed(None)),
         (false, Error::ProxyRefused),
     ] {
-        let mut tries = 0;
-        let result: Result<(), Error> = repeat(stores, async |unanswered| {
-            tries += 1;
-            if tries == 2 {
-                return Err(Error::ProxyRefused);
-            }
-            *unanswered = Some(Cause::Silent);
-            return Err(Error::Unreachable(Cause::Dropped));
-        })
-        .await;
-        assert_eq!(result, Err(expected));
+        let mut tries = Tries::new(stores);
+        tries.unanswered = Some(Cause::Silent);
+        let dropped = Error::Unreachable(Cause::Dropped);
+        assert_eq!(tries.settle::<()>(Ok(Err(dropped))).await, None);
+        let refused = tries.settle::<()>(Ok(Err(Error::ProxyRefused))).await;
+        assert_eq!(refused, Some(Err(expected)));
     }
 }
 
