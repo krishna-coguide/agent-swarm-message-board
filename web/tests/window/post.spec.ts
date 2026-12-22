@@ -437,6 +437,8 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await dana.post.getByRole('button', { name: 'Read it' }).click();
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(field).toHaveValue('');
+  // Or her next letters would vote.
+  await expect(field).toBeFocused();
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
 
   await field.fill('And by the keys.');

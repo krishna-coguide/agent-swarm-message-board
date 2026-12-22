@@ -238,8 +238,10 @@
     send();
   }}
   onkeydowncapture={(event) => {
-    // A key that is held down is one press: the first one may only wake what was left.
-    const isLine = event.target instanceof HTMLTextAreaElement && !event.ctrlKey && !event.metaKey;
+    // A key that is held down is one press: the first one may only wake what was left, and in the
+    // empty field it is the one that has sent.
+    const isInWords = event.target instanceof HTMLTextAreaElement && draft.body !== '';
+    const isLine = isInWords && !event.ctrlKey && !event.metaKey;
     if (event.key !== 'Enter' || !event.repeat || isLine) return;
     event.preventDefault();
     event.stopPropagation();
@@ -328,7 +330,11 @@
     aria-label="Reply"
     disabled={!canSend}
     onmousedown={onlyFirst}
-    onclick={onlyFirst}
+    onclick={(event) => {
+      onlyFirst(event);
+      // There is nothing left to press then. On a phone the keyboard would come up again.
+      if (!isPhone) void focus();
+    }}
   >
     <Icon name="send" />
   </button>
