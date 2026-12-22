@@ -93,6 +93,35 @@ test('the comment somebody came for is in sight below a post with a long beginni
   await expect.poll(() => comment.boundingBox()).toEqual(before);
 });
 
+for (const [item, width, what] of [
+  [4182, 390, 'one that answers the post'],
+  [4185, 390, 'one that answers another'],
+  [4102, 390, 'the first of all'],
+  [4153, 820, 'where the head gets another line'],
+  [4155, 820, 'where the head loses a line'],
+] as const) {
+  test(`on a slow line the comment she came for stands there before the conversation, and stays there, ${what}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.addInitScript(() => (window.isLate = true));
+    await page.setViewportSize({ width, height: 844 });
+    await dana.open(`?later&silent&item=${item}`);
+    const comment = dana.post.locator(`[data-comment="${item}"]`);
+    await expect(comment).toBeVisible();
+    await expect(comment.locator('.first')).not.toBeEmpty();
+    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeDisabled();
+    expect(await isRead(page, item)).toBe(false);
+    const before = await comment.boundingBox();
+
+    await page.evaluate(() => window.board.answer());
+    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
+    await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+    expect(await comment.boundingBox()).toEqual(before);
+    await expect.poll(() => isRead(page, item)).toBe(true);
+  });
+}
+
 test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
   dana,
   page,
@@ -154,6 +183,31 @@ test('a text of the post that comes late moves nothing if she has scrolled past 
   expect(await isRead(page, CHECKOUT)).toBe(false);
   await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 0));
   await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+});
+
+test('late, at the end of the page, nothing moves when the texts below come', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  await comment.hover();
+  await page.mouse.wheel(0, 3000);
+  const left = () =>
+    dana.post
+      .locator('.scroll')
+      .evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
+  await expect.poll(left).toBeLessThan(1);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+  expect(await top()).toBe(before);
 });
 
 test('late the post is a line where its head leaves no room for the comment somebody came for', async ({

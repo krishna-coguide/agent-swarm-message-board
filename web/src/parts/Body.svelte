@@ -5,7 +5,8 @@
   import Prose from './Prose.svelte';
 
   type Props = {
-    body: string;
+    /** Null if it is not here yet. */
+    body: string | null;
     mentions: string[];
     /** Without it neither names nor files lead anywhere. */
     swarm?: string | null;
@@ -77,17 +78,21 @@
     };
 </script>
 
+{#snippet waiting()}
+  {#if opening}
+    <p class="first">{opening}</p>
+  {:else if opening === null}
+    <div class="first bars"><i></i><i></i></div>
+  {/if}
+{/snippet}
+
 <div {@attach folded && fold(folded)}>
   <Prose>
-    <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden}>
-      {#snippet waiting()}
-        {#if opening}
-          <p class="first">{opening}</p>
-        {:else if opening === null}
-          <div class="first bars"><i></i><i></i></div>
-        {/if}
-      {/snippet}
-    </Markdown>
+    {#if body === null}
+      {@render waiting()}
+    {:else}
+      <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden} {waiting} />
+    {/if}
   </Prose>
 </div>
 

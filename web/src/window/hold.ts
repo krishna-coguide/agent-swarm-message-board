@@ -1,3 +1,12 @@
+/** Makes the page long enough to be scrolled so far. */
+export function makeRoom(box: Element, room: HTMLElement, wanted: number): void {
+  // Not from the height that can be scrolled: that is never less than the box.
+  const end = room.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  const below = parseFloat(getComputedStyle(box).paddingBottom);
+  const most = end + box.scrollTop + below - box.clientHeight;
+  room.style.height = `${Math.max(wanted - most, 0)}px`;
+}
+
 /** Brings one comment into sight and, once the reader has done something, keeps it where it stands
  * on the screen, whatever comes in above it or is drawn late. A browser does so only once the
  * page is scrolled. `room` lies below the comments: without it the page could not scroll far enough
@@ -53,11 +62,7 @@ export function hold(
       if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else if (!makesWay) {
       const wanted = held.offsetTop - place;
-      // Not from the height that can be scrolled: that is never less than the box.
-      const end = room.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      const below = parseFloat(getComputedStyle(box).paddingBottom);
-      const most = end + box.scrollTop + below - box.clientHeight;
-      room.style.height = `${Math.max(wanted - most, 0)}px`;
+      makeRoom(box, room, wanted);
       // What comes in below moves nothing, and must not stop a scrolling that is under way.
       if (held.offsetTop !== top) box.scrollTo({ top: wanted, behavior: 'instant' });
     }
@@ -68,8 +73,20 @@ export function hold(
   watcher.observe(comments);
   if (text) watcher.observe(text);
 
+  // A text can be shorter than the bars that stood for it, and at the end of the page the browser
+  // then cuts the scrolling. That was not the reader either, but once the next text has come nobody
+  // can tell.
+  const texts = new MutationObserver(() => {
+    const wanted = top - place;
+    if (!find() || wanted <= box.scrollHeight - box.clientHeight + 1) return;
+    makeRoom(box, room, wanted);
+    box.scrollTo({ top: wanted, behavior: 'instant' });
+  });
+  if (isSeen()) texts.observe(comments, { childList: true, subtree: true });
+
   return () => {
     leaving.abort();
     watcher.disconnect();
+    texts.disconnect();
   };
 }
