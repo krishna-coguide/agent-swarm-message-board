@@ -93,17 +93,19 @@ test('the comment somebody came for is in sight below a post with a long beginni
   await expect.poll(() => comment.boundingBox()).toEqual(before);
 });
 
-for (const [item, what] of [
-  [4182, 'one that answers the post'],
-  [4185, 'one that answers another'],
-  [4102, 'the first of all'],
+for (const [item, width, what] of [
+  [4182, 390, 'one that answers the post'],
+  [4185, 390, 'one that answers another'],
+  [4102, 390, 'the first of all'],
+  [4153, 820, 'where the head gets another line'],
+  [4155, 820, 'where the head loses a line'],
 ] as const) {
   test(`on a slow line the comment she came for stands there before the conversation, and stays there, ${what}`, async ({
     dana,
     page,
   }) => {
     await page.addInitScript(() => (window.isLate = true));
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width, height: 844 });
     await dana.open(`?later&silent&item=${item}`);
     const comment = dana.post.locator(`[data-comment="${item}"]`);
     await expect(comment).toBeVisible();
@@ -113,10 +115,9 @@ for (const [item, what] of [
     const before = await comment.boundingBox();
 
     await page.evaluate(() => window.board.answer());
-    await expect(dana.post.getByRole('button', { name: /later$/ })).toBeVisible();
+    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
     await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
     expect(await comment.boundingBox()).toEqual(before);
-    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
     await expect.poll(() => isRead(page, item)).toBe(true);
   });
 }

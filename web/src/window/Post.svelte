@@ -18,7 +18,7 @@
   import Follow from './Follow.svelte';
   import { onceDrawn } from './drawn';
   import Gap from './Gap.svelte';
-  import { hold } from './hold';
+  import { hold, makeRoom } from './hold';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
@@ -353,6 +353,8 @@
 
   /** What the lit line or the button offers: the post behind a comment, then all of its text. */
   export function unfold(): void {
+    // Nothing offers it as long as the post is not here.
+    if (isComment && !post) return;
     use();
     if (isLine) void showPost();
     else if (isBare) isAsked = true;
@@ -516,18 +518,65 @@
     tried = TRIES.length;
   }
 
-  /** From the top of the page, with the margin that it has when it is scrolled into sight. */
+  function findHers(): Element | null | undefined {
+    return scroll?.querySelector(`[data-comment="${item}"]`);
+  }
+
+  /** From the top of the page, with the margin that it has above the field. */
   function isInSight(): boolean {
-    const hers = scroll?.querySelector(`[data-comment="${item}"]`);
+    const hers = findHers();
     scroll?.scrollTo({ top: 0, behavior: 'instant' });
     if (!scroll || !hers) return true;
-    return hers.getBoundingClientRect().bottom + 24 <= scroll.getBoundingClientRect().bottom;
+    return hers.getBoundingClientRect().bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
+  }
+
+  /** Where hers stood on the screen until the conversation came, and how high the head was. */
+  let stood = 0;
+  let headHeight = 0;
+  $effect.pre(() => {
+    if (!thread.post) return;
+    stood = findHers()?.getBoundingClientRect().top ?? 0;
+    headHeight = scroll?.querySelector<HTMLElement>('.by')?.offsetHeight ?? 0;
+  });
+
+  /** With the conversation the head can take another line or lose one, and again once its names are
+   * measured. Hers stays where it stood, before anybody sees it elsewhere. */
+  function staysPut(box: Element, room: HTMLElement): () => void {
+    const head = box.querySelector<HTMLElement>('.by');
+    // At the top of the page nothing can be scrolled down.
+    if (head) head.style.minHeight = `${headHeight}px`;
+    const putBack = () => {
+      const down = (findHers()?.getBoundingClientRect().top ?? 0) - stood;
+      if (!stood || !down) return;
+      makeRoom(box, room, box.scrollTop + down);
+      box.scrollBy({ top: down, behavior: 'instant' });
+    };
+    putBack();
+    const watcher = new MutationObserver(putBack);
+    if (head) watcher.observe(head, { childList: true, subtree: true, attributes: true });
+    // She may scroll before every text is there.
+    const follow = () => (stood = findHers()?.getBoundingClientRect().top ?? 0);
+    box.addEventListener('scroll', follow, { passive: true });
+    return () => {
+      watcher.disconnect();
+      box.removeEventListener('scroll', follow);
+    };
   }
 
   /** Until then the conversation is invisible. */
   const triesRoom: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement ?? comments;
-    if (untrack(() => isLate)) return onceDrawn(box, () => (isComing = false));
+    if (untrack(() => isLate)) {
+      const leave = staysPut(box, comments.nextElementSibling as HTMLElement);
+      const stop = onceDrawn(box, () => {
+        leave();
+        isComing = false;
+      });
+      return () => {
+        leave();
+        stop();
+      };
+    }
     let stop = onceDrawn(box, () => {
       isJoined = false;
       flushSync();
@@ -677,7 +726,7 @@
     {/if}
     {#if post}
       {#if !isComment || isTried || !isJoined}{@render text(post)}{/if}
-    {:else if known}
+    {:else if isBare}
       <div class="text bare awaited"><div class="acts"><i></i></div></div>
     {:else}
       <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
