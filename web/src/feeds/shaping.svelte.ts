@@ -17,6 +17,8 @@ export type Around = {
    * once there is something here, or its feed would look ended. */
   readonly feeds: Feeds;
   readonly isOffline: boolean;
+  /** No topic and nobody has a name like the one she looks for. */
+  readonly fitsNothing: boolean;
   /** Without an answer yet: from the moment of the press, or a second one would slip through. */
   readonly running: Pressed | null;
   /** It also clears the begun sentence that has become a feed: she may be on another page by then. */
@@ -35,7 +37,7 @@ export class Shaping {
   /** What the feed holds. Null: it has no name yet. */
   private saw = $state.raw<Follows | null>(null);
   hand = $state.raw<Hand | null>(null);
-  choosing = $state.raw<{ typed: string; fitsNothing: boolean } | null>(null);
+  choosing = $state.raw<{ typed: string } | null>(null);
   private naming = $state.raw<{ isOdd: boolean } | null>(null);
   private last = $state.raw<Moment['last']>(null);
   /** Those that have ended here, and what brings them back. */
@@ -58,6 +60,10 @@ export class Shaping {
 
   get called(): string {
     return this.words.called;
+  }
+
+  get isNaming(): boolean {
+    return this.naming !== null;
   }
 
   /** Here, in a terminal or in another tab. */
@@ -106,9 +112,11 @@ export class Shaping {
   /** What stands on the one spot. Null: nothing does. */
   readonly button = $derived.by((): Pressed['type'] | null => {
     if (this.isEnded) return 'bringsBack';
-    if (this.choosing) return null;
-    if (this.name !== null) return this.isChanged && !isNothing(this.wants) ? 'keeps' : 'ends';
-    return this.full === null && !isNothing(this.wants) ? 'keeps' : null;
+    const isEmpty = isNothing(this.wants);
+    if (this.name !== null && isEmpty) return 'ends';
+    if (this.choosing || isEmpty) return null;
+    if (this.name !== null) return this.isChanged ? 'keeps' : 'ends';
+    return this.full === null ? 'keeps' : null;
   });
 
   /** It stands there and takes no press. */
@@ -137,7 +145,7 @@ export class Shaping {
       // Until both answers are there the line stays as it was.
       hand: hand?.type === 'ends' ? hand : isFirst ? null : (compared?.hand ?? null),
       counted: counts,
-      choosing: this.choosing,
+      choosing: this.choosing && { fitsNothing: this.around.fitsNothing },
       naming: this.naming && this.said,
       takenOut,
       isChanged,
@@ -161,11 +169,11 @@ export class Shaping {
   }
 
   /** `typed`: what she looks for. */
-  choose(typed = '', fitsNothing = false): void {
+  choose(typed = ''): void {
     if (this.isEnded) return;
     this.acts();
     this.naming = null;
-    this.choosing = { typed, fitsNothing };
+    this.choosing = { typed };
   }
 
   stopChoosing(): void {

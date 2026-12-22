@@ -219,6 +219,9 @@ test('all words taken out, and ended: all of it comes back', async ({ sentence }
   await sentence.open('ab', 'morning');
   await sentence.does(({ shaping }, part) => shaping.takeOut(part), about('ab'));
   await sentence.shows({ button: 'ends', topics: '' });
+  await sentence.does(({ shaping }) => shaping.choose('zz'));
+  await sentence.does((shaped) => (shaped.fitsNothing = true));
+  await sentence.shows({ line: 'No topic or member has that name.', button: 'ends' });
   await sentence.does(({ shaping }) => void shaping.end('morning'));
   await sentence.does(({ answer }, brings) => answer({ type: 'ended', brings }), about('ab'));
   await sentence.does(({ shaping }) => void shaping.bringBack('morning'));

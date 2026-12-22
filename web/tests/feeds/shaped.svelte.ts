@@ -25,6 +25,7 @@ function rowsOf({ topics }: Follows): Rows {
 export class Shaped {
   feeds: ReadonlyMap<string, Follows>;
   isOffline = $state.raw(false);
+  fitsNothing = $state.raw(false);
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>(NOTHING);
   called = $state.raw('');
