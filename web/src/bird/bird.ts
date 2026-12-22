@@ -125,8 +125,20 @@ const PATCH = [
   { name: 'collar', shape: 'M0 29 C10 33 20 33 32 28 V33 C20 38 10 38 0 34Z' },
   { name: 'ring', shape: '' },
   { name: 'front', shape: 'M20 6 H34 V31 H22 C17 27 16 14 20 6Z' },
-  { name: 'hood', shape: 'M-9 25.5 C8 23.5 20 26 34 25.5 V64 H-9Z' },
+  { name: 'hood', shape: 'M-9 25.5 C8 23.5 20 26 34 25.5 V90 H-9Z' },
 ] as const;
+
+// Degrees round the middle of the head. Flat, a plume is cut off by the edge of the tile, and one takes
+// its bird for a smooth head. Where something happens the flat crests stand up.
+type Crest = (typeof CREST)[number]['name'];
+const LIFTED: Partial<Record<Crest, number>> = { plume: 25 };
+const RAISED: Partial<Record<Crest, number>> = { spike: 48, 'two plumes': 40, plume: 60 };
+
+/** How a crest is turned from the way it is drawn. */
+export function turnOf(crest: Crest, isRaised = false): string | undefined {
+  const degrees = (isRaised && RAISED[crest]) || LIFTED[crest];
+  return degrees ? `rotate(${degrees} 18 20.5)` : undefined;
+}
 
 const STANCE = [
   { name: 'upright', x: 0, y: 0, scale: 1 },
@@ -135,7 +147,7 @@ const STANCE = [
 ] as const;
 
 export const HEAD =
-  'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V64 H27 V41 C25.5 36 25.5 32 26.5 28 A11 11 0 0 0 29 20.5Z';
+  'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V90 H27 V41 C25.5 36 25.5 32 26.5 28 A11 11 0 0 0 29 20.5Z';
 // The same for a bird that stands large and without a tile: edges that nobody sees when it is small,
 // and a neck that goes on into its shoulders.
 export const HEAD_LARGE =
@@ -145,7 +157,6 @@ export const PATCH_LARGE: Partial<Record<(typeof PATCH)[number]['name'], string>
   bib: 'M30 25 C22 25 17 30 16 42 C15.2 51.6 15 60 15 70 V90 H40Z',
   nape: 'M-2 6 H14 C10.5 16 11 28 17 42 C20 49 21 58 21 70 V90 H-9Z',
   front: 'M20 6 H34 V90 H13 C13 78 14.5 69.5 17 64 C22.5 52 23.5 41 21.5 31 C17 26 16 14 20 6Z',
-  hood: 'M-9 25.5 C8 23.5 20 26 34 25.5 V90 H-9Z',
 };
 export const RING = { cx: 21.5, cy: 19.5, r: 6.2 };
 export const INK = '#121214';

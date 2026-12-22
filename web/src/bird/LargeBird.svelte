@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { birdOf, HEAD_LARGE, HELMET_LARGE, INK, onPage, PATCH_LARGE, RING, WHITE } from './bird';
+  import {
+    birdOf,
+    HEAD_LARGE,
+    HELMET_LARGE,
+    INK,
+    onPage,
+    PATCH_LARGE,
+    RING,
+    turnOf,
+    WHITE,
+  } from './bird';
 
   type Pose = {
     /** Pixels for one unit of the grid. */
@@ -15,6 +25,8 @@
     /** 1 is an open eye, 0 a shut one. */
     lid?: number;
     asleep?: boolean;
+    /** Whether a crest that lies flat stands up: where something happens. */
+    raised?: boolean;
     /** Units of head to be seen behind the eye. With too few an ear or a nape stays away, or a
      * scrap of it would stand at the edge. */
     room?: number;
@@ -30,6 +42,7 @@
     open = 0,
     lid = 1,
     asleep = false,
+    raised = false,
     room = Infinity,
   }: { name: string } & Pose = $props();
 
@@ -64,7 +77,11 @@
   </mask>
   <clipPath id="{id}-lower"><path d="{beak.opens} L60 {tip} V70 H14Z" /></clipPath>
   <clipPath id="{id}-upper"><path d="{beak.opens} L60 {tip} V-30 H14Z" /></clipPath>
-  <path d={crestShape} style:fill={patch.name === 'cap' ? mark : head} />
+  <path
+    transform={turnOf(crest.name, raised)}
+    d={crestShape}
+    style:fill={patch.name === 'cap' ? mark : head}
+  />
   <g transform="rotate({open * 0.75} 24 21)">
     <g clip-path="url(#{id}-lower)">
       <path d={beak.shape} style:fill={beakColour} />
@@ -83,7 +100,7 @@
     {/if}
   </g>
   {#if patch.name === 'cap'}
-    <path d={crestShape} style:fill={mark} />
+    <path transform={turnOf(crest.name, raised)} d={crestShape} style:fill={mark} />
   {/if}
   {#if !asleep}
     <g transform="translate(0 {19.5 * (1 - lid)}) scale(1 {lid})">
