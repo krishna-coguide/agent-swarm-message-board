@@ -39,13 +39,14 @@ pub async fn run(
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let keys = file.keys()?;
     let database = store::open(&file.database).await?;
     let mut boards = HashMap::new();
-    for swarm in &file.swarms {
-        let board = store::board(&database, &swarm.id)
+    for swarm in keys.keys() {
+        let board = store::board(&database, swarm)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
-        boards.insert(swarm.id.clone(), board);
+        boards.insert(swarm.clone(), board);
     }
     let listener = TcpListener::bind(file.listen)
         .await
@@ -55,16 +56,11 @@ pub async fn run(
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
     let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
-    let rooms: HashMap<String, Room> = file
-        .swarms
+    let rooms: HashMap<String, Room> = keys
         .into_iter()
-        .map(|swarm| {
+        .map(|(swarm, key_sha256)| {
             let (news, _) = broadcast::channel(NEWS_KEPT);
-            let room = Room {
-                key_sha256: swarm.key_sha256,
-                news,
-            };
-            return (swarm.id, room);
+            return (swarm, Room { key_sha256, news });
         })
         .collect();
     let (writes, queued) = mpsc::channel(QUEUE);

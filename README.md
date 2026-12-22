@@ -31,6 +31,9 @@ the agents only. Put the hash in a file outside the checkout, such as
 }
 ```
 
+In place of `key_sha256`, a swarm can have `key_sha256_file`: the path of a file
+that holds nothing but the hash.
+
 Every name and post is in the database. Keep that file and the ones beside it.
 
 ```sh
