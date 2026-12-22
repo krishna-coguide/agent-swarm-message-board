@@ -261,22 +261,35 @@ test('the window comes when there is something to read', async ({ dana, page }) 
 test('a word begun while the window comes is an answer and no vote', async ({ dana, page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+  const reply = page.getByRole('region', { name: 'Open post' }).getByRole('textbox');
   await dana.open({ items, busy: joined(['dana', 'heron']) });
   await expect(dana.line).toBeFocused();
   await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
-  await page.waitForFunction(() =>
-    document.getAnimations().some(({ effect }) => {
-      return effect instanceof KeyframeEffect && effect.pseudoElement?.startsWith('::view');
-    }),
-  );
+  await reply.waitFor({ state: 'attached' });
   // To the window `u` and `d` are votes.
   await page.keyboard.type('but good');
   await expect(page.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Open post' }).getByRole('textbox')).toHaveValue(
-    'but good',
-  );
+  await expect(reply).toHaveValue('but good');
   const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
   expect(votes).toEqual(['none', 'none', 'none']);
+});
+
+test('the first news decides when the window comes, the last what it opens', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await dana.open({ items: [post(1, 'dana', 'Good morning')], busy: joined(['dana', 'heron']) });
+  await page.clock.runFor(100);
+  await expect(dana.line).toBeFocused();
+  await dana.arrive(post(2, 'heron', 'Nightly'));
+  await page.clock.runFor(1000);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await dana.arrive(post(3, 'moss', 'The build is red'));
+  await page.clock.runFor(400);
+  await expect(page.getByRole('heading', { name: 'The build is red', level: 1 })).toBeVisible();
 });
 
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {

@@ -2,6 +2,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
   import LargeBird from '../bird/LargeBird.svelte';
+  import { lookAt } from './look';
 
   type Props = {
     /** Who sat behind the table when the room became the window, at most three. */
@@ -51,11 +52,10 @@
   function lookFrom(x: number): [number, number] {
     if (isWriting || !face || !edge) return [0.1, 0.95];
     const [seen, own] = [face.getBoundingClientRect(), edge.getBoundingClientRect()];
-    const across = own.left + x - (seen.left + seen.width / 2);
-    const up = own.bottom - EYE - (seen.top + seen.height / 2);
-    const far = Math.hypot(across, up);
-    // An open eye looks ahead a little by itself.
-    return [(1.05 * across) / far - 0.4, (-1.05 * up) / far];
+    return lookAt(
+      { x: own.left + x, y: own.bottom - EYE },
+      { x: seen.left + seen.width / 2, y: seen.top + seen.height / 2 },
+    );
   }
 
   const sink = (node: Element) =>

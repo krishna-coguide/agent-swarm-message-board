@@ -1,247 +1,150 @@
+import { mount, unmount } from 'svelte';
 import { prefersReducedMotion } from 'svelte/motion';
-import { birdOf } from '../bird/bird';
-import './flight.css';
+import { type Box, PASSAGE_MS, type Traveller } from './Passage.svelte';
+import Passage from './Passage.svelte';
+import { poseOf } from './pose';
 
 const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
-const FLIGHT_MS = 1100;
-// The author first.
-const STARTS_MS = [80, 160, 220, 280];
 
-type Box = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
-type Named = { element: HTMLElement | SVGElement; name: string };
-
-const all = (selector: string) => [
-  ...document.querySelectorAll<HTMLElement | SVGElement>(selector),
-];
-const named = (selector: string, name: string): Named[] =>
-  all(selector)
-    .slice(0, 1)
-    .map((element) => ({ element, name }));
-
-function sentenceOf(selector: string) {
-  const [element] = all(selector);
-  if (!element) return null;
-  return {
-    words: element.textContent?.trim() ?? '',
-    size: parseFloat(getComputedStyle(element).fontSize),
-  };
+const one = (selector: string) => document.querySelector<HTMLElement>(selector);
+function boxOf(element: Element): Box {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
 }
 
-/** Where somebody is in the window: at its field, at the head of the open post, in a row. */
-function landingOf(bird: string): Named[] {
-  const [place] = [
-    `[data-seat="${bird}"]`,
-    `.post .by [data-name="${bird}"]`,
-    `[data-item] [data-name="${bird}"]`,
-    `[data-name="${bird}"]`,
-  ].flatMap(all);
-  return place ? [{ element: place, name: `bird-${bird}` }] : [];
+/** Where somebody is in the window: behind its field, at his post, or in the field, where only the
+ * reader is. On the phone there is only the list. */
+function placeOf(name: string, hasPost: boolean): Traveller['to'] {
+  const own = `[data-name="${name}"]`;
+  const places: [as: 'seat' | 'head' | 'face', selector: string][] = hasPost
+    ? [
+        ['seat', `[data-seat="${name}"]`],
+        ['head', `.post .by ${own}`],
+        ['face', `.post form ${own}`],
+      ]
+    : [['face', `a[data-item] ${own}`]];
+  for (const [as, selector] of places) {
+    const pose = poseOf(one(selector));
+    if (pose) return { as, pose };
+  }
+  return null;
 }
 
-/** Lets `present` put the window in the place of the room, while everybody flies to the place he has
- * there. The browser takes a picture of both and moves those; the window itself stands from the
- * first moment, and a key or a press only takes the pictures away. */
+/** Lets `present` put the window in the place of the room, while the table becomes its reply field
+ * and everybody goes to his place there. The window stands whole from the first moment; what moves
+ * is drawn over it, and a key or a press only takes that away. */
 export async function flyInto(present: () => Promise<void>): Promise<void> {
   const isWriting = document.activeElement?.matches('.table textarea') ?? false;
-  async function show(): Promise<void> {
-    await present();
-    // Or a word she begins now would be single keys to the window, and vote.
-    if (isWriting) document.querySelector<HTMLElement>('.post form textarea')?.focus();
-  }
-  if (!('startViewTransition' in document) || prefersReducedMotion.current) return show();
-  const birds = all('[data-bird]').map((element) => element.dataset.bird ?? '');
-  const styles = getComputedStyle(document.documentElement);
-  const [ground, sheet, list] = ['--ground', '--sheet', '--list'].map((name) =>
-    styles.getPropertyValue(name),
-  );
-  const spoken = sentenceOf('.said .words p');
-
-  let title: ReturnType<typeof sentenceOf>;
-  let hasPost = false;
-  let marked: Named[] = [];
-  const boxes = { room: new Map<string, Box>(), window: new Map<string, Box>() };
-  function mark(things: Named[], where: Map<string, Box>): void {
-    for (const { element } of marked) element.style.viewTransitionName = '';
-    marked = things;
-    for (const { element, name } of marked) {
-      element.style.viewTransitionName = name;
-      where.set(name, element.getBoundingClientRect());
-    }
-  }
-
-  mark(
-    [
-      ...all('[data-bird]').map((element) => ({ element, name: `bird-${element.dataset.bird}` })),
-      ...named('.table', 'table'),
-      ...named('.said .words p', 'sentence'),
-      ...named('nav', 'side'),
-    ],
-    boxes.room,
-  );
-  // The flight draws the tiles, because they change their colour.
-  for (const { element, name } of marked)
-    if (name.startsWith('bird-')) element.style.background = 'none';
-
-  const transition = document.startViewTransition(async () => {
-    await show();
-    title = sentenceOf('.post h1');
-    // On the phone there is only the list.
-    hasPost = all('.post').some((element) => element.getBoundingClientRect().x < innerWidth);
-    mark(
-      [
-        ...birds.flatMap(landingOf),
-        ...named(hasPost ? '.post' : 'main', 'table'),
-        ...(title && title.words === spoken?.words ? named('.post h1', 'sentence') : []),
-        ...named('nav', 'side'),
-      ],
-      boxes.window,
-    );
+  const birds = [...document.querySelectorAll<SVGElement>('[data-bird]')].flatMap((picture) => {
+    const from = poseOf(picture);
+    return from ? [{ name: picture.dataset.bird ?? '', from }] : [];
   });
-  const enough = () => transition.skipTransition();
-  window.addEventListener('keydown', enough, { capture: true });
-  window.addEventListener('pointerdown', enough, { capture: true });
-
-  try {
-    await transition.ready;
-    play();
-    await transition.finished;
-  } catch {
-    // Skipped, or the browser would not: the window stands there all the same.
-  } finally {
-    window.removeEventListener('keydown', enough, { capture: true });
-    window.removeEventListener('pointerdown', enough, { capture: true });
-    mark([], boxes.window);
-  }
-
-  function animate(
-    part: 'group' | 'old' | 'new',
-    name: string,
-    [delay, duration]: [number, number],
-    frames: Keyframe[],
-    easing = 'ease',
-  ): void {
-    const pseudoElement = `::view-transition-${part}(${name})`;
-    document.documentElement.animate(frames, {
-      pseudoElement,
-      delay,
-      duration,
-      easing,
-      fill: 'both',
-    });
-  }
-
-  function fly(name: string, delay: number, over?: (from: Box, to: Box) => Box): boolean {
-    const [from, to] = [boxes.room.get(name), boxes.window.get(name)];
-    if (!from || !to) return false;
-    const at = ({ x, y, width, height }: Box): Keyframe => ({
-      transform: `translate(${x}px, ${y}px)`,
+  const [side, words, before] = [one('nav'), one('.table form'), one('.table')];
+  const old = [side, words].flatMap((element) => {
+    if (!element) return [];
+    const copy = element.cloneNode(true) as HTMLElement;
+    const { x, y, width, height } = boxOf(element);
+    copy.inert = true;
+    copy.ariaHidden = 'true';
+    Object.assign(copy.style, {
+      position: 'fixed',
+      zIndex: '3',
+      left: `${x}px`,
+      top: `${y}px`,
       width: `${width}px`,
       height: `${height}px`,
+      margin: '0',
     });
-    const way = over
-      ? [at(from), { ...at(over(from, to)), offset: 0.5 }, at(to)]
-      : [at(from), at(to)];
-    animate('group', name, [delay, FLIGHT_MS], way, EASE);
-    return true;
-  }
+    return [{ copy, isSide: element === side }];
+  });
+  const from = before && boxOf(before);
 
-  /** The author goes to his place under the sentence, and from half of the way on he is as far below
-   * it as he is there: he never crosses it. */
-  function under(from: Box, to: Box): Box {
-    const box = square(from, to);
-    const [start, end] = [boxes.room.get('sentence'), boxes.window.get('sentence')];
-    if (!start || !end) return box;
-    return { ...box, x: to.x + to.width, y: (start.y + end.y) / 2 + to.y - end.y };
-  }
+  await present();
+  // Or a word she begins now would be single keys to the window, and vote.
+  if (isWriting) one('.post form textarea')?.focus();
+  const frame = one('.frame');
+  if (prefersReducedMotion.current || !from || !frame) return;
 
-  function play(): void {
-    const out: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
-    const into: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
-    const author = all('.post .by [data-name]')[0]?.dataset.name;
-    const others = birds.filter((bird) => bird !== author);
-    for (const bird of birds) {
-      const name = `bird-${bird}`;
-      const start = STARTS_MS[bird === author ? 0 : others.indexOf(bird) + 1] ?? 280;
-      const isStaying = all(`[data-seat="${bird}"]`).length > 0;
-      if (!fly(name, start, isStaying ? seated : bird === author ? under : square)) {
-        // Whoever has no place there goes with the wall.
-        animate(
-          'group',
-          name,
-          [0, 400],
-          [
-            { opacity: 1, backgroundColor: sheet },
-            { opacity: 0, backgroundColor: sheet },
-          ],
-        );
-        continue;
-      }
-      // Whoever lands on what the table becomes is in front of it once he is small.
-      if (isStaying || bird === author || !hasPost)
-        animate('group', name, [start + FLIGHT_MS / 2, 1], [{ zIndex: 0 }, { zIndex: 2 }]);
-      const small = { backgroundColor: birdOf(bird).colours.ground, borderRadius: '9px' };
-      animate('group', name, isStaying ? [start + 250, 200] : [450, 600], [
-        { backgroundColor: sheet, borderRadius: '12px' },
-        isStaying ? { backgroundColor: 'transparent', borderRadius: '0' } : small,
-      ]);
-      // At the field he sits as he is there from half of the way on, without his tile.
-      const change: [number, number] = isStaying
-        ? [start + 350, 200]
-        : [start + FLIGHT_MS - 150, 150];
-      animate('old', name, change, isStaying ? out : [{ opacity: 1 }, { opacity: 1 }]);
-      animate('new', name, change, into);
-    }
-    fly('table', 100);
-    animate(
-      'group',
-      'table',
-      [100, FLIGHT_MS],
-      [
-        { backgroundColor: ground, borderRadius: '36px 36px 0 0' },
-        { backgroundColor: hasPost ? sheet : list, borderRadius: hasPost ? '0 12px 12px 0' : '0' },
-      ],
+  const post = one('.post form') && one('.post');
+  const target = one(post ? '.post form' : 'main');
+  if (!target) return;
+  const passage = mount(Passage, {
+    target: frame,
+    props: {
+      travellers: birds.map((bird) => ({
+        ...bird,
+        to: placeOf(bird.name, post !== null),
+      })),
+      table: { from, to: boxOf(target), isList: !post },
+      post: post && boxOf(post),
+    },
+  });
+  for (const { copy } of old) frame.append(copy);
+
+  const moves: Animation[] = [];
+  /** Hidden or as `first` says until it begins. */
+  function move(
+    elements: Iterable<Element>,
+    [delay, duration]: [number, number],
+    first: Keyframe = { opacity: 0 },
+    last: Keyframe = {},
+  ): void {
+    for (const element of elements)
+      moves.push(element.animate([first, last], { delay, duration, easing: EASE, fill: 'both' }));
+  }
+  const all = (selector: string) => document.querySelectorAll(selector);
+
+  for (const { copy, isSide } of old)
+    move([copy], isSide ? [50, 350] : [0, 220], { opacity: 1 }, { opacity: 0 });
+  // Search, Inbox and Feed stay where they are.
+  move(all('nav:not([inert]) .lists :is(h2, h2 ~ *)'), [450, 400]);
+  if (post) {
+    const box = boxOf(post);
+    const inset = [
+      from.y - box.y,
+      box.x + box.width - from.x - from.width,
+      box.y + box.height - from.y - from.height,
+      from.x - box.x,
+    ].map((px) => `${px}px`);
+    move(
+      [post],
+      [100, 1100],
+      {
+        clipPath: `inset(${inset.join(' ')} round 36px 36px 0 0)`,
+        backgroundColor: 'var(--ground)',
+      },
+      { clipPath: 'inset(0 round 0 12px 12px 0)' },
     );
-    animate('old', 'table', [0, 250], out);
-    animate('new', 'table', [900, 500], into);
-    const from = boxes.room.get('sentence');
-    if (from && spoken && title && fly('sentence', 100)) {
-      // The same letters get smaller. The line may break elsewhere, so the box says nothing of that.
-      const size = { width: `${from.width}px`, height: `${from.height}px`, transformOrigin: '0 0' };
-      animate(
-        'old',
-        'sentence',
-        [100, FLIGHT_MS],
-        [
-          { ...size, transform: 'none' },
-          { ...size, transform: `scale(${title.size / spoken.size})` },
-        ],
-        EASE,
-      );
-      animate('old', 'sentence', [FLIGHT_MS + 50, 50], out);
-      animate('new', 'sentence', [FLIGHT_MS + 50, 50], into);
-    } else animate('old', 'sentence', [0, 300], out);
-    animate('old', 'side', [50, 350], out);
-    animate('new', 'side', [450, 400], into);
-    animate('old', 'root', [50, 350], out);
-    animate('new', 'root', [900, 500], into);
+    move(all('.list'), [900, 500]);
+    move(all('.post h1'), [850, 350]);
+    // They stand there when whoever flies has arrived.
+    move(all('.post form, .post [data-seat], .post .by [data-name]'), [PASSAGE_MS, 1]);
+    move(
+      all('.post .by > :not([data-name]), .post h1 ~ :not(.by), .post form > :not(.me)'),
+      [1450, 400],
+    );
+  } else {
+    move(all('main a[data-item] [data-name]'), [PASSAGE_MS, 1]);
+    // The faces have landed before the words come, or they would cross them.
+    move(all('.list'), [1300, 300]);
   }
-}
 
-/** Square first, and then small. */
-function square(from: Box, to: Box): Box {
-  const edge = Math.min(from.width, from.height, 420) * 0.55;
-  const between = (start: number, end: number) => start * 0.55 + end * 0.45 - edge / 2;
-  return {
-    x: between(from.x + from.width / 2, to.x + to.width / 2),
-    y: between(from.y + from.height * 0.42, to.y + to.height / 2),
-    width: edge,
-    height: edge,
-  };
-}
-
-/** Whoever stays at the table has the shape of his seat early, or his crest would be cut off. */
-function seated(from: Box, to: Box): Box {
-  const { x, y, width: edge } = square(from, to);
-  const [width, height] = [to.width * 1.4, to.height * 1.4];
-  return { x: x + (edge - width) / 2, y: y + (edge - height) / 2, width, height };
+  let isMounted = true;
+  const timer = setTimeout(() => {
+    isMounted = false;
+    void unmount(passage);
+  }, PASSAGE_MS);
+  const end = new AbortController();
+  await new Promise<void>((resolve) => {
+    const enough = () => resolve();
+    window.addEventListener('keydown', enough, { capture: true, signal: end.signal });
+    window.addEventListener('pointerdown', enough, { capture: true, signal: end.signal });
+    window.addEventListener('resize', enough, { signal: end.signal });
+    void Promise.all(moves.map(({ finished }) => finished)).then(enough, enough);
+  });
+  end.abort();
+  clearTimeout(timer);
+  if (isMounted) void unmount(passage);
+  for (const animation of moves) animation.cancel();
+  for (const { copy } of old) copy.remove();
 }
