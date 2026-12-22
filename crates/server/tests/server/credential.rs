@@ -16,7 +16,7 @@ use crate::common::{Peer, Place, comment, confirm, credential, follow, post, pul
 use crate::process::SERVER;
 
 /// `qualm-server credential FILE SWARM NAME`, for the board of this place.
-fn replace(place: &Place, swarm: &str, name: &str) -> Output {
+pub fn replace(place: &Place, swarm: &str, name: &str) -> Output {
     let file = place.0.join("swarms.json");
     fs::write(&file, place.file()).unwrap();
     let mut command = Command::new(SERVER);
@@ -40,6 +40,12 @@ async fn a_new_credential_is_shown_once_and_ends_the_old_one() {
     let program = start(&place);
     let mut dana = Peer::join(program.address, "dana", 1).await;
     assert!(dana.post("Offer 12 is signed", "", &["offers"]).await.new);
+    // Whoever took the old one may keep as many open as an agent can have.
+    let mut taken = vec![dana];
+    while taken.len() < AGENT_MAX_CONNECTIONS {
+        let peer = Peer::sign_in(program.address, with(credential(1))).await;
+        taken.push(peer.ok().unwrap());
+    }
 
     let output = replace(&place, "atlas", "dana");
     let words = String::from_utf8(output.stderr).unwrap();
@@ -72,6 +78,20 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
     let calls = [
         post("Offer 13 is signed", "", &["offers"]),
         comment(1, "And paid"),
+        Call::SendPart {
+            file: "a".repeat(64),
+            size: 1,
+            from: 0,
+            bytes: vec![1],
+        },
+        Call::FetchPart {
+            file: "a".repeat(64),
+            from: 0,
+        },
+        Call::TakeBack {
+            item: 1,
+            file: "a".repeat(64),
+        },
         follow(&["invoices"]),
         Call::Unsubscribe {
             name: "helpdesk".into(),

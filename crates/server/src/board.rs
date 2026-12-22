@@ -553,9 +553,10 @@ pub fn count(length: usize) -> u64 {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::rooms::tests::room;
 
     pub fn empty_board() -> Board {
-        return Board::new(&Room::new("key"));
+        return Board::new(&room("key"));
     }
 
     const NOW: u64 = 1_797_902_000;
@@ -735,7 +736,7 @@ pub mod tests {
         assert_eq!(board.due(), None);
         board.add_agent(2, "moth".into(), "key".into());
         assert!(board.due() >= Some(Instant::now() + Duration::from_secs(1)));
-        board.open(&Room::new("old key"));
+        board.open(&room("old key"));
         assert_eq!(board.due(), Some(Instant::now()));
     }
 

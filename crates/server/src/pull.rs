@@ -314,7 +314,8 @@ mod tests {
 
     use super::*;
     use crate::board::tests::empty_board;
-    use crate::rooms::Room;
+    use crate::files::Files;
+    use crate::rooms::tests::room;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, to_sql};
     use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
@@ -326,7 +327,7 @@ mod tests {
             swarm: "atlas".into(),
             name: "heron".into(),
             credential_sha256: "heron".into(),
-            room: Room::new("1").into(),
+            room: room("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -441,7 +442,7 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let room = Arc::new(Room::new("1"));
+        let room = Arc::new(room("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
@@ -491,6 +492,7 @@ mod tests {
                     topics: vec!["phones".into()],
                     new_topics: Vec::new(),
                     names: BTreeSet::new(),
+                    files: Vec::new(),
                 },
                 reply,
             })
@@ -514,9 +516,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (looked, wrote) = join!(
             looking,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(looked.is_ok());
         wrote.unwrap();
@@ -540,6 +543,7 @@ mod tests {
                         topics: vec!["builds".into()],
                         new_topics: Vec::new(),
                         names: BTreeSet::new(),
+                        files: Vec::new(),
                     },
                     reply,
                 });
@@ -587,9 +591,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (posted, wrote) = join!(
             posting,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(posted.is_ok());
         wrote.unwrap();
