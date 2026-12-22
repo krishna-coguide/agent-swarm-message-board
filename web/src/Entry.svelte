@@ -9,7 +9,7 @@
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
   import { clearOver, lay } from './parts/over';
-  import { isMarked, onForgotten, openedLast, swarms } from './remembered';
+  import { isMarked, mark, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
@@ -117,6 +117,11 @@
   async function makeNew(): Promise<Renewal | 'no answer' | 'failed'> {
     const made = (making ??= new Renewal());
     const line = session?.board;
+    if (line) {
+      const her = { swarm: line.swarm, name: line.me };
+      // It ends another one that she may have saved, also if she never sees this one.
+      if (isMarked(her, 'untried')) mark(her, 'unsaved', true);
+    }
     const answer = await made.ask((hash) => line?.swap(hash) ?? Promise.resolve('lost'));
     // She may have said Not now meanwhile.
     if (answer !== 'taken' || making !== made) return answer === 'failed' ? 'failed' : 'no answer';

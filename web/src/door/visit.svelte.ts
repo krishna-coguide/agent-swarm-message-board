@@ -422,8 +422,6 @@ export class Visit {
     this.credential = made.take();
     this.saved = this.askedToSave = this.#agreed = false;
     this.step = { at: 'renewed', swarm, stage: 'both', failed: false };
-    // Making this one has ended another that she may have saved.
-    if (isMarked({ swarm, name }, 'untried')) mark({ swarm, name }, 'unsaved', true);
     mark({ swarm, name }, 'untried', true);
     // From now on, not only from the press: whoever uses it elsewhere ends all her lines at once.
     this.#letGo = holdLines(swarm);

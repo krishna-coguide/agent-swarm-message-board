@@ -358,6 +358,33 @@ test('she copied one, and made another that she did not copy: she is asked again
   await expect(heading(page)).toHaveText('Did you save your password?');
 });
 
+test('she copied one, and the answer to another gets lost: she is asked again', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await make(page);
+  await press(page, 'Copy password');
+  await page.routeWebSocket('**/s/atlas/socket', (line) => {
+    const program = line.connectToServer();
+    line.onMessage((message) => program.send(message));
+    program.onMessage((message) => {
+      // The server has taken it, and the line breaks before anybody hears of it.
+      if (String(message).includes('"swapped"')) void line.close();
+      else line.send(message);
+    });
+  });
+  await page.reload();
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await press(page, 'Make a new one');
+  await expect(
+    page.getByText('If you made one before and never used it, it may have ended.'),
+  ).toBeVisible();
+  await press(page, 'Not now');
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
 test('the page goes between the press and the answer: she is asked whether she saved the new one', async ({
   page,
   context,
