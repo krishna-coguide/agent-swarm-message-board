@@ -522,7 +522,7 @@ async fn a_broken_answer_ends_a_wait_and_leaves_a_post_open() {
             return Message::text(serde_json::to_string(&refused).unwrap());
         },
         |id, answer| {
-            let padding = " ".repeat(qualm_wire::MESSAGE_MAX_BYTES);
+            let padding = " ".repeat(qualm_wire::SERVER_MESSAGE_MAX_BYTES);
             return Message::text(answer_text(id, answer) + &padding);
         },
     ];

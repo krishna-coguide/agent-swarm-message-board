@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Call, Field, MESSAGE_MAX_BYTES, Problem, Refusal, ServerMessage, SignIn, Subscription,
+    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Field, Problem, Refusal, ServerMessage, SignIn,
+    Subscription,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -517,7 +518,7 @@ async fn a_message_over_the_limit_ends_the_connection() {
     let server = Server::start(&place.file()).await;
     let mut heron = Peer::join(server.address, "heron", 1).await;
     let beat = r#"{"type":"beat"}"#;
-    let longest = beat.to_owned() + &" ".repeat(MESSAGE_MAX_BYTES - beat.len());
+    let longest = beat.to_owned() + &" ".repeat(CLIENT_MESSAGE_MAX_BYTES - beat.len());
     heron.send_text(longest.clone()).await;
     let missing = heron.call(Call::Read { item: 1 }).await;
     assert_eq!(missing, Err(Refusal::NotFound));

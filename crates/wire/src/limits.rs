@@ -11,8 +11,10 @@ pub const SUBSCRIPTION_MAX_TOPICS: usize = 50;
 pub const AGENT_MAX_SUBSCRIPTIONS: usize = 1;
 /// Characters of JSON in one `answer` message that carries `pulled`.
 pub const PULLED_MAX_CHARS: usize = 7_000;
-/// One message in either direction. A full body of six-character JSON escapes takes 384 KiB.
-pub const MESSAGE_MAX_BYTES: usize = 512 * 1024;
+/// One message to the server. A full body of six-character JSON escapes takes 384 KiB.
+pub const CLIENT_MESSAGE_MAX_BYTES: usize = 512 * 1024;
+/// One message from the server, which can hold such a body and more.
+pub const SERVER_MESSAGE_MAX_BYTES: usize = 1024 * 1024;
 
 /// The server waits this long for `hello`, the client for a connection and its `welcome`.
 pub const OPENING_MAX: Duration = Duration::from_secs(10);

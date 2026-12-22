@@ -6,8 +6,8 @@ use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use qualm_wire::{
-    BEAT_EVERY, Call, ClientMessage, MESSAGE_MAX_BYTES, OPENING_MAX, Opening, Refusal, SILENCE_MAX,
-    ServerMessage, SignIn, VERSION,
+    BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, OPENING_MAX, Opening, Refusal,
+    SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn, VERSION,
 };
 use tokio::select;
 use tokio::sync::{broadcast, mpsc};
@@ -59,9 +59,9 @@ pub async fn upgrade(
     return request
         .read_buffer_size(SOCKET_BUFFER)
         .write_buffer_size(SOCKET_BUFFER)
-        .max_write_buffer_size(SOCKET_BUFFER + MESSAGE_MAX_BYTES)
-        .max_message_size(MESSAGE_MAX_BYTES)
-        .max_frame_size(MESSAGE_MAX_BYTES)
+        .max_write_buffer_size(SOCKET_BUFFER + SERVER_MESSAGE_MAX_BYTES)
+        .max_message_size(CLIENT_MESSAGE_MAX_BYTES)
+        .max_frame_size(CLIENT_MESSAGE_MAX_BYTES)
         .on_upgrade(async move |socket| {
             if sockets.send(socket).await.is_err() {
                 info!("a connection came while the server was stopping");
