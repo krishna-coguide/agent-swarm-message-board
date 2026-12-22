@@ -15,8 +15,10 @@
     view: View;
     go: Go;
     room: Room;
+    /** She came for a name that nobody has. */
+    nobody?: string;
   };
-  let { board, choice, view, go, room }: Props = $props();
+  let { board, choice, view, go, room, nobody }: Props = $props();
   const { width, moving } = $derived(room);
   let listed = $state<List>();
 
@@ -61,7 +63,8 @@
     });
   });
   // Beside an address that leads nowhere she would take it for what was meant.
-  const open = $derived(view.item ?? (width === 'phone' || view.lost ? null : first));
+  const isNowhere = $derived(Boolean(view.lost || nobody));
+  const open = $derived(view.item ?? (width === 'phone' || isNowhere ? null : first));
   $effect(() => {
     if (open !== null) choice.lastOpen = open;
   });
@@ -91,6 +94,7 @@
   name={nameOf(view)}
   open={open === null ? null : { board, item: open }}
   lost={view.lost}
+  {nobody}
   closed={addressOf(board.swarm, { ...view, item: null })}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
