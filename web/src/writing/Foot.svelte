@@ -1,0 +1,243 @@
+<script lang="ts">
+  import Icon from '../parts/Icon.svelte';
+  import { reasonOf } from '../parts/refusal';
+  import { canPost, type Foot } from './foot';
+
+  type Props = {
+    foot: Foot;
+    swarm: string;
+    /** When it was left, if there is no room for it behind the text. */
+    note: string | null;
+    /** There is something to read. */
+    hasText: boolean;
+    reading: boolean;
+    onread: () => void;
+    ontell: (name: string) => void;
+    onpost: () => void;
+    onretry: () => void;
+    /** Posts it with this topic in place of the one that looks like another. */
+    onpostin: (name: string, isNew: boolean) => void;
+    onthrowaway: () => void;
+    onbringback: () => void;
+  };
+  let {
+    foot,
+    swarm,
+    note,
+    hasText,
+    reading,
+    onread,
+    ontell,
+    onpost,
+    onretry,
+    onpostin,
+    onthrowaway,
+    onbringback,
+  }: Props = $props();
+
+  const AND = new Intl.ListFormat('en-GB');
+  const OR = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+
+  // From the press on nothing of it can be changed, and nobody knows whether others see it already.
+  const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
+  const canRetry = $derived(
+    foot.says === 'unconfirmed'
+      ? foot.canRetry
+      : foot.says === 'refused' && foot.refusal.code === 'cannot_store',
+  );
+</script>
+
+{#snippet names(list: string[], format: Intl.ListFormat)}
+  {#each format.formatToParts(list) as { type, value }, index (index)}
+    {#if type === 'element'}<b>{value}</b>{:else}{value}{/if}
+  {/each}
+{/snippet}
+
+<footer>
+  <div class="says">
+    <p class="first" role="status">
+      {#if foot.says === 'posting' || foot.says === 'told'}
+        {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
+        {#if told.length > 0}<span>{@render names(told, AND)} will be told</span>{/if}
+      {:else if foot.says === 'unconfirmed'}
+        <b>Not confirmed.</b>
+        {foot.refusal ? reasonOf(foot.refusal) : 'It may be there already.'}
+      {:else if foot.says === 'near'}
+        <b>Did you mean #{foot.near.name}?</b>
+        It has {foot.near.posts}
+        {foot.near.posts === 1 ? 'post' : 'posts'}.
+      {:else if foot.says === 'refused'}
+        <b>Not posted.</b> {reasonOf(foot.refusal)}
+      {:else if foot.says === 'left'}
+        {#if note}{note}.{/if}
+        <b>Nobody has seen this.</b> Only this browser has it.
+      {:else if foot.says === 'thrown away'}
+        <b>Thrown away.</b>
+      {:else if foot.says === 'offline'}
+        <b>No connection.</b> Go on writing, it is kept here.
+      {:else if foot.says === 'problem'}
+        {const [what, ...how] = $derived(foot.problem.split(/(?<=\.) /))}
+        <b>{what}</b>
+        {how.join(' ')}
+      {:else if foot.says === 'no topic'}
+        <b>Add a topic</b>
+      {:else if foot.says === 'nobody'}
+        <span>Nobody here is called {@render names(foot.names, OR)}</span>
+      {:else if foot.name}
+        <b>{foot.name} may miss this</b>
+      {:else}
+        <b>Nobody named yet.</b> Tell somebody with @
+      {/if}
+    </p>
+    {#if foot.says === 'may miss' && foot.name}
+      {const name = $derived(foot.name)}
+      <button type="button" class="tell" onclick={() => ontell(name)}>Tell {name}</button>
+    {:else if foot.says === 'left'}
+      <button type="button" class="tell" onclick={onthrowaway}>Throw it away</button>
+    {:else if foot.says === 'thrown away'}
+      <button type="button" class="tell" onclick={onbringback}>Bring it back</button>
+    {/if}
+    <p>
+      {#if foot.says === 'unconfirmed'}
+        {foot.canRetry
+          ? 'Retrying is safe. It will never be there twice.'
+          : 'It goes again by itself. It will never be there twice.'}
+      {:else if !isGone && foot.says !== 'left'}
+        Nobody sees this yet. It stays for good, so no secrets.
+      {/if}
+    </p>
+  </div>
+  {#if foot.says === 'near'}
+    {const { topic, near } = $derived(foot)}
+    <button type="button" class="read" onclick={() => onpostin(topic, true)}>
+      Post in #{topic}
+    </button>
+    <button type="button" class="post" onclick={() => onpostin(near.name, false)}>
+      Post in #{near.name}
+    </button>
+  {:else}
+    {#if hasText && !isGone}
+      <button type="button" class="read" onclick={onread}>
+        <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
+      </button>
+    {/if}
+    {#if canRetry || foot.says === 'unconfirmed'}
+      <button type="button" class="post" disabled={!canRetry} onclick={onretry}>Retry</button>
+    {:else}
+      <button
+        type="button"
+        class={{ post: true, pale: foot.says === 'left', posting: foot.says === 'posting' }}
+        disabled={!canPost(foot) && foot.says !== 'left'}
+        onclick={onpost}
+      >
+        <!-- It keeps its width while it says "Posting". -->
+        <span>Post to {swarm}</span>
+        {#if foot.says === 'posting'}<b>Posting</b>{/if}
+      </button>
+    {/if}
+  {/if}
+</footer>
+
+<style>
+  footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    width: min(590px, 100% - var(--text-left) - 24px);
+    min-height: 48px;
+    margin: 0 0 22px var(--text-left);
+  }
+
+  .says {
+    display: grid;
+    flex: 1;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    align-items: center;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+
+    > :last-child {
+      grid-column: 1 / -1;
+      min-height: 18px;
+    }
+  }
+
+  .first {
+    padding: 4px 0;
+    font-size: 14.5px;
+    line-height: 20px;
+  }
+
+  b {
+    color: var(--text-1);
+    font-weight: 600;
+  }
+
+  button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .tell {
+    justify-self: start;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--edge-strong);
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: 500;
+
+    &:hover {
+      background: var(--on);
+    }
+  }
+
+  .read {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    background: var(--on);
+    color: var(--text-1);
+    font-weight: 500;
+
+    &:hover {
+      background: var(--press);
+    }
+  }
+
+  .post {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 9px;
+    background: var(--new);
+    color: var(--on-new);
+    font-weight: 600;
+
+    > * {
+      grid-area: 1 / 1;
+      color: inherit;
+    }
+
+    &:is(:disabled, .pale) {
+      background: var(--on);
+      color: var(--text-3);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+
+  .posting span {
+    visibility: hidden;
+  }
+</style>
