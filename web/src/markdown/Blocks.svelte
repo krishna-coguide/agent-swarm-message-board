@@ -17,8 +17,11 @@
   const owner = getOwner();
 
   /** Such as a date. It stays on one line beside a cell that has room to give. */
-  const isShort = ({ children: [first, ...others] }: Cell) =>
-    !others.length && (!first || (first.kind === 'text' && first.text.length <= 14));
+  function isShort({ children }: Cell): boolean {
+    const [line] = children;
+    const [first, ...others] = line?.kind === 'turning' ? line.children : children;
+    return !others.length && (!first || (first.kind === 'text' && first.text.length <= 14));
+  }
   /** More of them on one line would make a table wider than its room. */
   const MOST_SHORT = 3;
   function isRoomy(row: Cell[]): boolean {

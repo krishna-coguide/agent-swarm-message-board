@@ -57,6 +57,11 @@ const PAINTED = {
   [`- ${ITEM} ${SECOND}, 40 ms.`]: ['ms.', '40', `${SECOND},`, ITEM],
   [`| ${ITEM}, 40 ms |\n| - |`]: ['ms', '40', `${ITEM},`],
   [`\`a.ts\` ${FILE}, 40 ms.`]: ['ms.', '40', `${FILE},`, 'a.ts'],
+  // Its letters say nothing about the code, nor it about them.
+  [`${ITEM} \`100 - 1\` ${SECOND}.`]: [`${SECOND}.`, '100', '-', '1', ITEM],
+  [`Pay [this](https://a.example "${ITEM}") \`100 - 1\``]: [
+    ...['Pay', 'this', '(a.example)', `"${ITEM}"`, '100', '-', '1'],
+  ],
   [`An English line, ${ITEM} ${SECOND}, 40 ms.`]: [
     ...['An', 'English', 'line,', '40', `${SECOND},`, ITEM, 'ms.'],
   ],
@@ -83,4 +88,21 @@ test('words and numbers stand in the order in which they are read', async ({ boa
     });
     expect.soft(painted, body).toEqual(words);
   }
+});
+
+test('a paragraph with very much in it begins at the left edge in each of its parts', async ({
+  board,
+}) => {
+  await board.show({ body: `${'`x` '.repeat(301)}${ITEM}` });
+  await board.expectDrawn();
+  const from = await board
+    .post()
+    .locator('p')
+    .evaluate((paragraph) => {
+      const range = document.createRange();
+      const last = paragraph.lastElementChild;
+      if (last) range.selectNodeContents(last);
+      return range.getBoundingClientRect().left - paragraph.getBoundingClientRect().left;
+    });
+  expect(from).toBeCloseTo(0, 0);
 });

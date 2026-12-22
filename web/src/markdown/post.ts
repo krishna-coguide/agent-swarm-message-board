@@ -2,12 +2,14 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import {
+  canTurn,
   isUnbroken,
   MAX_BIRDS,
   MAX_CELLS,
   MAX_CHARACTERS,
   MAX_COLOURED,
   MAX_DEPTH,
+  MAX_IN_LINE,
   PAPER_TIMES,
 } from './bounds';
 import { hiddenIn, isRightToLeft, unturned, withoutHidden } from './hidden';
@@ -473,15 +475,89 @@ function settled(paragraph: Inline[]): Inline[] {
     const drawn = unturned(written.text, isNeeded);
     if (drawn !== written.text) written.drawn = drawn;
   }
-  return paragraph;
+  return withTurning(paragraph);
 }
 
-/** Without code, which is copied as it is. */
+/** Code is copied as it is, so it is not among them. */
 const textsIn = (nodes: Inline[]): Extract<Inline, { kind: 'text' | 'unbroken' }>[] =>
   nodes.flatMap((node) => {
     if (node.kind === 'text' || node.kind === 'unbroken') return [node];
     return 'children' in node ? textsIn(node.children) : [];
   });
+
+/** Puts what can turn into a place of its own. If that is too much for one, the next begins on a new
+ * line, and its first letter gives the direction anew. */
+function withTurning(nodes: Inline[]): Inline[] {
+  for (const link of linksIn(nodes)) {
+    // A box, and so its words are a paragraph of their own. They have no links in them.
+    link.children = withTurning(link.children) as LinkText[];
+  }
+  if (!nodes.some(isTurning)) return nodes;
+  const groups = groupsOf(nodes);
+  return groups.map((children) => ({ kind: 'turning', isBlock: groups.length > 1, children }));
+}
+
+type Link = Extract<Inline, { kind: 'link' | 'file' }>;
+
+const isLink = (node: Inline): node is Link => node.kind === 'link' || node.kind === 'file';
+
+const linksIn = (nodes: Inline[]): Link[] =>
+  nodes.flatMap((node) => {
+    if (isLink(node)) return [node];
+    return 'children' in node ? linksIn(node.children) : [];
+  });
+
+function isTurning(node: Inline): boolean {
+  // Its title stands behind the box. A file that has gone leaves its words without one.
+  if (node.kind === 'link') return canTurn(node.title);
+  if ('children' in node) return node.children.some(isTurning);
+  return 'text' in node && canTurn(('drawn' in node && node.drawn) || node.text);
+}
+
+/** All but the text itself. */
+const sizeOf = (node: Inline): number =>
+  'children' in node && node.kind !== 'link'
+    ? node.children.reduce((sum, child) => sum + sizeOf(child), 1)
+    : Number(node.kind !== 'text');
+
+/** In each is no more than `MAX_IN_LINE`. What is bold over several is bold in each. */
+function groupsOf(nodes: Inline[]): Inline[][] {
+  const groups: Inline[][] = [];
+  let size = Infinity;
+  for (const part of nodes.flatMap(partsOf)) {
+    const own = sizeOf(part);
+    size += own;
+    if (size > MAX_IN_LINE) {
+      groups.push(takeHanging(groups.at(-1)));
+      size = own;
+    }
+    groups.at(-1)?.push(part);
+  }
+  return groups;
+}
+
+/** Takes out of a group the letters that stand directly at what comes next. In Hebrew a word can begin
+ * so, and no new line may tear it. */
+function takeHanging(group: Inline[] = []): Inline[] {
+  const last = group.at(-1);
+  if (last?.kind !== 'text') return [];
+  const halves = (text: string) => {
+    const at = text.search(/\s(?=\S*$)/) + 1;
+    return at ? [text.slice(0, at), text.slice(at)] : [text, ''];
+  };
+  const [words = '', hanging = ''] = halves(last.text);
+  if (!hanging) return [];
+  const [drawn, drawnHanging] = last.drawn === undefined ? [] : halves(last.drawn);
+  group[group.length - 1] = { kind: 'text', text: words, ...(drawn !== undefined && { drawn }) };
+  return [
+    { kind: 'text', text: hanging, ...(drawnHanging !== undefined && { drawn: drawnHanging }) },
+  ];
+}
+
+function partsOf(node: Inline): Inline[] {
+  if (!('children' in node) || isLink(node) || sizeOf(node) <= MAX_IN_LINE) return [node];
+  return groupsOf(node.children).map((children) => ({ ...node, children }));
+}
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.
 function joined<Node extends Inline | CodePart>(nodes: Node[]): Node[] {
