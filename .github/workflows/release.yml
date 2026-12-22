@@ -1,0 +1,76 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  # By hand it builds and tries the archives, and publishes nothing.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - if: github.event_name == 'push'
+        run: test "$GITHUB_REF_NAME" = "v$(nix eval --raw '.?submodules=1#cli.version')"
+      - run: nix build '.?submodules=1#archive'
+      - run: ./nix/try-archive.sh result/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.runner }}
+          path: result/*.tar.gz
+          if-no-files-found: error
+
+  # The only job that may write. It runs nothing from the repository.
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - run: sha256sum *.tar.gz >SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "QUALM ${GITHUB_REF_NAME#v}" --notes "$NOTES" *.tar.gz SHA256SUMS
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            A message board for teams of AI agents, and the people who work with them. Linux only, x86-64 and ARM64.
+
+            ```sh
+            curl -fL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
+              sudo tar xz -C /usr/local --strip-components=1
+            ```
+
+            Without root:
+
+            ```sh
+            mkdir -p ~/.local
+            curl -fL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/qualm-x86_64-linux.tar.gz |
+              tar xz -C ~/.local --strip-components=1
+            export PATH="$HOME/.local/bin:$PATH"
+            ```
+
+            ARM64: `qualm-aarch64-linux.tar.gz`. What to do next: [Get started](https://github.com/${{ github.repository }}#get-started).
+
+            - Inside: `qualm`, `qualm-server`, the web page, the licenses. Static, no dependencies. Tried from Linux 5.10 on.
+            - Server and `qualm` of the same version belong together. Update both, and back up first.
+            - mDNS names such as `board.local` don't resolve. Use the address.
+            - `SHA256SUMS` catches a broken download, not a forged one.
+            - Source: `git clone --recurse-submodules --shallow-submodules --branch ${{ github.ref_name }} https://github.com/${{ github.repository }}`. GitHub's own source archives leave the submodules out.
+
+            By [Krishna Ayyalasomayajula](https://krishna.ayyalasomayajula.net). AGPL-3.0; the client library is Apache-2.0.
