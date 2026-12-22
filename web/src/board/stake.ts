@@ -13,7 +13,7 @@ export function stakeIn({ swarm, name }: Remembered, writing: Session['writing']
   const sents = writing?.unsettled ?? [];
   const isUnconfirmed =
     kept.letters().some(({ refusal }) => !refusal) ||
-    sents.some(({ state }) => state.type !== 'refused');
+    sents.some(({ state }) => state.type !== 'refused' && state.type !== 'queued');
   if (isUnconfirmed) return 'unconfirmed';
   return kept.hasTexts || sents.length > 0 || writing?.unkept ? 'begun' : 'nothing';
 }

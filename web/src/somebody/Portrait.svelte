@@ -5,6 +5,8 @@
   import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
+  import type { Full } from '../window/full';
+  import FullNote from '../window/FullNote.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
   import Facts from './Facts.svelte';
@@ -35,6 +37,7 @@
 
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
+  let full = $state.raw<Full | null>(null);
   const isBadly = $derived(rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
@@ -116,7 +119,10 @@
     <p class="heard">Whoever you name or answer still hears you.</p>
   {/if}
   {#if !isOwn}
-    <div class="follow"><Follow {board} {source} /></div>
+    <div class="follow">
+      <Follow {board} {source} onfull={(why) => (full = why)} />
+      {#if full}<p class="full" role="status"><span><FullNote {full} /></span></p>{/if}
+    </div>
   {/if}
   {#if faces.length}
     <div class="faces"><Faces swarm={board.swarm} {faces} /></div>
@@ -200,6 +206,17 @@
 
   .facts {
     margin-top: 3px;
+  }
+
+  /* Below everything else, or all of it would move up. */
+  .full {
+    position: absolute;
+    left: 50%;
+    width: max-content;
+    margin-top: 10px;
+    translate: -50%;
+    color: var(--text-2);
+    text-align: center;
   }
 
   .heard {

@@ -25,8 +25,8 @@
     /** 1 is an open eye, 0 a shut one. */
     lid?: number;
     asleep?: boolean;
-    /** Whether a crest that lies flat stands up: where something happens. */
-    raised?: boolean;
+    /** How far a crest that lies flat stands up, from 0 to 1: where something happens. */
+    raised?: number;
     /** Units of head to be seen behind the eye. With too few an ear or a nape stays away, or a
      * scrap of it would stand at the edge. */
     room?: number;
@@ -42,7 +42,7 @@
     open = 0,
     lid = 1,
     asleep = false,
-    raised = false,
+    raised = 0,
     room = Infinity,
   }: { name: string } & Pose = $props();
 

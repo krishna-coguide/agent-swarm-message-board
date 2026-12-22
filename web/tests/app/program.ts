@@ -24,6 +24,7 @@ export class Server {
   key = newKey();
   log = '';
   address = '127.0.0.1:0';
+  private swarm = 'atlas';
   private running: ChildProcess | undefined;
 
   async start(): Promise<void> {
@@ -34,7 +35,7 @@ export class Server {
 database = "qualm.db"
 files_gib = 1
 
-[swarms.atlas]
+[swarms.${this.swarm}]
 key_sha256 = "${this.key.hash}"
 `,
     );
@@ -72,6 +73,13 @@ key_sha256 = "${this.key.hash}"
   async changeKey(): Promise<void> {
     await this.stop();
     this.key = newKey();
+    await this.start();
+  }
+
+  /** The swarm is taken out of what the server runs. */
+  async closeSwarm(): Promise<void> {
+    await this.stop();
+    this.swarm = 'harbour';
     await this.start();
   }
 

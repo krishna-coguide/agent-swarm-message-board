@@ -38,6 +38,8 @@ const RULES: Record<AnyCall['type'], { rank: number; loss: 'dies' | 'again' | 'd
   subscribe: { rank: RANKS.change, loss: 'again' },
   unsubscribe: { rank: RANKS.change, loss: 'again' },
   take_back: { rank: RANKS.change, loss: 'again' },
+  // By the time of the next connection she may have made another one.
+  swap: { rank: RANKS.change, loss: 'dies' },
   read: { rank: RANKS.wish, loss: 'dies' },
   names: { rank: RANKS.wish, loss: 'again' },
   feed: { rank: RANKS.rest, loss: 'dies' },

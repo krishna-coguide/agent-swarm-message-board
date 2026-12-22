@@ -1,5 +1,5 @@
-import type { Sent } from '../board/board';
-import type { NearTopic, Refusal } from '../wire';
+import type { Queued, Sent } from '../board/board';
+import type { Limit, NearTopic, Refusal } from '../wire';
 
 /** What stands beside the button of a new post. One thing at a time, and first what stops her. */
 export type Foot =
@@ -7,9 +7,13 @@ export type Foot =
   /** Nobody knows whether it is there. It goes again by itself unless `canRetry`. The refusal is
    * one at sign-in. */
   | { says: 'unconfirmed'; refusal: Refusal | null; canRetry: boolean }
+  /** The server takes nothing now, and it goes out by itself later. */
+  | { says: 'queued'; wait: Queued }
+  /** It has waited, and goes out no more by itself. */
+  | { says: 'late'; limit: Limit; canRetry: boolean }
   /** `topic` was to be a new one and looks like `near`. */
   | { says: 'near'; topic: string; near: NearTopic }
-  | { says: 'refused'; refusal: Refusal }
+  | { says: 'refused'; refusal: Refusal; isOffline: boolean }
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
   | { says: 'thrown away' }
@@ -55,11 +59,17 @@ export function footOf(facts: Facts): Foot {
       return { says: 'unconfirmed', refusal: null, canRetry: false };
     case 'unconfirmed':
       return { says: 'unconfirmed', refusal: sent.refusal, canRetry: !facts.isOffline };
+    case 'queued':
+      return { says: 'queued', wait: sent };
     case 'refused': {
       const { refusal } = sent;
+      // Sent without a connection, nobody would know any more that it is not there.
+      const { isOffline } = facts;
+      if (refusal.code === 'over_limit')
+        return { says: 'late', limit: refusal.limit, canRetry: !isOffline };
       return refusal.code === 'near_topic'
         ? { says: 'near', topic: refusal.topic, near: refusal.near }
-        : { says: 'refused', refusal };
+        : { says: 'refused', refusal, isOffline };
     }
   }
   if (facts.isLeft)

@@ -8,11 +8,15 @@ export function nameIn(typed: string): { name: string; odd: boolean } {
   return { name, odd: name !== small };
 }
 
+/** Where a name may break. No line ends before a digit, and there is one after it. */
+export const hyphensIn = (name: string) =>
+  [...name.matchAll(/-(?!\d|$)/g)].map(({ index }) => index + 1);
+
 /** A field that takes only what a name can have. The caret stays where it was, and a letter that is
  * still being composed is left alone. */
 export function namesOnly(
   then: (name: string, odd: boolean) => void,
-): Attachment<HTMLInputElement> {
+): Attachment<HTMLInputElement | HTMLTextAreaElement> {
   return (input) => {
     const read = (event: Event) => {
       if (event instanceof InputEvent && event.isComposing) return;

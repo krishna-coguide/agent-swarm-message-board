@@ -19,6 +19,8 @@
     draft: Draft;
     /** On its way, or it may be. */
     sent: Sent | null;
+    isLocked: boolean;
+    onwrite: (text: string) => void;
     /** Offered after a bare `@`. */
     people: string[];
     /** The picture lies beside the sentence, and only her words stand in the line. */
@@ -37,6 +39,8 @@
     on,
     draft,
     sent,
+    isLocked,
+    onwrite,
     people,
     isApart,
     lie,
@@ -151,8 +155,9 @@
 
   /** The next picture lies there once she has taken out the one before, and gets its words. */
   function write(text: string): void {
-    draft.body = isApart ? besideFirst(text) : text;
-    if (draft.body !== text) void tick().then(goOn);
+    const next = isApart ? besideFirst(text) : text;
+    onwrite(next);
+    if (next !== text) void tick().then(goOn);
   }
 
   function besideFirst(text: string): string {
@@ -228,8 +233,8 @@
     find={names.find}
     known={(name) => names.exists(name) === true}
     reading={false}
-    isLocked={sent !== null}
-    isOffline={board.offlineSince !== null}
+    {isLocked}
+    isStuck={board.offlineSince !== null || board.uploads(on).isCrowdedOut}
     isSaidBeside
     ontouch={() => {}}
     {onsend}

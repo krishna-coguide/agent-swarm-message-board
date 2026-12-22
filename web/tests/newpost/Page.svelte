@@ -29,6 +29,7 @@
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={SWARMS}
+  renewing={{ ask: async () => 'no answer', drop: () => {} }}
   signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
   isBare={page.type === 'new'}
 >
@@ -38,6 +39,7 @@
         {board}
         about={page.about}
         topic={page.topic}
+        opened={page.sent}
         width={room.width}
         onclose={() => go(feed(page.about), 'push')}
         onfeed={() => go(feed(page.about), 'push')}

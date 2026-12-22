@@ -56,17 +56,21 @@
   let input = $state<HTMLInputElement>();
 
   untrack(() => {
+    draft.look();
     if (!draft.body) draft.to = came;
   });
 
   // A text that was left here lies there pale until it is touched. So nobody sends it before the
   // line about secrets has stood under it.
-  let left = $state.raw(
+  let stopped = $state.raw(
     untrack(() =>
       draft.body && draft.changedAt ? stoppedAt(draft.changedAt / 1000, now()) : null,
     ),
   );
-  let thrownAway = $state.raw<{ body: string; to: number | null } | null>(null);
+  let thrown = $state.raw<{ body: string; to: number | null } | null>(null);
+  // Another tab may have emptied it since, or written something new.
+  const left = $derived(draft.body ? stopped : null);
+  const thrownAway = $derived(draft.body ? null : thrown);
   // Does the note fit behind the last word? If not, it stands below.
   let isNoteBehind = $state(true);
 
@@ -99,7 +103,7 @@
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
-      filesProblem([...uploads.list, ...uploads.adding], isOffline),
+      filesProblem(uploads, board),
   );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
 
@@ -156,7 +160,7 @@
 
   /** It is being written now, and no longer lies there pale. */
   export function touch(): void {
-    left = null;
+    stopped = null;
     ontouch();
   }
 
@@ -164,7 +168,7 @@
     if (left) {
       touch();
       void focus();
-    } else if (canSend) {
+    } else if (!draft.look() && canSend) {
       const call: Sent['call'] = {
         type: 'comment',
         to: draft.to ?? post.item,
@@ -179,6 +183,8 @@
       isFileRefused = false;
       onsent(sent);
     }
+    // Not before: the field of a file goes with it. On a phone the keyboard would come up again.
+    if (!isPhone) void focus();
   }
 
   /** A double click is one press too, and does not take the focus out of the field again. */
@@ -187,7 +193,7 @@
   }
 
   function throwAway(): void {
-    thrownAway = { body: draft.body, to: draft.to };
+    thrown = { body: draft.body, to: draft.to };
     draft.body = '';
     draft.to = null;
     touch();
@@ -196,7 +202,7 @@
 
   function bringBack(): void {
     Object.assign(draft, thrownAway);
-    thrownAway = null;
+    thrown = null;
     void focus();
   }
 
@@ -263,7 +269,7 @@
       {uploads}
       swarm={board.swarm}
       onfiles={addFiles}
-      {isOffline}
+      isStuck={isOffline || uploads.isCrowdedOut}
       isSaidBeside
       label={whom}
       placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
@@ -274,7 +280,7 @@
       reading={isReading}
       ontouch={() => {
         touch();
-        thrownAway = null;
+        thrown = null;
         isFileRefused = false;
       }}
       onsend={send}
@@ -334,11 +340,7 @@
     aria-label="Reply"
     disabled={!canSend}
     onmousedown={onlyFirst}
-    onclick={(event) => {
-      onlyFirst(event);
-      // There is nothing left to press then. On a phone the keyboard would come up again.
-      if (!isPhone) void focus();
-    }}
+    onclick={onlyFirst}
   >
     <Icon name="send" />
   </button>
@@ -578,6 +580,11 @@
     font-size: 12.5px;
     line-height: 18px;
     text-wrap: pretty;
+
+    /* Its two sentences run on, or each would break in a column of its own. */
+    &[role='status'] {
+      display: block;
+    }
   }
 
   .hint :global(:is(b, button)) {
