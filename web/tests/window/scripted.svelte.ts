@@ -437,6 +437,7 @@ class ScriptedDraft implements Draft {
   topics = $state<string[]>([]);
   new_topics = $state<string[]>([]);
   to = $state<number | null>(null);
+  about = $state<number | null>(null);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 

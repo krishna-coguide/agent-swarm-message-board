@@ -45,7 +45,8 @@ export type Board = {
   ): Promise<Answers[K] | Refused>;
 
   /** What is being written on a post, or as a new one with null. Kept in this browser until it is
-   * sent, emptied or the name is signed out. The same object each time. */
+   * sent, emptied or the name is signed out. The same object each time, once the post or its row
+   * is there. */
   draft(on: number | null): Draft;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
@@ -105,6 +106,9 @@ export type Draft = {
   new_topics: readonly string[];
   /** The comment it answers. Null answers the post. */
   to: number | null;
+  /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
+   * browser keeps it only beside other words. */
+  about: number | null;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
 };
