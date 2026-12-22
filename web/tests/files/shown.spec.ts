@@ -83,6 +83,28 @@ test('black lines with nothing round them lie on white, and white ones on dark',
   await expect(pictures.nth(0)).toHaveCSS('opacity', '1');
 });
 
+test('whoever was writing goes on there once the large picture is closed', async ({
+  page,
+  post,
+}) => {
+  await post.open([shown('checkout.png', {}, SENTENCE)]);
+  await page.evaluate(() => document.body.append(document.createElement('textarea')));
+  const words = page.getByRole('textbox');
+  const large = page.getByRole('button', { name: 'Show large' }).last();
+  await words.fill('I say');
+  await words.press('ArrowLeft');
+  await large.click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('u');
+  await expect(words).toHaveValue('I sauy');
+  // By the keyboard she comes back to where she pressed.
+  await large.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(large).toBeFocused();
+});
+
 test('nothing jumps when a picture comes, and it is asked for once', async ({ page, post }) => {
   let come = () => {};
   post.ready = new Promise((resolve) => (come = resolve));
@@ -177,7 +199,7 @@ test('large: the arrows lead to the others, Escape leads back, nothing is asked 
   await expect.poll(() => post.asked.toSorted()).toEqual(['1.png', '2.png']);
   const second = page.getByRole('figure').filter({ hasText: 'The second.' });
   const button = second.getByRole('button').first();
-  await button.click();
+  await button.press('Enter');
   const large = page.getByRole('dialog', { name: 'The second.' });
   await expect(large).toContainText('tern-lead');
   await expect(large.getByRole('button', { name: 'Close' })).toBeFocused();
