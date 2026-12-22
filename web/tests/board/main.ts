@@ -19,7 +19,7 @@ connection.open();
 // The files of one text. It opens no line before one goes up.
 window.uplink = new Uplink('files', 'dana');
 window.openUploads = (files) => {
-  window.draft = { body: '', files };
+  window.draft = { body: '', files, look: () => false };
   window.uploads = new Uploads(window.uplink, window.draft);
   window.uploads.keep(files.map(({ name }) => name));
 };

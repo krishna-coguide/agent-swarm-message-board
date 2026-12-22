@@ -81,8 +81,8 @@ export type Board = {
   ): Promise<Answers[K] | Refused>;
 
   /** What is being written on a post, or as a new one with null. Kept in this browser until it is
-   * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
-   * each time, once the post or its row is there. */
+   * sent, emptied or the name is signed out. What she wrote last, in whichever tab, stands in all
+   * of them. The same object each time, once the post or its row is there. */
   draft(on: number | null): Draft;
   /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
   uploads(on: number | null): Uploads;
@@ -187,6 +187,9 @@ export type Draft = {
   about: number | null;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
+  /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
+   * then it stands here now, and she has not seen it yet. */
+  look(): boolean;
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;

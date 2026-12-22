@@ -84,6 +84,10 @@ export class Registry<Value> {
     return value;
   }
 
+  known(key: string): Value | undefined {
+    return this.values.get(key);
+  }
+
   clear(): void {
     this.values.clear();
   }

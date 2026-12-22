@@ -172,8 +172,10 @@ test('a file that the server lets go while its text waits goes up once more with
   const log = { name: 'night.log', mimeType: 'text/plain', buffer: Buffer.from('Two tests fail') };
   await page.locator('input[type=file]').first().setInputFiles(log);
   await expect.poll(() => server.files.size).toBe(1);
+  await reply(page).last().fill('Read the end');
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 60 };
-  await reply(page).first().press('Control+Enter');
+  // Once is enough: nobody has written in another tab.
+  await reply(page).last().press('Control+Enter');
   await expect(page.getByText(/^waits until/)).toBeVisible();
   server.files.clear();
   server.takesNothing = null;
