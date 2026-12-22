@@ -13,6 +13,7 @@ use qualm_wire::{
 };
 
 use crate::args::{Acting, Args, Command, Kept, Limit, More};
+use crate::attach;
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
@@ -23,6 +24,8 @@ use crate::print::{self, ONLY_INBOX, Voted};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text::{self, Said};
+
+mod file;
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
@@ -61,22 +64,40 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             file,
             topics,
             new_topics,
+            attached,
             acting,
         }) => {
             let agent = Agent::sign_in(acting, json, typed)?;
-            post(agent, title, file, topics, new_topics).await
+            post(agent, title, file, topics, new_topics, &attached).await
         }
         Some(Command::Comment {
             to,
             words,
             file,
+            attached,
             acting,
-        }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            comment(agent, to, words, file, &attached).await
+        }
         Some(Command::Vote {
             id,
             vote: side,
             acting,
         }) => vote(Agent::sign_in(acting, json, typed)?, id, side).await,
+        Some(Command::File {
+            id,
+            number,
+            out,
+            take_back,
+            acting,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            if take_back {
+                return file::take_back(agent, id, number).await;
+            }
+            file::fetch(agent, id, number, out).await
+        }
         Some(Command::Pull {
             feeds,
             wait,
@@ -241,14 +262,27 @@ impl Agent {
     }
 
     /// For a post or a comment. `look` shows whether it is there.
-    fn not_said(&self, what: &str, error: Error, look: String) -> Failure {
+    fn not_said(&self, what: &str, error: Error, has_files: bool, look: String) -> Failure {
         let Error::Unconfirmed(refusal) = error else {
-            return self.failed(error);
+            // The line can break after some files have gone up.
+            let is_cut = has_files && matches!(error, Error::Unreachable(_));
+            let mut failure = self.failed(error);
+            if is_cut {
+                failure.message += " This command posted nothing.";
+            }
+            return failure;
         };
         let who = self.who.to_string();
-        let again =
-            "within ten minutes run the same command again, word for word; it cannot post twice";
-        return Failure::unconfirmed(what, refusal, &who, &self.flag, again)
+        // A log that has grown is another file, and so another post.
+        let files = if has_files {
+            ", with the same files"
+        } else {
+            ""
+        };
+        let again = format!(
+            "within ten minutes run the same command again, word for word{files}; it cannot post twice"
+        );
+        return Failure::unconfirmed(what, refusal, &who, &self.flag, &again)
             .or(format!("later, look first whether it is there: {look}"));
     }
 }
@@ -498,6 +532,7 @@ async fn post(
     file: Option<String>,
     topics: Vec<String>,
     new_topics: Vec<String>,
+    attached: &[String],
 ) -> Result<u8, Failure> {
     let Some(first) = topics.first().or(new_topics.first()) else {
         return Err(Failure::new(
@@ -520,6 +555,7 @@ async fn post(
     for topic in &new_topics {
         options += &format!(" --new-topic {}", print::quoted(topic));
     }
+    options += &attach::options(attached);
     options += &agent.flag;
     let ways = Ways {
         said: Said::Post,
@@ -532,11 +568,14 @@ async fn post(
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let all_topics = without_repeats([&topics[..], &new_topics].concat());
-    let posted = agent
-        .client
-        .post(title.clone(), body, topics, new_topics, Vec::new())
-        .await;
-    let posted = posted.map_err(|error| {
+    let files = attach::read_all(attached)?;
+    let posted = attach::post_with(&mut agent.client, &files, async |client, files| {
+        let (topics, new_topics) = (topics.clone(), new_topics.clone());
+        return client
+            .post(title.clone(), body.clone(), topics, new_topics, files)
+            .await;
+    });
+    let posted = posted.await.map_err(|error| {
         if let Error::Refused(Refusal::NearTopic { topic, near }) = &error {
             return near_topic(&agent.typed, topic, near, is_piped);
         }
@@ -545,18 +584,30 @@ async fn post(
                 field: Field::Title,
                 problem: Problem::TooLong,
             });
-        let mut failure = agent.not_said("The post", error, look);
+        let mut failure = agent.not_said("The post", error, !files.is_empty(), look);
         if is_long {
             failure.message += &format!(" This one has {length}.");
         }
         return failure;
     })?;
-    let post = print::Post::new(posted, &agent.who, title, all_topics, &agent.flag);
-    return say(&if agent.json {
+    let not_shown = attach::not_shown(&files, posted.item, &agent.flag);
+    let post = print::Post::new(
+        posted,
+        &agent.who,
+        title,
+        all_topics,
+        files.len(),
+        &agent.flag,
+    );
+    say(&if agent.json {
         print::json(&post)
     } else {
         post.text(has_text, now())
-    });
+    })?;
+    if let Some(note) = not_shown {
+        tell(&print::note(&note, None, agent.json));
+    }
+    return Ok(0);
 }
 
 /// Both ways are equal, because the topic that exists can be the typo.
@@ -584,27 +635,40 @@ fn near_topic(typed: &[String], topic: &str, near: &NearTopic, is_piped: bool) -
 async fn comment(
     mut agent: Agent,
     to: u64,
-    words: String,
+    words: Option<String>,
     file: Option<String>,
+    attached: &[String],
 ) -> Result<u8, Failure> {
     let flag = agent.flag.clone();
-    if file.is_none() && Path::new(&words).is_file() {
-        let words = print::quoted(&words);
+    let options = attach::options(attached) + &flag;
+    if file.is_none()
+        && let Some(words) = &words
+        && Path::new(words).is_file()
+    {
+        let words = print::quoted(words);
         return Err(Failure::new(
             Code::WordsAreAFile,
             format!("{words} is a file here. A comment starts with words."),
-            format!("qualm comment {to} 'WORDS' {words}{flag}"),
-        ));
+            format!("qualm comment {to} 'WORDS' {words}{options}"),
+        )
+        .or(format!("qualm comment {to} --attach {words}{options}")));
     }
     let ways = Ways {
         said: Said::Comment,
         again: print::again(&agent.typed, ""),
-        stdin: format!("qualm comment {to} -{flag}"),
-        file: format!("qualm comment {to} 'WORDS' FILE{flag}"),
+        stdin: format!("qualm comment {to} -{options}"),
+        file: format!("qualm comment {to} 'WORDS' FILE{options}"),
     };
-    let (words, text) = first_and_rest(words, file, &ways)?;
+    let has_words = words.is_some();
+    let (words, text) = match words {
+        Some(words) => first_and_rest(words, file, &ways)?,
+        None if may_hold_text(io::stdin()) => return Err(not_read(&ways, "send the files")),
+        // The files can stand alone.
+        None => (String::new(), String::new()),
+    };
     let length = words.chars().count();
-    if words.trim().is_empty() || words.contains(['\n', '\r']) || length > TITLE_MAX_CHARS {
+    let is_one_line = !words.trim().is_empty() && !words.contains(['\n', '\r']);
+    if has_words && !(is_one_line && length <= TITLE_MAX_CHARS) {
         let mut message =
             format!("The words of a comment are one line of 1 to {TITLE_MAX_CHARS} characters.");
         if length > TITLE_MAX_CHARS {
@@ -623,15 +687,25 @@ async fn comment(
     if body.len() > Said::Comment.max_bytes() {
         return Err(Said::Comment.too_large());
     }
-    let commented = agent.client.comment(to, body, Vec::new()).await;
+    let files = attach::read_all(attached)?;
+    let commented = attach::post_with(&mut agent.client, &files, async |client, files| {
+        return client.comment(to, body.clone(), files).await;
+    });
     let look = format!("qualm read {to}{flag}");
-    let commented = commented.map_err(|error| agent.not_said("The comment", error, look))?;
-    let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
-    return say(&if agent.json {
+    let commented = commented
+        .await
+        .map_err(|error| agent.not_said("The comment", error, !files.is_empty(), look))?;
+    let not_shown = attach::not_shown(&files, commented.item, &flag);
+    let comment = print::Comment::new(commented, &agent.who, to, words, files.len(), &flag);
+    say(&if agent.json {
         print::json(&comment)
     } else {
         comment.text(&flag, now())
-    });
+    })?;
+    if let Some(note) = not_shown {
+        tell(&print::note(&note, None, agent.json));
+    }
+    return Ok(0);
 }
 
 /// The title or the words, and the text below.
@@ -679,12 +753,7 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
     let name = ways.said.first();
     let all = match file {
         None if may_hold_text(io::stdin()) => {
-            return Err(Failure::new(
-                Code::NoDash,
-                "Text was piped in, but the command does not say to read it.",
-                format!("to post the text, {} -", ways.again),
-            )
-            .or(format!("to post the {name} alone, add </dev/null")));
+            return Err(not_read(ways, &format!("post the {name}")));
         }
         None => return Ok(String::new()),
         Some("-") => from_stdin(ways)?,
@@ -716,6 +785,16 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
         )),
         _ => Ok(below),
     };
+}
+
+/// `other` is what the command does without the text.
+fn not_read(ways: &Ways, other: &str) -> Failure {
+    return Failure::new(
+        Code::NoDash,
+        "Text was piped in, but the command does not say to read it.",
+        format!("to post the text, {} -", ways.again),
+    )
+    .or(format!("to {other} alone, add </dev/null"));
 }
 
 fn from_stdin(ways: &Ways) -> Result<String, Failure> {
@@ -756,7 +835,7 @@ fn bad_file(name: &str, why: &str) -> Failure {
     return Failure::new(
         Code::BadFile,
         format!("Cannot read {}: {why}.", print::quoted(name)),
-        "give the path of a text file, or - for stdin",
+        "give the path of a text file, or - for stdin. Any other file goes along with --attach",
     );
 }
 
