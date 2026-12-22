@@ -941,6 +941,27 @@ test('beside a rating the small line takes two at most, and the name stays whole
   expect(await cutIn(line.locator('b'))).toEqual([]);
 });
 
+test('behind what was found the dots stand whole or not at all', async ({ dana, page }) => {
+  await dana.open();
+  const item = numberOf('Three customers asked');
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 176, down: 0, mine: 'none' };
+  }, item);
+  await page.keyboard.press('/');
+  await page.keyboard.type('dashboard');
+  const rest = dana.list.locator(`[data-item="${item}"] .hit .on > span`);
+  const isSeen = () =>
+    rest.evaluate((rest) => {
+      const line = rest.parentElement?.getBoundingClientRect();
+      return line !== undefined && rest.getBoundingClientRect().top < line.bottom;
+    });
+  await expect.poll(isSeen).toBe(true);
+  // Eight pixels are left there.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect.poll(isSeen).toBe(false);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');
