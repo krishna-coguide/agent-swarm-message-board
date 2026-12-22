@@ -323,6 +323,7 @@
     event.preventDefault();
     if (sent) return;
     if (canSend) isFileRefused = false;
+    else withFiles?.showBlocking();
     if (!line.trim()) focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
@@ -1067,9 +1068,13 @@
         line-height: 18px;
       }
 
-      /* The first one is no picture. */
-      &:has(:global(.parts > .row:not(:is(figure, .row) ~ *))) {
+      /* What lies there is no picture, or one that is gone. */
+      &:has(:global([data-front='row'])) {
         --below-hers: 88px;
+      }
+
+      &:has(:global([data-front='name'])) {
+        --below-hers: 60px;
       }
 
       /* A remark about one of them has the same place, and goes first. */

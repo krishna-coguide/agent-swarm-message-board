@@ -575,6 +575,65 @@ test('a second file dropped in front of the first leaves her line as it is', asy
   await expect.poll(async () => (await dana.stored()).at(-1)?.words).toContain('Mine. And that.');
 });
 
+test('a file that holds her answer back lies there once she wants to send', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await dana.takeFiles();
+  const items = [post(1, 'dana', 'Hello'), answer(2, 'heron', 'Red.')];
+  await dana.open({ busy: joined(NAMES.slice(0, 4)), items });
+  const body = '![Mine.](<mine.png>)\n\n[old.csv](<old.csv>)\n\n![](<lost.png>)';
+  await page.evaluate((body) => {
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    const file = { size: 2048, remarks: [] };
+    const draft = window.board.draft(1);
+    draft.files = [
+      { ...file, name: 'mine.png', file: 'a'.repeat(64), kind },
+      { ...file, name: 'old.csv', file: '', kind: { type: 'other' } },
+      { ...file, name: 'lost.png', file: '', kind },
+    ];
+    draft.body = body;
+  }, body);
+  const words = dana.room.getByRole('textbox', { name: 'What mine.png shows' });
+  const outOf = (name: string) => dana.room.getByRole('button', { name: `Take out ${name}` });
+  const reply = dana.room.getByRole('button', { name: 'Reply', exact: true });
+  await expect(dana.room.getByText('old.csv is no longer here.')).toBeVisible();
+  // Not by itself.
+  await expect(outOf('mine.png')).toBeVisible();
+  await expect(outOf('old.csv')).toBeHidden();
+  // To leave the line is no press either.
+  await words.press('End');
+  await page.keyboard.type('.');
+  await page.keyboard.press('Tab');
+  await expect(words).not.toBeFocused();
+  await expect(outOf('old.csv')).toBeHidden();
+  await words.press('Backspace');
+
+  await reply.click();
+  await expect(outOf('mine.png')).toBeHidden();
+  await expect(dana.room.getByRole('button', { name: 'Add it again' })).toHaveCount(1);
+  await page.keyboard.type(' Look.');
+  await expect(words).toHaveValue('Mine. Look.');
+
+  // The next one takes its place, and after that the first one lies there again.
+  await outOf('old.csv').click();
+  await expect(outOf('lost.png')).toBeVisible();
+  await outOf('lost.png').click();
+  await expect(outOf('mine.png')).toBeVisible();
+  await expect(words).toBeFocused();
+  await reply.click();
+  await expect
+    .poll(async () => (await dana.stored()).at(-1)?.words)
+    .toBe('![Mine. Look.](<mine.png>)');
+});
+
 for (const [first, second] of [
   ['scan.tiff', null],
   ['plan.png', 'scan.tiff'],

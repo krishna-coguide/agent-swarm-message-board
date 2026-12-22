@@ -119,7 +119,8 @@
     (set: (thing: Thing | null) => void): Attachment<HTMLElement> =>
     (box) => {
       const look = () => {
-        const it = box.querySelector<HTMLElement>('.print, .picture, .row') ?? box;
+        const all = [...box.querySelectorAll<HTMLElement>('.print, .picture, .row')];
+        const it = all.find(({ offsetWidth }) => offsetWidth > 0) ?? box;
         let [left, top] = [0, 0];
         for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
           left += at.offsetLeft;
