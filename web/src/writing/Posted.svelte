@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -36,6 +37,8 @@
 
   // More would not stand beside the line. All of them are named in it.
   const MOST_BIRDS = 3;
+  // On the phone they stand above it.
+  const MOST_ABOVE = 4;
   const AND = new Intl.ListFormat('en-GB');
 
   setOwner({
@@ -58,6 +61,9 @@
   let walking = $state.raw<string | null>(null);
   let isSaid = $state(true);
   const answerer = $derived(isSaid ? firstAnswer?.author : undefined);
+  const shownBirds = $derived(
+    size === 'phone' && told.length === MOST_ABOVE ? MOST_ABOVE : MOST_BIRDS,
+  );
   const others = $derived(told.filter((name) => name !== answerer));
   const names = $derived(AND.formatToParts(others));
 
@@ -148,13 +154,15 @@
     show(length, 'center');
   }
 
+  /** The answers that can be seen. The line above leads only to one that cannot. */
+  const inSight = new SvelteSet<number>();
   const read =
     (answer: Item): Attachment =>
     (element) => {
       const watcher = new IntersectionObserver(([entry]) => {
-        if (!entry?.isIntersecting) return;
+        if (!entry?.isIntersecting) return void inSight.delete(answer.item);
+        inSight.add(answer.item);
         board.markRead(answer);
-        watcher.disconnect();
       });
       watcher.observe(element);
       return () => watcher.disconnect();
@@ -172,7 +180,7 @@
     <Bird name={board.me} open={beak} size={size === 'wide' ? 148 : 92} />
   </span>
   <header>
-    {#each told.slice(0, MOST_BIRDS) as name (name)}
+    {#each told.slice(0, shownBirds) as name (name)}
       <span class="told"><Bird {name} size={size === 'wide' ? 72 : 52} /></span>
     {/each}
     <div role="status" bind:this={line}>
@@ -184,17 +192,21 @@
       </div>
       <p>
         {#if answerer}
-          <button
-            type="button"
-            class="answered"
-            onclick={() =>
-              show(
-                answers.findIndex(({ author }) => author === answerer),
-                'nearest',
-              )}
-          >
-            {answerer} answered.
-          </button>
+          {#if firstAnswer && inSight.has(firstAnswer.item)}
+            <b>{answerer}</b> answered.
+          {:else}
+            <button
+              type="button"
+              class="answered"
+              onclick={() =>
+                show(
+                  answers.findIndex(({ author }) => author === answerer),
+                  'nearest',
+                )}
+            >
+              {answerer} answered.
+            </button>
+          {/if}
         {/if}
         {#if others.length > 0}
           {#each names as { type, value }, index (index)}
@@ -202,7 +214,8 @@
           {/each}
           {others.length === 1 ? 'is' : 'are'} told.
         {/if}
-        <span>Everyone in {board.swarm} can read it now.</span>
+        <!-- Once somebody has answered she sees it. -->
+        {#if !answerer}<span>Everyone in {board.swarm} can read it now.</span>{/if}
       </p>
     </div>
     <button type="button" class="back" bind:this={back} onclick={onfeed}>Back to the feed</button>
@@ -274,13 +287,13 @@
     align-items: center;
     gap: 8px;
     height: 52px;
-    margin: 21px 40px 0 var(--text-left);
+    margin: 21px 20px 0 var(--text-left);
   }
 
   .wide header {
     gap: 10px;
     height: 72px;
-    margin-top: 34px;
+    margin: 34px 40px 0 var(--text-left);
   }
 
   /* They look at her. */
@@ -299,6 +312,10 @@
   }
 
   .told + [role='status'] {
+    margin-left: 8px;
+  }
+
+  .wide .told + [role='status'] {
     margin-left: 12px;
   }
 
@@ -441,6 +458,9 @@
   }
 
   .answers {
+    --body-size: 15px;
+    --body-line: 23px;
+
     position: relative;
     margin-top: 22px;
     padding-top: 20px;
@@ -482,12 +502,16 @@
       top: 23px;
       left: 134px;
 
-      & + .told {
+      &:nth-child(2) {
         left: 194px;
+      }
 
-        & + .told {
-          left: 254px;
-        }
+      &:nth-child(3) {
+        left: 254px;
+      }
+
+      &:nth-child(4) {
+        left: 314px;
       }
     }
 
@@ -530,6 +554,7 @@
     h1 {
       font-size: 28px;
       line-height: 34px;
+      text-wrap: balance;
     }
 
     .answers {

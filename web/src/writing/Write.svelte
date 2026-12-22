@@ -619,7 +619,7 @@
     display: flex;
     justify-self: end;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
     margin: 14px 24px 0 0;
     color: var(--text-3);
     font-size: 13px;
@@ -763,6 +763,18 @@
 
       &.asked {
         padding-top: 20px;
+
+        /* What scrolls up fades out below the question. */
+        &::before {
+          position: sticky;
+          z-index: 1;
+          top: -20px;
+          height: 28px;
+          margin: -20px -18px -8px;
+          background: linear-gradient(var(--sheet), transparent);
+          pointer-events: none;
+          content: '';
+        }
       }
 
       /* Below the step. */
