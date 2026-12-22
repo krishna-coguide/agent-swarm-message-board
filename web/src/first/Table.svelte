@@ -115,12 +115,15 @@
   /** Who has just come. */
   let came = $state<string | null>(null);
   const CAME_MS = 4000;
-  // Whoever is there when it is first known has not come just now.
-  const count = $derived(board.busy ? morning.birds.length : 0);
-  let known = untrack(() => count);
+  // Whoever is there when it is first known has not come just now. As one text: the list is made anew
+  // with each word that is said.
+  const here = $derived(board.busy ? morning.birds.join(' ') : '');
+  let known = untrack(() => here);
   $effect(() => {
-    came = known > 0 && count > known && count > 2 ? untrack(() => others[0] ?? null) : null;
-    known = count;
+    const names = here.split(' ');
+    const before = known.split(' ');
+    came = (known && names.length > 2 && names.findLast((name) => !before.includes(name))) || null;
+    known = here;
     const timer = setTimeout(() => (came = null), CAME_MS);
     return () => clearTimeout(timer);
   });

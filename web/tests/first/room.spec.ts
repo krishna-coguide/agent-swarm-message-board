@@ -342,6 +342,22 @@ test('who joins is told also to whoever does not see the birds', async ({ dana, 
   await expect(dana.line).toBeFocused();
 });
 
+test('whoever comes and speaks at once is not taken for somebody who was here', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
+  const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Morning.')];
+  await dana.open({ busy: joined(['dana', 'heron', 'moss']), items });
+  await expect(dana.room.getByText('Morning.', { exact: true })).toBeVisible();
+  // The server has not said yet that there is one more.
+  await dana.arrive(answer(3, 'wren-2', 'I am new here.'));
+  await page.clock.runFor(4000);
+  await expect(dana.room.getByText('I am new here.')).toBeVisible();
+  // Not later: it goes by itself.
+  expect(await dana.room.locator('[aria-live=polite]').innerText()).not.toContain('has joined');
+});
+
 test('what lets others in stays open on the phone when somebody answers', async ({
   dana,
   page,
