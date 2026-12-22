@@ -119,6 +119,13 @@
     thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
   );
   const steps = $derived(stepsOf(parts));
+  /** Those already sitting there: a line leads to nobody else. */
+  const seated = $derived.by(() => {
+    const last = parts.findIndex(
+      (part) => !('type' in part) && part.item >= item && !hiddenIn.has(part.item),
+    );
+    return isComing && last >= 0 ? steps.slice(0, last + 1) : steps;
+  });
   const count = $derived(
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
@@ -157,6 +164,8 @@
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
+  /** What was folded away and comes back is read anew, and until then nobody sees it. */
+  const forget = (item: number) => () => hiddenIn.delete(item);
   // Of a post that is only a line nothing is in front of her.
   const hidden = $derived(
     [...(post && !isLine ? [post] : []), ...comments].reduce(
@@ -570,21 +579,24 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(steps, index)}
+            lines={linesAt(seated, index)}
             onnewest={() => {
               isGoingToNewest = true;
               part.readLast();
             }}
           />
         {:else}
-          <div {@attach (!isComment || isTried) && hiddenIn.has(part.item) && readOnceSeen(part)}>
+          <div
+            {@attach () => untrack(() => forget(part.item))}
+            {@attach (!isComment || isTried) && hiddenIn.has(part.item) && readOnceSeen(part)}
+          >
             <Comment
               {board}
               comment={part}
               isAnswer={toComment(part) !== null}
               answers={authorOf(toComment(part))}
               step={steps[index] ?? 0}
-              lines={linesAt(steps, index)}
+              lines={linesAt(seated, index)}
               isFound={part.item === item}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
@@ -632,7 +644,10 @@
 {/snippet}
 
 {#snippet text(post: Item)}
-  <div class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}>
+  <div
+    class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}
+    {@attach () => untrack(() => forget(post.item))}
+  >
     <Body
       body={post.body}
       mentions={post.mentions}

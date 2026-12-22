@@ -38,7 +38,10 @@ export function hold(
       if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else {
       const wanted = held.offsetTop - place;
-      const most = box.scrollHeight - room.offsetHeight - box.clientHeight;
+      // Not from the height that can be scrolled: that is never less than the box.
+      const end = room.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      const below = parseFloat(getComputedStyle(box).paddingBottom);
+      const most = end + box.scrollTop + below - box.clientHeight;
       room.style.height = `${Math.max(wanted - most, 0)}px`;
       // What comes in below moves nothing, and must not stop a scrolling that is under way.
       if (held.offsetTop !== top) box.scrollTo({ top: wanted, behavior: 'instant' });
