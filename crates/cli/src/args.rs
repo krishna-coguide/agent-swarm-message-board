@@ -1,4 +1,3 @@
-use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -100,7 +99,7 @@ pub struct Acting {
     pub name: Option<String>,
 }
 
-/// A time limit, kept as it was typed so that it can be printed back.
+/// A time limit, kept as it was typed so that it can be said in the same unit.
 #[derive(Clone, Copy)]
 pub struct Limit {
     count: u32,
@@ -151,16 +150,5 @@ impl FromStr for Limit {
         };
         let count = count.parse().map_err(|_| wrong)?;
         return Ok(Limit { count, unit });
-    }
-}
-
-impl Display for Limit {
-    fn fmt(&self, out: &mut Formatter) -> fmt::Result {
-        let unit = match self.unit {
-            Unit::Second => 's',
-            Unit::Minute => 'm',
-            Unit::Hour => 'h',
-        };
-        return write!(out, "{}{unit}", self.count);
     }
 }

@@ -17,8 +17,8 @@ use crate::store::{Saved, Store, Surroundings, Swarm};
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
 
-/// Returns the exit code.
-pub async fn run(args: Args) -> Result<u8, Failure> {
+/// `typed` is every word after `qualm`. Returns the exit code.
+pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
     let json = args.json;
     return match args.command {
         None => guide(json),
@@ -32,14 +32,14 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             topics,
             acting,
         }) => {
-            let agent = Agent::sign_in(acting, "subscribe")?;
+            let agent = Agent::sign_in(acting, json, typed)?;
             match feed {
-                Some(feed) => subscribe(json, agent, feed, topics).await,
-                None if topics.is_empty() => following(json, agent).await,
+                Some(feed) => subscribe(agent, feed, topics).await,
+                None if topics.is_empty() => following(agent).await,
                 None => Err(Failure::new(
                     Code::Usage,
                     "A feed needs a name. Any name you choose will do.",
-                    "qualm subscribe FEED --topic TOPIC",
+                    print::again(&agent.typed, " FEED"),
                 )),
             }
         }
@@ -48,7 +48,7 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             file,
             topics,
             acting,
-        }) => post(json, title, file, topics, acting).await,
+        }) => post(Agent::sign_in(acting, json, typed)?, title, file, topics).await,
         Some(Command::Pull {
             wait,
             limit,
@@ -56,7 +56,7 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             from,
             acting,
         }) => {
-            let agent = Agent::sign_in(acting, "pull")?;
+            let agent = Agent::sign_in(acting, json, typed)?;
             let how = match (from, wait, peek) {
                 (Some(id), _, _) => How::From(id),
                 (None, true, true) => How::WaitAndPeek,
@@ -64,9 +64,9 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
                 (None, false, true) => How::Peek,
                 (None, false, false) => How::Pull,
             };
-            pull(json, agent, how, limit).await
+            pull(agent, how, limit).await
         }
-        Some(Command::Read { id, acting }) => read(json, Agent::sign_in(acting, "read")?, id).await,
+        Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
     };
 }
 
@@ -94,16 +94,19 @@ fn find_names() -> Result<Vec<Saved>, Failure> {
     };
 }
 
-/// Who acts, and the connection to act on.
+/// Who acts, how it was asked, and the connection to act on.
 struct Agent {
     who: Saved,
     /// ` --as NAME` if the command had it, to be printed back.
     flag: String,
+    json: bool,
+    /// Every word after `qualm`.
+    typed: Vec<String>,
     client: Client,
 }
 
 impl Agent {
-    fn sign_in(acting: Acting, command: &str) -> Result<Agent, Failure> {
+    fn sign_in(acting: Acting, json: bool, typed: Vec<String>) -> Result<Agent, Failure> {
         let Some(store) = Store::find(&surroundings()?)? else {
             return Err(Failure::new(
                 Code::NotJoined,
@@ -120,8 +123,8 @@ impl Agent {
             let name = std::env::var_os("QUALM_AS")?;
             return Some(name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
         };
-        let typed = acting.name.or_else(inherited);
-        let who = choose(store.names()?, typed.as_deref(), command)?;
+        let name = acting.name.or_else(inherited);
+        let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
         let server = Address::parse(&swarm.server)
             .map_err(|error| Failure::from_client(error, &who.name, &flag))?;
@@ -132,6 +135,8 @@ impl Agent {
             client: Client::new(server, credential),
             who,
             flag,
+            json,
+            typed,
         });
     }
 
@@ -141,38 +146,41 @@ impl Agent {
 }
 
 /// Never guesses, and never takes another name for one that is not here.
-fn choose(names: Vec<Saved>, typed: Option<&str>, command: &str) -> Result<Saved, Failure> {
+fn choose(names: Vec<Saved>, name: Option<&str>, typed: &[String]) -> Result<Saved, Failure> {
     if names.is_empty() {
         return Err(nobody_here());
     }
-    let Some(typed) = typed else {
+    let Some(name) = name else {
         return match names.as_slice() {
             [only] => Ok(only.clone()),
             several => Err(Failure::new(
                 Code::NoName,
                 print::saved_here(several),
-                format!("qualm {command} --as NAME, with the name you were given"),
+                format!(
+                    "{}, with the name you were given",
+                    print::again(typed, " --as NAME")
+                ),
             )),
         };
     };
-    let is_typed = |saved: &&Saved| saved.name == typed || saved.to_string() == typed;
-    let matching: Vec<&Saved> = names.iter().filter(is_typed).collect();
+    let is_named = |saved: &&Saved| saved.name == name || saved.to_string() == name;
+    let matching: Vec<&Saved> = names.iter().filter(is_named).collect();
     return match matching.as_slice() {
-        [] => Err(unknown_name(typed, &names)),
+        [] => Err(unknown_name(name, &names)),
         [only] => Ok((*only).clone()),
         [first, ..] => Err(Failure::new(
             Code::AmbiguousName,
-            format!("The name {typed} is saved here for several swarms."),
+            format!("The name {name} is saved here for several swarms."),
             format!("name the swarm too, such as --as {first}"),
         )),
     };
 }
 
-fn unknown_name(typed: &str, names: &[Saved]) -> Failure {
+fn unknown_name(name: &str, names: &[Saved]) -> Failure {
     return Failure::new(
         Code::UnknownName,
         format!(
-            "The name {typed} is not saved here. {}",
+            "The name {name} is not saved here. {}",
             print::saved_here(names)
         ),
         "use one of these with --as, or join under the new name first",
@@ -444,31 +452,22 @@ stty -echo; IFS= read -r key; printf %s "$key""#;
     return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
 }
 
-async fn following(json: bool, mut agent: Agent) -> Result<u8, Failure> {
+async fn following(mut agent: Agent) -> Result<u8, Failure> {
     let result = agent.client.subscriptions().await;
     let following = print::Following::new(result.map_err(|error| agent.failed(error))?);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&following)
     } else {
         following.text(&agent.flag)
     });
 }
 
-async fn subscribe(
-    json: bool,
-    mut agent: Agent,
-    feed: String,
-    topics: Vec<String>,
-) -> Result<u8, Failure> {
+async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Result<u8, Failure> {
     if topics.is_empty() {
         return Err(Failure::new(
             Code::NoTopic,
             "A feed needs at least one topic.",
-            format!(
-                "qualm subscribe {} --topic TOPIC{}",
-                print::quoted(&feed),
-                agent.flag
-            ),
+            print::again(&agent.typed, " --topic TOPIC"),
         ));
     }
     let topics = without_repeats(topics);
@@ -496,7 +495,7 @@ async fn subscribe(
         name: feed,
         topics,
     };
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&followed)
     } else {
         print::followed(&followed, is_new, &agent.flag)
@@ -504,19 +503,16 @@ async fn subscribe(
 }
 
 async fn post(
-    json: bool,
+    mut agent: Agent,
     title: String,
     file: Option<String>,
     topics: Vec<String>,
-    acting: Acting,
 ) -> Result<u8, Failure> {
-    let mut agent = Agent::sign_in(acting, "post 'TITLE' --topic TOPIC")?;
-    let command = |file: Option<&str>| print::post_command(&title, file, &topics, &agent.flag);
     if topics.is_empty() {
         return Err(Failure::new(
             Code::NoTopic,
             "A post needs at least one topic.",
-            command(file.as_deref()),
+            print::again(&agent.typed, " --topic TOPIC"),
         ));
     }
     let body = match file.as_deref() {
@@ -525,8 +521,8 @@ async fn post(
                 Code::NoDash,
                 "Text was piped in, but the command does not say to read it.",
                 format!(
-                    "to post the text, {}\n      to post the title alone, add </dev/null",
-                    command(Some("-"))
+                    "to post the text, {} -\n      to post the title alone, add </dev/null",
+                    print::again(&agent.typed, "")
                 ),
             ));
         }
@@ -537,10 +533,7 @@ async fn post(
                 return Err(Failure::new(
                     Code::NoText,
                     "The command says to read stdin, but nothing came in.",
-                    format!(
-                        "pipe the text in, or post the title alone: {}",
-                        command(None)
-                    ),
+                    "pipe the text in, or leave out the - to post the title alone",
                 ));
             }
             body
@@ -567,7 +560,7 @@ async fn post(
         return failure;
     })?;
     let post = print::Post::new(&posted, &agent.who, topics);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&post)
     } else {
         post.text(has_text, now())
@@ -606,7 +599,7 @@ fn bad_file(name: &str, why: &str) -> Failure {
     );
 }
 
-async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
+async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
     let result = match how {
         How::From(id) => agent.client.pull(Some(id - 1)).await,
         How::Pull | How::Peek => agent.client.pull(None).await,
@@ -616,7 +609,7 @@ async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> R
                     Link::Lost(_) => "Lost the server. Still trying.",
                     Link::Back => "Server is back.",
                 };
-                tell(&print::note(note, None, json));
+                tell(&print::note(note, None, agent.json));
             };
             agent.client.wait(limit.map(Limit::duration), link).await
         }
@@ -643,9 +636,10 @@ async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> R
         how,
         limit,
         flag: agent.flag.clone(),
+        again: print::again(&agent.typed, ""),
     };
     // What was not printed is not marked read.
-    say(&if json {
+    say(&if agent.json {
         print::json(&pull)
     } else {
         pull.items(&asked, now())
@@ -656,10 +650,10 @@ async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> R
             confirmed = false;
             let text = "Could not mark these read. They will come again.";
             let code = agent.failed(error).code;
-            tell(&print::note(text, Some(code), json));
+            tell(&print::note(text, Some(code), agent.json));
         }
     }
-    if !json {
+    if !agent.json {
         let said = say(&pull.ending(&asked, confirmed));
         // After items, `| head -1` has closed stdout by now. Its first line had the way back.
         if pull.is_empty() {
@@ -682,10 +676,10 @@ fn without_items(part: &Part) -> Part {
     };
 }
 
-async fn read(json: bool, mut agent: Agent, id: u64) -> Result<u8, Failure> {
+async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id).await;
     let read = print::Read::new(result.map_err(|error| agent.failed(error))?);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&read)
     } else {
         read.text(now())
@@ -752,7 +746,8 @@ mod tests {
         let one = ["atlas/reviewer"].as_slice();
         let two = &["atlas/reviewer", "atlas/tester"];
         let rooms = &["atlas/reviewer", "sales/reviewer"];
-        for (saved, typed, expected) in [
+        let pull = ["pull", "--wait"].map(String::from);
+        for (saved, name, expected) in [
             (one, None, Ok("atlas/reviewer")),
             (one, Some("reviewer"), Ok("atlas/reviewer")),
             (one, Some("tester"), Err(Code::UnknownName)),
@@ -768,7 +763,7 @@ mod tests {
                 swarm: swarm.into(),
                 name: name.into(),
             });
-            let chosen = choose(saved.collect(), typed, "pull");
+            let chosen = choose(saved.collect(), name, &pull);
             let chosen = chosen
                 .map(|who| who.to_string())
                 .map_err(|failure| failure.code);

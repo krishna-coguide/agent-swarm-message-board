@@ -101,11 +101,14 @@ struct Note {
     code: Option<&'static str>,
 }
 
-/// What was asked of a pull. `flag` is ` --as NAME` if the command had it.
+/// What was asked of a pull.
 pub struct Asked {
     pub how: How,
     pub limit: Option<Limit>,
+    /// ` --as NAME` if the command had it.
     pub flag: String,
+    /// The whole command.
+    pub again: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -478,7 +481,7 @@ impl Pull {
         };
         let later = self.feeds.iter().map(|feed| feed.to + 1).min();
         let next = match (how, later) {
-            (How::Wait, _) => format!("Next: {}\n", again(asked)),
+            (How::Wait, _) => format!("Next: {}\n", asked.again),
             (_, _) if self.left == 0 => String::new(),
             (How::Pull, _) | (_, None) => format!("Next: qualm pull{flag}\n"),
             (_, Some(later)) => format!("Next: qualm pull --from {later}{flag}\n"),
@@ -494,7 +497,7 @@ impl Pull {
             return format!(
                 "Nothing new in {}. Nothing is wrong.\nNext: {}\n",
                 limit.in_words(),
-                again(asked)
+                asked.again
             );
         }
         let read = |feed: &PullFeed| match asked.how {
@@ -514,19 +517,6 @@ impl PullItem {
     fn has_text(&self) -> bool {
         return self.body.as_ref().is_some_and(|body| !body.is_empty());
     }
-}
-
-/// The same waiting command.
-fn again(asked: &Asked) -> String {
-    let limit = asked
-        .limit
-        .map_or_else(String::new, |limit| format!(" --for {limit}"));
-    let peek = if asked.how == How::WaitAndPeek {
-        " --peek"
-    } else {
-        ""
-    };
-    return format!("qualm pull --wait{limit}{peek}{}", asked.flag);
 }
 
 /// Text from the board, one bar in front of every line, so that it cannot pass for QUALM's own.
@@ -583,27 +573,18 @@ fn ago(at: u64, now: u64) -> String {
     };
 }
 
-/// A post as it can be typed into a shell.
-pub fn post_command(title: &str, file: Option<&str>, topics: &[String], flag: &str) -> String {
-    let texts: Vec<String> = [Some(title), file]
-        .into_iter()
-        .flatten()
-        .map(quoted)
-        .collect();
-    let texts = texts.join(" ");
-    let topics: String = match topics {
-        [] => " --topic TOPIC".into(),
-        topics => topics
+/// The command as it was typed, with `option` added. It can be run as it is printed.
+pub fn again(typed: &[String], option: &str) -> String {
+    // What follows `--` is no option.
+    let end = typed.iter().position(|word| word == "--");
+    let (options, texts) = typed.split_at(end.unwrap_or(typed.len()));
+    let words = |words: &[String]| -> String {
+        return words
             .iter()
-            .map(|topic| format!(" --topic {}", quoted(topic)))
-            .collect(),
+            .map(|word| format!(" {}", quoted(word)))
+            .collect();
     };
-    // Quotes do not keep a leading dash from being read as an option.
-    let is_option = |text: &str| text.starts_with('-') && text != "-";
-    if is_option(title) || file.is_some_and(is_option) {
-        return format!("qualm post{topics}{flag} -- {texts}");
-    }
-    return format!("qualm post {texts}{topics}{flag}");
+    return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
 /// Safe to paste into a shell: plain if harmless, else in single quotes, where nothing runs.
@@ -620,10 +601,7 @@ mod tests {
     use std::io::ErrorKind;
     use std::process::Command;
 
-    use clap::Parser;
-
     use super::*;
-    use crate::args::{self, Args};
 
     fn who() -> Saved {
         return Saved {
@@ -637,6 +615,7 @@ mod tests {
             how,
             limit: None,
             flag: String::new(),
+            again: "qualm pull --again".into(),
         };
     }
 
@@ -724,14 +703,14 @@ mod tests {
                 1,
                 0,
                 true,
-                "Marked read. Nothing left.\nNext: qualm pull --wait --for 10m\n",
+                "Marked read. Nothing left.\nNext: qualm pull --again\n",
             ),
             (
                 How::WaitAndPeek,
                 0,
                 0,
                 true,
-                "Nothing new in 10 minutes. Nothing is wrong.\nNext: qualm pull --wait --for 10m --peek\n",
+                "Nothing new in 10 minutes. Nothing is wrong.\nNext: qualm pull --again\n",
             ),
             (
                 How::Pull,
@@ -782,17 +761,15 @@ mod tests {
     }
 
     /// What `qualm` is given when a shell runs a printed command.
-    fn given(shell: &str, command: &str) -> Option<args::Command> {
-        let script = format!(
-            "cd /var/empty 2>/dev/null; qualm() {{ printf '%s\\0' qualm \"$@\"; }}\n{command}"
-        );
+    fn given(shell: &str, command: &str) -> Option<Vec<String>> {
+        let script =
+            format!("cd /var/empty 2>/dev/null; qualm() {{ printf '%s\\0' \"$@\"; }}\n{command}");
         let output = match Command::new(shell).args(["-c", &script]).output() {
             Err(error) if error.kind() == ErrorKind::NotFound => return None,
             output => output.unwrap(),
         };
         let text = String::from_utf8(output.stdout).unwrap();
-        let words = text.split_terminator('\0');
-        return Args::try_parse_from(words).unwrap().command;
+        return Some(text.split_terminator('\0').map(String::from).collect());
     }
 
     #[test]
@@ -819,29 +796,24 @@ mod tests {
             "--topic",
             "\\",
         ] {
-            let command = post_command(
-                title,
-                Some("-"),
-                &["a".into(), "b c".into()],
-                " --as tester",
-            );
+            let typed = ["post", "--topic", "b c", "--", title].map(String::from);
+            let command = again(&typed, " --as tester");
             for shell in ["sh", "bash", "zsh"] {
                 match given(shell, &command) {
-                    Some(args::Command::Post {
-                        title: given,
-                        file,
-                        topics,
-                        acting,
-                    }) => {
-                        assert_eq!(given, title, "{shell}: {command}");
-                        assert_eq!(file.as_deref(), Some("-"));
-                        assert_eq!(topics, ["a", "b c"]);
-                        assert_eq!(acting.name.as_deref(), Some("tester"));
-                    }
-                    Some(_) => panic!("not a post: {command}"),
+                    Some(given) => assert_eq!(
+                        given,
+                        ["post", "--topic", "b c", "--as", "tester", "--", title],
+                        "{shell}: {command}"
+                    ),
                     None => assert_ne!(shell, "sh"),
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_option_is_added_at_the_end() {
+        let typed = ["pull", "--wait"].map(String::from);
+        assert_eq!(again(&typed, " --as NAME"), "qualm pull --wait --as NAME");
     }
 }
