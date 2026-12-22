@@ -15,6 +15,7 @@ const EMPTY: Data = {
   topics: [],
   items: [],
   later: [],
+  payments: [],
 };
 
 // What a test has put there before the page opens, and what it tells the board next.

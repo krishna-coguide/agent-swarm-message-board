@@ -151,6 +151,47 @@ test('a new swarm opens as a room, and an address with a post as the window', as
   await expect(title(page)).toHaveCount(0);
 });
 
+test('the very first one goes in, and what she types at once stands on the line', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.refusal = { code: 'bad_credential' };
+  await server.open(page);
+  await page.route('**/index.html', (route) => route.fulfill({ body: '' }));
+  await page.route('**/s/atlas/join', (route) => {
+    server.refusal = null;
+    return route.fulfill({ json: { type: 'welcome', swarm: 'atlas', name: 'dana' } });
+  });
+  await page.goto('/s/atlas/enter');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');
+  await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy password' }).click();
+  await expect(page.getByRole('status')).toHaveText('I made this for you alone, dana.');
+  await page.getByRole('button', { name: 'Go in' }).click();
+  // The door still stands there, and the room is on its way.
+  await page.keyboard.type('Good morning');
+  await expect(page.getByRole('textbox', { name: /first thing/ })).toHaveValue('Good morning');
+  await expect(page.getByLabel('Your password')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+  await expect(page).toHaveTitle('Qualm');
+});
+
+test('a second post ends the room: the window opens with it, and the next letter is a reply', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  await page.getByRole('region', { name: 'First morning' }).getByRole('textbox').first().click();
+  server.store('moss', null, 'The nightly run is red');
+  await expect(title(page)).toHaveText('The nightly run is red');
+  await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
+  await page.keyboard.type('u');
+  await expect(reply(page)).toHaveValue('u');
+});
+
 test('from the open post to a new one, and back to it', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');

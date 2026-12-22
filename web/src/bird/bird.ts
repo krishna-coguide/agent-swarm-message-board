@@ -183,12 +183,44 @@ const ON_PAGE: Record<string, [day: string, night: string]> = {
   '#f7f0df': ['#f0e8d2', '#e4ddcb'],
   '#f0c9a0': ['#ebbb88', '#dfb78e'],
   '#f5ead2': ['#dcc698', '#f5ead2'],
+  // Two grounds, on a wing.
+  '#d9d4c7': ['#c3bba6', '#d9d4c7'],
+  '#2b2f3a': ['#2b2f3a', '#616a82'],
 };
 
 /** The colour as it is on the ground of the page. */
 export function onPage(colour: string): string {
   const [day, night] = ON_PAGE[colour] ?? [colour, colour];
   return `light-dark(${day}, ${night})`;
+}
+
+// The other shade of a ground, for a wing on feathers of nearly the same colour.
+const SHADE: Record<string, string> = {
+  '#e3ad45': '#96651a',
+  '#23483f': '#6d9a8a',
+  '#d9d4c7': '#a49c89',
+  '#74292a': '#c2645c',
+  '#8fb8bd': '#578b92',
+  '#54457f': '#9384bd',
+  '#c4582f': '#e69a6b',
+  '#15596b': '#78b0ba',
+  '#5d9268': '#a9d0ab',
+  '#edbd90': '#c08450',
+  '#626c78': '#a9b4c0',
+  '#2b2f3a': '#616a82',
+};
+
+/** The wing of a large bird. Where there is no tile, it carries the colour of its tile on its back. `over`:
+ * it lies on the mark and not under it. `colour` still goes through `onPage`. */
+export function wingOf(name: string): { shape: string; over: boolean; colour: string } {
+  const { colours, patch } = birdOf(name);
+  const over = patch.name === 'nape' || patch.name === 'hood';
+  const isNear = over && distance(colours.ground, colours.patch) < 60;
+  return {
+    shape: 'M6.5 29C8.5 33 9.3 37 9.3 41C9.3 52 4 62 -5 67H-12V29Z',
+    over,
+    colour: (isNear && SHADE[colours.ground]) || colours.ground,
+  };
 }
 
 /** Somebody who has not come yet: a shape in the colours of nobody. */

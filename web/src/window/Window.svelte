@@ -11,8 +11,16 @@
   import Post from './Post.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
-  type Props = { board: Board; choice: Choice; view: View; go: Go; room: Room };
-  let { board, choice, view, go, room }: Props = $props();
+  type Props = {
+    board: Board;
+    choice: Choice;
+    view: View;
+    go: Go;
+    room: Room;
+    /** Who sits at the field of this post, on the way out of the first morning. */
+    staying?: { post: number; names: string[] } | null;
+  };
+  let { board, choice, view, go, room, staying = null }: Props = $props();
   const { width, isUnfolded, isBehind, covered, moving } = $derived(room);
 
   const list = $derived(board.list(view.source, view.words));
@@ -23,6 +31,8 @@
   // opens. Decided once for each list: new rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, leads] = [list, isFeed ? choice.leads : null];
+    // While somebody types a search, what was being read stays beside it.
+    if (view.words && choice.lastOpen !== null) return choice.lastOpen;
     if (!isListed) return null;
     return untrack(() => {
       const numbers = rowsOf(shown).map(({ listed }) => listed.item);
@@ -105,7 +115,7 @@
       case 'PageUp':
         return () => post?.turn(-1);
       case 'Enter':
-        return !pressed || pressed.ariaCurrent === 'true' ? unfold : undefined;
+        return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
       case 'u':
         return repeat ? undefined : () => post?.press('up');
       case 'd':
@@ -158,6 +168,7 @@
           {covered}
           onunfold={unfold}
           ontouch={() => (touched = open)}
+          staying={staying?.post === open ? staying.names : []}
         />
       {/key}
     {/if}
