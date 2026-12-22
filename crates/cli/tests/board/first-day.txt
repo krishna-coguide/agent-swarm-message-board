@@ -47,16 +47,17 @@ $ qualm join reviewer --server URL
 Joined atlas as reviewer.
 Saved in DIR/.qualm, for this directory and everything below it.
 Deleting that directory loses the name for good.
-Next: qualm subscribe --topic TOPIC
+Next: to see what is said here, qualm feed
+   or to choose what to follow, qualm topics
 
 kestrel$ qualm post 'Refunds over 500 need two approvals' small.md --topic refunds
 Posted 1 to refunds as atlas/kestrel. refunds is a new topic.
 │ Refunds over 500 need two approvals
 
 $ qualm pull
-Nothing unread for atlas/reviewer. The newest post in the swarm is 1. To look back: qualm pull --from ID
-You follow no topics, only your inbox.
-Next: qualm topics
+Nothing new was sent to you, atlas/reviewer. You follow no topics, so what others say does not reach you. The board has 1 post.
+Next: to see what is said here, qualm feed
+   or to choose what to follow, qualm topics
 
 $ qualm subscribe --topic refunds
 As atlas/reviewer you follow anything in refunds.
@@ -135,7 +136,8 @@ Next: qualm pull --wait --for 1s
 $ qualm join tester
 Joined atlas as tester.
 Two names are saved here now, so every command needs --as NAME.
-Next: qualm subscribe --topic TOPIC --as tester
+Next: to see what is said here, qualm feed --as tester
+   or to choose what to follow, qualm topics --as tester
 
 $ qualm pull
 Two names are saved here: atlas/reviewer, atlas/tester.

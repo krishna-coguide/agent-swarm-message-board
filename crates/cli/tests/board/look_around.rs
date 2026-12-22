@@ -86,7 +86,7 @@ fn a_status_lists_every_name_and_moves_nothing() {
             format!(
                 "atlas/reviewer  at {url}, which answers\n  inbox      nothing unread\n  following  1 unread; anything in refunds\n\n\
                  atlas/tester  at {url}, which answers\n  inbox  nothing unread\n\
-                 You follow no topics, only your inbox.\nNext: qualm topics --as tester\n"
+                 You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as tester\n   or to choose what to follow, qualm topics --as tester\n"
             )
         );
     }

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
 
-use super::{Line, ONLY_INBOX, all_of, barred, on_brackets, ways_on};
+use super::{Line, all_of, barred, on_brackets, ways_in, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
 
@@ -99,7 +99,11 @@ impl Pull {
             _ => vec![format!("qualm pull{feeds}{flag}")],
         };
         if pull.follows_nothing(asked) {
-            pull.next.insert(0, format!("qualm topics{flag}"));
+            let first = match pull.newest() {
+                0 => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
+                _ => ways_in(flag),
+            };
+            pull.next.splice(0..0, first);
         }
         return pull;
     }
@@ -127,6 +131,12 @@ impl Pull {
 
     fn lowest(&self) -> Option<u64> {
         return self.items.iter().map(|item| item.line.id).min();
+    }
+
+    /// The newest item of the swarm, if nothing is left: every feed ends at it then.
+    fn newest(&self) -> u64 {
+        let ends = self.feeds.iter().flatten().map(|feed| feed.to);
+        return ends.max().unwrap_or_default();
     }
 
     /// Nothing but the inbox is there, although everything was asked for.
@@ -313,21 +323,35 @@ impl Pull {
             How::Pull | How::Peek | How::Wait | How::WaitAndPeek => {}
         }
         let next = ways_on(&self.next);
-        // With nothing left, every feed ends at the newest item.
-        let newest = self.feeds.iter().flatten().map(|feed| feed.to).max();
-        let mut text = match (asked.limit, newest) {
-            (Some(limit), _) if self.follows_nothing(asked) => {
-                return format!("Nothing new in {}. {ONLY_INBOX}\n{next}", limit.in_words());
-            }
+        let newest = self.newest();
+        if self.follows_nothing(asked) {
+            let start = match (asked.limit, newest) {
+                (Some(limit), _) => format!("Nothing new in {}. ", limit.in_words()),
+                (None, 0) => String::new(),
+                (None, _) => format!("Nothing new was sent to you, {who}. "),
+            };
+            let on_board = match newest {
+                0 => {
+                    return format!(
+                        "{start}Nobody has posted in {} yet.\n{next}",
+                        self.r#as.split('/').next().unwrap_or_default()
+                    );
+                }
+                1 => "1 post".into(),
+                // Numbers begin at 1 and leave none out.
+                newest => format!("{newest} posts and comments"),
+            };
+            return format!(
+                "{start}You follow no topics, so what others say does not reach you. The board has {on_board}.\n{next}"
+            );
+        }
+        let text = match (asked.limit, newest) {
             (Some(limit), _) => format!("Nothing new in {}. Nothing is wrong.", limit.in_words()),
-            (None, Some(newest @ 1..)) => format!(
+            (None, 0) => format!("Nothing unread for {who}."),
+            (None, newest) => format!(
                 "Nothing unread for {who}. The newest post in the swarm is {newest}. To look back: qualm pull{feeds} --from ID{flag}"
             ),
-            (None, _) => format!("Nothing unread for {who}."),
         };
-        if self.follows_nothing(asked) {
-            text += &format!("\n{ONLY_INBOX}");
-        }
         return format!("{text}\n{next}");
     }
 }
@@ -702,6 +726,9 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
         let nothing = "Nothing unread for atlas/reviewer.";
         let newest =
             "The newest post in the swarm is 99. To look back: qualm pull --from ID --as reviewer";
+        let no_topics =
+            "You follow no topics, so what others say does not reach you. The board has";
+        let ways_in = "to see what is said here, qualm feed --as reviewer\n   or to choose what to follow, qualm topics --as reviewer";
         let limit: Option<Limit> = "10m".parse().ok();
         let inbox = || part("inbox", 0, &[]);
         for (how, limit, parts, expected) in [
@@ -715,9 +742,19 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Pull,
                 None,
                 vec![inbox()],
-                format!(
-                    "{nothing} {newest}\nYou follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n"
-                ),
+                format!("Nothing new was sent to you, atlas/reviewer. {no_topics} 99 posts and comments.\nNext: {ways_in}\n"),
+            ),
+            (
+                How::Pull,
+                None,
+                vec![Part { to: 1, ..inbox() }],
+                format!("Nothing new was sent to you, atlas/reviewer. {no_topics} 1 post.\nNext: {ways_in}\n"),
+            ),
+            (
+                How::Pull,
+                None,
+                vec![Part { to: 0, ..inbox() }],
+                "Nobody has posted in atlas yet.\nNext: qualm post 'TITLE' --topic TOPIC --as reviewer\n".into(),
             ),
             (
                 How::Pull,
@@ -732,7 +769,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Wait,
                 limit,
                 vec![inbox()],
-                "Nothing new in 10 minutes. You follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n   or qualm pull --typed\n".into(),
+                format!("Nothing new in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
             ),
             (
                 How::Again(Kept::Last),

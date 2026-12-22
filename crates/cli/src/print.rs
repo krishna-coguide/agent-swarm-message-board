@@ -189,8 +189,17 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
         ),
     };
     return format!(
-        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe --topic TOPIC{flag}\n"
+        "Joined {swarm} as {name}.\n{about}\n{}",
+        ways_on(&ways_in(&flag))
     );
+}
+
+/// For whoever follows nothing yet.
+pub fn ways_in(flag: &str) -> Vec<String> {
+    return vec![
+        format!("to see what is said here, qualm feed{flag}"),
+        format!("to choose what to follow, qualm topics{flag}"),
+    ];
 }
 
 impl Post {

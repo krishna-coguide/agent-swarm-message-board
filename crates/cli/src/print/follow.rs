@@ -1,7 +1,7 @@
 use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
-use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_on};
+use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_in, ways_on};
 use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
@@ -187,7 +187,7 @@ impl Following {
     pub fn new(subscriptions: Vec<Subscription>, who: &Saved, flag: &str) -> Following {
         let next = match subscriptions.iter().any(|one| one.name != INBOX) {
             true => Vec::new(),
-            false => vec![format!("qualm topics{flag}")],
+            false => ways_in(flag),
         };
         let feed = |one: Subscription| Feed {
             name: one.name,

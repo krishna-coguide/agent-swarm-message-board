@@ -9,7 +9,7 @@ use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, on_brackets, plural,
-    quoted, ways_on,
+    quoted, ways_in, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -503,7 +503,7 @@ impl Waiting {
     fn new(all: Subscriptions, again: Option<u64>, flag: &str) -> Waiting {
         let mut feeds = all.subscriptions.iter();
         let next = match feeds.all(|feed| feed.name == INBOX) {
-            true => vec![format!("qualm topics{flag}")],
+            true => ways_in(flag),
             false => Vec::new(),
         };
         let feed = |feed: Subscription| FeedStatus {
@@ -926,7 +926,7 @@ mod tests {
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),
-                "answers\n  inbox  nothing unread\nYou follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n",
+                "answers\n  inbox  nothing unread\nYou follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as reviewer\n   or to choose what to follow, qualm topics --as reviewer\n",
             ),
             (
                 failed(Code::Unreachable),

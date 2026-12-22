@@ -781,7 +781,7 @@ async fn pull(
                 && all.subscriptions.iter().all(|feed| feed.name == INBOX)
             {
                 let note = format!(
-                    "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC{}",
+                    "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
                     agent.flag
                 );
                 tell(&print::note(&note, None, agent.json));
@@ -879,15 +879,18 @@ async fn skip(mut agent: Agent, feeds: Vec<String>) -> Result<u8, Failure> {
         // It never skips more than was typed: without any name it would skip every feed.
         let next = match there.as_slice() {
             [] if all.subscriptions.iter().all(|feed| feed.name == INBOX) => {
-                format!("qualm topics{}", agent.flag)
+                print::ways_in(&agent.flag)
             }
-            [] => format!("qualm pull FEED --skip{}", agent.flag),
-            _ => print::again_without(&agent.typed, &gone),
+            [] => vec![format!("qualm pull FEED --skip{}", agent.flag)],
+            _ => vec![print::again_without(&agent.typed, &gone)],
         };
         let what = not_a_feed(name, &all.subscriptions);
         let have = feeds_in_words(&all.subscriptions);
-        let message = format!("{what} {have}");
-        return Err(Failure::new(Code::SubscriptionGone, message, next));
+        return Err(Failure {
+            code: Code::SubscriptionGone,
+            message: format!("{what} {have}"),
+            next,
+        });
     }
     let skipped = Skipped::new(&all, &feeds, &agent.who, &agent.flag);
     let read = Pulled {
