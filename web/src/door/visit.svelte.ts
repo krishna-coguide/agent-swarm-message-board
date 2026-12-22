@@ -520,14 +520,12 @@ export class Visit {
   /** The new one is worth nothing any more. Whether she is still in, only the cookie says, and that can
    * take minutes: while another tab waits for its answer, this line waits for that tab. */
   async #replaced(swarm: string): Promise<void> {
-    const { name } = this;
     const replaced = { at: 'renewed', swarm, stage: 'replaced' } as const;
     // At once, or its page would stand there with an empty field.
     this.step = { ...replaced, isIn: false };
     this.credential = this.#unconfirmed = '';
     this.saved = this.askedToSave = false;
     this.#renewsIn = null;
-    mark({ swarm, name }, 'untried', false);
     // First, or this line would wait for its own page.
     this.#letGo();
     const refusal = await this.inside.open();

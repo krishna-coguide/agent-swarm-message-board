@@ -204,6 +204,11 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await expect(newPassword(page)).toHaveCount(0);
   await press(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
+
+  // The newer one waits to be used, and she may have saved it.
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await expect(page.getByText('If you made one before and never used it')).toBeVisible();
 });
 
 test('a newer one is used in another tab, and no answer comes: the first one goes at once, and nothing is said that is not certain', async ({
