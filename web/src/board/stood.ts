@@ -8,10 +8,13 @@ export type Stood = {
   readonly places: Record<string, number>;
   /** As `Columns` says. */
   readonly kept: { whole: string[]; key: string | null; top: number };
+  /** The list whose row was pressed in the side while another swarm was open. */
+  pressed: string | null;
 };
 
 export const nowhere = (): Stood => ({
   lastOpen: null,
   places: {},
   kept: { whole: [], key: null, top: 0 },
+  pressed: null,
 });

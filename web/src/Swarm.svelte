@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
-  import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
-  import { stakeIn } from './board/stake';
+  import type { LiveTogether } from './board/together.svelte';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -17,7 +16,7 @@
   import { isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
-  import { forget, rememberOpen, swarms } from './remembered';
+  import { rememberOpen, swarms } from './remembered';
   import {
     addressOf,
     type Go,
@@ -46,34 +45,42 @@
 
   type Props = {
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
+    together: LiveTogether;
     session: LiveSession;
     morning: Morning | null;
     renewing: Renewing;
-    /** Another tab holds a new password. */
-    waitsForTab: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, renewing, waitsForTab, seat, uncover }: Props = $props();
+  let { page, together, session, morning, renewing, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
   // Without a name it will be the door that comes.
   const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
-  const { board, refusal } = $derived(session);
+  const { board, refusal, waitsForTab } = $derived(session);
   let isSlow = $state(false);
   const shown = $derived(
-    board ??
-      (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
+    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
   $effect(() => {
     if (board) rememberOpen(swarm);
   });
-  const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
+  const choice = $derived.by(() => {
+    if (!shown) return null;
+    return untrack(() => {
+      const made = new Choice(shown, board?.stood);
+      if (board) {
+        made.pressed = board.stood.pressed;
+        board.stood.pressed = null;
+      }
+      return made;
+    });
+  });
   const topics = $derived(shown && untrack(() => new Topics(shown)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
@@ -139,26 +146,24 @@
 
   const remembered = $derived.by(() => {
     // Whoever is let in is remembered.
-    void board;
+    void together.boards;
     return swarms();
   });
-  let counts = $state.raw<Record<string, LiveCount>>({});
-  $effect(() => {
-    const others = board ? remembered.filter((other) => other.swarm !== swarm) : [];
-    const made = untrack(() => others.map((other) => [other.swarm, new LiveCount(other)] as const));
-    counts = Object.fromEntries(made);
-    return () => made.forEach(([, count]) => count.close());
-  });
-  const known = $derived(
-    remembered.map(({ swarm: name }) => ({ name, news: counts[name]?.news ?? 0 })),
-  );
+  const others = $derived(together.boards.filter((other) => other.swarm !== swarm));
+  const newsIn = (name: string) =>
+    others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
+  const known = $derived(remembered.map(({ swarm: name }) => ({ name, news: newsIn(name) })));
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (choice && next.type === 'window' && next.swarm === swarm) choice.pressed = keyOf(next.view);
+    if (next.type !== 'window') return;
+    const pressed = keyOf(next.view);
+    if (choice && next.swarm === swarm) choice.pressed = pressed;
+    const other = others.find((other) => other.swarm === next.swarm);
+    if (other) other.stood.pressed = pressed;
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
@@ -231,7 +236,7 @@
   const signOut = $derived<SigningOut>({
     swarms: [swarm],
     isSeveral: remembered.length > 1,
-    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
+    stake: () => together.stake([swarm]).stake,
     out,
   });
 
@@ -240,9 +245,7 @@
     const name = shown?.me ?? '';
     const isOut = await signOutOf(swarm);
     if (isOut) {
-      // First, or something could be written down once more after it was forgotten.
-      session.close();
-      forget({ swarm, name });
+      together.forget({ swarm, name });
       goTo(signInAt(swarm), 'replace');
     }
     return isOut;

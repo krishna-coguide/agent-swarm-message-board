@@ -1,0 +1,290 @@
+import { expect, type Page, test as base } from '@playwright/test';
+import { changePassword, Server } from '../board/server';
+
+type Swarms = { platform: Server; support: Server };
+
+/** She is signed in to both, and platform was open last. */
+const test = base.extend<{ swarms: Swarms }>({
+  swarms: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      const swarms = { platform: new Server('platform'), support: new Server('support') };
+      for (const [name, server] of Object.entries(swarms)) {
+        for (const title of ['One', 'Two']) server.store('heron', null, `${title} in ${name}`);
+        await server.open(page);
+      }
+      await page.addInitScript(() => {
+        if (localStorage.getItem('name/platform')) return;
+        localStorage.setItem('last', 'platform');
+        localStorage.setItem('name/platform', 'dana');
+        localStorage.setItem('name/support', 'dana');
+      });
+      await use(swarms);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+const title = (page: Page) =>
+  page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
+const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
+/** Without loading the page anew. */
+const goTo = (page: Page, address: string) =>
+  page.evaluate(async (address) => void (await navigation.navigate(address).finished), address);
+/** No name is remembered, and no word is kept. */
+const keepNothing = (page: Page) =>
+  page.addInitScript(() => {
+    localStorage.clear();
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment').length;
+
+/** Sent before the page was closed, and no answer came. */
+const leaveLetter = (page: Page, minutes: number) =>
+  page.addInitScript((minutes) => {
+    if (localStorage.getItem('left')) return;
+    localStorage.setItem('left', '');
+    const at = Date.now() - minutes * 60_000;
+    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
+    const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
+    localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
+  }, minutes);
+const isLeft = (page: Page) =>
+  page.evaluate(() => localStorage.getItem('of/support/dana/sent/one') !== null);
+
+test('an answer without a yes goes out again in the swarm that is not open, once', async ({
+  page,
+  swarms: { support },
+}) => {
+  await leaveLetter(page, 1);
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect.poll(() => isLeft(page)).toBe(false);
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await expect(title(page)).toHaveText('Two in support');
+  expect(comments(support)).toBe(1);
+  expect(support.items.map(({ body }) => body)).toContain('I can call them');
+});
+
+test('after five minutes it waits for her, also in the swarm that is not open', async ({
+  page,
+  swarms: { support },
+}) => {
+  await leaveLetter(page, 6);
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect.poll(() => support.calls.some(({ type }) => type === 'subscriptions')).toBe(true);
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await expect(title(page)).toHaveText('Two in support');
+  expect(comments(support)).toBe(0);
+  expect(await isLeft(page)).toBe(true);
+});
+
+test('something is on its way in another swarm: closing the page asks', async ({
+  page,
+  swarms: { support },
+}) => {
+  await leaveLetter(page, 1);
+  support.onCall = ({ type }) => type !== 'comment' || new Promise(() => {});
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  // Or the browser asks nobody.
+  await title(page).click();
+  const asked = page.waitForEvent('dialog');
+  void page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.accept();
+});
+
+test('somebody else comes in where a line was open under her name: from then on it is his', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect.poll(() => support.visitors).toBe(1);
+  await goTo(page, '/enter');
+  await page.route('**/join', (route) => {
+    support.name = 'moss';
+    const json = { type: 'welcome', swarm: 'support', name: 'moss', takes_files: true };
+    return route.fulfill({ json });
+  });
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('moss');
+  await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await page.getByRole('button', { name: 'Come in as moss' }).click();
+  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'It is saved, go in' }).click();
+  await expect(page).toHaveURL(/\/s\/support\/$/);
+  await expect(title(page)).toHaveText('Two in support');
+  await reply(page).fill('From moss');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => support.items.at(-1)?.author).toBe('moss');
+  expect(support.visitors).toBe(1);
+});
+
+test('she stays as she is: the line that is open stays too', async ({
+  page,
+  swarms: { support },
+}) => {
+  let knocks = 0;
+  await page.goto('/s/platform/');
+  await expect.poll(() => support.visitors).toBe(1);
+  await goTo(page, '/s/support/enter');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('moss');
+  await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  const stay = page.getByRole('button', { name: 'Stay as dana' });
+  await expect(stay).toBeVisible();
+  support.onHello = () => (knocks += 1);
+  await stay.click();
+  await expect(title(page)).toHaveText('Two in support');
+  expect(knocks).toBe(0);
+});
+
+test("somebody else's cookie answers in the swarm that is not open: nothing is asked, and no number shown", async ({
+  page,
+  swarms: { support },
+}) => {
+  let knocks = 0;
+  support.onHello = () => (knocks += 1);
+  support.name = 'moss';
+  await page.addInitScript(() =>
+    localStorage.setItem('of/support/dana/opened/swarm/', '{"item":0,"posted_at":0}'),
+  );
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect.poll(() => knocks).toBe(1);
+  await expect.poll(() => support.visitors).toBe(0);
+  await expect(lists(page).getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  expect(support.calls).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('name/support'))).toBe('dana');
+});
+
+test('signed out of one swarm, the other keeps its line', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.route('**/s/platform/sign-out', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  for (let press = 0; press < 2; press += 1)
+    await page.getByRole('button', { name: /^Sign out/ }).click();
+  await expect(page).toHaveURL(/\/s\/platform\/enter\?back$/);
+  await expect.poll(() => [platform.visitors, support.visitors]).toEqual([0, 1]);
+  const keys = await page.evaluate(() => Object.keys(localStorage));
+  expect(keys.filter((key) => key.includes('platform'))).toEqual([]);
+});
+
+test('no answer to a new password in one swarm: the other never hears of it', async ({
+  page,
+  swarms,
+}) => {
+  const made: string[] = [];
+  for (const server of Object.values(swarms))
+    server.onCall = (call) => {
+      if (call.type !== 'swap') return true;
+      made.push(call.credential_sha256);
+      return false;
+    };
+  const make = async () => {
+    const { length } = made;
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'New password' }).click();
+    await page.getByRole('button', { name: 'Make a new one' }).click();
+    await expect(page.getByText('No answer yet.')).toBeVisible();
+    expect(made).toHaveLength(length + 1);
+  };
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await make();
+  await goTo(page, '/s/support/');
+  await expect(title(page)).toHaveText('Two in support');
+  await make();
+  expect(new Set(made).size).toBe(2);
+});
+
+test('at the bare door she is asked about whichever password was not saved', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('of/support/dana/unsaved', ''));
+  await page.goto('/enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Did you save your password?');
+  await page.getByRole('button', { name: 'It is saved, go in' }).click();
+  await expect(page).toHaveURL(/\/s\/support\/$/);
+});
+
+test('the browser keeps nothing: her words are still there when she comes back from the door', async ({
+  page,
+  swarms: { support },
+}) => {
+  await keepNothing(page);
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('Only here');
+  await goTo(page, '/enter');
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+  await goTo(page, '/s/support/?item=1');
+  await expect(reply(page)).toHaveValue('Only here');
+  expect(support.visitors).toBe(1);
+});
+
+test('the browser keeps nothing, and she is sent away while she is elsewhere: her words stay', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.clock.install();
+  await keepNothing(page);
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('Only here');
+  await goTo(page, '/enter');
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+  const change = await changePassword(page, 'support');
+  support.turnOut({ code: 'bad_credential' });
+  await goTo(page, '/s/support/?item=1');
+  await page.clock.runFor(1_500);
+  support.refusal = null;
+  await change.end();
+  await page.clock.runFor(1_500);
+  await goTo(page, '/enter');
+  await goTo(page, '/s/support/?item=1');
+  await expect(reply(page)).toHaveValue('Only here');
+});
+
+test('the browser keeps nothing: signing out says that what she has begun goes', async ({
+  page,
+}) => {
+  await keepNothing(page);
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('Only here');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
+});
+
+test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect.poll(() => support.visitors).toBe(1);
+  support.name = 'moss';
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await other.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
+  await lists(page)
+    .getByRole('link', { name: /^support/ })
+    .click();
+  await expect(title(page)).toHaveText('Two in support');
+  await reply(page).fill('From whom');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => support.items.at(-1)?.body).toBe('From whom');
+  expect(support.items.at(-1)?.author).toBe('moss');
+});

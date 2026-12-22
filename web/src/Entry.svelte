@@ -1,6 +1,8 @@
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
-  import { isTooOld as isOld, LiveSession } from './board/session.svelte';
+  import type { LiveBoard } from './board/board.svelte';
+  import { isTooOld as isOld } from './board/session.svelte';
+  import type { LiveTogether } from './board/together.svelte';
   import Door from './door/Door.svelte';
   import { whoIsHere } from './door/doors';
   import { Renewal } from './door/renewal';
@@ -16,10 +18,11 @@
 
   type Props = {
     page: Exclude<Page, { type: 'unknown' }>;
+    together: LiveTogether;
     /** At the bare address, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
   };
-  let { page, onfound }: Props = $props();
+  let { page, together, onfound }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
@@ -29,8 +32,10 @@
   const CROWD = { code: 'over_limit', limit: 'connections', seconds: 0 } as const;
 
   let session = $state.raw(
-    untrack(() => (page.type === 'door' ? null : new LiveSession(page.swarm))),
+    untrack(() => (page.type === 'door' ? null : together.session(page.swarm))),
   );
+  // Its line may have waited for room while she was elsewhere, and she has not.
+  untrack(() => session?.goThrough());
   // Behind the door nobody is in the swarm yet: a window there would count what it shows as read.
   let isIn = $state(untrack(() => page.type !== 'door'));
   let isAtDoor = $state(untrack(() => page.type === 'door'));
@@ -67,14 +72,12 @@
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
 
-  const waitsForTab = $derived(session?.waitsForTab ?? false);
-
   /** Who may have lost the only copy of her password. Whatever the address is, she is asked first, if
    * it is she whom the server lets in. */
   const marked = untrack(() => {
+    const all = swarms().filter((who) => isMarked(who, 'unsaved'));
     const at = page.swarm ?? openedLast();
-    const who = swarms().find(({ swarm }) => swarm === at);
-    return who && isMarked(who, 'unsaved') ? who : null;
+    return all.find(({ swarm }) => swarm === at) ?? (page.swarm === null ? all[0] : null) ?? null;
   });
   let isAnswered = $state(marked === null);
   /** At the address of a door no line is open yet, so the server is asked first. */
@@ -96,32 +99,37 @@
     return source.type === 'swarm' && !words && item === null;
   }
 
-  function connect(swarm: string): void {
-    if (session) void session.connect();
-    else {
-      session = new LiveSession(swarm);
-      onfound(swarm);
-    }
+  // No line is opened for the swarm at whose door she stands: an answer would take away what stands
+  // there. At `/enter` only what she opened says which one that is.
+  const door = $derived(isAtDoor || shutOut ? (page.swarm ?? session?.swarm ?? null) : null);
+  $effect(() => together.standAt(door));
+
+  /** A line that is open stays. */
+  function open(swarm: string): void {
+    session = together.session(swarm);
+    if (!session.hasLine) void session.connect();
+    onfound(swarm);
   }
 
   /** What the door shows of a new password, which it holds itself. */
   let renewal = $state.raw<Renewed | null>(null);
-  let making: Renewal | null = null;
+  let making: { board: LiveBoard; made: Renewal } | null = null;
   let lifted: (() => void) | null = null;
 
   async function makeNew(): Promise<Renewal | 'no answer' | 'failed'> {
-    const made = (making ??= new Renewal());
     const line = session?.board;
-    if (line) {
-      const her = { swarm: line.swarm, name: line.me };
-      // It ends another one that she may have saved, also if she never sees this one.
-      if (isMarked(her, 'untried')) mark(her, 'unsaved', true);
-    }
-    const answer = await made.ask((hash) => line?.swap(hash) ?? Promise.resolve('lost'));
+    if (!line) return 'no answer';
+    // The same password once more, but never to another swarm.
+    if (making?.board !== line) making = { board: line, made: new Renewal() };
+    const asked = making;
+    const her = { swarm: line.swarm, name: line.me };
+    // It ends another one that she may have saved, also if she never sees this one.
+    if (isMarked(her, 'untried')) mark(her, 'unsaved', true);
+    const answer = await asked.made.ask((hash) => line.swap(hash));
     // She may have said Not now meanwhile.
-    if (answer !== 'taken' || making !== made) return answer === 'failed' ? 'failed' : 'no answer';
+    if (answer !== 'taken' || making !== asked) return answer === 'failed' ? 'failed' : 'no answer';
     making = null;
-    return made;
+    return asked.made;
   }
 
   function standAtDoor(): void {
@@ -175,31 +183,31 @@
     isFinding = false;
     if (here.type !== 'welcome' || here.name !== name) return;
     isFound = true;
-    connect(swarm);
+    open(swarm);
   }
 
   /** No answer has come yet, and this browser knows nobody whose window could stand there. Nothing
    * goes on behind the door: an answer to it would take the door away, with a new password on it. */
   function waitAtDoor(): void {
     const isKnown = swarms().some(({ swarm }) => swarm === page.swarm);
-    if (isAtDoor || board || refusal !== null || isKnown) return;
-    session?.close();
+    if (isAtDoor || writing || refusal !== null || isKnown) return;
+    if (session) together.end(session.swarm);
     session = null;
     isIn = false;
     isAtDoor = isLate = true;
   }
 
-  /** The server has said yes, and the password still stands on the door. */
+  /** The server has said yes, and the door still stands there, perhaps with her password on it. */
   function letIn(swarm: string): void {
     isAtDoor = true;
     isIn = false;
-    connect(swarm);
+    session = together.letIn(swarm);
+    onfound(swarm);
   }
 
   function enter(swarm: string, from: Seat | null): void {
     if (lifted) return clearOver();
-    // Whoever has a new password was let in before.
-    if (!session?.hasLine || refusal !== null) connect(swarm);
+    open(swarm);
     // Within the click, or a phone would not open its keyboard for the room's line.
     flushSync(() => {
       scrolled = scrollY;
@@ -214,24 +222,19 @@
     if (page.type === 'door') goTo(addressOf(swarm, FEED), 'replace');
   }
 
-  // Another tab has signed out, and forgotten everything already. This one may hear of it late, when
-  // somebody else has signed in: then there is nothing to forget.
+  // Another tab has signed out, and forgotten everything already.
   $effect(() => {
-    const open = session;
-    if (!open) return;
-    return onForgotten(open.swarm, () => {
-      open.close();
-      goTo(signInAt(open.swarm), 'replace');
-    });
+    const swarm = session?.swarm;
+    if (swarm === undefined) return;
+    return onForgotten(swarm, () => goTo(signInAt(swarm), 'replace'));
   });
 
-  /** If something is not kept, or was sent and may not have arrived. A refused one is only a text
-   * that is kept. */
+  /** If something is not kept, or was sent and may not have arrived, in whatever swarm. A refused one
+   * is only a text that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     // Only loading it again helps then, and what is kept comes back.
-    if ((isTooOld || isFileGone) && !session?.unkept) return;
-    const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
-    if (session?.unkept || isOnItsWay) event.preventDefault();
+    if ((isTooOld || isFileGone) && !together.unkept) return;
+    if (together.unkept || together.isOnItsWay) event.preventDefault();
   }
 
   onMount(() => {
@@ -243,7 +246,10 @@
     return () => {
       clearTimeout(late);
       window.removeEventListener(FILE_GONE, missed);
-      session?.close();
+      // Nobody was ever let in, and nobody is remembered. Otherwise the browser may only have had no
+      // room for the name, and her words stand nowhere but here.
+      const isKnown = swarms().some(({ swarm }) => swarm === session?.swarm);
+      if (session?.mine === null && !isKnown) together.end(session.swarm);
     };
   });
 </script>
@@ -270,7 +276,7 @@
         {inside}
         renewal={crowd ? null : (renewal ?? asked)}
         isAway={session?.isAway}
-        {waitsForTab}
+        waitsForTab={session?.waitsForTab}
       />
     {/key}
   </div>
@@ -280,10 +286,10 @@
   <div class={{ over: seat }}>
     <Swarm
       page={place}
+      {together}
       {session}
       {morning}
       {renewing}
-      {waitsForTab}
       {seat}
       uncover={() => (seat = null)}
     />
@@ -291,7 +297,7 @@
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
 {#if isTooOld || (isFileGone && !isBehind)}
-  <Updated unkept={writing?.unkept ?? null} />
+  <Updated unkept={together.unkept} />
 {/if}
 
 <style>

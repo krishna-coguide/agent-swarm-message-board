@@ -792,11 +792,12 @@ export class Visit {
       this.step = { at: 'form', trouble: NOT_IN[kept] };
       return;
     }
+    // A line that is open could still be that of the name before.
+    if (this.as !== 'new' || kept === 'yes') this.joined(swarm);
     switch (this.as) {
       case 'new': {
         const joined = { at: 'joined', swarm, kept } as const;
         this.step = { ...joined, seated: false };
-        if (kept === 'yes') this.joined(swarm);
         this.#later(460, () => {
           this.step = { ...joined, seated: true };
         });

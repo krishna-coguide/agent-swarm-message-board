@@ -59,7 +59,8 @@ export class LiveTogether implements Together {
     // Before `look`, which hears of the same.
     this.stopListening = onRemembered((swarm, isIn, name) => {
       if (swarm !== null && isIn) {
-        if (swarm !== this.door) this.session(swarm);
+        // One that is open stays hers under her hands, whoever has signed in.
+        if (swarm !== this.door && !this.sessions.get(swarm)?.board) this.session(swarm);
       } else
         for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) this.end(gone);
       if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
@@ -122,11 +123,15 @@ export class LiveTogether implements Together {
     return known ?? this.session(swarm);
   }
 
-  /** The same one however often it is asked for. One that let nobody in tries again. One that rests
-   * does not: a new password may stand at its door. */
+  /** For whoever opens it, the same one each time. One that let nobody in tries again, and so does one
+   * where another tab has signed somebody else in: the cookie is his, and the line would still be that
+   * of the name before. One that rests does not: a new password may stand at its door. */
   session(swarm: string): LiveSession {
     const known = this.sessions.get(swarm);
-    if (known?.refusal) void known.connect();
+    const me = known?.board?.me;
+    const isAnothers =
+      me !== undefined && swarms().some((who) => who.swarm === swarm && who.name !== me);
+    if (known?.refusal || isAnothers) void known?.connect();
     if (known) return known;
     const made = apart(() => new LiveSession(swarm));
     this.sessions.set(swarm, made);
@@ -159,9 +164,12 @@ export class LiveTogether implements Together {
 
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
     const all = swarms();
-    const stakes = all
-      .filter(({ swarm }) => leaving.includes(swarm))
-      .map((who) => stakeIn(who, this.sessions.get(who.swarm)?.writing ?? null));
+    const stakes = leaving.flatMap((swarm) => {
+      const session = this.sessions.get(swarm);
+      // A browser that keeps nothing remembers no name, and then her words stand only on this page.
+      const name = all.find((who) => who.swarm === swarm)?.name ?? session?.mine?.me;
+      return name === undefined ? [] : stakeIn({ swarm, name }, session?.writing ?? null);
+    });
     const isAll = all.every(({ swarm }) => leaving.includes(swarm));
     if (isAll && this.anywhere.isBegun) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));

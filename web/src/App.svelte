@@ -1,5 +1,6 @@
 <script lang="ts">
   import Entry from './Entry.svelte';
+  import { LiveTogether } from './board/together.svelte';
   import { openedLast } from './remembered';
   import { followLinks, lostIn, type Page, pageAt, wholeOf } from './router';
 
@@ -18,6 +19,9 @@
       url = next;
     }),
   );
+
+  // For as long as the page is open, whichever swarm she looks at.
+  const together = new LiveTogether();
 
   type Place = Extract<Page, { swarm: string | null }>;
   // Not state: only the next address looks at it.
@@ -50,5 +54,5 @@
 <svelte:window ondragover={keepPage} ondrop={keepPage} />
 
 {#key visit}
-  <Entry {page} onfound={(swarm) => (found = swarm)} />
+  <Entry {page} {together} onfound={(swarm) => (found = swarm)} />
 {/key}

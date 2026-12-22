@@ -1047,6 +1047,10 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await lists.getByRole('link', { name: 'support, 1 new' }).click();
   await expect(page).toHaveURL(/\/s\/support\/$/);
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  // What the number counted has come in with the press.
+  const rows = page.getByRole('region', { name: 'Feed' }).locator('a[data-item]');
+  await expect(rows.filter({ hasText: 'Night shift' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
 });

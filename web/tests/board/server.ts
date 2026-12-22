@@ -15,8 +15,8 @@ import type {
 const START = 1_797_902_000;
 
 type Message = { type: string; id: number; call: AnyCall };
-/** The numbers of its `watch` calls. */
-type Line = { route: WebSocketRoute; swarm?: number; inbox?: number };
+/** Whom it was opened for, and the numbers of its `watch` calls. */
+type Line = { route: WebSocketRoute; name: string; swarm?: number; inbox?: number };
 
 /** What a page of the same browser does that has a new password. Two can do it at once. */
 export async function changePassword(page: Page, swarm: string) {
@@ -73,7 +73,7 @@ export class Server {
 
   async open(page: Page): Promise<void> {
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
-      const line: Line = { route };
+      const line: Line = { route, name: '' };
       route.onClose(() => {
         this.lines = this.lines.filter((other) => other !== line);
         void route.close();
@@ -142,6 +142,7 @@ export class Server {
       if ((await this.onHello()) === false) return line.route.close();
       const { refusal, name } = this;
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
+      line.name = name;
       this.lines.push(line);
       return this.say(line, { type: 'welcome', swarm: this.swarm, name, takes_files: true });
     }
@@ -150,7 +151,7 @@ export class Server {
     if (!(await this.onCall(call)) || !this.lines.includes(line)) return this.cut();
     this.calls.push(call);
     if (call.type === 'watch') line[call.source.type] = id;
-    const answer = this.answer(call);
+    const answer = this.answer(call, line.name);
     if (!this.onAnswer(call)) return this.cut();
     const isRefusal = 'code' in answer;
     this.say(
@@ -163,7 +164,7 @@ export class Server {
     route.send(JSON.stringify(message));
   }
 
-  private answer(call: AnyCall): object {
+  private answer(call: AnyCall, name: string): object {
     switch (call.type) {
       case 'watch':
         return { type: 'watching' };
@@ -199,7 +200,7 @@ export class Server {
       case 'post': {
         if (this.takesNothing) return this.takesNothing;
         const topics = [...call.topics, ...call.new_topics];
-        const item = this.store(this.name, null, call.title, topics);
+        const item = this.store(name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
         const names = { new_topics: [], told: [], unknown_mentions: [] };
@@ -211,12 +212,9 @@ export class Server {
         if (files.length) return { code: 'files_missing', files };
         const known = this.items.find(
           ({ author, kind, body }) =>
-            author === this.name &&
-            kind.type === 'comment' &&
-            kind.to === call.to &&
-            body === call.body,
+            author === name && kind.type === 'comment' && kind.to === call.to && body === call.body,
         );
-        const { item, posted_at } = known ?? this.store(this.name, call.to, call.body);
+        const { item, posted_at } = known ?? this.store(name, call.to, call.body);
         const rest = { on: call.to, before: null, told: [], unknown_mentions: [] };
         return { type: 'commented', item, posted_at, new: !known, ...rest };
       }
