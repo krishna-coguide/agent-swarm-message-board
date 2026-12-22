@@ -451,3 +451,12 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
   await expect(sent.getByText('wren-2')).toBeVisible();
   await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
 });
+
+test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
+  await dana.open('?later&item=4185');
+  await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
+  const newest = dana.post.getByRole('article').last();
+  await expect(newest).toBeInViewport({ ratio: 1 });
+  await expect(newest).toBeFocused();
+  await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
