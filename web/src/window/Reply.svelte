@@ -92,6 +92,10 @@
   const isAsSent = $derived(
     uploads.list.length > 0 && splitPieces(draft.body, uploads.names).texts.every((text) => !text),
   );
+  /** Those of a draft she comes back to are only asked for, which is no way worth a word. */
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
+  );
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
@@ -297,6 +301,7 @@
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
+      {#if problem && !isComing}<b>{problem}</b>{/if}
       Nobody has seen this. {uploads.list.length ? '' : 'Only this browser has it.'}
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
@@ -520,6 +525,7 @@
     font-size: 13px;
     line-height: 18px;
 
+    b,
     button {
       color: var(--text-1);
       font-weight: 500;

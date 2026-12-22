@@ -158,6 +158,7 @@ export class Upload {
     else {
       [this.size, this.hash, this.source] = [from.size, from.file || null, source];
       [this.kind, this.first, this.remarks] = [from.kind, from.remarks, from.remarks];
+      this.stage = stageOf(this.size);
     }
   }
 
@@ -171,8 +172,7 @@ export class Upload {
     this.size = source.size;
     this.sent = 0;
     this.hash = null;
-    if (this.size === 0) this.stage = 'empty';
-    else this.stage = this.size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+    this.stage = stageOf(this.size);
   }
 
   get isWrong(): boolean {
@@ -244,6 +244,8 @@ export class Uploads {
   /** Every file this text has had since the page was opened. */
   private had = $state.raw<readonly Upload[]>([]);
   private wanted = $state.raw<readonly string[]>([]);
+  /** The names of those that were taken out. */
+  private free: readonly string[] = [];
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
@@ -292,12 +294,19 @@ export class Uploads {
     const chosen = await Promise.all(files.map(asSent));
     this.adding = this.adding.filter((file) => !read.includes(file));
     return chosen.map((file) => {
-      const isTaken = (name: string) => this.names.includes(name);
+      const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
       const upload = new Upload(name, file.kind.type === 'picture', file);
-      this.had = [...this.had, upload];
+      this.free = this.free.filter((other) => other !== name);
+      this.had = [...this.had.filter((other) => other.name !== name), upload];
       return upload;
     });
+  }
+
+  /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One
+   * that was cut keeps its name, or its line would lead to another file once it is pasted. */
+  takeOut(name: string): void {
+    this.free = [...this.free, name];
   }
 
   /** For one that is gone: under the same name, at the same place. */
@@ -315,6 +324,7 @@ export class Uploads {
       .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
     this.had = [...this.had, ...back];
     this.wanted = names;
+    this.free = this.free.filter((name) => !names.includes(name));
     for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
     this.start();
   }
@@ -368,7 +378,12 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
   const list = files.map((file) => {
     const upload = new Upload(file.name, null, file, uplink.source(file.file));
     upload.stage = 'there';
-    return { upload, state: upload.stage };
+    return {
+      upload,
+      get state() {
+        return upload.stage as UploadState;
+      },
+    };
   });
   return { names: files.map(({ name }) => name), list, adding: [], shown: shownOf(list) };
 }
@@ -377,6 +392,11 @@ const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[
   list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
     hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
   );
+
+function stageOf(size: number): Upload['stage'] {
+  if (size === 0) return 'empty';
+  return size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+}
 
 function stateOf(upload: Upload, at: number): UploadState {
   if (upload.isWrong) return upload.stage as UploadState;
@@ -390,8 +410,8 @@ async function asSent(file: File): Promise<Chosen> {
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
   const sight = await sightOf(source);
   if (sight) {
-    if (sight.type === 'too_large') remarks.push('too_large');
-    return { source, kind: sight, remarks };
+    if (sight.remark) remarks.push(sight.remark);
+    return { source, kind: sight.kind, remarks };
   }
   const head = await source
     .slice(0, 12)

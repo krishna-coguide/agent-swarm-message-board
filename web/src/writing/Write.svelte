@@ -174,7 +174,10 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
-        filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+        // Those of a draft she comes back to are only asked for, which is no way worth a word.
+        (left && isComing
+          ? null
+          : filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)),
       isFileRefused,
       unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,

@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import { endOf } from './copy';
+  import { endOf, scrollerOf } from './copy';
   import { type Line, linesOf, type Look, lookBefore, type Piece } from './marks';
 
   type Props = {
@@ -218,12 +218,6 @@
     const parent = element.parentElement;
     const isOpen = getComputedStyle(element).overflowX === 'visible';
     return isOpen && parent ? clipOf(parent) : element;
-  }
-
-  function scrollerOf(element: HTMLElement): HTMLElement | null {
-    const parent = element.parentElement;
-    const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
-    return !parent || scrolls ? parent : scrollerOf(parent);
   }
 </script>
 

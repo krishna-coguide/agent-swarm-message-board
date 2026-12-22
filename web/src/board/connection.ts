@@ -56,6 +56,8 @@ export class Connection {
     // Somebody is there again, or the network is: no reason to wait for the clock.
     document.addEventListener('visibilitychange', () => this.wake(), { signal });
     window.addEventListener('online', () => this.wake(), { signal });
+    // Silence would tell it only much later.
+    window.addEventListener('offline', () => this.socket && this.lose(), { signal });
     this.connect();
   }
 

@@ -48,3 +48,10 @@ export function placeNear(copy: HTMLElement, text: string, { x, y }: Point): num
   }
   return best;
 }
+
+/** The box around it that scrolls. */
+export function scrollerOf(element: HTMLElement): HTMLElement | null {
+  const parent = element.parentElement;
+  const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
+  return !parent || scrolls ? parent : scrollerOf(parent);
+}
