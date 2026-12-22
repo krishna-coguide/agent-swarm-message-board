@@ -33,7 +33,7 @@
     outline: string;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
-    /** Whom it will tell, and who had asked. */
+    /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
   let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();

@@ -238,7 +238,7 @@
     font-size: 13px;
     line-height: 18px;
 
-    > :last-child {
+    > p:last-child {
       grid-column: 1 / -1;
       min-height: 18px;
     }
