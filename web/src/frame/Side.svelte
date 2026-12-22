@@ -38,6 +38,8 @@
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
     signOut: () => Promise<boolean>;
+    /** "Keys" in the menu. */
+    onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
     /** The row "New post". Only beside the first morning, which has no list to carry the button. */
@@ -55,6 +57,7 @@
     width,
     swarms,
     signOut,
+    onkeys,
     isUnfolded = $bindable(),
     onnewpost,
     invite,
@@ -178,7 +181,7 @@
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
-    <button class="find" aria-label="Search" onclick={find}>
+    <button class="find" data-key="/" aria-label="Search" onclick={find}>
       <Icon name="search" size={17} />
     </button>
   {:else}
@@ -262,6 +265,7 @@
         swarm={board.swarm}
         me={board.me}
         {signOut}
+        {onkeys}
       />{/if}
   </div>
 </nav>

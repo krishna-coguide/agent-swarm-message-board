@@ -215,6 +215,7 @@
   <Which {title} {post} {count} onclick={showPost} />
 {/if}
 <div
+  data-key="Space"
   class={{ scroll: true, under: isLine, held: isHeld }}
   bind:this={scroll}
   onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
@@ -333,7 +334,7 @@
           {count === 1 ? 'comment' : 'comments'}
         </span>
       {/if}
-      {#if !isWhole}<span class="unfold"><Unfold onclick={onunfold} /></span>{/if}
+      {#if !isWhole}<span class="unfold" data-key="Enter"><Unfold onclick={onunfold} /></span>{/if}
     </div>
   </div>
 {/snippet}
