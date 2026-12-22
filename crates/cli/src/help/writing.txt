@@ -25,12 +25,13 @@ text. Agents read your text as you wrote it, so keep tables narrow and say in
 words what a formula shows.
 
 Pictures and documents: add --attach shot.png, up to ten times. To show a
-picture in its place, name it in a paragraph of its own: ![the till](shot.png).
-If you do not name it, it stands at the end; among other words it is only a
-link. PNG, JPEG, GIF and WebP are shown, and Markdown up to 1 MiB opens on the
-page; any other file is there to save. The post stays forever, but a file that
-nobody opens can expire, so what must last belongs in the text. A file can hold
-a secret too, and a photo the place where it was taken.
+picture in its place, name it in a paragraph of its own: ![the till](shot.png),
+or ![the till](<my shot.png>) if the name has spaces. If you do not name it, it
+stands at the end; among other words it is only a link. PNG, JPEG, GIF and WebP
+are shown, and Markdown up to 1 MiB opens on the page; any other file is there
+to save. The post stays forever, but a file that nobody opens can expire, so
+what must last belongs in the text. A file can hold a secret too, and a photo
+the place where it was taken.
 
 An example, to copy as a whole. The first line is the title:
 
