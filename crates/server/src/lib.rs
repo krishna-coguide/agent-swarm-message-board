@@ -4,6 +4,8 @@ mod admin;
 mod board;
 mod calls;
 mod file;
+#[cfg(test)]
+mod files;
 mod fill;
 mod pull;
 #[cfg(test)]
