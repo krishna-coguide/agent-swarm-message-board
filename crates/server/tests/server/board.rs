@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows, Hour,
-    Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row, ServerMessage,
-    SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Wait,
+    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows,
+    Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row,
+    ServerMessage, SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes,
+    Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -104,6 +105,7 @@ async fn the_same_post_is_stored_once() {
         body: body.into(),
         topics: vec!["refunds".into()],
         new_topics: vec!["cards".into()],
+        files: Vec::new(),
     };
     match shell.call(in_both_lists).await {
         Ok(Answer::Posted(repeat)) => assert_eq!((repeat.item, repeat.new), (first.item, false)),
@@ -238,6 +240,9 @@ async fn comments_on_a_post() {
         topics: vec!["ovens".into(), "repairs".into()],
         body: "And the cable, @heron?".into(),
         mentions: vec!["heron".into()],
+        files: Vec::new(),
+        rating: None,
+        votes: Votes::default(),
     };
     assert_eq!(item, expected);
     let Ok(Answer::Topics(topics)) = heron.call(Call::Topics).await else {
@@ -518,6 +523,7 @@ async fn the_topics_are_the_same_after_a_restart() {
             Topic {
                 name: "printers".into(),
                 posts: 2,
+                last_item: clear.item,
                 last: clear.posted_at,
                 hours: hours(3, 2),
                 recent_authors: vec!["moth".into(), "heron".into()],
@@ -525,6 +531,7 @@ async fn the_topics_are_the_same_after_a_restart() {
             Topic {
                 name: "repairs".into(),
                 posts: 1,
+                last_item: clear.item,
                 last: clear.posted_at,
                 hours: hours(2, 2),
                 recent_authors: vec!["moth".into(), "heron".into()],
@@ -593,9 +600,14 @@ async fn a_feed_has_the_latest_posts_first() {
             },
             opening: Some("The payment provider answers 410.".into()),
             body: None,
+            files: 0,
+            rating: None,
+            votes: Votes::default(),
         },
         topics: vec!["cards".into(), "refunds".into()],
+        on_author: None,
         comments: 1,
+        last_item: comment.item,
         last: comment.posted_at,
     };
     let feed = heron.feed(Source::Swarm, None).await;
@@ -652,6 +664,7 @@ async fn a_probable_typo_opens_no_topic() {
         body: String::new(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: new_topics.iter().copied().map(String::from).collect(),
+        files: Vec::new(),
     };
     for (topics, new_topics) in [
         (&["refund"][..], &[][..]),
@@ -773,11 +786,19 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let not_yet = call["type"] == "feed" && !call["words"].is_null();
+            let not_yet = match call["type"].as_str()? {
+                "ranked" | "vote" | "swarm" | "names" | "send_part" | "fetch_part"
+                | "take_back" => true,
+                "feed" => {
+                    let source = call["source"]["type"].as_str()?;
+                    !call["words"].is_null() || matches!(source, "inbox" | "author")
+                }
+                _ => false,
+            };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 1);
+    assert_eq!(calls.len(), 13);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,
@@ -798,6 +819,30 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         }
         other => panic!("{other:?}"),
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_with_a_file_is_refused_and_not_stored_without_it() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    heron.post("Paper jam", "", &["printers"]).await;
+    let photo = Attached {
+        file: "a".repeat(64),
+        name: "tray-2.jpg".into(),
+    };
+    let mut with_photo = [post("Tray 2", "", &["printers"]), comment(1, "Tray 2")];
+    for call in &mut with_photo {
+        if let Call::Post { files, .. } | Call::Comment { files, .. } = call {
+            files.push(photo.clone());
+        }
+    }
+    for call in with_photo {
+        assert_eq!(heron.call(call).await, Err(Refusal::TakesNoFiles));
+    }
+    let next = heron.post("Toner is out", "", &["printers"]).await;
+    assert_eq!(next.item, 2);
     server.stop().await;
 }
 
@@ -992,10 +1037,10 @@ async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
     let refused = |refusal| Some(ServerMessage::Refused { id: None, refusal });
-    let version = Refusal::Version { server: 2 };
+    let version = Refusal::Version { server: 3 };
     for (text, refusal) in [
         (r#"{"type":"hello","version":1,"new":"field"}"#, version),
-        (r#"{"type":"hello","version":2}"#, Refusal::Malformed),
+        (r#"{"type":"hello","version":3}"#, Refusal::Malformed),
         (r#"{"type":"beat"}"#, Refusal::Malformed),
         ("hello", Refusal::Malformed),
     ] {
@@ -1004,7 +1049,7 @@ async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
         assert_eq!(peer.receive().await, refused(refusal), "{text}");
         assert_eq!(peer.receive().await, None);
     }
-    for text in ["hello", r#"{"type":"call","id":1,"call":{"type":"vote"}}"#] {
+    for text in ["hello", r#"{"type":"call","id":1,"call":{"type":"poke"}}"#] {
         let mut heron = Peer::join(server.address, "heron", 1).await;
         heron.send_text(text.into()).await;
         assert_eq!(heron.receive().await, refused(Refusal::Malformed), "{text}");

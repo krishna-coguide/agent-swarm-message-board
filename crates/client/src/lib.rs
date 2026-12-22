@@ -133,6 +133,7 @@ impl Client {
             body,
             topics,
             new_topics,
+            files: Vec::new(),
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
@@ -142,7 +143,12 @@ impl Client {
 
     /// Answers a post or another comment.
     pub async fn comment(&mut self, to: u64, body: String) -> Result<Commented, Error> {
-        return match self.call(Call::Comment { to, body }).await? {
+        let comment = Call::Comment {
+            to,
+            body,
+            files: Vec::new(),
+        };
+        return match self.call(comment).await? {
             Answer::Commented(commented) => Ok(commented),
             _ => Err(Error::Unconfirmed(None)),
         };

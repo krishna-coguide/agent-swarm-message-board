@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,8 +12,8 @@ use qualm_wire::{
     VERSION, Wait, Watched,
 };
 use tokio::select;
-use tokio::sync::broadcast::{self, error::RecvError};
-use tokio::sync::mpsc;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -22,6 +22,7 @@ use turso::Database;
 
 use crate::board::OnPage;
 use crate::calls::{answer, row};
+use crate::rooms::{Room, Rooms};
 use crate::sha256_hex;
 use crate::store::{Agent, Fault, agent, connect};
 use crate::writer::{News, Write, written};
@@ -31,20 +32,14 @@ const SOCKET_BUFFER: usize = 4 * 1024;
 /// How long connections may take to end once the server stops.
 const STOPPING_MAX: Duration = Duration::from_secs(10);
 
-/// All that a connection needs. Nothing in it changes while the server runs.
+/// All that a connection needs.
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
     /// Picked at random at each start. Numbers handed out by an earlier one prove nothing.
     pub run: u32,
-    pub rooms: Arc<HashMap<String, Room>>,
+    pub rooms: watch::Receiver<Arc<Rooms>>,
     pub writes: mpsc::Sender<Write>,
-}
-
-/// One swarm of the file, by its ID.
-pub struct Room {
-    pub key_sha256: String,
-    pub news: broadcast::Sender<News>,
 }
 
 /// Whoever is signed in. All rights come from here, never from a call.
@@ -53,7 +48,7 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
-    pub news: broadcast::Sender<News>,
+    pub room: Arc<Room>,
 }
 
 /// What came with the request to open a socket at a swarm's own address.
@@ -204,11 +199,12 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
     line.send(&ServerMessage::Welcome {
         swarm: member.swarm.clone(),
         name: member.name.clone(),
+        takes_files: false,
     })
     .await?;
     let (mut id, mut call) = line.next_call().await?;
     // Read all the time from here on, or the first watch would begin with what others left behind.
-    let mut news = member.news.subscribe();
+    let mut news = member.room.news.subscribe();
     let mut watches = BTreeMap::new();
     'calls: loop {
         let waits = matches!(&call, Call::Pull { wait, .. } if *wait != Wait::No);
@@ -270,6 +266,7 @@ async fn show(
         Ok(News::Stored(stored)) => {
             let brings = |source: &Watched| match source {
                 Watched::Swarm => true,
+                Watched::Inbox => stored.addressed.contains_key(&member.agent),
                 Watched::Post { item } => stored.post == Some(*item),
             };
             let concerned = watches.iter().filter(|(_, source)| brings(source));
@@ -281,6 +278,7 @@ async fn show(
             let just_stored = OnPage {
                 item: stored.number,
                 comments: 0,
+                last_item: 0,
                 last: 0,
             };
             let row = row(&connection, member, just_stored).await.ok()?;
@@ -344,12 +342,13 @@ pub async fn known(
 }
 
 /// The swarm that a key opens. With `at` it has to be that one.
-fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
+fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<(String, Arc<Room>), Fault> {
     let key_sha256 = sha256_hex(&key.0);
-    let mut rooms = context.rooms.iter();
+    let rooms = context.rooms.borrow();
     return rooms
+        .iter()
         .find(|(id, room)| room.key_sha256 == key_sha256 && at.is_none_or(|at| at == *id))
-        .map(|(id, _)| id.clone())
+        .map(|(id, room)| (id.clone(), room.clone()))
         .ok_or(Fault::Refused(Refusal::BadKey));
 }
 
@@ -368,7 +367,7 @@ pub async fn sign_in(
             problem: Problem::InUse,
         }));
     }
-    let room = context.rooms.get(&known.swarm);
+    let room = context.rooms.borrow().get(&known.swarm).cloned();
     let room = room.ok_or(Fault::Refused(Refusal::SwarmClosed))?;
     if room.key_sha256 != known.key_sha256 {
         return Err(Fault::Refused(Refusal::KeyChanged));
@@ -377,7 +376,7 @@ pub async fn sign_in(
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
-        news: room.news.clone(),
+        room,
     });
 }
 
@@ -390,11 +389,10 @@ pub async fn join(
     credential: &Credential,
     at: Option<&str>,
 ) -> Result<Member, Fault> {
-    let swarm = opens(context, key, at)?;
-    let room = &context.rooms[&swarm];
+    let (swarm, room) = opens(context, key, at)?;
     let agent = written(&context.writes, |reply| Write::Join {
         swarm: swarm.clone(),
-        key_sha256: room.key_sha256.clone(),
+        room: room.clone(),
         name: name.clone(),
         credential_sha256: sha256_hex(&credential.0),
         reply,
@@ -404,6 +402,6 @@ pub async fn join(
         agent,
         swarm,
         name,
-        news: room.news.clone(),
+        room,
     });
 }

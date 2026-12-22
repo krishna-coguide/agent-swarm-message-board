@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -14,12 +15,20 @@ use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::board::{Board, Page};
+use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, Moment, agent, agent_named, all, connect, mentions, moment, newest, number, one,
-    place_and_author, subscriptions, to_sql, unanswered,
+    Fault, Follow, MIB, Moment, agent, agent_named, all, connect, free, mentions, moment, newest,
+    number, one, place_and_author, subscriptions, to_sql, unanswered,
 };
+
+/// Confirmations that share one commit. The others wait for the next one.
+const CONFIRMS_MAX: usize = 64;
+
+/// Bytes. With less on the disk no name, post or comment is added: a commit that fails on a full disk
+/// can end the server, also for those who only read.
+const ROOM_KEPT: u64 = 256 * MIB;
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
 pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
@@ -27,7 +36,7 @@ pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
 pub enum Write {
     Join {
         swarm: String,
-        key_sha256: String,
+        room: Arc<Room>,
         name: String,
         credential_sha256: String,
         /// Answers with the agent's ID.
@@ -59,20 +68,17 @@ pub enum Write {
         /// Answers with what is left, or None if the subscription is gone.
         reply: Reply<Option<Follows>>,
     },
-    Confirm {
-        member: Member,
-        /// False when what it confirms was handed over before the server's last start.
-        same_run: bool,
-        parts: Vec<Part>,
-        reply: Reply<()>,
-    },
+    Confirm(Confirm),
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
         reply: oneshot::Sender<Result<Moment, String>>,
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
-    Topics { swarm: String, reply: Reply<Topics> },
+    Topics {
+        swarm: String,
+        reply: Reply<Topics>,
+    },
     /// As `Topics`.
     Page {
         swarm: String,
@@ -80,8 +86,42 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// For a swarm that opens while the server runs, before its room does.
+    Board {
+        swarm: String,
+        board: Board,
+    },
     /// The last one. Whatever comes after it is dropped without an answer.
     End,
+}
+
+impl Write {
+    /// Whether it comes from somebody who has been sent away since. It is dropped without an answer:
+    /// an earlier try of the same may be stored, so a refusal could be wrong.
+    fn is_late(&self) -> bool {
+        let room = match self {
+            Write::Join { room, .. } => room,
+            Write::Post { member, .. }
+            | Write::Comment { member, .. }
+            | Write::Subscribe { member, .. }
+            | Write::Unsubscribe { member, .. }
+            | Write::Confirm(Confirm { member, .. }) => &member.room,
+            Write::Moment { .. }
+            | Write::Topics { .. }
+            | Write::Page { .. }
+            | Write::Board { .. }
+            | Write::End => return false,
+        };
+        return room.closed.is_cancelled();
+    }
+}
+
+pub struct Confirm {
+    pub member: Member,
+    /// False when what it confirms was handed over before the server's last start.
+    pub same_run: bool,
+    pub parts: Vec<Part>,
+    pub reply: Reply<()>,
 }
 
 pub struct NewPost {
@@ -132,26 +172,53 @@ pub async fn written<T>(
 }
 
 /// The only one that writes. Ends when it is told to, or with an error when the disk may hold
-/// something other than what the server shows. `boards` has one for each swarm, and hears of a write
-/// after its commit and before anyone else does.
-// ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
+/// something other than what the server shows. `boards` has one for each swarm that is or was open
+/// since the start, and hears of a write after its commit and before anyone else does. `directory`
+/// holds the database.
+// ponytail: every write but a confirmation has a commit of its own, about 200 a second. Group posts
+// too if the queue fills.
 pub async fn write(
     database: Database,
+    directory: &Path,
     mut boards: HashMap<String, Board>,
     mut writes: mpsc::Receiver<Write>,
 ) -> Result<(), String> {
-    while let Some(write) = writes.recv().await {
+    // Taken out of the queue behind confirmations, so it is the very next.
+    let mut ahead = None;
+    loop {
+        let next = match ahead.take() {
+            Some(write) => Some(write),
+            None => writes.recv().await,
+        };
+        let Some(write) = next else {
+            return Ok(());
+        };
+        if write.is_late() {
+            info!("a write came from a swarm that has closed or changed its key");
+            continue;
+        }
+        let free = free_on(directory);
         match write {
             Write::Join {
                 swarm,
-                key_sha256,
+                room,
                 name,
                 credential_sha256,
                 reply,
             } => {
-                let joined = join(&database, &swarm, &key_sha256, &name, &credential_sha256).await;
+                let joined = join(
+                    &database,
+                    free,
+                    &swarm,
+                    &room.key_sha256,
+                    &name,
+                    &credential_sha256,
+                )
+                .await;
                 if let Ok(agent) = joined {
-                    let board = boards.get_mut(&swarm).expect("each swarm has a board");
+                    let board = boards
+                        .get_mut(&swarm)
+                        .expect("a room opens after its board");
                     board.add_agent(agent, name);
                 }
                 answer(reply, joined)?;
@@ -163,8 +230,8 @@ pub async fn write(
             } => {
                 let board = boards
                     .get_mut(&member.swarm)
-                    .expect("each swarm has a board");
-                let posted = post(&database, board, &member, new).await;
+                    .expect("a room opens after its board");
+                let posted = post(&database, free, board, &member, new).await;
                 answer(reply, posted)?;
             }
             Write::Comment {
@@ -176,8 +243,8 @@ pub async fn write(
             } => {
                 let board = boards
                     .get_mut(&member.swarm)
-                    .expect("each swarm has a board");
-                let commented = comment(&database, board, &member, to, body, &names).await;
+                    .expect("a room opens after its board");
+                let commented = comment(&database, free, board, &member, to, body, &names).await;
                 answer(reply, commented)?;
             }
             Write::Subscribe {
@@ -190,7 +257,7 @@ pub async fn write(
                 let subscribed = subscribe(&database, board, &member, &name, add).await;
                 if subscribed.is_ok() {
                     let agent = member.agent;
-                    tell(&member.news, News::Followed { agent });
+                    tell(&member.room.news, News::Followed { agent });
                 }
                 answer(reply, subscribed)?;
             }
@@ -203,18 +270,23 @@ pub async fn write(
                 let unsubscribed = unsubscribe(&database, &member, &name, remove).await;
                 if unsubscribed.is_ok() {
                     let agent = member.agent;
-                    tell(&member.news, News::Followed { agent });
+                    tell(&member.room.news, News::Followed { agent });
                 }
                 answer(reply, unsubscribed)?;
             }
-            Write::Confirm {
-                member,
-                same_run,
-                parts,
-                reply,
-            } => {
-                let confirmed = confirm(&database, &member, same_run, &parts).await;
-                answer(reply, confirmed)?;
+            Write::Confirm(first) => {
+                let mut confirms = vec![first];
+                while confirms.len() < CONFIRMS_MAX {
+                    match writes.try_recv() {
+                        Ok(late) if late.is_late() => {}
+                        Ok(Write::Confirm(one)) => confirms.push(one),
+                        other => {
+                            ahead = other.ok();
+                            break;
+                        }
+                    }
+                }
+                confirm_all(&database, confirms).await?;
             }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {
@@ -230,14 +302,17 @@ pub async fn write(
                 before,
                 reply,
             } => {
-                answer(reply, Ok(boards[&swarm].page(&source, before)))?;
+                let page = boards[&swarm].page(&source, before);
+                answer(reply, page.map_err(Fault::Refused))?;
+            }
+            Write::Board { swarm, board } => {
+                boards.insert(swarm, board);
             }
             Write::End => return Ok(()),
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;
     }
-    return Ok(());
 }
 
 fn answer<T>(reply: Reply<T>, result: Result<T, Fault>) -> Result<(), String> {
@@ -265,6 +340,28 @@ fn now() -> u64 {
     return SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
+}
+
+/// 0 if the disk does not say, so nothing is added to it.
+fn free_on(directory: &Path) -> u64 {
+    return free(directory).unwrap_or_else(|error| {
+        error!(%error, "cannot ask how much room the disk has");
+        return 0;
+    });
+}
+
+/// Only after the lookup of an earlier try, or the repeat of a stored item would hear that nothing
+/// was stored.
+fn has_room(free: u64) -> Result<(), Fault> {
+    if free < ROOM_KEPT {
+        let (free, needed) = (free / MIB, ROOM_KEPT / MIB);
+        error!(
+            free,
+            needed, "too few MiB are free on the disk, nothing is added"
+        );
+        return Err(Fault::Refused(Refusal::CannotStore));
+    }
+    return Ok(());
 }
 
 async fn begin(database: &Database) -> Result<Connection, Fault> {
@@ -309,6 +406,7 @@ fn stored_nothing(error: &Error) -> bool {
 
 async fn join(
     database: &Database,
+    free: u64,
     swarm: &str,
     key_sha256: &str,
     name: &str,
@@ -332,6 +430,7 @@ async fn join(
     if agent_named(&connection, swarm, name).await?.is_some() {
         return Err(Fault::Refused(Refusal::NameTaken));
     }
+    has_room(free)?;
     change(
         &connection,
         "INSERT INTO agents (swarm, name, credential_sha256, key_sha256) VALUES (?1, ?2, ?3, ?4)",
@@ -353,6 +452,7 @@ async fn join(
 
 async fn post(
     database: &Database,
+    free: u64,
     board: &mut Board,
     member: &Member,
     new: NewPost,
@@ -393,7 +493,8 @@ async fn post(
         title,
         body,
     };
-    let (mentions, addressed) = insert(&connection, member, item, &names, BTreeMap::new()).await?;
+    let (mentions, addressed) =
+        insert(&connection, free, member, item, &names, BTreeMap::new()).await?;
     for topic in &topics {
         change(
             &connection,
@@ -416,7 +517,7 @@ async fn post(
         topics,
         addressed,
     };
-    tell(&member.news, News::Stored(stored.into()));
+    tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Posted {
         item: number,
         posted_at,
@@ -428,6 +529,7 @@ async fn post(
 
 async fn comment(
     database: &Database,
+    free: u64,
     board: &mut Board,
     member: &Member,
     to: u64,
@@ -478,7 +580,7 @@ async fn comment(
         title: String::new(),
         body,
     };
-    let (mentions, addressed) = insert(&connection, member, item, names, addressed).await?;
+    let (mentions, addressed) = insert(&connection, free, member, item, names, addressed).await?;
     commit(connection).await?;
     board.add_comment(number, member.agent, posted_at, on);
     let stored = Stored {
@@ -488,7 +590,7 @@ async fn comment(
         topics: Vec::new(),
         addressed,
     };
-    tell(&member.news, News::Stored(stored.into()));
+    tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Commented {
         item: number,
         posted_at,
@@ -570,11 +672,13 @@ struct NewItem {
 /// where true means directly. Returns the names that somebody has, and whose inbox has it now.
 async fn insert(
     connection: &Connection,
+    free: u64,
     member: &Member,
     item: NewItem,
     names: &BTreeSet<String>,
     mut addressed: BTreeMap<i64, bool>,
 ) -> Result<(Vec<String>, BTreeMap<i64, bool>), Fault> {
+    has_room(free)?;
     let mut mentions = Vec::new();
     for name in names {
         if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
@@ -734,18 +838,55 @@ async fn unsubscribe(
     return Ok(Some(Follow::to_wire(holds)));
 }
 
+/// Confirms with one commit for all, because each commit waits for the disk. If that fails, each is
+/// tried alone, so that no failure is another one's answer.
+async fn confirm_all(database: &Database, confirms: Vec<Confirm>) -> Result<(), String> {
+    let mut groups = vec![confirms];
+    while let Some(group) = groups.pop() {
+        match confirm_together(database, &group).await {
+            Ok(results) => {
+                for (one, result) in group.into_iter().zip(results) {
+                    answer(one.reply, result.map_err(Fault::Refused))?;
+                }
+            }
+            Err(Fault::Refused(_) | Fault::Unanswered) if group.len() > 1 => {
+                groups.extend(group.into_iter().rev().map(|one| vec![one]));
+            }
+            Err(fault) => {
+                let first = group.into_iter().next().expect("no group is empty");
+                answer(first.reply, Err(fault))?;
+            }
+        }
+    }
+    return Ok(());
+}
+
+/// What each gets for an answer once all are stored, refusals too: they can rest on the positions
+/// that an earlier one has moved. After an error nothing is stored, or nobody knows.
+async fn confirm_together(
+    database: &Database,
+    confirms: &[Confirm],
+) -> Result<Vec<Result<(), Refusal>>, Fault> {
+    let connection = begin(database).await?;
+    let mut results = Vec::new();
+    for one in confirms {
+        results.push(confirm(&connection, one).await?);
+        yield_now().await;
+    }
+    commit(connection).await?;
+    return Ok(results);
+}
+
 /// Moves the positions of all parts or of none. Refuses whatever would pass items that were never
 /// handed over: numbers from before a restart may belong to other items since, and a part that
 /// starts further on leaves a gap. Keeps the parts for `again` if they had items.
-async fn confirm(
-    database: &Database,
-    member: &Member,
-    same_run: bool,
-    parts: &[Part],
-) -> Result<(), Fault> {
-    let connection = begin(database).await?;
-    let present = subscriptions(&connection, member.agent).await?;
-    let newest = newest(&connection, &member.swarm).await?;
+///
+/// The inner result is its own answer, and a refusal has changed nothing. After a `Fault` half of
+/// it may be written, so the transaction must not be committed.
+async fn confirm(connection: &Connection, one: &Confirm) -> Result<Result<(), Refusal>, Fault> {
+    let Confirm { member, parts, .. } = one;
+    let present = subscriptions(connection, member.agent).await?;
+    let newest = newest(connection, &member.swarm).await?;
     let mut further = Vec::new();
     let mut known = false;
     for part in parts {
@@ -755,8 +896,8 @@ async fn confirm(
         };
         known = true;
         let position = present.position;
-        if !same_run || position < part.from || newest < part.to {
-            return Err(Fault::Refused(Refusal::PositionUnknown {
+        if !one.same_run || position < part.from || newest < part.to {
+            return Ok(Err(Refusal::PositionUnknown {
                 subscription: part.subscription.clone(),
                 position,
                 newest,
@@ -766,32 +907,31 @@ async fn confirm(
             further.push(part);
         }
     }
-    // Without a subscription nothing shows that these numbers are still the same items.
-    let kept = known && parts.iter().any(|part| !part.items.is_empty());
-    if further.is_empty() && !kept {
-        return Ok(());
-    }
     for part in further {
         change(
-            &connection,
+            connection,
             "UPDATE subscriptions SET position = ?1 WHERE agent = ?2 AND name = ?3",
             (to_sql(part.to), member.agent, part.subscription.as_str()),
         )
         .await?;
     }
-    if kept {
+    // Without a subscription nothing shows that these numbers are still the same items.
+    if known && parts.iter().any(|part| !part.items.is_empty()) {
         let parts = serde_json::to_string(parts).expect("wire types are always JSON");
         let sql = "UPDATE agents SET last_return = ?1 WHERE id = ?2";
-        change(&connection, sql, (parts, member.agent)).await?;
+        change(connection, sql, (parts, member.agent)).await?;
     }
-    return commit(connection).await;
+    return Ok(Ok(()));
 }
 
 #[cfg(test)]
 mod tests {
+    use tokio::join;
+    use tokio::task::JoinSet;
+
     use super::*;
-    use crate::store::open;
     use crate::store::tests::place;
+    use crate::store::{directory_of, open, with_suffix};
     use crate::text::names_in;
 
     #[test]
@@ -824,7 +964,7 @@ mod tests {
         for item in 1..=5 {
             for (name, again) in [("heron", false), ("heron", true), ("moth", false)] {
                 let name = format!("{name}-{item}");
-                let Ok(id) = join(&database, "atlas", "key", &name, &name).await else {
+                let Ok(id) = join(&database, ROOM_KEPT, "atlas", "key", &name, &name).await else {
                     panic!("{name} cannot join, again: {again}");
                 };
                 let sql = "SELECT a.id, s.position FROM agents AS a JOIN subscriptions AS s
@@ -841,16 +981,91 @@ mod tests {
         }
     }
 
+    /// The change of the key comes while the write already stands in the queue.
+    #[tokio::test]
+    async fn whoever_was_sent_away_writes_nothing() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let boards = HashMap::from([("sales".into(), Board::default())]);
+        let (writes, queued) = mpsc::channel(2);
+        let asking = async {
+            let board = Board::default();
+            let swarm = "atlas".into();
+            assert!(writes.send(Write::Board { swarm, board }).await.is_ok());
+            let join = async |swarm: &str, room: &Arc<Room>, name: &str| {
+                let joined = written(&writes, |reply| Write::Join {
+                    swarm: swarm.into(),
+                    room: room.clone(),
+                    name: name.into(),
+                    credential_sha256: format!("{swarm}/{name}"),
+                    reply,
+                });
+                return Ok(Member {
+                    agent: joined.await?,
+                    swarm: swarm.into(),
+                    name: name.into(),
+                    room: room.clone(),
+                });
+            };
+            let post = async |member: &Member| {
+                return written(&writes, |reply| Write::Post {
+                    member: member.clone(),
+                    post: NewPost {
+                        title: "The till is open".into(),
+                        body: String::new(),
+                        topics: vec!["tills".into()],
+                        new_topics: Vec::new(),
+                        names: BTreeSet::new(),
+                    },
+                    reply,
+                })
+                .await;
+            };
+            let rooms = [Arc::new(Room::new("1")), Arc::new(Room::new("2"))];
+            let heron = join("atlas", &rooms[0], "heron").await?;
+            let wren = join("sales", &rooms[1], "wren").await?;
+            rooms[0].closed.cancel();
+            let late = post(&heron).await;
+            assert!(matches!(late, Err(Fault::Unanswered)));
+            let late = join("atlas", &rooms[0], "moth").await;
+            assert!(matches!(late, Err(Fault::Unanswered)));
+            assert!(post(&wren).await?.new);
+            // They would share a commit.
+            let confirm = |member: &Member| {
+                let member = member.clone();
+                return written(&writes, |reply| {
+                    return Write::Confirm(Confirm {
+                        member,
+                        same_run: true,
+                        parts: Vec::new(),
+                        reply,
+                    });
+                });
+            };
+            let (first, late) = join!(confirm(&wren), confirm(&heron));
+            assert!(first.is_ok() && matches!(late, Err(Fault::Unanswered)));
+
+            let back = join("atlas", &Room::new("3").into(), "heron").await?;
+            let posted = post(&back).await?;
+            assert_eq!((posted.item, posted.new), (1, true));
+            assert!(writes.send(Write::End).await.is_ok());
+            return Ok::<(), Fault>(());
+        };
+        let (asked, written) = join!(asking, write(database, directory_of(&path), boards, queued));
+        assert!(asked.is_ok());
+        assert_eq!(written, Ok(()));
+    }
+
     async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
         let credential = format!("{swarm}/{name}");
-        let Ok(agent) = join(database, swarm, "key", name, &credential).await else {
+        let Ok(agent) = join(database, ROOM_KEPT, swarm, "key", name, &credential).await else {
             panic!("{name} cannot join {swarm}");
         };
         return Member {
             agent,
             swarm: swarm.into(),
             name: name.into(),
-            news: broadcast::channel(1).0,
+            room: Room::new("key").into(),
         };
     }
 
@@ -880,7 +1095,7 @@ mod tests {
                 new_topics: Vec::new(),
                 names: ["heron", "lark", "moth", "wren"].map(String::from).into(),
             };
-            let Ok(posted) = post(&database, &mut board, &heron, new).await else {
+            let Ok(posted) = post(&database, ROOM_KEPT, &mut board, &heron, new).await else {
                 panic!("it is not stored");
             };
             assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
@@ -920,7 +1135,7 @@ mod tests {
                 new_topics: Vec::new(),
                 names: BTreeSet::new(),
             };
-            assert!(post(&database, board, author, new).await.is_ok());
+            assert!(post(&database, ROOM_KEPT, board, author, new).await.is_ok());
         }
         let ten: Vec<String> = (1..=10)
             .map(|hour| format!("{hour}:00, still cold"))
@@ -936,7 +1151,8 @@ mod tests {
         ]) {
             let board = &mut boards[usize::from(author.swarm == "sales")];
             let names = names_in(&[body]).unwrap();
-            let commented = comment(&database, board, author, to, body.into(), &names).await;
+            let commented =
+                comment(&database, ROOM_KEPT, board, author, to, body.into(), &names).await;
             assert!(commented.is_ok(), "{body}");
         }
         let direct = |item| (item, true);
@@ -963,33 +1179,133 @@ mod tests {
         }
     }
 
-    /// No call makes a second subscription yet, so both are put in by hand.
+    /// The item and whether it is new, or None if nothing can be stored.
+    fn stored<T>(result: Result<T, Fault>, item: impl Fn(T) -> (u64, bool)) -> Option<(u64, bool)> {
+        return match result {
+            Ok(value) => Some(item(value)),
+            Err(Fault::Refused(Refusal::CannotStore)) => None,
+            Err(_) => panic!("it fails in another way"),
+        };
+    }
+
     #[tokio::test]
-    async fn a_confirm_moves_all_parts_or_none() {
+    async fn a_nearly_full_disk_takes_nothing_new_and_knows_what_it_has() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
-        let connection = database.connect().unwrap();
-        for sql in [
-            "INSERT INTO items
-             VALUES ('atlas', 5, 2, 'content', 0, NULL, NULL, '[]', 'Payroll is done', '')",
-            "INSERT INTO subscriptions VALUES (1, 'finance', 2), (1, 'support', 3)",
+        let heron = joined(&database, "atlas", "heron").await;
+        let mut board = Board::default();
+        let little = ROOM_KEPT - 1;
+        for (free, key, name, title, body, expected) in [
+            (
+                ROOM_KEPT,
+                "key",
+                "heron",
+                "Van 2 is back",
+                "Keys?",
+                [Some((1, true)), Some((2, true))],
+            ),
+            // The same ones again, and a name that comes back with a new key.
+            (
+                little,
+                "new key",
+                "heron",
+                "Van 2 is back",
+                "Keys?",
+                [Some((1, false)), Some((2, false))],
+            ),
+            (
+                little,
+                "key",
+                "moth",
+                "Van 3 is late",
+                "How late?",
+                [None, None],
+            ),
+            (
+                ROOM_KEPT,
+                "key",
+                "moth",
+                "Van 3 is late",
+                "How late?",
+                [Some((3, true)), Some((4, true))],
+            ),
         ] {
-            connection.execute(sql, ()).await.unwrap();
+            let credential = format!("atlas/{name}");
+            let joined = join(&database, free, "atlas", key, name, &credential).await;
+            let agent = stored(joined, |_| (0, false));
+            assert_eq!(agent.is_some(), expected[0].is_some(), "{name}, {free}");
+            let new = NewPost {
+                title: title.into(),
+                body: String::new(),
+                topics: vec!["deliveries".into()],
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            let posted = post(&database, free, &mut board, &heron, new).await;
+            let posted = stored(posted, |posted| (posted.item, posted.new));
+            let names = BTreeSet::new();
+            let commented =
+                comment(&database, free, &mut board, &heron, 1, body.into(), &names).await;
+            let commented = stored(commented, |commented| (commented.item, commented.new));
+            assert_eq!([posted, commented], expected, "{title}, {free}");
         }
-        let (news, _) = broadcast::channel(1);
-        let heron = Member {
-            agent: 1,
-            swarm: "atlas".into(),
-            name: "heron".into(),
-            news,
-        };
-        let part = |name: &str, from, to| Part {
+    }
+
+    fn part(name: &str, from: u64, to: u64) -> Part {
+        return Part {
             subscription: name.into(),
             from,
             to,
             left: 0,
-            items: Vec::new(),
+            items: vec![to],
         };
+    }
+
+    /// A confirmation and what will hold its answer.
+    fn to_confirm(
+        member: &Member,
+        parts: &[Part],
+    ) -> (Confirm, oneshot::Receiver<Result<(), Refusal>>) {
+        let (reply, answered) = oneshot::channel();
+        let confirm = Confirm {
+            member: member.clone(),
+            same_run: true,
+            parts: parts.to_vec(),
+            reply,
+        };
+        return (confirm, answered);
+    }
+
+    async fn position(database: &Database, member: &Member, name: &str) -> u64 {
+        let connection = database.connect().unwrap();
+        let Ok(present) = subscriptions(&connection, member.agent).await else {
+            panic!("the database failed");
+        };
+        return present
+            .iter()
+            .find(|one| one.name == name)
+            .unwrap()
+            .position;
+    }
+
+    async fn put_items(database: &Database, last: u64) {
+        let connection = database.connect().unwrap();
+        for item in 1..=last {
+            let sql = "INSERT INTO items
+                VALUES ('atlas', ?1, 0, ?1, 0, NULL, NULL, '[]', 'Payroll is done', '')";
+            connection.execute(sql, (to_sql(item),)).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_confirm_moves_all_parts_or_none() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let heron = joined(&database, "atlas", "heron").await;
+        put_items(&database, 5).await;
+        let connection = database.connect().unwrap();
+        let sql = "INSERT INTO subscriptions VALUES (?1, 'finance', 2), (?1, 'support', 3)";
+        connection.execute(sql, (heron.agent,)).await.unwrap();
         for (parts, unknown, positions) in [
             (
                 [part("finance", 2, 5), part("support", 3, 6)],
@@ -1003,22 +1319,126 @@ mod tests {
             ),
             ([part("finance", 2, 5), part("support", 3, 4)], None, [5, 4]),
         ] {
-            let refusal = match confirm(&database, &heron, true, &parts).await {
-                Ok(()) => None,
-                Err(Fault::Refused(refusal)) => Some(refusal),
-                Err(_) => panic!("the database failed"),
-            };
+            let (confirm, answered) = to_confirm(&heron, &parts);
+            confirm_all(&database, vec![confirm]).await.unwrap();
             let expected = unknown.map(|(name, position)| Refusal::PositionUnknown {
                 subscription: name.into(),
                 position,
                 newest: 5,
             });
-            assert_eq!(refusal, expected);
-            let Ok(present) = subscriptions(&connection, 1).await else {
-                panic!("the database failed");
-            };
-            let present: Vec<u64> = present.iter().map(|one| one.position).collect();
-            assert_eq!(present, positions);
+            assert_eq!(answered.await.unwrap().err(), expected);
+            for (name, expected) in ["finance", "support"].into_iter().zip(positions) {
+                assert_eq!(position(&database, &heron, name).await, expected);
+            }
         }
+    }
+
+    /// How many commits stand in a log that has not begun anew. The last frame of each says how
+    /// large the database is after it, and the others say 0.
+    fn commits(database: &Path) -> usize {
+        let log = std::fs::read(with_suffix(database, "-wal")).unwrap();
+        let frames = log[32..].chunks(24 + 4_096);
+        return frames.filter(|frame| frame[4..8] != [0; 4]).count();
+    }
+
+    #[tokio::test]
+    async fn confirmations_that_wait_together_share_a_commit_but_no_failure() {
+        for fails in [false, true] {
+            let (_place, path) = place();
+            let database = open(&path).await.unwrap();
+            let mut members = Vec::new();
+            for name in ["heron", "moth", "wren", "lark"] {
+                members.push(joined(&database, "atlas", name).await);
+            }
+            let [heron, moth, wren, lark] = &members[..] else {
+                panic!("four have joined");
+            };
+            put_items(&database, 5).await;
+            let connection = database.connect().unwrap();
+            let sql = "UPDATE subscriptions SET position = 4 WHERE agent = ?1";
+            connection.execute(sql, (wren.agent,)).await.unwrap();
+            if fails {
+                // Wren's parts are the same as heron's second ones, and are written last.
+                let sql = "CREATE UNIQUE INDEX one ON agents (last_return)";
+                connection.execute(sql, ()).await.unwrap();
+            }
+            let before = commits(&path);
+
+            let (writes, queued) = mpsc::channel(10);
+            let mut answers = Vec::new();
+            for (member, from, to) in [
+                (heron, 0, 4),
+                // Only right after the one before it.
+                (heron, 4, 5),
+                (moth, 1, 5),
+                (wren, 4, 5),
+                (lark, 0, 5),
+            ] {
+                let (confirm, answered) = to_confirm(member, &[part(INBOX, from, to)]);
+                assert!(writes.send(Write::Confirm(confirm)).await.is_ok());
+                answers.push(answered);
+            }
+            let (reply, topics) = oneshot::channel();
+            let swarm = "atlas".into();
+            let question = Write::Topics { swarm, reply };
+            for behind in [question, Write::End] {
+                assert!(writes.send(behind).await.is_ok());
+            }
+            let boards = HashMap::from([("atlas".into(), Board::default())]);
+            let directory = directory_of(&path);
+            write(database.clone(), directory, boards, queued)
+                .await
+                .unwrap();
+
+            let refused = Refusal::PositionUnknown {
+                subscription: INBOX.into(),
+                position: 0,
+                newest: 5,
+            };
+            let wrens = if fails {
+                Err(Refusal::CannotStore)
+            } else {
+                Ok(())
+            };
+            for (answered, expected) in
+                answers
+                    .into_iter()
+                    .zip([Ok(()), Ok(()), Err(refused), wrens, Ok(())])
+            {
+                assert_eq!(answered.await.unwrap(), expected);
+            }
+            assert!(topics.await.unwrap().is_ok());
+            let kept = if fails { 4 } else { 5 };
+            for (member, expected) in [(heron, 5), (moth, 0), (wren, kept), (lark, 5)] {
+                let position = position(&database, member, INBOX).await;
+                assert_eq!(position, expected, "{}", member.name);
+            }
+            let expected = if fails { 3 } else { 1 };
+            assert_eq!(commits(&path) - before, expected);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn whoever_hears_that_it_is_confirmed_finds_it_stored() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let mut members = Vec::new();
+        for number in 0..20 {
+            members.push(joined(&database, "atlas", &format!("clerk-{number}")).await);
+        }
+        put_items(&database, 5).await;
+        let mut confirms = Vec::new();
+        let mut looks = JoinSet::new();
+        for member in members {
+            let (confirm, answered) = to_confirm(&member, &[part(INBOX, 0, 5)]);
+            confirms.push(confirm);
+            let database = database.clone();
+            looks.spawn(async move {
+                assert_eq!(answered.await.unwrap(), Ok(()));
+                return position(&database, &member, INBOX).await;
+            });
+        }
+        confirm_all(&database, confirms).await.unwrap();
+        assert_eq!(looks.join_all().await, [5; 20]);
     }
 }

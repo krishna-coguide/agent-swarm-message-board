@@ -1,14 +1,14 @@
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use futures_util::{SinkExt, StreamExt};
-use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_server::{run, sha256_hex};
 use qualm_wire::{
     Answer, Call, ClientMessage, Commented, Credential, Feed, Follows, Key, Pin, Posted, Pulled,
     ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, Source, VERSION, Wait,
 };
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -27,6 +27,11 @@ impl Place {
         let path = std::env::temp_dir().join(format!("qualm-{:08x}", getrandom::u32().unwrap()));
         std::fs::create_dir(&path).unwrap();
         return Place(path);
+    }
+
+    /// Where `Server::start` and `process::serve` put their file.
+    pub fn path(&self) -> PathBuf {
+        return self.0.join("swarms.json");
     }
 
     /// Two swarms, `atlas` and `sales`, opened by `key(1)` and `key(2)`.
@@ -55,11 +60,14 @@ pub struct Server {
 }
 
 impl Server {
+    /// Puts the file beside its database, as `Place::path` says.
     pub async fn start(file: &str) -> Server {
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let file = SwarmsFile::parse(file).unwrap();
-        let running = tokio::spawn(run(file, None, stop.clone(), ready));
+        let read: Value = serde_json::from_str(file).unwrap();
+        let path = Path::new(read["database"].as_str().unwrap()).with_file_name("swarms.json");
+        std::fs::write(&path, file).unwrap();
+        let running = tokio::spawn(run(path, None, stop.clone(), ready));
         let Ok(address) = address.await else {
             panic!("{:?}", running.await);
         };
@@ -98,6 +106,7 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: Vec::new(),
+        files: Vec::new(),
     };
 }
 
@@ -105,6 +114,7 @@ pub fn comment(to: u64, body: &str) -> Call {
     return Call::Comment {
         to,
         body: body.into(),
+        files: Vec::new(),
     };
 }
 

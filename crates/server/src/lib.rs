@@ -6,10 +6,15 @@ mod calls;
 mod file;
 mod fill;
 mod pull;
+#[cfg(test)]
+mod rank;
 mod read;
+mod rooms;
 mod socket;
 mod store;
 mod text;
+#[cfg(test)]
+mod votes;
 mod web;
 mod writer;
 
@@ -24,31 +29,33 @@ use axum::middleware::map_response;
 use axum::routing::any;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use admin::Admin;
-pub use admin::{backup, restore};
-pub use file::SwarmsFile;
-use socket::{Context, Room, dispatch, upgrade};
+pub use admin::{backup, restore, status};
+use file::Swarms;
+pub use file::{SwarmsFile, check};
+use rooms::{Room, Rooms, follow_file};
+use socket::{Context, dispatch, upgrade};
 use web::{doors, pages, read_pages, with_rules};
 use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
 const QUEUE: usize = 64;
-/// News that a wait may fall behind by before it has to look for itself.
-const NEWS_KEPT: usize = 256;
 
-/// Serves until `stop` is cancelled. Sends its address to `ready` once it takes connections. An
-/// error says why it stopped by itself. `web` holds the built files of the page.
+/// Serves the swarms file at `path`, whatever it becomes, until `stop` is cancelled. Sends its
+/// address to `ready` once it takes connections. An error says why it stopped by itself. `web` holds
+/// the built files of the page.
 pub async fn run(
-    file: SwarmsFile,
+    path: PathBuf,
     web: Option<PathBuf>,
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let file = Swarms::load(&path)?;
     let page = web.as_deref().map(read_pages).transpose()?;
     let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
@@ -57,11 +64,11 @@ pub async fn run(
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
     let mut boards = HashMap::new();
-    for swarm in &file.swarms {
-        let board = store::board(&database, &swarm.id)
+    for swarm in file.keys.keys() {
+        let board = store::board(&database, swarm)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
-        boards.insert(swarm.id.clone(), board);
+        boards.insert(swarm.clone(), board);
     }
     let listener = TcpListener::bind(file.listen)
         .await
@@ -71,25 +78,15 @@ pub async fn run(
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
     let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
-    let rooms: HashMap<String, Room> = file
-        .swarms
-        .into_iter()
-        .map(|swarm| {
-            let (news, _) = broadcast::channel(NEWS_KEPT);
-            let room = Room {
-                key_sha256: swarm.key_sha256,
-                news,
-            };
-            return (swarm.id, room);
-        })
-        .collect();
+    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
+    let rooms: Rooms = file.keys.iter().map(open).collect();
+    let (open, rooms) = watch::channel(Arc::new(rooms));
     let (writes, queued) = mpsc::channel(QUEUE);
     let (sockets, opened) = mpsc::channel(QUEUE);
-    let backups = writes.clone();
     let context = Context {
         database: database.clone(),
         run,
-        rooms: Arc::new(rooms),
+        rooms,
         writes: writes.clone(),
     };
     let router = Router::new()
@@ -102,6 +99,7 @@ pub async fn run(
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
     }
+    let asked = context.clone();
     // Dropped when `stop` is cancelled, not joined: a request that never ends would hold it open.
     let accept = async {
         select! {
@@ -120,16 +118,24 @@ pub async fn run(
             info!("the writer has ended already");
         }
     };
+    let follow = follow_file(&path, &file, open, database.clone(), &writes);
     let write = async {
-        let result = write(database, boards, queued).await;
+        let result = write(
+            database,
+            store::directory_of(&file.database),
+            boards,
+            queued,
+        )
+        .await;
         stop.cancel();
         return result;
     };
-    let (accepted, (), written, ()) = join!(
+    let (accepted, (), written, (), _) = join!(
         accept,
         connections,
         write,
-        admin.serve(&log, backups, &stop),
+        admin.serve(&log, asked, &stop),
+        stop.run_until_cancelled(follow),
     );
     return written.and(accepted);
 }

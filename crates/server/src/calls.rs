@@ -11,15 +11,19 @@ use crate::read::read;
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item, place_and_author};
 use crate::text::{names_in, opening};
-use crate::writer::{NewPost, Write, written};
+use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
+        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
+            Err(Fault::Refused(Refusal::TakesNoFiles))
+        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
+            files: _,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -41,7 +45,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body } => {
+        Call::Comment { to, body, files: _ } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
             written(&context.writes, |reply| Write::Comment {
                 member: member.clone(),
@@ -100,11 +104,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::LookedBack)
         }
-        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            same_run: run == context.run,
-            parts,
-            reply,
+        Call::Confirm { run, parts } => written(&context.writes, |reply| {
+            return Write::Confirm(Confirm {
+                member: member.clone(),
+                same_run: run == context.run,
+                parts,
+                reply,
+            });
         })
         .await
         .map(|()| Answer::Confirmed),
@@ -132,7 +138,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::SendPart { .. }
+        | Call::FetchPart { .. }
+        | Call::TakeBack { .. }
+        | Call::Feed { .. }
+        | Call::Ranked { .. }
+        | Call::Vote { .. }
+        | Call::Swarm
+        | Call::Names { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -160,6 +173,7 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        mine: None,
     });
 }
 
@@ -175,9 +189,14 @@ pub async fn row(connection: &Connection, member: &Member, shown: OnPage) -> Res
             kind: found.kind,
             opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
             body: None,
+            files: 0,
+            rating: found.rating,
+            votes: found.votes,
         },
         topics: found.topics,
+        on_author: None,
         comments: shown.comments,
+        last_item: shown.last_item,
         last: shown.last,
     });
 }

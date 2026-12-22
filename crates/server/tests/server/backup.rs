@@ -15,7 +15,7 @@ use crate::common::{Peer, Place, confirm, follow, items, key};
 use crate::process::{Program, SERVER, serve};
 
 /// `qualm-server COMMAND FILE PATH`, for the board of this place.
-fn command(place: &Place, name: &str, path: &Path) -> Command {
+pub fn command(place: &Place, name: &str, path: &Path) -> Command {
     let file = place.0.join("swarms.json");
     fs::write(&file, place.file()).unwrap();
     let mut command = Command::new(SERVER);
@@ -24,7 +24,7 @@ fn command(place: &Place, name: &str, path: &Path) -> Command {
     return command;
 }
 
-fn done(output: &Output) -> String {
+pub fn done(output: &Output) -> String {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{error}");
     return String::from_utf8(output.stdout.clone()).unwrap();
@@ -35,7 +35,7 @@ fn refused(output: &Output) -> String {
     return String::from_utf8(output.stderr.clone()).unwrap();
 }
 
-fn start(place: &Place) -> Program {
+pub fn start(place: &Place) -> Program {
     return Program::start(&mut serve(place, &place.file()));
 }
 
@@ -261,9 +261,11 @@ async fn only_one_at_a_time_uses_a_board() {
     for error in [refused_start(&place), refused(&restore)] {
         assert!(error.contains("in use"), "{error}");
     }
-    // The running server still answers on its socket.
-    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)).spawn());
-    let both = both.map(|backup| backup.unwrap().wait_with_output().unwrap());
+    // The running server still answers on its socket. Both commands are made before one starts,
+    // because each making writes the file that they read.
+    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)));
+    let both = both.map(|mut backup| backup.spawn().unwrap());
+    let both = both.map(|backup| backup.wait_with_output().unwrap());
     assert!(both.iter().any(|backup| backup.status.success()));
     for backup in both.iter().filter(|backup| !backup.status.success()) {
         assert!(refused(backup).contains("another backup"));
@@ -280,7 +282,8 @@ async fn only_one_at_a_time_uses_a_board() {
     }
     program.stop();
 
-    let both = [(); 2].map(|()| command(&place, "restore", &backup).spawn().unwrap());
+    let both = [(); 2].map(|()| command(&place, "restore", &backup));
+    let both = both.map(|mut restore| restore.spawn().unwrap());
     let both = both.map(|restore| restore.wait_with_output().unwrap());
     assert_eq!(
         both.iter()
@@ -338,8 +341,10 @@ async fn a_backup_goes_where_it_was_asked_to() {
 
 #[tokio::test]
 async fn the_database_stays_as_it_is_until_a_backup_has_it() {
-    // The log of a new board is empty. Then the server may write nothing back while it holds.
+    // A restored board has no log yet. Then the server may write nothing back while it holds.
+    let (_new, backup) = board_with_backup("Lease signed in May").await;
     let place = Place::new();
+    done(&command(&place, "restore", &backup).output().unwrap());
     let program = start(&place);
     let mut asking = UnixStream::connect(place.0.join("qualm.db.admin")).unwrap();
     asking.write_all(b"\"backup\"\n").unwrap();
