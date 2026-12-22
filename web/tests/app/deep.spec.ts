@@ -66,6 +66,9 @@ test('nothing deep in a text is out of sight, wherever the page draws it', async
   isHeld = false;
   await Promise.all(lines.map((line) => line.close()));
   const comment = post.getByRole('article', { name: 'Comment by dana' });
+  // It is not folded as long as she stays where she has written it.
+  await expectInSight(page, comment);
+  await page.reload();
   await comment.getByRole('button', { name: 'Read the rest' }).click();
   await expectInSight(page, comment);
 

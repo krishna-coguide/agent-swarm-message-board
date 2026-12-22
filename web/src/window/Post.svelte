@@ -127,7 +127,11 @@
   const loaded = $derived(
     thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
   );
-  const steps = $derived(stepsOf(parts));
+  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
+  // What was just written stands under what it was written to, before those that are not shown.
+  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
+  const end = $derived(isOpenEnded ? parts.length - 1 : parts.length);
+  const steps = $derived(stepsOf([...parts.slice(0, end), ...unsettled]));
   /** Those already sitting there: a line leads to nobody else. */
   const seated = $derived.by(() => {
     const last = parts.findIndex(
@@ -175,9 +179,6 @@
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
   let own = $state.raw<Sent[]>([]);
-  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
-  // What was just written stands under what it was written to, before those that are not shown.
-  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
@@ -395,8 +396,8 @@
     followed = sent;
   }
 
-  /** What she has just sent stays in sight until it is stored: then it stands elsewhere, below those
-   * that are not shown. That can take minutes, so only until she does anything. */
+  /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
+   * That can take minutes, so only until she does anything. */
   let followed = $state.raw<Sent | null>(null);
   $effect(() => {
     if (!followed) return;
@@ -420,7 +421,10 @@
     const toEnd = () => {
       const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
       if (last) last.scrollIntoView({ block: 'nearest' });
-      else scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+      else if (scroll) {
+        const { scrollHeight, clientHeight } = scroll;
+        scroll.scrollTo({ top: scrollHeight - (room?.offsetHeight ?? 0) - clientHeight });
+      }
     };
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
@@ -567,11 +571,13 @@
 </script>
 
 {#snippet sending()}
-  {#each unsettled as sent (sent)}
+  {#each unsettled as sent, index (sent)}
     <Sending
       {board}
       {sent}
-      answers={sent.call.type === 'comment' ? authorOf(sent.call.to) : null}
+      answers={authorOf(toComment(sent))}
+      step={steps[end + index] ?? 0}
+      lines={linesAt(steps, end + index)}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
       onthrowaway={() => sent.throwAway()}
@@ -676,7 +682,7 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(seated, index)}
+            lines={index < end ? linesAt(seated, index) : []}
             onnewest={() => {
               part.readLast();
               isGoingToNewest = true;
@@ -695,6 +701,7 @@
               step={steps[index] ?? 0}
               lines={linesAt(seated, index)}
               isFound={part.item === item}
+              isJustSent={answerTo(part) !== null}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
                 : isComing

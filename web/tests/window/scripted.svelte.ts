@@ -100,7 +100,7 @@ export class ScriptedBoard implements Board {
   talksWith = $state.raw<Data['talksWith']>();
 
   /** Set by a test: what becomes of the next things sent. */
-  fate = $state<'stored' | 'silence' | Refusal>('stored');
+  fate = $state<'stored' | 'silence' | 'late' | Refusal>('stored');
   /** Set by a test: what stands in a gap is asked for and does not come. */
   isSlow = $state(false);
 
@@ -373,6 +373,8 @@ export class ScriptedBoard implements Board {
   carry(sent: ScriptedSent): void {
     if (this.offlineSince !== null) {
       sent.state = { type: 'waiting' };
+    } else if (this.fate === 'late') {
+      sent.state = { type: 'sending' };
     } else if (this.fate === 'silence') {
       sent.state = { type: 'unconfirmed', refusal: null };
     } else if (this.fate !== 'stored') {
@@ -418,6 +420,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
+    for (const thread of Object.values(this.#threads)) thread.wrote(stored.item);
     this.items.push({ ...written, mentions, files: [], kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
@@ -496,6 +499,8 @@ class ScriptedThread implements Thread {
   /** The gap in which each comment lies that is not shown. */
   #hidden = $state.raw<Record<number, string>>({});
   #reading = $state<Record<string, Gap['reading']>>({});
+  /** What was written above those that are not shown stays there, below the comment named here. */
+  #writtenBelow = $state.raw<Record<number, number>>({});
 
   constructor(
     readonly board: ScriptedBoard,
@@ -532,9 +537,25 @@ class ScriptedThread implements Thread {
   }
 
   get #all(): Item[] {
-    return this.board.items
+    const all = this.board.items
       .filter(({ kind }) => 'on' in kind && kind.on === this.#on)
       .sort((a, b) => a.item - b.item);
+    for (const [written, above] of Object.entries(this.#writtenBelow)) {
+      const own = all.splice(
+        all.findIndex(({ item }) => item === Number(written)),
+        1,
+      );
+      all.splice(all.findIndex(({ item }) => item === above) + 1, 0, ...own);
+    }
+    return all;
+  }
+
+  wrote(item: number): void {
+    const { parts } = this;
+    const last = parts.at(-1);
+    const above = parts.findLast((part): part is Item => !('type' in part));
+    if (last && 'type' in last && above)
+      this.#writtenBelow = { ...this.#writtenBelow, [item]: above.item };
   }
 
   get post(): Item | 'gone' | null {
