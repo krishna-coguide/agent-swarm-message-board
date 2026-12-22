@@ -17,8 +17,9 @@
     onremove: (name: string) => void;
     /** From here on into the text. */
     onenter: () => void;
+    onsend: () => void;
   };
-  let { chosen, topics, offeredFirst, isFirst, isLocked, onadd, onremove, onenter }: Props =
+  let { chosen, topics, offeredFirst, isFirst, isLocked, onadd, onremove, onenter, onsend }: Props =
     $props();
 
   const MOST_OFFERED = 6;
@@ -42,6 +43,8 @@
         .filter((name) => !offeredFirst.includes(name)),
     ]
       .filter((name) => name.startsWith(typed) && !chosen.includes(name))
+      // What is called exactly so stands first, however little is said there.
+      .toSorted((a, b) => Number(b === typed) - Number(a === typed))
       .slice(0, MOST_OFFERED),
   );
   const isNew = $derived(
@@ -67,6 +70,13 @@
     if (isFull) onenter();
   }
 
+  /** What is typed and not taken yet, as Enter would. False if there is nothing. */
+  export function takeTyped(): boolean {
+    const name = typed && current !== null ? rows[current] : undefined;
+    if (name) void add(name);
+    return Boolean(name);
+  }
+
   async function close(): Promise<void> {
     isOpen = false;
     typed = '';
@@ -83,7 +93,7 @@
     does();
   }
 
-  function actionOf({ key }: KeyboardEvent): (() => void) | undefined {
+  function actionOf({ key, ctrlKey, metaKey }: KeyboardEvent): (() => void) | undefined {
     const step = { ArrowDown: 1, ArrowUp: -1 }[key];
     if (step && rows.length > 0) {
       const from = current ?? (step > 0 ? -1 : 0);
@@ -95,6 +105,7 @@
       return last === undefined ? undefined : () => onremove(last);
     }
     if (key !== 'Enter') return;
+    if (ctrlKey || metaKey) return onsend;
     const name = current === null ? undefined : rows[current];
     return name === undefined ? onenter : () => void add(name);
   }

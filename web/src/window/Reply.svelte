@@ -7,6 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
+  import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
@@ -31,7 +32,8 @@
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
-  const whom = $derived(`Reply to ${answers ?? post.author}`);
+  const answered = $derived(answers ?? post.author);
+  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
   let field = $state<Text>();
   let isReading = $state(false);
 
@@ -137,8 +139,7 @@
       onsend={send}
     />
   </div>
-  <!-- What was written to the comment somebody came for stays an answer to it. -->
-  {#if draft.to !== null && !(draft.to === came && draft.body)}
+  {#if draft.to !== null}
     <button
       type="button"
       class="close"
@@ -172,7 +173,13 @@
   {:else if problem}
     <p class="hint problem" role="status">{problem}</p>
   {:else if draft.body && isOffline}
-    <p class="hint">No connection. What you wrote stays here.</p>
+    <p class="hint">
+      {#if board.isOutdated}
+        <Outdated hasUnkept={board.hasUnkept} />
+      {:else}
+        No connection. What you wrote stays here.
+      {/if}
+    </p>
   {:else if draft.body}
     <div class="hint">
       <div>
@@ -295,7 +302,7 @@
     line-height: 18px;
   }
 
-  .hint b {
+  .hint :global(:is(b, button)) {
     color: var(--text-1);
     font-weight: 600;
   }

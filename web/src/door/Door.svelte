@@ -173,20 +173,27 @@
     nameField?.focus();
   }
 
+  // All of it, however little of it is marked: a browser copies nothing from a field with dots.
+  function put(event: ClipboardEvent) {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData('text/plain', visit.credential);
+    event.preventDefault();
+    visit.saved = true;
+  }
+
   // The clipboard of the browser is there only over https, this way everywhere.
   function copy() {
     if (!ownField) return;
-    const type = ownField.type;
+    const { type } = ownField;
     ownField.type = 'text';
     ownField.select();
-    const put = (event: ClipboardEvent) => {
-      event.clipboardData?.setData('text/plain', visit.credential);
-      event.preventDefault();
-      visit.saved = true;
-    };
-    document.addEventListener('copy', put, { once: true, capture: true });
-    document.execCommand('copy');
-    document.removeEventListener('copy', put, { capture: true });
+    visit.saved = document.execCommand('copy');
+    if (!visit.saved) {
+      // It stays marked, to be copied by hand.
+      isShown = true;
+      ownField.focus();
+      return;
+    }
     ownField.type = type;
     getSelection()?.removeAllRanges();
   }
@@ -339,7 +346,7 @@
               readonly
               value={visit.credential}
               bind:this={ownField}
-              oncopy={() => (visit.saved = true)}
+              oncopy={put}
               onkeydown={onlyNew}
             />
             <button type="button" class="show" onclick={() => (isShown = !isShown)}>

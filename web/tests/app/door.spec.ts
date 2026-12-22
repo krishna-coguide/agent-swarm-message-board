@@ -178,6 +178,18 @@ test('somebody else is signed in here: nothing is sent before the answer, and no
   expect(server.sent.map(({ path }) => path)).toEqual(['/s/atlas/join']);
 });
 
+test('the key has changed: whoever is signed in here is asked about all the same', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'heron'));
+  server.cookie = refused({ code: 'key_changed' });
+  await join(page, 'dana');
+  await expect(qualm(page)).toHaveText('heron needs a password to return.');
+  expect(server.sent).toEqual([]);
+});
+
 test('no answer: the same join goes out again, and leaving asks first', async ({
   page,
   server,
@@ -313,6 +325,30 @@ test('neither the key nor the password is left anywhere', async ({ page, server,
   expect(left).toContain('dana');
   expect(left).not.toContain('qualm_key_');
   expect(left).not.toContain('qualm_agent_');
+});
+
+test('only what was copied counts as saved, and by hand it is the whole password', async ({
+  page,
+  server,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read']);
+  await page.goto('/s/atlas/enter');
+  server.answers = [welcome('dana')];
+  server.cookie = welcome('dana');
+  await join(page, 'dana');
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await page.evaluate(() => (document.execCommand = () => false));
+  await page.getByRole('button', { name: 'Copy password' }).click();
+  await expect(passwordField(page)).toBeFocused();
+  await page.getByRole('button', { name: 'Go in' }).click();
+  await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
+
+  await passwordField(page).evaluate((field: HTMLInputElement) => field.setSelectionRange(0, 30));
+  await passwordField(page).press('ControlOrMeta+c');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    server.sent[0]?.body.credential,
+  );
 });
 
 test('the key has changed: the new one goes out with the name and password just typed', async ({

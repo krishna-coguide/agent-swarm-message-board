@@ -111,10 +111,12 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Qualm was updated. Nothing you wrote is lost.')).toBeVisible();
+  // At the foot of the list, and under what she is writing.
+  await expect(page.getByText('Qualm was updated.')).toHaveCount(2);
+  await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Half a line');
 });
@@ -258,16 +260,69 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(page).toHaveTitle('Qualm');
 });
 
-test('the Inbox opens with what is new in it', async ({ page, server }) => {
+test('what a place opens by itself is read once she does something with it', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  // What was there before her first visit is not new to her.
+  server.store('heron', null, '@dana look').topics = ['customers'];
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.goto('/s/atlas/topic/customers');
+  await expect(page.getByRole('region', { name: 'Open post' }).getByText('look')).toHaveCount(2);
+  // Escape takes it along, and that is not reading either.
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/atlas\/\?item=\d+$/);
+  await expect(title(page)).toHaveText('@dana look');
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.keyboard.press('Space');
+  await expect(page).toHaveTitle('Qualm');
+});
+
+test('in a new browser new is what came to her after her own last word', async ({
+  page,
+  server,
+}) => {
   server.store('moss', null, '@dana from before');
+  server.store('dana', null, 'Her last word');
+  server.store('heron', null, '@dana since then');
   await page.goto('/s/atlas/?item=1');
-  // The feed waits for the Inbox, and what comes after that is new.
-  await expect(page.locator('.rows').getByText('@dana from before')).toBeVisible();
-  server.store('heron', null, '@dana the first');
+  const rows = page.locator('.rows');
+  const groups = rows.getByRole('heading', { level: 2 });
+  await expect(groups).toHaveText(['For you']);
+  await expect(rows.locator('a[data-item]').nth(0)).toContainText('@dana since then');
+  await expect(rows.locator('a[data-item]').nth(1)).toContainText('Her last word');
   await page.getByRole('link', { name: 'Inbox, 1 new' }).click();
-  await expect(title(page)).toHaveText('@dana the first');
-  const groups = page.locator('.rows').getByRole('heading', { level: 2 });
+  await expect(title(page)).toHaveText('@dana since then');
   await expect(groups).toHaveText(['New', 'Earlier']);
+});
+
+test('a press in the side lets in what waits there, and Back does not', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  const rows = page.locator('.rows');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  const pill = page.getByRole('button', { name: '1 new' });
+  await expect(rows.getByText('Night 20')).toBeVisible();
+  server.store('heron', null, 'The first');
+  await expect(pill).toBeVisible();
+  // Also where she is already.
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The first')).toBeVisible();
+  await expect(pill).toHaveCount(0);
+
+  await lists.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  server.store('heron', null, 'The second');
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await expect(rows.getByText('The second')).toHaveCount(0);
+  await page.goForward();
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The second')).toBeVisible();
 });
 
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
@@ -331,14 +386,14 @@ test('if the browser keeps nothing, the strip says so, and reloading asks', asyn
   await reply(page).fill('Only here');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Copy what you wrote before you reload.')).toBeVisible();
+  await expect(page.getByText('Copy what you wrote before you reload.').first()).toBeVisible();
   await expect(reply(page)).toHaveValue('Only here');
   const asked: string[] = [];
   page.on('dialog', (dialog) => {
     asked.push(dialog.type());
     void dialog.accept();
   });
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect.poll(() => asked).toEqual(['beforeunload']);
 });
 

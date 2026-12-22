@@ -21,8 +21,8 @@ class LiveRows implements Rows<Held> {
 export class LiveList implements List, Live {
   private readonly held = new LiveRows();
   private readonly keeper: ListKeeper<Held>;
-  /** The newest row when the list was last opened, for the inbox when this browser began. Null
-   * until the first page says what is newest. */
+  /** The newest row when the list was last opened, for the inbox her own last word when this browser
+   * began. Null until the first page is there. */
   private mark = $state.raw<Mark | null>(null);
   talksWith = $state.raw<TalksWith | null>(null);
   /** What the server said last. It would move the faces while somebody looks at them. */
@@ -116,6 +116,11 @@ export class LiveList implements List, Live {
     this.setMark(shown[0]);
   }
 
+  /** Another tab may have opened it. */
+  readOpened(): void {
+    this.mark = this.shared.kept.lastOpened(this.source) ?? this.mark;
+  }
+
   connected(): void {
     this.keeper.connected();
   }
@@ -135,7 +140,7 @@ export class LiveList implements List, Live {
     this.takesTalksWith = false;
   }
 
-  private setMark(newest: Named | undefined): void {
+  private setMark(newest: Mark | undefined): void {
     // A search has no number beside it.
     if (this.words) return;
     this.mark = newest ?? { item: 0, posted_at: 0 };
@@ -172,11 +177,31 @@ export class LiveList implements List, Live {
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
-      if (!this.mark || this.isComingAnew) this.setMark(rows[0]);
-      this.isComingAnew = false;
+      if (!this.words && (!this.mark || this.isComingAnew)) {
+        const newest = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
+        if (newest === 'lost') return 'lost';
+        this.setMark(newest);
+        this.isComingAnew = false;
+      }
       this.hearTalksWith(answer.talks_with);
     }
     return { rows, next: answer.next };
+  }
+
+  /** In a new browser new is what came to her after her own last word. If she has never written,
+   * everything is. */
+  private async askOwnLast(): Promise<Mark | undefined | 'lost'> {
+    const { calls, me } = this.shared;
+    const source = { type: 'author', name: me } as const;
+    const answer = await calls
+      .ask(
+        { type: 'feed', source, words: null, before: null },
+        { wished: this.lookers > 0, signal: this.unused.signal },
+      )
+      .catch(() => 'lost' as const);
+    if (answer === 'lost') return 'lost';
+    if (answer.type === 'feed') return answer.rows[0]?.listed;
+    return answer.refusal.code === 'not_found' ? undefined : 'lost';
   }
 }
 

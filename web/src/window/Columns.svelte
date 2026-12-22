@@ -10,6 +10,7 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
+  import Outdated from '../parts/Outdated.svelte';
   import { goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
@@ -29,13 +30,30 @@
     /** Where Escape leads. Null where there is nothing behind. */
     back: string | null;
     isSearch: boolean;
+    /** Nobody pressed the open post: it is what the list begins with. */
+    isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Whose page the list is. */
+    author: string | null;
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, lost, closed, back, isSearch, isInbox, newPost, letIn }: Props =
-    $props();
+  let {
+    room,
+    list,
+    name,
+    open,
+    lost,
+    closed,
+    back,
+    isSearch,
+    isUnasked,
+    isInbox,
+    author,
+    newPost,
+    letIn,
+  }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -94,6 +112,12 @@
     does();
   }
 
+  /** A hand on the open post, or on its row. */
+  function touch({ target }: Event) {
+    if (target instanceof Element && target.closest('section.post, [data-item][aria-current]'))
+      post?.use();
+  }
+
   function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
     const pressed = target instanceof Element ? target.closest('button, a') : null;
     switch (key) {
@@ -125,7 +149,7 @@
   }
 </script>
 
-<svelte:window onkeydown={press} />
+<svelte:window onkeydown={press} onpointerdown={touch} onclick={touch} onwheel={touch} />
 
 <div
   class={{
@@ -143,6 +167,9 @@
         <Icon name="back" size={20} />{name}
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      {#if open?.board.isOutdated}
+        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
+      {/if}
     {/if}
     {#if lost}
       <Nowhere address={lost} />
@@ -155,7 +182,9 @@
           board={open.board}
           item={open.item}
           isWhole={whole.includes(key)}
+          {isUnasked}
           isInInbox={isInbox}
+          besideAuthor={author}
           isCovering={width === 'phone'}
           {covered}
           onunfold={unfold}
@@ -202,6 +231,21 @@
     position: absolute;
     top: 11px;
     right: 18px;
+  }
+
+  /* The strip at the foot of the list is covered. */
+  .outdated {
+    display: flex;
+    flex: none;
+    gap: 14px;
+    justify-content: space-between;
+    padding: 0 18px 10px;
+    font-size: 13px;
+
+    :global(:is(b, button)) {
+      color: var(--text-1);
+      font-weight: 500;
+    }
   }
 
   /* The side lies over the list. */

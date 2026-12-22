@@ -59,6 +59,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isOutdated = $state(false);
   hasUnkept = $state(false);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
@@ -269,6 +270,11 @@ export class ScriptedBoard implements Board {
         const last = rows.length > start + PAGE ? page.at(-1) : undefined;
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
         return { type: 'ranked', rows: page, next };
+      }
+      case 'subscriptions': {
+        const follows = this.following ?? this.data.following;
+        const held = { name: 'following', follows, position: 0, unread: 0, held: 0 };
+        return { type: 'subscriptions', run: 1, newest: this.newest, subscriptions: [held] };
       }
       case 'names': {
         const names = this.items

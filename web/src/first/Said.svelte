@@ -16,11 +16,15 @@
     before: Item | undefined;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
+    /** Who has come since and has not said anything. */
+    joined: string | null;
+    /** She is answering already. */
+    isBegun: boolean;
     /** Of the room. */
     width: number;
     isPhone: boolean;
   };
-  let { swarm, now, before, addressee, width, isPhone }: Props = $props();
+  let { swarm, now, before, addressee, joined, isBegun, width, isPhone }: Props = $props();
 
   // With more the table would cut off the beaks.
   const MOST_HEIGHT = 174;
@@ -96,6 +100,8 @@
       <b>{item.author}</b>
       {#if addressee && addressee !== item.author}
         <span class="note">Reply to <b>{addressee}</b></span>
+      {:else if joined}
+        <span class="note"><b>{joined}</b> has joined{isBegun ? '' : '. Say hello'}</span>
       {/if}
     </p>
     <!-- A link that is cut off comes into sight with the focus, and goes with it. -->

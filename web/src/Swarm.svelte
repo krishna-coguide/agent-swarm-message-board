@@ -14,13 +14,13 @@
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
-  import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
+  import { addressOf, type Go, goTo, newPostIn, type Page, pageAt } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
-  import { Choice } from './window/choice.svelte';
+  import { Choice, keyOf } from './window/choice.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Window from './window/Window.svelte';
@@ -116,6 +116,12 @@
   );
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
+   * it was. */
+  function enter(address: URL): void {
+    const next = pageAt(address);
+    if (choice && next.type === 'window' && next.swarm === swarm) choice.pressed = keyOf(next.view);
+  }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
   const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about, emptyTopic), 'push');
@@ -199,6 +205,7 @@
         board={shown}
         {view}
         {go}
+        onenter={enter}
         swarms={known}
         {signOut}
         isBehind={isStill}
