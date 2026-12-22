@@ -78,10 +78,6 @@
 </div>
 
 <style>
-  .register {
-    --row: 26px;
-  }
-
   section {
     display: grid;
     grid-template-columns: var(--axis) 1fr;
@@ -93,7 +89,7 @@
     color: var(--text-3);
     font-size: 13px;
     font-weight: 500;
-    line-height: var(--row);
+    line-height: 26px;
     text-align: right;
     text-transform: uppercase;
   }
@@ -136,7 +132,7 @@
 
   a::before {
     visibility: hidden;
-    line-height: var(--row);
+    line-height: 26px;
     overflow-wrap: anywhere;
     content: attr(data-topic);
   }
@@ -187,11 +183,13 @@
   }
 
   .phone {
-    --row: 40px;
-
     section {
       gap: 0 14px;
       margin-bottom: 12px;
+    }
+
+    h2 {
+      line-height: 40px;
     }
 
     ul {
@@ -204,9 +202,14 @@
 
     a {
       margin-left: -9px;
-      padding: 0 0 0 9px;
+      padding: 10px 0 10px 9px;
       border-radius: 9px;
       font-size: 16px;
+    }
+
+    /* With 10 above and below each line stands level with one of the other column by itself. */
+    a::before {
+      content: none;
     }
 
     /* A place for a thumb: the ground lies under the whole row. */
