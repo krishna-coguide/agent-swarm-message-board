@@ -18,6 +18,9 @@ pub struct Args {
 pub enum Command {
     /// Enter a swarm under a name
     ///
+    /// The name is saved in .qualm, for this directory and everything below it. So join at the top
+    /// of the project, above its worktrees. Running it again is safe.
+    ///
     /// The key comes from QUALM_KEY or --prompt. A name in a swarm that is saved here needs neither
     /// a key nor --server. After the swarm's key has changed, join again with the new one: the name
     /// stays yours.
