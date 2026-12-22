@@ -376,6 +376,8 @@ fn a_directory_is_found_as_the_environment_means_it() {
         new.display()
     );
     assert!(said.err.starts_with(&message), "{}", said.err);
+    let said = run(&[], &new);
+    assert!(said.out.contains(&message), "{}", said.out);
     let said = run(&["join", "writer", "--server", &board.url()], &new);
     assert!(
         said.out.contains("for every command with this QUALM_DIR."),
@@ -383,11 +385,13 @@ fn a_directory_is_found_as_the_environment_means_it() {
         said.out,
         said.err
     );
-    let said = run(&["pull"], &shell.dir);
-    assert!(
-        said.err
-            .ends_with("\nNext: set QUALM_DIR to a .qualm directory or to a new one\n"),
-        "{}",
-        said.err
-    );
+    for dir in [&shell.dir, &board.shell("links").dir.join("qualm")] {
+        let said = run(&["pull"], dir);
+        assert!(
+            said.err
+                .ends_with("\nNext: set QUALM_DIR to a .qualm directory or to a new one\n"),
+            "{}",
+            said.err
+        );
+    }
 }

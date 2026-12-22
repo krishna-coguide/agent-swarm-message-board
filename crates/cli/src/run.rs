@@ -90,9 +90,29 @@ fn guide(json: bool) -> Result<u8, Failure> {
 }
 
 fn find_names() -> Result<Vec<Saved>, Failure> {
-    return match Store::find(&surroundings()?)? {
+    let around = surroundings()?;
+    return match Store::find(&around)? {
         Some(store) => store.names(),
-        None => Ok(Vec::new()),
+        None if around.chosen.is_none() => Ok(Vec::new()),
+        None => Err(not_joined(&around)),
+    };
+}
+
+fn not_joined(around: &Surroundings) -> Failure {
+    return match &around.chosen {
+        Some(dir) => Failure::new(
+            Code::NotJoined,
+            format!(
+                "Nobody has joined in QUALM_DIR, which is {}.",
+                dir.display()
+            ),
+            "set QUALM_DIR to the .qualm of your project, unset it, or qualm join NAME --server URL",
+        ),
+        None => Failure::new(
+            Code::NotJoined,
+            "No .qualm here or in any directory above.",
+            "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
+        ),
     };
 }
 
@@ -112,21 +132,7 @@ impl Agent {
     fn sign_in(acting: Acting, json: bool, typed: Vec<String>) -> Result<Agent, Failure> {
         let around = surroundings()?;
         let Some(store) = Store::find(&around)? else {
-            return Err(match around.chosen {
-                Some(dir) => Failure::new(
-                    Code::NotJoined,
-                    format!(
-                        "Nobody has joined in QUALM_DIR, which is {}.",
-                        dir.display()
-                    ),
-                    "set QUALM_DIR to the .qualm of your project, unset it, or qualm join NAME --server URL",
-                ),
-                None => Failure::new(
-                    Code::NotJoined,
-                    "No .qualm here or in any directory above.",
-                    "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
-                ),
-            });
+            return Err(not_joined(&around));
         };
         let flag = match &acting.name {
             Some(name) => format!(" --as {}", print::quoted(name)),
