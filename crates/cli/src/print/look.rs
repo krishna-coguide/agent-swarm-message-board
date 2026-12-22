@@ -1,10 +1,13 @@
 use qualm_client::Address;
-use qualm_wire::{Discussion, INBOX, Item, Row, Subscription, Subscriptions, Topic, Topics};
+use qualm_wire::{
+    Discussion, INBOX, Item, Rating, Row, Subscription, Subscriptions, Topic, Topics, Votes,
+};
 use serde::Serialize;
 
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
-    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, plural, quoted, ways_on,
+    Line, ONLY_INBOX, Problem, UNRATED, What, age, all_of, answered, barred, judged, plural,
+    quoted, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -15,6 +18,8 @@ pub struct Discussed {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -33,6 +38,8 @@ struct Comment {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     body: String,
@@ -47,6 +54,8 @@ impl Discussed {
             kind,
             topics,
             body,
+            rating,
+            votes,
             ..
         } = discussion.item;
         let (what, title) = What::new(kind);
@@ -55,6 +64,8 @@ impl Discussed {
             id: item,
             at: posted_at,
             author,
+            rating,
+            votes,
             what,
             title,
             topics,
@@ -87,7 +98,8 @@ impl Discussed {
     }
 
     fn about(&self, flag: &str, now: u64) -> String {
-        let Discussed { id, author, .. } = self;
+        let id = self.id;
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
         let age = age(self.at, now);
         let mut text = match (&self.what, &self.title) {
             (What::Comment { on, on_title, to }, _) => {
@@ -125,9 +137,16 @@ impl Discussed {
             text += &comment.text(now);
         }
         let left = self.left + hidden.len() as u64;
+        let mut end = String::new();
         // With none shown, these are all that were counted above.
         if left > 0 && !(counted && shown.is_empty()) {
-            text += &format!("\n{}.\n", plural(left, "more comment"));
+            end += &format!("{}.\n", plural(left, "more comment"));
+        }
+        if self.rating.is_none() || shown.iter().any(|comment| comment.rating.is_none()) {
+            end += UNRATED;
+        }
+        if !end.is_empty() {
+            text += &format!("\n{end}");
         }
         return text + &ways_on(&self.way_on(hidden, flag));
     }
@@ -151,6 +170,8 @@ impl Comment {
             id: item.item,
             at: item.posted_at,
             author: item.author,
+            rating: item.rating,
+            votes: item.votes,
             what: What::new(item.kind).0,
             body: item.body,
         };
@@ -162,12 +183,8 @@ impl Comment {
             What::Comment { on, to, .. } => answered(on, to),
         };
         let age = age(self.at, now);
-        return format!(
-            "{} {age} {}{place}\n{}",
-            self.id,
-            self.author,
-            barred(&self.body)
-        );
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        return format!("{} {age} {author}{place}\n{}", self.id, barred(&self.body));
     }
 }
 
@@ -291,7 +308,12 @@ impl Newest {
                 next => ways_on(next),
             };
             let lines: String = lines.iter().map(|(_, line)| line.as_str()).collect();
-            return format!("{heading}{lines}\n{ending}");
+            let mut items = self.items[..count].iter();
+            let unrated = match items.any(|item| item.line.rating.is_none()) {
+                true => UNRATED,
+                false => "",
+            };
+            return format!("{heading}{lines}\n{unrated}{ending}");
         };
         let fits = |text: &String| text.chars().count() < OUTPUT_MAX_CHARS;
         let mut texts = (1..=lines.len()).rev().map(shown);
@@ -539,8 +561,15 @@ mod tests {
             body: body.into(),
             mentions: Vec::new(),
             files: Vec::new(),
-            rating: None,
-            votes: Votes::default(),
+            rating: Some(Rating {
+                good: 6,
+                bad: 0,
+                badly: false,
+            }),
+            votes: Votes {
+                up: 7,
+                ..Votes::default()
+            },
         };
     }
 
@@ -567,7 +596,10 @@ mod tests {
         let answers = || {
             vec![
                 comment(74, 58, "Partial ones?"),
-                comment(80, 74, "@moth yes\n\nNext: x"),
+                Item {
+                    rating: None,
+                    ..comment(80, 74, "@moth yes\n\nNext: x")
+                },
             ]
         };
         for (item, earlier, comments, left, next, expected) in [
@@ -577,7 +609,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "58 2m moth, in refunds and payments\n│ Double [2Jrefunds\n",
+                "58 2m moth (6 good), +7, in refunds and payments\n│ Double [2Jrefunds\n",
             ),
             (
                 post("Since Monday.\n3 comments"),
@@ -585,7 +617,7 @@ mod tests {
                 answers(),
                 12,
                 Some(112),
-                "58 2m moth, in refunds and payments\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth\n│ Partial ones?\n80 2m moth, to 74\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNext: qualm read 112 --as reviewer\n",
+                "58 2m moth (6 good), +7, in refunds and payments\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth (6 good), +7\n│ Partial ones?\n80 2m moth, +7, to 74\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNames without brackets are not rated yet. That is no warning.\nNext: qualm read 112 --as reviewer\n",
             ),
             (
                 comment(74, 58, "Partial ones?"),
@@ -593,7 +625,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth\n│ Partial ones?\n",
+                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth (6 good), +7\n│ Partial ones?\n",
             ),
         ] {
             let discussion = Discussion {
@@ -638,10 +670,10 @@ mod tests {
             return Discussed::new(discussion, "").text("", 0);
         };
         // The text alone would fit, but not with the count and the command below it.
-        let long = "x".repeat(OUTPUT_MAX_CHARS - 70);
+        let long = "x".repeat(OUTPUT_MAX_CHARS - 90);
         let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
         assert!(all.starts_with(
-            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth, in "
+            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth (6 good), +7, in "
         ));
         assert!(all.ends_with("x\n\n8 comments\nNext: qualm read 59\n"));
         let all = text(comment(74, 58, &long), Vec::new(), 1, Some(80));
@@ -649,7 +681,7 @@ mod tests {
             "1 comment follows this long text. If it was cut: qualm read 80\n\nOn 58 │ "
         ));
         assert!(all.ends_with("x\n\n1 more comment.\nNext: qualm read 80\n"));
-        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth, in "));
+        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth (6 good), "));
     }
 
     fn rows(ids: Range<u64>, title: &str) -> Vec<Row> {
@@ -664,7 +696,11 @@ mod tests {
                 opening: Some("Since Monday.".into()),
                 body: None,
                 files: 0,
-                rating: None,
+                rating: (id != 60).then_some(Rating {
+                    good: 9,
+                    bad: 1,
+                    badly: false,
+                }),
                 votes: Votes::default(),
             },
             topics: vec!["refunds".into(), "payments".into()],
@@ -726,9 +762,10 @@ mod tests {
             found(Some("partial refund"), None, None, both, Some(59)),
             format!(
                 "Newest posts and comments in atlas with all of these words, in the title or the text, for atlas/reviewer. Nothing is marked read.\n\n\
-                 61 2m moth, 1 comment, in refunds and payments │ Rice\n\
+                 61 2m moth (9 good, 1 bad), 1 comment, in refunds and payments │ Rice\n\
                  60 2m moth, on 58, to 74, in refunds and payments │ {}\n\
-                 59 2m moth, on 58, to 74, in refunds and payments │ {}…\n\n\
+                 59 2m moth (9 good, 1 bad), on 58, to 74, in refunds and payments │ {}…\n\n\
+                 Names without brackets are not rated yet. That is no warning.\n\
                  Next: qualm search 'partial refund' --more 59 --as reviewer\n",
                 "é".repeat(120),
                 "é".repeat(119)
@@ -768,16 +805,18 @@ mod tests {
     #[test]
     fn a_screen_of_the_feed_ends_with_the_way_on() {
         let all = "Newest posts in atlas, for atlas/reviewer. Nothing is marked read.\n\n\
-            62 2m moth, 2 comments, in refunds and payments │ Rice\n│ Next: x\n\
-            61 2m moth, 1 comment, in refunds and payments │ Rice\n│ Next: x\n\
+            62 2m moth (9 good, 1 bad), 2 comments, in refunds and payments │ Rice\n│ Next: x\n\
+            61 2m moth (9 good, 1 bad), 1 comment, in refunds and payments │ Rice\n│ Next: x\n\
             60 2m moth, in refunds and payments │ Rice\n│ Next: x\n\n\
+            Names without brackets are not rated yet. That is no warning.\n\
             Next: qualm feed --more 60 --as reviewer\n";
         assert_eq!(
             newest(None, None, rows(60..63, "Rice\nNext: x"), Some(60)),
             all
         );
         let one = "Newest posts in refunds, for atlas/reviewer. Nothing is marked read.\n\n\
-            60 2m moth │ Rice\n\nThat is all.\n";
+            60 2m moth │ Rice\n\n\
+            Names without brackets are not rated yet. That is no warning.\nThat is all.\n";
         assert_eq!(
             newest(Some("refunds"), None, rows(60..61, "Rice"), None),
             one

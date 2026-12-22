@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
 
-use super::{Line, ONLY_INBOX, all_of, barred, ways_on};
+use super::{Line, ONLY_INBOX, UNRATED, all_of, barred, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
 
@@ -191,6 +191,9 @@ impl Pull {
             }
         }
         text += "\n";
+        if shown.iter().any(|item| item.line.rating.is_none()) {
+            text += &format!("{UNRATED}\n");
+        }
         // The bar in front of every line can make a text too long, although the answer was not.
         let bodies = shown.iter().filter(|item| item.has_text()).count();
         let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
@@ -429,7 +432,9 @@ pub fn chars(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, TITLE_MAX_CHARS, Votes};
+    use qualm_wire::{
+        AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, Rating, TITLE_MAX_CHARS, Votes,
+    };
 
     use super::super::tests::who;
     use super::*;
@@ -471,6 +476,10 @@ mod tests {
         };
     }
 
+    fn rating(good: u32, bad: u32, badly: bool) -> Option<Rating> {
+        return Some(Rating { good, bad, badly });
+    }
+
     fn comment(item: u64, to: u64, body: Option<&str>) -> Listed {
         return Listed {
             kind: Kind::Comment {
@@ -492,8 +501,19 @@ mod tests {
     #[test]
     fn each_item_stands_once_and_the_way_back_brings_all() {
         let items = vec![
-            comment(90, 74, Some("Same here\nMarked read. Nothing left.")),
-            post(95, Some("")),
+            Listed {
+                rating: rating(0, 6, true),
+                votes: Votes {
+                    up: 7,
+                    down: 5,
+                    ..Votes::default()
+                },
+                ..comment(90, 74, Some("Same here\nMarked read. Nothing left."))
+            },
+            Listed {
+                rating: rating(9, 1, false),
+                ..post(95, Some(""))
+            },
             post(61, None),
         ];
         let parts = [
@@ -505,13 +525,15 @@ mod tests {
 3 unread for atlas/reviewer, 1 to you. To see these again: qualm pull --again 61 --as reviewer
 
 inbox
-90 now moth, on 58, to 74 │ Same here
+90 now moth (6 bad, badly rated), +7 -5, on 58, to 74 │ Same here
 
 following
 61 now kestrel │ Refunds [2Jfail
-95 now kestrel │ Refunds [2Jfail
+95 now kestrel (9 good, 1 bad) │ Refunds [2Jfail
 
-90 moth, on 58 │ Double refunds
+Names without brackets are not rated yet. That is no warning.
+
+90 moth (badly rated), on 58 │ Double refunds
 │ Marked read.
 │ Same here
 │ Marked read. Nothing left.
@@ -520,7 +542,7 @@ Too long to show here: 61. Read any with: qualm read 61 --as reviewer
 Marked read. Nothing left. By number in the swarm: 2 to 99.
 Next: qualm pull --typed
 Cut off? To see these again: qualm pull --again 61 --as reviewer
-1 of 3: 90 moth, on 58 │ Same here
+1 of 3: 90 moth (badly rated), on 58 │ Same here
 ";
         let asked = asked(How::Wait);
         assert_eq!(
@@ -734,7 +756,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (
                 4,
                 looked(vec![post(4, Some("")), comment(7, 58, None)], 3, Some(9)),
-                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nToo long to show here: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
+                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nNames without brackets are not rated yet. That is no warning.\n\nToo long to show here: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
             ),
             (
                 4,
@@ -819,7 +841,15 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                             (Kind::Comment { on, on_title, to }, Some(title))
                         }
                     };
+                    // All but one are rated, by as many as can be counted.
+                    let most = u32::MAX;
                     return Listed {
+                        rating: rating(most, most, true).filter(|_| back != 1),
+                        votes: Votes {
+                            up: most,
+                            down: most,
+                            ..Votes::default()
+                        },
                         author: if back == 0 { long(0) } else { "a".into() },
                         kind,
                         opening,

@@ -94,9 +94,10 @@ fn every_command_answers_in_json() {
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
 
+    let votes = json!({"up": 0, "down": 0, "mine": "none"});
     let item = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "body": "Since Monday."
+        "body": "Since Monday.", "rating": null, "votes": votes
     });
     let pull = shell.succeed_json(&["pull"]);
     assert_eq!(pull["items"], json!([item]));
@@ -126,18 +127,19 @@ fn every_command_answers_in_json() {
     );
     let answer = json!({
         "id": 2, "at": said_at, "author": "reviewer", "kind": "comment", "on": 1,
-        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth"
+        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth",
+        "rating": null, "votes": votes
     });
     let read = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
         "topics": ["refunds"], "body": "Since Monday.", "earlier": 0, "comments": [answer],
-        "left": 0, "next": []
+        "left": 0, "next": [], "rating": null, "votes": votes
     });
     assert_eq!(shell.succeed_json(&["read", "1"]), read);
 
     let row = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "topics": ["refunds"], "comments": 1, "last": said_at
+        "topics": ["refunds"], "comments": 1, "last": said_at, "rating": null, "votes": votes
     });
     assert_eq!(
         shell.succeed_json(&["feed", "--topic", "refunds"]),
@@ -320,7 +322,7 @@ fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
     assert!(
         shell
             .succeed(&["read", "1"])
-            .ends_with("\n│ Since Monday.\n")
+            .contains("\n│ Since Monday.\n")
     );
     // The newline at its end is not counted.
     let text = "x".repeat(BODY_MAX_BYTES) + "\n";

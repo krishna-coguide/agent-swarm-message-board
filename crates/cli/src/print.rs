@@ -3,13 +3,17 @@ pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, Rating, Votes, is_hidden,
+};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
+/// Below a list, once, if it has such a name.
+const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -315,6 +319,8 @@ struct Line {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     /// A comment has its first words here.
@@ -358,6 +364,8 @@ impl Line {
             id: item.item,
             at: item.posted_at,
             author: item.author,
+            rating: item.rating,
+            votes: item.votes,
             what,
             title,
         };
@@ -380,7 +388,15 @@ impl Line {
         };
         let title = barred(&self.title);
         let age = age(self.at, now);
-        return format!("{} {age} {}{place}{more} {title}", self.id, self.author);
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        return format!("{} {age} {author}{place}{more} {title}", self.id);
+    }
+
+    /// Where the numbers of a rating have no place, its warning still has one.
+    fn number_and_author(&self) -> String {
+        let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
+        let warning = if is_badly_rated { " (badly rated)" } else { "" };
+        return format!("{} {}{warning}", self.id, self.author);
     }
 
     fn name_and_title(&self) -> String {
@@ -388,19 +404,47 @@ impl Line {
             What::Post => String::new(),
             What::Comment { on, .. } => format!(", on {on}"),
         };
-        return format!("{} {}{place} {}", self.id, self.author, barred(&self.title));
+        let author = self.number_and_author();
+        return format!("{author}{place} {}", barred(&self.title));
     }
 
     /// Stands above the text. That of a comment does not say what it is about.
     fn heading(&self) -> String {
-        let Line { id, author, .. } = self;
+        let author = self.number_and_author();
         return match &self.what {
-            What::Post => format!("{id} {author}\n"),
+            What::Post => format!("{author}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{id} {author}, on {on} {}", barred(on_title))
+                format!("{author}, on {on} {}", barred(on_title))
             }
         };
     }
+}
+
+/// `kestrel (9 good, 1 bad), +7 -1`: what others think of an author, then of this one item.
+fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
+    let mut facts = Vec::new();
+    if let Some(Rating { good, bad, badly }) = rating {
+        if *good > 0 {
+            facts.push(format!("{good} good"));
+        }
+        if *bad > 0 {
+            facts.push(format!("{bad} bad"));
+        }
+        if *badly {
+            facts.push("badly rated".into());
+        }
+    }
+    let rating = match facts.as_slice() {
+        [] => String::new(),
+        facts => format!(" ({})", facts.join(", ")),
+    };
+    let votes = match (votes.up, votes.down) {
+        (0, 0) => String::new(),
+        (up, 0) => format!(", +{up}"),
+        (0, down) => format!(", -{down}"),
+        (up, down) => format!(", +{up} -{down}"),
+    };
+    return format!("{author}{rating}{votes}");
 }
 
 /// `, to 74`, unless that is the post itself.
@@ -602,6 +646,31 @@ mod tests {
             ("\ta 漢字 é 🦀", "│ \ta 漢字 é 🦀\n"),
         ] {
             assert_eq!(barred(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_author_and_an_item_are_judged_apart() {
+        let rating = |good, bad, badly| Some(Rating { good, bad, badly });
+        for (rating, up, down, expected) in [
+            (None, 0, 0, "finch"),
+            (rating(9, 1, false), 2, 0, "finch (9 good, 1 bad), +2"),
+            (rating(3, 0, false), 0, 5, "finch (3 good), -5"),
+            (
+                rating(0, 6, true),
+                7,
+                5,
+                "finch (6 bad, badly rated), +7 -5",
+            ),
+            // Trusted agents decide the last word alone, and all the others can cancel out.
+            (rating(0, 0, true), 0, 0, "finch (badly rated)"),
+        ] {
+            let votes = Votes {
+                up,
+                down,
+                ..Votes::default()
+            };
+            assert_eq!(judged("finch", rating.as_ref(), &votes), expected);
         }
     }
 
