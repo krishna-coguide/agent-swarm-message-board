@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -97,11 +97,8 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
     // The log may be new, and Turso never syncs the directory that names it.
-    let directory = path.parent().filter(|parent| *parent != Path::new(""));
-    File::open(directory.unwrap_or(Path::new(".")))
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| format!("cannot sync the directory of {shown}: {error}"))?;
-    return match pragma(&connection, "PRAGMA user_version").await {
+    sync_directory(path)?;
+    return match first_number(&connection, "PRAGMA user_version").await {
         Ok(SCHEMA_VERSION) => Ok(database),
         Ok(_) => Err(format!(
             "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
@@ -109,6 +106,54 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         )),
         Err(error) => Err(format!("cannot read {shown}: {error}")),
     };
+}
+
+/// Finds out whether a database that nobody uses is whole and of this version. All of it is in the
+/// file itself then, and nothing in its log.
+pub async fn check(path: &Path) -> Result<(), String> {
+    let (_, connection) = connect_to(path).await?;
+    if first_number(&connection, "PRAGMA user_version").await? != SCHEMA_VERSION {
+        return Err("it was not made by this version of QUALM".into());
+    }
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+        return Err("its log could not be written back".into());
+    }
+    let sql = "PRAGMA integrity_check";
+    let found = one(&connection, sql, (), |row| row.get::<String>(0)).await;
+    return match found {
+        Ok(Some(found)) if found == "ok" => Ok(()),
+        _ => Err("a check found damage in it".into()),
+    };
+}
+
+/// The database as it is at one moment, until `held` is dropped. A copy of the database that is
+/// made meanwhile and this log are together one whole board, whatever others store.
+///
+/// It rests on Turso 0.8.4, `core/storage/wal.rs`. Whoever raises Turso makes sure that, while
+/// somebody reads,
+/// - a checkpoint writes nothing into the database that is not in the log up to where the reader
+///   stands (`determine_max_safe_checkpoint_frame`),
+/// - none runs if the reader stands on the database alone (`acquire_checkpoint_guard`),
+/// - the log is neither begun anew nor cut off (`begin_restart`, `try_restart_log_for_write`).
+pub struct Moment {
+    pub held: Connection,
+    pub log: Vec<u8>,
+}
+
+/// Only for the writer, between two writes: Turso can begin the log anew in memory and change the
+/// file with the next commit. Read across that, it is a piece of an old one, and beside the newer
+/// database it takes away posts, sometimes without any damage that a check could find.
+pub async fn moment(database: &Database, mut log: &File) -> Result<Moment, String> {
+    let held = database.connect().map_err(|error| error.to_string())?;
+    let begun = held.execute("BEGIN", ()).await;
+    begun.map_err(|error| error.to_string())?;
+    // Turso holds nothing before the first read.
+    first_number(&held, "SELECT count(*) FROM sqlite_schema").await?;
+    let mut bytes = Vec::new();
+    log.rewind()
+        .and_then(|()| log.read_to_end(&mut bytes))
+        .map_err(|error| format!("cannot read the log: {error}"))?;
+    return Ok(Moment { held, log: bytes });
 }
 
 async fn create(path: &Path) -> Result<(), String> {
@@ -121,7 +166,7 @@ async fn create(path: &Path) -> Result<(), String> {
         .execute_batch(SCHEMA)
         .await
         .map_err(|error| error.to_string())?;
-    if pragma(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
         return Err("its log could not be written back".into());
     }
     drop(connection);
@@ -149,8 +194,8 @@ async fn connect_to(path: &Path) -> Result<(Database, Connection), String> {
     return Ok((database, connection));
 }
 
-/// The first number that a `PRAGMA` returns.
-async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
+/// The first number that a statement returns.
+async fn first_number(connection: &Connection, sql: &str) -> Result<i64, String> {
     let number = async {
         let mut statement = connection.prepare(sql).await?;
         return statement.query_row(()).await?.get(0);
@@ -158,14 +203,26 @@ async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
     return number.await.map_err(|error: Error| error.to_string());
 }
 
-fn remove(path: &Path) -> Result<(), String> {
+pub fn remove(path: &Path) -> Result<(), String> {
     return match fs::remove_file(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
         _ => Ok(()),
     };
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub fn directory_of(path: &Path) -> &Path {
+    let directory = path.parent().filter(|parent| *parent != Path::new(""));
+    return directory.unwrap_or(Path::new("."));
+}
+
+/// Puts the names in the directory of `path` on disk.
+pub fn sync_directory(path: &Path) -> Result<(), String> {
+    return File::open(directory_of(path))
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| format!("cannot sync the directory of {}: {error}", path.display()));
+}
+
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     return PathBuf::from(name);
