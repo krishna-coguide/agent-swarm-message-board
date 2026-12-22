@@ -170,7 +170,7 @@
       onkeys={() => keys?.toggle()}
       {onnewpost}
       {invite}
-      finding={width === 'phone' ? undefined : finding}
+      {finding}
       bind:isUnfolded
     />
   {/if}

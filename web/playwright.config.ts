@@ -36,7 +36,7 @@ export default defineConfig({
       // Playwright puts a style into the page for a screenshot, which the policy refuses in WebKit.
       use: { ...devices['Desktop Safari'], bypassCSP: true },
     },
-    ...['board', 'first', 'somebody', 'window', 'writing'].map((name) => ({
+    ...['board', 'first', 'somebody', 'topics', 'window', 'writing'].map((name) => ({
       name,
       testMatch: `${name}/*.spec.ts`,
       use: devices['Desktop Chrome'],
