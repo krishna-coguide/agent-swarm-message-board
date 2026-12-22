@@ -1,8 +1,9 @@
 /* Copyright 2026 Krishna Ayyalasomayajula, see NOTICE */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
-/* What browsers draw differently, from the style sheet of Temml 0.14.1 (MIT, Ron Kok): only what the
-   looks of tree.ts need. */
+/* What browsers draw differently, from the style sheet of Temml 0.14.1: only what the looks of
+   tree.ts need. What is Temml's own in it is under the MIT License, see temml-license.txt.
+   Copyright (c) 2020 Ron Kok */
 
 .formula mtd,
 .formula mtable.tml-small mtd {
