@@ -20,8 +20,8 @@
     post: Item;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
-    /** Offered after a bare `@`: who is here, and then who was in these topics last. */
-    people: string[];
+    /** Offered after a bare `@`. */
+    people: () => string[];
     /** Somebody else than the author has commented on the post. */
     hasOthers: boolean;
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */

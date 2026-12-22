@@ -2,11 +2,13 @@
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import Outdated from '../parts/Outdated.svelte';
-  import { reasonOf } from '../parts/refusal';
+  import { canGoAgain } from '../parts/refusal';
   import { canPost, type Foot } from './foot';
 
   type Props = {
     foot: Foot;
+    /** Of a refusal, in words. */
+    reason: string | null;
     /** What a thumb can take: a name, with its bird, or something to do. */
     offer: { bird: string | null; words: string; take: () => void; isPlain?: boolean } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
@@ -34,6 +36,7 @@
   };
   let {
     foot,
+    reason,
     offer,
     topics = null,
     swarm,
@@ -65,7 +68,7 @@
   const canRetry = $derived(
     foot.says === 'unconfirmed'
       ? foot.canRetry
-      : foot.says === 'refused' && foot.refusal.code === 'cannot_store',
+      : foot.says === 'refused' && canGoAgain(foot.refusal),
   );
 </script>
 
@@ -83,13 +86,13 @@
           </span>{/if}
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
-        {foot.refusal ? reasonOf(foot.refusal) : 'It may be there already.'}
+        {reason ?? 'It may be there already.'}
       {:else if foot.says === 'near'}
         <b>Did you mean #{foot.near.name}?</b>
         It has {foot.near.posts}
         {foot.near.posts === 1 ? 'post' : 'posts'}.
       {:else if foot.says === 'refused'}
-        <b>Not posted.</b> {reasonOf(foot.refusal)}
+        <b>Not posted.</b> {reason}
       {:else if foot.says === 'left'}
         {#if note}{note}.{/if}
         <b>Nobody has seen this.</b>

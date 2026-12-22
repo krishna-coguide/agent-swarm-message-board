@@ -22,11 +22,13 @@
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import { linesAt, stepsOf, toComment } from './run';
+  import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import Told from './Told.svelte';
   import Unfold from './Unfold.svelte';
   import Votes, { balanceOf } from '../parts/Votes.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import Which from './Which.svelte';
 
   type Props = {
@@ -106,16 +108,14 @@
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
 
-  // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
-  const people = $derived.by(() => {
+  const people = () => {
     const recent = (board.topics?.topics ?? [])
       .filter(({ name }) => topics.includes(name))
       .flatMap(({ recent_authors }) => recent_authors);
     const commented = comments.map(({ author }) => author).reverse();
-    return [...(post ? [post.author] : []), ...commented, ...recent].filter(
-      (name, index, all) => name !== board.me && all.indexOf(name) === index,
-    );
-  });
+    const answered = post && authorOf(board.draft(post.item).to);
+    return likelyNames(board, [answered, post?.author], [...commented, ...recent]);
+  };
   const hasOthers = $derived(
     comments.length < count ||
       comments.some(({ author }) => author !== board.me && author !== post?.author),
@@ -255,8 +255,14 @@
   }
 
   function retry(sent: Sent) {
-    own = [...own, sent];
-    sent.retry();
+    if (sent.state.type !== 'refused') {
+      own = [...own, sent];
+      sent.retry();
+      return;
+    }
+    // Dropped last, so that it is never nowhere.
+    own = [...own, board.send(sent.call, sent.on)];
+    sent.throwAway();
   }
 
   function takeBack(sent: Sent) {
@@ -387,8 +393,10 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments.
-    for (const child of element.parentElement?.children ?? []) watcher.observe(child);
+    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
+    // height while the browser reports sizes, and the browser would complain of a loop.
+    for (const child of element.parentElement?.children ?? [])
+      if (child !== room) watcher.observe(child);
     return () => {
       watcher.disconnect();
       cancelAnimationFrame(frame);
@@ -437,7 +445,7 @@
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}{title}{/if}
+      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={title} />{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}

@@ -96,6 +96,10 @@
     padding-left: 12px;
   }
 
+  :global([data-width='narrow']) a {
+    padding-left: 10px;
+  }
+
   :global([data-width='middle']) .tile,
   :global([data-width='narrow']) .tile {
     width: 32px;

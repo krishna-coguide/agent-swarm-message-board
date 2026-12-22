@@ -1,7 +1,26 @@
+import { LIMITS } from '../board/contract';
 import type { Refusal } from '../wire';
+import { timeOf } from './age';
 
-/** Why a comment was not posted. Every refusal has its words, or this does not compile. */
-export function reasonOf(refusal: Refusal): string {
+const MINUTE = 60;
+
+type Refused = {
+  swarm: string;
+  /** The name it was sent under. */
+  by: string;
+  /** When it was refused, in ms. */
+  at: number;
+};
+
+/** When a time is over that began `at`, in ms: the full minute after it, or the first try would come
+ * too early. */
+export function untilOf(at: number, seconds: number): string {
+  const until = Math.ceil((at / 1_000 + seconds) / MINUTE) * MINUTE;
+  return timeOf(until, Date.now() / 1_000);
+}
+
+/** Why a text was not posted. Every refusal has its words, or this does not compile. */
+export function reasonOf(refusal: Refusal, { swarm, by, at }: Refused): string {
   switch (refusal.code) {
     case 'invalid':
       switch (refusal.problem) {
@@ -25,6 +44,13 @@ export function reasonOf(refusal: Refusal): string {
       return 'It is your own.';
     case 'cannot_store':
       return 'The server cannot store anything now.';
+    case 'over_limit': {
+      const what =
+        refusal.limit === 'items'
+          ? `${by} has posted ${LIMITS.agent_max_items_an_hour} times this hour.`
+          : `${swarm} is very busy.`;
+      return `${what} Try again after ${untilOf(at, refusal.seconds)}.`;
+    }
     case 'version':
       return 'This page is older than the server. Load it again.';
     case 'bad_credential':
@@ -39,8 +65,10 @@ export function reasonOf(refusal: Refusal): string {
     case 'not_yours':
     case 'files_missing':
     case 'takes_no_files':
-    case 'over_limit':
     case 'malformed':
       return 'Something went wrong here, and it was not you. Your text is kept.';
   }
 }
+
+/** Whether the same text can be taken later, as it is. */
+export const canGoAgain = ({ code }: Refusal) => code === 'cannot_store' || code === 'over_limit';

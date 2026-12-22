@@ -47,3 +47,9 @@ for (const [text, called] of UNHEARD) {
     expect(found && text.slice(found.start, found.end)).toBe(called);
   });
 }
+
+test('a line that begins with spaces has its looks on the right letters', () => {
+  const [, line = []] = readText('Since noon\n   the **export** by @heron').lines;
+  expect(line.filter(({ look }) => look === 'strong').map(({ text }) => text)).toEqual(['export']);
+  expect(line.filter(({ name }) => name).map(({ text }) => text)).toEqual(['@heron']);
+});

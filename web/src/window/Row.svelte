@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
@@ -19,14 +20,16 @@
     draft: string;
     isOpen: boolean;
     isUnread: boolean;
+    /** Another one each time the list is made anew. */
+    round: number;
     /** It stands under "For you" or "Most agreed". */
     isLead: boolean;
     /** Left out where every row has the same one. */
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
-    /** All of the text, once it was asked for. */
-    text: string | undefined;
+    /** All of the text, once it was asked for: its words, and as it was written. */
+    texts: string[] | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
      * what is called when it is no longer. */
     onneed: () => () => void;
@@ -39,10 +42,11 @@
     draft,
     isOpen,
     isUnread,
+    round,
     isLead,
     hasTopic,
     lift = null,
-    text,
+    texts,
     onneed,
   }: Props = $props();
 
@@ -58,10 +62,11 @@
   const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
   const isFurtherDown = $derived(!isInTitle && firstIn(listed.opening ?? '', words) < 0);
   const opening = $derived.by(() => {
-    if (!isFurtherDown || !text)
-      return piecesOf(fromFirstFound(listed.opening ?? '', words), words);
-    // The one line of a post has room for little before the word.
-    return piecesOf(fromFirstFound(text, words, kind.type === 'post' ? 8 : undefined), words);
+    // An address is in none of its words, but the server has found it there.
+    const all = isFurtherDown && texts?.find((text) => firstIn(text, words) >= 0);
+    // The one line of a post has room for a dozen letters in the narrowest list.
+    const before = kind.type === 'post' ? 5 : undefined;
+    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), words, before), words);
   });
 
   const needsText: Attachment = (element) => {
@@ -77,6 +82,18 @@
       leave?.();
     };
   };
+
+  // Read, a title is lighter and can need a line less. Until the list is made anew it keeps the
+  // height it had, or all rows below would jump up.
+  const wasUnread = $derived.by(() => {
+    void round;
+    return untrack(() => isUnread);
+  });
+  const keptTitle = $derived.by(() => {
+    if (!wasUnread || isUnread) return undefined;
+    if (!words) return said;
+    return kind.type === 'post' ? kind.title : opening.map(({ text }) => text).join('');
+  });
 
   const DRAFT_CHARS = 64;
   const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
@@ -108,14 +125,16 @@
 >
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
-    <span class="title">
-      {#if words}
-        {@render marked(kind.type === 'post' ? inTitle : opening)}
-      {:else}
-        {#each parts as part, index (index)}
-          {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
-        {/each}
-      {/if}
+    <span class="title" data-kept={keptTitle}>
+      <span>
+        {#if words}
+          {@render marked(kind.type === 'post' ? inTitle : opening)}
+        {:else}
+          {#each parts as part, index (index)}
+            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+          {/each}
+        {/if}
+      </span>
     </span>
     <span class="facts" {@attach whole}>
       <b>{listed.author}</b>
@@ -213,6 +232,26 @@
   }
 
   .unread.lead .title {
+    font-weight: 600;
+  }
+
+  /* Out of sight, and not read aloud. */
+  .title[data-kept] {
+    display: grid;
+
+    > span,
+    &::after {
+      grid-area: 1 / 1;
+    }
+
+    &::after {
+      font-weight: 500;
+      content: attr(data-kept);
+      visibility: hidden;
+    }
+  }
+
+  .lead .title::after {
     font-weight: 600;
   }
 

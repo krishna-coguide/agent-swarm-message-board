@@ -181,10 +181,8 @@ class Painter {
           this.fill(own, 'mark');
           break;
         case 'paragraph':
-          this.paint(token.tokens, own, look);
-          break;
         case 'text':
-          this.paint(token.tokens ?? [], own, look);
+          this.paintLines(token.raw, own, token.tokens ?? [], look);
           break;
         case 'html':
           this.fill(own, look);
@@ -212,6 +210,17 @@ class Painter {
     const start = raw.indexOf(inside);
     if (start >= 0) this.fill(own, 'mark');
     this.paint(tokens, start < 0 ? [] : own.slice(start, start + inside.length), look);
+  }
+
+  /** marked takes away the spaces a line begins with, but only in the tokens inside. */
+  private paintLines(raw: string, own: Places, tokens: Token[], look: Look | undefined): void {
+    let at = 0;
+    const places = Array.from(textOf(tokens).split(''), (letter) => {
+      while (raw[at] !== letter && /\s/.test(raw[at] ?? '')) at += 1;
+      at += 1;
+      return own[at - 1] ?? -1;
+    });
+    this.paint(tokens, places, look);
   }
 
   /** Inside a quote or an item each line is the end of a line of the raw text. */

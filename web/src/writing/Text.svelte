@@ -41,7 +41,7 @@
     /** False if there is no room for the note. */
     isNoteBehind: boolean;
     /** Offered after a bare `@`, and before all others. */
-    people: string[];
+    people: () => string[];
     /** Rejects if nobody can say. */
     find: (start: string, signal: AbortSignal) => Promise<string[]>;
     known: (name: string) => boolean;
@@ -661,7 +661,7 @@
               label="What {file.name} shows"
               placeholder={asksWords}
               note={null}
-              people={[]}
+              people={() => []}
               find={null}
               known={() => false}
               {isLocked}

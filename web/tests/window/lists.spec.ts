@@ -218,6 +218,10 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   await expect(row.locator('mark')).toHaveText('storing');
   await field.fill('polite');
   await expect(dana.list.locator('mark')).toHaveText('polite');
+  // In the address of a link, and in a list that is as narrow as it gets.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await field.fill('logs/checkout');
+  await expect(dana.list.locator('mark')).toBeInViewport({ ratio: 0.5 });
 });
 
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
@@ -658,13 +662,37 @@ test('the menu says how others come in, and gives the focus back', async ({ dana
   await expect(gear).toBeFocused();
 });
 
-test('New post is opened by the button and by its key, and knows the open post', async ({
+test('New post is opened by the button and by its key, and knows the topic and the open post', async ({
   dana,
   page,
 }) => {
-  await dana.open(`?item=${CHECKOUT}`);
-  const address = new RegExp(`/new\\?item=${CHECKOUT}$`);
+  await dana.open();
+  const topic = `/s/platform/topic/payments?item=${CHECKOUT}`;
+  await page.evaluate((to) => void navigation.navigate(to), topic);
+  const address = new RegExp(`/new\\?item=${CHECKOUT}&topic=payments$`);
   await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
   await page.keyboard.press('c');
   await expect(page).toHaveURL(address);
+});
+
+test('a row keeps its height when it is read', async ({ dana, page }) => {
+  const item = numberOf('Refunds take nine days');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    // On two lines while it is unread, on one after that. This browser rounds the width of each
+    // letter, and only a few, as the g, are wider then when they are bold.
+    if (post?.kind.type === 'post')
+      post.kind.title = 'All logging agents are lagging again every night, in Augsburg';
+    window.board.answer();
+  }, item);
+  const row = dana.list.locator(`[data-item="${item}"]`);
+  const title = row.locator('.title');
+  await expect(title).toHaveCSS('font-weight', '600');
+  // Not before a text stands there: until then the typeface is not asked for.
+  await page.evaluate(() => document.fonts.ready);
+  const before = await row.boundingBox();
+  await row.click();
+  await expect(title).toHaveCSS('font-weight', '400');
+  expect(await row.boundingBox()).toEqual(before);
 });

@@ -9,11 +9,13 @@
   import { intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
+  import { reasonOf } from '../parts/refusal';
   import Asked from './Asked.svelte';
   import Text from './Text.svelte';
   import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
+  import { likelyNames } from './likely';
   import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
@@ -24,7 +26,7 @@
     board: Board;
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
-    /** The topic she stood in, if nobody has posted there. */
+    /** The topic she stood in. */
     topic: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */
@@ -117,12 +119,10 @@
     named: field?.named() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
-  const people = $derived(
-    [
-      ...(open ? [open.author] : []),
-      ...(board.topics?.topics.flatMap(({ recent_authors }) => recent_authors) ?? []),
-    ].filter((name, index, all) => name !== board.me && all.indexOf(name) === index),
-  );
+  const people = () => {
+    const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
+    return likelyNames(board, [open?.author], spoke);
+  };
 
   const topicProblem = $derived(
     chosen.length > LIMITS.post_max_topics
@@ -147,6 +147,10 @@
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
     return null;
+  });
+  const reason = $derived.by(() => {
+    const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
+    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
   });
   const foot = $derived(
     footOf({
@@ -468,6 +472,7 @@
     <div class="bottom">
       <Foot
         {foot}
+        reason={reason ?? null}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         swarm={board.swarm}

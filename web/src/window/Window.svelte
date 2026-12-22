@@ -2,8 +2,7 @@
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import { emptyTopicIn } from '../parts/emptyTopic';
-  import { addressOf, type Go, newPostIn, type View } from '../router';
+  import { addressOf, type Go, newPostIn, topicIn, type View } from '../router';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
   import List, { nameOf } from './List.svelte';
@@ -104,7 +103,7 @@
   isUnasked={view.item === null}
   {isInbox}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
-  newPost={newPostIn(board.swarm, open, emptyTopicIn(board, view))}
+  newPost={newPostIn(board.swarm, open, topicIn(view))}
   {letIn}
 >
   {#snippet list(isTouched)}
