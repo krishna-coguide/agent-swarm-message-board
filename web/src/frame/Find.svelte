@@ -1,0 +1,163 @@
+<script lang="ts" module>
+  import type { Snippet } from 'svelte';
+
+  /** For a page in which the field finds something of its own, and not in the address. */
+  export type Finding = {
+    words: string;
+    hear: (words: string) => void;
+    /** Hears each key before the field does. */
+    press: (event: KeyboardEvent) => void;
+    /** What is found, under the field while there are words. On the phone it stands above it. */
+    below: Snippet;
+  };
+</script>
+
+<script lang="ts">
+  import Icon from '../parts/Icon.svelte';
+
+  type Props = Pick<Finding, 'words' | 'hear'> & Partial<Finding>;
+  let { words, hear, press, below }: Props = $props();
+
+  let field = $state<HTMLInputElement>();
+
+  export function focus(): void {
+    field?.focus();
+  }
+
+  function empty(): void {
+    hear('');
+    focus();
+  }
+</script>
+
+<search>
+  <label>
+    <Icon name="search" size={17} />
+    <input
+      bind:this={field}
+      bind:value={() => words, hear}
+      onkeydown={press}
+      aria-label="Search"
+      placeholder="Search"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    {#if !(press && words)}<kbd>/</kbd>{/if}
+  </label>
+  {#if press && words}
+    <button type="button" aria-label="Empty the search" onclick={empty}>
+      <Icon name="close" size={14} />
+    </button>
+  {/if}
+  {#if below && words}<div class="below">{@render below()}</div>{/if}
+</search>
+
+<style>
+  search {
+    position: relative;
+    flex: none;
+    margin-bottom: 12px;
+  }
+
+  label {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 34px;
+    padding: 0 20px 0 10px;
+    border-radius: 9px;
+    background: var(--field);
+    box-shadow: var(--lift);
+    color: var(--text-3);
+    cursor: text;
+
+    &:focus-within {
+      box-shadow: inset 0 0 0 1px var(--text-3);
+    }
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    outline: 0;
+    color: var(--text-1);
+  }
+
+  input::placeholder {
+    color: var(--text-3);
+    opacity: 1;
+  }
+
+  kbd {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  label:focus-within kbd {
+    opacity: 0;
+  }
+
+  button {
+    position: absolute;
+    top: 4px;
+    right: 13px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    color: var(--text-3);
+
+    &:hover {
+      background: var(--on);
+      color: var(--text-1);
+    }
+  }
+
+  .below {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    padding: 39px 5px 5px;
+    border-radius: 9px;
+    background: var(--field);
+    box-shadow:
+      0 0 0 1px var(--edge-strong),
+      0 10px 30px #0004;
+  }
+
+  :global([data-width='phone']) {
+    search {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .below {
+      position: static;
+      order: -1;
+      margin-bottom: 7px;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    label {
+      height: 44px;
+      font-size: 16px;
+    }
+
+    kbd {
+      display: none;
+    }
+
+    button {
+      inset: auto 8px 4px auto;
+      width: 36px;
+      height: 36px;
+    }
+  }
+</style>
