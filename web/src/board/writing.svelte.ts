@@ -8,22 +8,30 @@ import type { Mark } from './named';
 import type { Queue, Text as Queued, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
 
+/** Where one text is kept. */
+export type Shelf = {
+  read(): Text | null;
+  /** What another tab has made of it since. Null if there is nothing newer. */
+  newer(than: Text): Text | null;
+  /** Null: nothing is left of it. */
+  keep(text: Text | null): void;
+};
+
 /** What stands in the fields, kept in this browser with each letter. All tabs show the same: she can
  * write in only one of them, so whatever is later than the text here was written elsewhere. */
 export class LiveDraft implements Draft {
   private text = $state.raw<Text>(NOTHING);
 
   constructor(
-    private readonly on: Mark | null,
-    private readonly kept: Kept,
+    private readonly shelf: Shelf,
     /** Another tab has written. */
     private readonly arrived: () => void,
   ) {
-    this.text = kept.draft(on) ?? NOTHING;
+    this.text = shelf.read() ?? NOTHING;
   }
 
   look(): boolean {
-    const text = this.kept.newer(this.on, this.text);
+    const text = this.shelf.newer(this.text);
     if (!text) return false;
     this.text = text;
     this.arrived();
@@ -80,6 +88,10 @@ export class LiveDraft implements Draft {
     this.write({ about });
   }
 
+  get awaitsPlace(): boolean {
+    return this.text.awaitsPlace;
+  }
+
   get changedAt(): number | null {
     return this.text.changedAt || null;
   }
@@ -93,16 +105,22 @@ export class LiveDraft implements Draft {
     this.text = text;
   }
 
-  private write(change: Partial<Text>): void {
-    this.look();
+  /** Before anything is written. Answers as `look`. */
+  catchUp(): boolean {
+    return this.look();
+  }
+
+  protected write(change: Partial<Text>): void {
+    this.catchUp();
     const wasEmpty = isEmpty(this.text);
     const { changedAt } = this.text;
     // Files also change by themselves, as when one has gone up, and that is no word of hers.
     const isHers = !change.files || changedAt === 0;
     const text = { ...this.text, ...change, changedAt: isHers ? laterThan(changedAt) : changedAt };
-    this.text = isEmpty(text) ? { ...text, changedAt: 0 } : text;
-    if (!isEmpty(text)) this.kept.keepDraft(this.on, text);
-    else if (!wasEmpty) this.kept.keepDraft(this.on, null);
+    if (text.topics.length + text.new_topics.length > 0) text.awaitsPlace = false;
+    this.text = isEmpty(text) ? { ...text, awaitsPlace: false, changedAt: 0 } : text;
+    if (!isEmpty(text)) this.shelf.keep(text);
+    else if (!wasEmpty) this.shelf.keep(null);
   }
 }
 

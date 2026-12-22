@@ -666,10 +666,15 @@ class ScriptedDraft implements Draft {
   files = $state<Draft['files']>([]);
   to = $state<number | null>(null);
   about = $state<number | null>(null);
+  awaitsPlace = $state(false);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
   look(): boolean {
+    return false;
+  }
+
+  catchUp(): boolean {
     return false;
   }
 

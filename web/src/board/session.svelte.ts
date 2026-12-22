@@ -35,6 +35,11 @@ export class LiveSession implements Session {
     return this.last;
   }
 
+  /** Of whoever is signed in, or was last. */
+  get mine(): LiveBoard | null {
+    return this.last;
+  }
+
   /** Closing the page would lose words of somebody, whoever is signed in now. */
   get hasUnkept(): boolean {
     return [this.last, ...this.left].some((board) => board?.unkept);

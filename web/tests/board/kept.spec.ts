@@ -11,6 +11,7 @@ const EMPTY = {
   files: [],
   to: null,
   about: null,
+  awaitsPlace: false,
   changedAt: 7,
 };
 const REFUSAL = { code: 'cannot_store' } as const;
@@ -283,6 +284,30 @@ test('after a power cut a number given out again is newer than the last visit', 
   const mark = kept.lastOpened(releases);
   expect(mark && isNewer({ item: 60, posted_at: 100 }, mark)).toBe(false);
   expect(mark && isNewer({ item: 58, posted_at: 200 }, mark)).toBe(true);
+});
+
+test('a post that belongs to no swarm goes with the last one, and only hers', () => {
+  const [atlas, support] = [
+    { swarm: 'atlas', name: 'dana' },
+    { swarm: 'support', name: 'dana' },
+  ];
+  const begun = (owner: object, place: object | null = null) =>
+    JSON.stringify({ owner, place, homes: {}, text: { ...EMPTY, body: 'begun' } });
+  for (const who of [atlas, support]) remember(who);
+  localStorage.setItem('anywhere/a', begun(atlas, support));
+  localStorage.setItem('anywhere/b', begun({ swarm: 'atlas', name: 'moss' }));
+  localStorage.setItem('anywhere/d', begun({ swarm: 'atlas', name: 'heron' }));
+  localStorage.setItem('anywhere/c', 'of a page that nobody knows');
+  expect(stakeIn(support, null)).toBe('nothing');
+  // By the time of the answer somebody else is in.
+  remember({ swarm: 'support', name: 'moss' });
+  forget(support);
+  expect(JSON.parse(localStorage.getItem('anywhere/a') ?? '')).toMatchObject({ place: null });
+  expect(stakeIn(atlas, null)).toBe('begun');
+  remember({ swarm: 'atlas', name: 'heron' });
+  forget(atlas);
+  const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+  expect(left).toEqual(['anywhere/b', 'anywhere/d']);
 });
 
 test('signing out says what it would lose, in the browser or only on the page', () => {

@@ -5,9 +5,11 @@
 //   of/atlas/dana/...       what the window keeps for dana in atlas
 //   of/atlas/dana/unsaved   she may have lost the only copy of her password
 //   of/atlas/dana/untried   here she made a new password, and nobody has used it
+//   anywhere/ID             a post begun while no swarm was open; its owner stands in it
 // One entry for each swarm: with one list, two tabs that join at the same moment lose one.
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
+export const ANYWHERE = 'anywhere/';
 
 /** Everything kept for a name stands under such a key, or signing out would leave it behind. It stays
  * when another name signs in: only its author clears it. */
@@ -45,9 +47,48 @@ export function remember({ swarm, name }: Remembered): void {
 /** Only after the server has answered the signing out: until then the cookie is still there. */
 export function forget({ swarm, name }: Remembered): void {
   dropAll(keyOf(swarm, name, ''));
+  handOn({ swarm, name });
   if (openedLast() === swarm) localStorage.removeItem(LAST);
   // Last, because the other tabs hear of this one.
   localStorage.removeItem(nameKey(swarm));
+}
+
+/** A post that belongs to no swarm yet outlives signing out of one: it goes to the next that she is
+ * still signed in to, and only its topics were of the one that is left. With the last one it goes. */
+function handOn(left: Remembered): void {
+  // Without whoever has signed in there by now.
+  const others = swarms().filter(({ swarm }) => swarm !== left.swarm);
+  const [next] = others;
+  for (const key of Object.keys(localStorage).filter((key) => key.startsWith(ANYWHERE))) {
+    const begun = parsed(localStorage.getItem(key));
+    const owner = begun?.owner as Partial<Remembered> | undefined;
+    const isHers = [left, ...others].some((who) => isSame(who, owner));
+    // Of somebody else who will come back, as whatever is kept under another name.
+    if (owner && !isHers) continue;
+    if (!next) localStorage.removeItem(key);
+    if (!next || !begun) continue;
+    const place = isSame(left, begun.place) ? null : begun.place;
+    try {
+      const text = JSON.stringify({ ...begun, owner: isSame(left, owner) ? next : owner, place });
+      localStorage.setItem(key, text);
+    } catch {
+      // The browser has no room, and the old one stays.
+    }
+  }
+}
+
+export function isSame({ swarm, name }: Remembered, other: unknown): boolean {
+  const who = (other ?? {}) as Partial<Remembered>;
+  return swarm === who.swarm && name === who.name;
+}
+
+function parsed(text: string | null): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text ?? '');
+    return typeof value === 'object' ? (value as Record<string, unknown> | null) : null;
+  } catch {
+    return null;
+  }
 }
 
 type Mark = 'unsaved' | 'untried';
@@ -74,12 +115,15 @@ export function onForgotten(swarm: string, then: () => void): () => void {
   return () => window.removeEventListener('storage', listen);
 }
 
-/** Calls when another tab has signed in to a swarm or out of it, out of every one with null. Returns
- * what ends the listening. */
-export function onRemembered(then: (swarm: string | null, isIn: boolean) => void): () => void {
-  const listen = ({ key, newValue }: StorageEvent) => {
-    if (key === null) then(null, false);
-    else if (key.startsWith(nameKey(''))) then(key.slice(nameKey('').length), newValue !== null);
+/** Calls when another tab has signed in to a swarm or out of it, there with the name that has left, and
+ * out of every one with null. Returns what ends the listening. */
+export function onRemembered(
+  then: (swarm: string | null, isIn: boolean, left: string | null) => void,
+): () => void {
+  const listen = ({ key, newValue, oldValue }: StorageEvent) => {
+    if (key === null) then(null, false, null);
+    else if (key.startsWith(nameKey('')))
+      then(key.slice(nameKey('').length), newValue !== null, oldValue);
   };
   window.addEventListener('storage', listen);
   return () => window.removeEventListener('storage', listen);

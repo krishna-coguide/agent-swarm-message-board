@@ -1,9 +1,10 @@
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
-import { onRemembered, swarms } from '../remembered';
+import { forget, onRemembered, type Remembered, swarms } from '../remembered';
+import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
-import type { MergedBest, MergedList, PlacedRow, Together } from './board';
+import type { DraftFile, MergedBest, MergedList, PlacedRow, Together } from './board';
 import type { Held } from './held.svelte';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
@@ -11,6 +12,7 @@ import { isInside, Presence } from './presence.svelte';
 import { LiveSession } from './session.svelte';
 import { Registry } from './shared';
 import { stakeIn } from './stake';
+import { Uploads } from './uploads.svelte';
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
 
@@ -19,6 +21,12 @@ export class LiveTogether implements Together {
   private readonly sessions = new SvelteMap<string, LiveSession>();
   private readonly lists = new Registry<LiveMergedList>();
   private order: LiveBest | null = null;
+  private readonly anywhere = new Anywhere();
+  readonly draft: LivePlaceless = apart(
+    () => new LivePlaceless(this.anywhere, () => this.uploads.follow()),
+  );
+  readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
+  private readonly closed = new AbortController();
   /** So that whoever has a list asks again. */
   private changes = $state(0);
   private readonly stopListening: () => void;
@@ -44,11 +52,19 @@ export class LiveTogether implements Together {
 
   constructor() {
     for (const { swarm } of swarms()) this.session(swarm);
+    this.uploads.follow();
     this.stopFollowing = this.followSwarms();
-    this.stopListening = onRemembered((swarm, isIn) => {
+    // Before `look`, which hears of the same.
+    this.stopListening = onRemembered((swarm, isIn, name) => {
       if (swarm !== null && isIn) this.session(swarm);
       else for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) this.end(gone);
+      if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
     });
+    const { signal } = this.closed;
+    window.addEventListener('storage', () => this.look(), { signal });
+    // One that slept may not have heard of it.
+    window.addEventListener('focus', () => this.look(), { signal });
+    document.addEventListener('visibilitychange', () => this.look(), { signal });
   }
 
   /** What a swarm has sent may not outlive it in a list that nobody looks at, and to look into one
@@ -64,6 +80,11 @@ export class LiveTogether implements Together {
           if (!this.order?.isLookedAt) this.order = null;
           this.changes += 1;
         });
+      });
+      $effect(() => {
+        for (const { mine } of this.known) void mine;
+        void this.draft.place;
+        untrack(() => this.look());
       });
     });
   }
@@ -85,6 +106,50 @@ export class LiveTogether implements Together {
     this.sessions.delete(swarm);
   }
 
+  forget(who: Remembered): void {
+    // Before another tab hears of it: it would say that the files are nowhere.
+    if (this.draft.place === who.swarm) this.uploads.goTo(null);
+    this.end(who.swarm);
+    this.anywhere.handOn(who);
+    forget(who);
+    this.look();
+  }
+
+  takeOver(): void {
+    this.look();
+    const [only, ...others] = swarms();
+    const board = only && others.length === 0 ? this.sessions.get(only.swarm)?.mine : null;
+    if (!board || board.me !== only?.name) return;
+    board.takeOver(this.anywhere, this.uploads);
+    this.look();
+  }
+
+  filesOnlyIn(swarm: string): readonly string[] {
+    // With the last one its words go too.
+    if (swarms().every((other) => other.swarm === swarm)) return [];
+    const isOnlyThere = ({ file }: DraftFile) => {
+      const homes = this.anywhere.homesOf(file);
+      return homes.length === 1 && homes[0] === swarm;
+    };
+    const { bare } = this.uploads;
+    return this.draft.files
+      .filter((file) => bare.includes(file.name) && isOnlyThere(file))
+      .map(({ name }) => name);
+  }
+
+  get hasUnkept(): boolean {
+    const isUnkept = this.known.some(({ hasUnkept }) => hasUnkept);
+    return isUnkept || this.anywhere.hasUnkept || this.uploads.isOnlyHere;
+  }
+
+  /** Another tab may have written it, posted it, or signed out, or another name has come in. */
+  private look(): void {
+    this.draft.look();
+    const { place } = this.anywhere;
+    const board = place && this.sessions.get(place.swarm)?.mine;
+    this.uploads.goTo(board && board.me === place.name ? board.uplink : null);
+  }
+
   list(source: Everywhere, words: string): MergedList {
     void this.changes;
     return this.lists.get(JSON.stringify([source.type, words]), () =>
@@ -99,6 +164,7 @@ export class LiveTogether implements Together {
   }
 
   close(): void {
+    this.closed.abort();
     this.stopListening();
     this.stopFollowing();
     for (const session of this.sessions.values()) session.close();

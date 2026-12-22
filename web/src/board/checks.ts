@@ -38,8 +38,10 @@ export type Replies = Answers & { watch: { type: 'watching' } };
 
 export type Check<T> = (value: unknown) => value is T;
 
+export const isBoolean = (value: unknown) => typeof value === 'boolean';
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 export const isString = (value: unknown) => typeof value === 'string';
-const isBoolean = (value: unknown) => typeof value === 'boolean';
 const isInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 export const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
 const isAnything = (value: unknown): value is unknown => value !== undefined;

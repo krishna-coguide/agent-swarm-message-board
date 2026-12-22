@@ -4,9 +4,11 @@ import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
   type Check,
+  isBoolean,
   isCount,
   isFileKind,
   isNames,
+  isObject,
   isRefusal,
   isString,
   listOf,
@@ -30,6 +32,8 @@ export type Text = {
   files: readonly DraftFile[];
   to: number | null;
   about: number | null;
+  /** It was begun without a place and has none here either: only she may choose its topic. */
+  awaitsPlace: boolean;
   /** In ms. */
   changedAt: number;
 };
@@ -45,6 +49,7 @@ export const NOTHING: Text = {
   files: [],
   to: null,
   about: null,
+  awaitsPlace: false,
   changedAt: 0,
 };
 export const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
@@ -93,7 +98,7 @@ const isFiles = listOf(
     remarks: listOf(isRemark),
   }),
 );
-const isText = object<Text>({
+export const isText = object<Text>({
   title: isString,
   body: isString,
   topics: isNames,
@@ -101,6 +106,7 @@ const isText = object<Text>({
   files: isFiles,
   to: orNull(isCount),
   about: orNull(isCount),
+  awaitsPlace: isBoolean,
   changedAt: isCount,
 });
 const isLetter = object<Letter>({
@@ -199,7 +205,7 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+    return read(this.draftKey(on), isText, wholeText);
   }
 
   /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
@@ -222,6 +228,15 @@ export class Kept {
     else this.dropText(this.draftKey(on));
   }
 
+  /** A New post that was begun without a place comes here. False if this browser has no room for it
+   * twice: then it stays where it is. */
+  takeOver(text: Text): boolean {
+    this.keepDraft(null, text);
+    if (!this.unkept.has(this.draftKey(null))) return true;
+    this.keepDraft(null, null);
+    return false;
+  }
+
   /** A text the server refused is a draft again, before what stands there by now. */
   takeBack(letter: Letter, now: Text | null): Text {
     const { call, on } = letter;
@@ -237,6 +252,7 @@ export class Kept {
       files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
       about: letter.about ?? now?.about ?? null,
+      awaitsPlace: false,
       changedAt: laterThan(now?.changedAt ?? 0),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
@@ -346,7 +362,7 @@ const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...
 
 type Fields = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
+export const wholeText = (text: Fields): Fields => wholeFiles({ ...NOTHING, ...text });
 
 function wholeFiles(text: Fields): Fields {
   const { files } = text;
@@ -367,7 +383,7 @@ function wholeLetter(letter: Fields): Fields {
   return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
-function read<T>(
+export function read<T>(
   key: string,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,

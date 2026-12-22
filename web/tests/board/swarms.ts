@@ -6,23 +6,26 @@ export const T = 1_797_000_000;
 type Swarms = { platform: Server; support: Server };
 
 export const test = base.extend<{ swarms: Swarms }>({
-  swarms: async ({ page }, use) => {
-    const problems: string[] = [];
-    page.on('pageerror', (error) => problems.push(error.message));
-    const swarms = { platform: new Server('platform'), support: new Server('support') };
-    for (const server of Object.values(swarms)) await server.open(page);
-    // Nobody is late because the machine is slow: time goes on only where a test lets it.
-    await page.clock.install({ time: '2026-12-22T14:00:00Z' });
-    await page.clock.pauseAt('2026-12-22T14:00:01Z');
-    await page.addInitScript(() => {
-      if (localStorage.getItem('name/platform')) return;
-      localStorage.setItem('last', 'platform');
-      localStorage.setItem('name/platform', 'dana');
-      localStorage.setItem('name/support', 'dana');
-    });
-    await use(swarms);
-    expect(problems).toEqual([]);
-  },
+  swarms: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      const swarms = { platform: new Server('platform'), support: new Server('support') };
+      for (const server of Object.values(swarms)) await server.open(page);
+      // Nobody is late because the machine is slow: time goes on only where a test lets it.
+      await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+      await page.clock.pauseAt('2026-12-22T14:00:01Z');
+      await page.addInitScript(() => {
+        if (localStorage.getItem('name/platform')) return;
+        localStorage.setItem('last', 'platform');
+        localStorage.setItem('name/platform', 'dana');
+        localStorage.setItem('name/support', 'dana');
+      });
+      await use(swarms);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
 });
 
 /** A swarm gives out its own numbers, but the time is the same in all. */

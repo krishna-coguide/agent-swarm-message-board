@@ -56,6 +56,18 @@ export type Together = {
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;
   /** The posts of all of them, best first. */
   readonly best: MergedBest;
+  /** The New post that was begun while no swarm was open. It is posted on the board of its place. */
+  readonly draft: Placeless;
+  readonly uploads: Uploads;
+  /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
+   * New post, once that is empty. Until then `draft` holds it. */
+  takeOver(): void;
+  /** Files of `draft` that would be lost by signing out of this swarm, though its words stay. */
+  filesOnlyIn(swarm: string): readonly string[];
+  /** Closing the page would lose something of hers, in whatever swarm. */
+  readonly hasUnkept: boolean;
+  /** She has signed out of it here, and the server knows. */
+  forget(who: { swarm: string; name: string }): void;
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */
@@ -245,11 +257,21 @@ export type Draft = {
   /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
    * browser keeps it only beside other words. */
   about: number | null;
+  /** It was begun without a place: only she may choose its topic. */
+  readonly awaitsPlace: boolean;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
   /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
    * then it stands here now, and she has not seen it yet. */
   look(): boolean;
+};
+
+/** A draft that no swarm has yet. */
+export type Placeless = Draft & {
+  /** The swarm of its topics. Null while it has none: then it cannot be sent. */
+  readonly place: string | null;
+  /** With its topics, in one step. Without any it has no place. */
+  choose(place: string, topics: readonly string[], new_topics: readonly string[]): void;
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;

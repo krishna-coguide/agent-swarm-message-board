@@ -2,6 +2,7 @@ import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept } from './board';
+import type { Anywhere } from './anywhere.svelte';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
@@ -14,7 +15,7 @@ import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
-import { LiveDraft, LiveSent, type Post } from './writing.svelte';
+import { LiveDraft, LiveSent, type Post, type Shelf } from './writing.svelte';
 
 const ASK_EVERY_MS = 60_000;
 /** While somebody watches how the first ones arrive. */
@@ -47,7 +48,7 @@ export class LiveBoard implements Board {
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
   private readonly files = new Registry<Uploads>();
-  private readonly uplink: Uplink;
+  readonly uplink: Uplink;
   readonly takings: Takings;
   stood = nowhere();
 
@@ -240,6 +241,27 @@ export class LiveBoard implements Board {
     return sent;
   }
 
+  /** The only swarm that is left: a New post that was begun without one comes here once her own is
+   * empty. First written here, then taken away there, so a crash in between leaves it twice. */
+  takeOver(anywhere: Anywhere, uploads: Uploads): void {
+    const found = anywhere.current();
+    const draft = this.draftAt(null);
+    draft.look();
+    if (!found) return;
+    const { id, text } = found;
+    const { written } = draft;
+    if (written) {
+      const isCopy = (['changedAt', 'title', 'body'] as const).every((f) => written[f] === text[f]);
+      if (isCopy) anywhere.drop(id);
+      return;
+    }
+    const awaitsPlace = text.topics.length + text.new_topics.length === 0;
+    if (!this.kept.takeOver({ ...text, awaitsPlace })) return;
+    draft.look();
+    this.uploadsAt(null).takeOver(uploads);
+    anywhere.drop(id);
+  }
+
   get unsettled(): readonly Sent[] {
     return this.sents;
   }
@@ -396,7 +418,16 @@ export class LiveBoard implements Board {
   private draftAt(on: Mark | null): LiveDraft {
     const key = on ? keyOf(on) : 'new';
     const arrived = () => this.files.known(key)?.follow();
-    return this.drafts.get(key, () => apart(() => new LiveDraft(on, this.kept, arrived)));
+    return this.drafts.get(key, () => apart(() => new LiveDraft(this.shelfOf(on), arrived)));
+  }
+
+  private shelfOf(on: Mark | null): Shelf {
+    const { kept } = this;
+    return {
+      read: () => kept.draft(on),
+      newer: (than) => kept.newer(on, than),
+      keep: (text) => kept.keepDraft(on, text),
+    };
   }
 
   /** Another tab may have written, sent a refused text or taken it back. */
