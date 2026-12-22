@@ -13,6 +13,7 @@ futures-util = { workspace = true, features = ["sink"] }
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 serde_json.workspace = true
 getrandom.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
