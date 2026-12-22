@@ -195,7 +195,10 @@ export class ScriptedBoard implements Board {
         return length > MOST_WAITING ? 'many' : length;
       },
       hasMore: false,
-      letIn,
+      letIn() {
+        letIn();
+        opened();
+      },
       more() {},
       get news() {
         return all().filter(isNews).length;

@@ -203,9 +203,8 @@ export class Kept {
     return read(this.openedKey(source), isMark);
   }
 
-  /** `newest` is null for a list without rows. */
-  keepOpened(source: Source, newest: Mark | null): void {
-    this.write(this.openedKey(source), newest ? markOf(newest) : { item: 0, posted_at: 0 });
+  keepOpened(source: Source, newest: Mark): void {
+    this.write(this.openedKey(source), markOf(newest));
   }
 
   /** Also when another tab has written some. */
