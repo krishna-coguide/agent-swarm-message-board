@@ -248,7 +248,10 @@
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
       >
         {#snippet children(room)}
-          {#if page.type === 'new'}
+          {#if page.type === 'new' && isStill}
+            <!-- No field before there is a board: nobody would keep what she types. -->
+            <div role="status" aria-label="Loading"></div>
+          {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
               <NewPost
