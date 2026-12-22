@@ -2,6 +2,7 @@
   import { type Snippet, tick } from 'svelte';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import { onGround } from './ground';
   import { getOwner, isVeryTall } from './shown';
@@ -123,7 +124,7 @@
   {/if}
   {#if !isSmall || isLost}
     <figcaption>
-      <p {id} class={{ unsaid: !sentence }}>{sentence || file.name}</p>
+      <p {id} class={{ unsaid: !sentence, loose: isLoose(sentence) }}>{sentence || file.name}</p>
       <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
         {#if isLost}
           <span role="status">This picture did not load.</span>

@@ -264,7 +264,10 @@
       -webkit-line-clamp: var(--caption-lines);
       line-clamp: var(--caption-lines);
       overflow: hidden;
-      text-wrap: pretty;
+
+      &:not(.loose) {
+        text-wrap: pretty;
+      }
     }
 
     .row {

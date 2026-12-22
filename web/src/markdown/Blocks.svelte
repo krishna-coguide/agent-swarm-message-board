@@ -9,6 +9,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
+  import { inLine, isLoose } from './words';
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
@@ -38,7 +39,9 @@
 
 {#each blocks as block (block)}
   {#if block.kind === 'paragraph'}
-    <p><Inlines inlines={block.children} /></p>
+    <p class={{ loose: isLoose(inLine(block.children, true)) }}>
+      <Inlines inlines={block.children} />
+    </p>
   {:else if block.kind === 'pictures'}
     <div class="pictures">
       {#each block.pictures as picture (picture)}<Picture {picture} />{/each}
@@ -48,7 +51,9 @@
   {:else if block.kind === 'line'}
     <Inlines inlines={block.children} />
   {:else if block.kind === 'written'}
-    <p class="written"><Inlines inlines={block.children} /></p>
+    <p class={{ written: true, loose: isLoose(inLine(block.children, true)) }}>
+      <Inlines inlines={block.children} />
+    </p>
   {:else if block.kind === 'heading'}
     <svelte:element this={`h${block.level}`}><Inlines inlines={block.children} /></svelte:element>
   {:else if block.kind === 'list'}

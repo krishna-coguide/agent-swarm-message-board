@@ -2,6 +2,7 @@
   import { getAround } from './around';
   import Opened from './Opened.svelte';
   import type { Picture } from './tree';
+  import { isLoose } from './words';
 
   let { picture }: { picture: Picture } = $props();
 
@@ -43,7 +44,7 @@
     </a>
   {/if}
   <figcaption>
-    <p id={description}>
+    <p id={description} class={{ loose: isLoose(picture.description + picture.title) }}>
       {picture.description}{#if picture.title}{` "${picture.title}"`}{/if}{#if around.isOpened && picture.hidden}
         <Opened text={picture.hidden} isExact />
       {/if}
