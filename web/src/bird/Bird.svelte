@@ -1,11 +1,19 @@
 <script lang="ts">
-  import { birdOf } from './bird';
+  import { birdOf, muted } from './bird';
   import Head from './Head.svelte';
 
-  type Props = { name: string; size: number; grey?: boolean; open?: number };
-  let { name, size, grey = false, open = 0 }: Props = $props();
+  type Props = {
+    name: string;
+    size: number;
+    grey?: boolean;
+    open?: number;
+    /** Its colours are only as full as `--full` says. */
+    isMuted?: boolean;
+  };
+  let { name, size, grey = false, open = 0, isMuted = false }: Props = $props();
 
   const id = $props.id();
+  const ground = $derived(birdOf(name).colours.ground);
 </script>
 
 <!-- The name is always written beside it, and a screen reader should say it once. By `data-name` a large
@@ -20,8 +28,8 @@
 >
   <clipPath id="{id}-tile"><rect width="40" height="40" rx="10" /></clipPath>
   <g clip-path="url(#{id}-tile)">
-    <rect width="40" height="40" fill={birdOf(name).colours.ground} />
-    <Head {name} {open} />
+    <rect width="40" height="40" fill={isMuted ? muted(ground) : ground} />
+    <Head {name} {open} {isMuted} />
     <rect x="0.5" y="0.5" width="39" height="39" rx="9.5" class="edge" />
   </g>
 </svg>
