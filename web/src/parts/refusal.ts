@@ -26,7 +26,7 @@ export function reasonOf(refusal: Refusal): string {
     case 'cannot_store':
       return 'The server cannot store anything now.';
     case 'version':
-      return 'This page is old. Load it again.';
+      return 'This page is older than the server. Load it again.';
     case 'bad_credential':
     case 'key_changed':
       return 'You have to sign in again.';
@@ -37,6 +37,6 @@ export function reasonOf(refusal: Refusal): string {
     case 'subscription_gone':
     case 'position_unknown':
     case 'malformed':
-      return 'The server did not understand this page.';
+      return 'Something went wrong here, and it was not you. Your text is kept.';
   }
 }

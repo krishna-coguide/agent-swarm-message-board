@@ -1,10 +1,15 @@
 <script lang="ts">
-  let { reload }: { reload: () => void } = $props();
+  type Props = {
+    /** The browser could not keep the last of what was written. */
+    hasUnkept: boolean;
+    reload: () => void;
+  };
+  let { hasUnkept, reload }: Props = $props();
 </script>
 
-<!-- What was written is kept by the board, so loading again loses nothing. -->
 <p role="status">
   Qualm was updated.
+  {hasUnkept ? 'Copy what you wrote before you reload.' : 'Nothing you wrote is lost.'}
   <button type="button" onclick={reload}>Reload</button>
 </p>
 

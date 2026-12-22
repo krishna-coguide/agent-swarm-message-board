@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Board } from '../board/board';
-  import { addressOf, type View } from '../router';
+  import { addressOf, newPostIn, type View } from '../router';
   import type { Source } from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
 
@@ -26,7 +26,9 @@
 <nav aria-label="Pages">
   {@render tab({ type: 'swarm' }, 'Feed', 'feed', false)}
   {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', news !== 0)}
-  <button aria-label="New post"><Icon name="pen" size={23} /></button>
+  <a href={newPostIn(board.swarm, view?.item ?? null)} aria-label="New post">
+    <Icon name="pen" size={23} />
+  </a>
   <button
     aria-label="Topics and swarms"
     aria-expanded={isUnfolded}

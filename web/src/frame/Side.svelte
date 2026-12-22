@@ -17,11 +17,13 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
-  import type { Source, Topic } from '../wire';
+  import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
+  import Topic from './Topic.svelte';
+  import type { Swarm } from './swarm';
   import { voicesOf } from './voices';
   import type { Width } from './width';
 
@@ -33,7 +35,7 @@
     go: Go;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
-    swarms: string[];
+    swarms: Swarm[];
     signOut: () => Promise<boolean>;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
@@ -56,11 +58,11 @@
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
-  const newsIn = (source: Source) => board.list(source, '').news;
-  const inbox: Source = { type: 'inbox' };
+  const newsIn = (source: Wire.Source) => board.list(source, '').news;
+  const inbox: Wire.Source = { type: 'inbox' };
   const followed = $derived([
-    ...(board.following?.topics ?? []).map((name): Source => ({ type: 'topic', name })),
-    ...(board.following?.authors ?? []).map((name): Source => ({ type: 'author', name })),
+    ...(board.following?.topics ?? []).map((name): Wire.Source => ({ type: 'topic', name })),
+    ...(board.following?.authors ?? []).map((name): Wire.Source => ({ type: 'author', name })),
   ]);
 
   let lists = $state<HTMLElement>();
@@ -68,7 +70,7 @@
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarms, onnewpost];
+    void [height, moving.topics, followed, swarms.length, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -79,7 +81,6 @@
     const [most, crowds] = STEPS[fit.step] ?? [2, 0];
     return moving.topics.slice(0, most).map((topic, index) => ({
       topic,
-      voices: voicesOf(topic),
       ...crowdOf(topic, index < crowds),
     }));
   });
@@ -98,20 +99,23 @@
   const isLitInMoving = $derived(
     !(cameFollowed && open && isFollowed(open)) && topics.some(({ topic }) => topic.name === open),
   );
-  const isLit = (source: Source) => !(isLitInMoving && source.type === 'topic') && isHere(source);
+  const isLit = (source: Wire.Source) =>
+    !(isLitInMoving && source.type === 'topic') && isHere(source);
 
-  const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
+  const hasNews = $derived(
+    followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
+  );
 
-  const isHere = (source: Source) =>
+  const isHere = (source: Wire.Source) =>
     view !== null &&
     !view.words &&
     source.type === view.source.type &&
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
-  const hrefOf = (source: Source) => addressOf(board.swarm, { source, words: '', item: null });
+  const hrefOf = (source: Wire.Source) => addressOf(board.swarm, { source, words: '', item: null });
 
   /** The liveliest topics show their crowd in rows, the others up to three on their line. */
   function crowdOf(
-    topic: Topic,
+    topic: Wire.Topic,
     hasRows: boolean,
   ): { birds: string[]; rest: number; isWide: boolean } {
     const voices = voicesOf(topic);
@@ -125,10 +129,6 @@
   }
 
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
-  const namesIn = (voices: number) =>
-    `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
-  const lastIn = (topic: Topic) =>
-    topic.recent_authors.slice(0, Math.min(voicesOf(topic), 3)).join(', ');
 
   const fold = () => {
     isUnfolded = false;
@@ -152,7 +152,7 @@
   }
 </script>
 
-{#snippet link(source: Source, name: string, icon: IconName | null, count: number | 'many')}
+{#snippet link(source: Wire.Source, name: string, icon: IconName | null, count: number | 'many')}
   <a
     class="link"
     href={hrefOf(source)}
@@ -206,24 +206,17 @@
     {#if topics.length}
       <h2>Moving</h2>
       <div class="moving">
-        {#each topics as { topic, voices, birds, rest, isWide } (topic.name)}
-          <a
-            class={{ topic: true, wide: isWide }}
+        {#each topics as { topic, birds, rest, isWide } (topic.name)}
+          <Topic
+            {topic}
             href={hrefOf({ type: 'topic', name: topic.name })}
-            aria-current={isLitInMoving && topic.name === open ? 'page' : undefined}
-            aria-label="{topic.name}, {namesIn(voices)}, last {lastIn(topic)}"
-            title={namesIn(voices)}
+            isLit={isLitInMoving && topic.name === open}
+            {birds}
+            {rest}
+            {isWide}
+            isSmall={isStrip}
             onclick={fold}
-          >
-            <span class="line">
-              <span class="name"><Icon name="hash" size={18} /><span>{topic.name}</span></span>
-              <span class="voices">{voices}</span>
-            </span>
-            <span class={{ crowd: true, single: birds.length === 1 }}>
-              {#each birds as name (name)}<Bird {name} size={isStrip ? 20 : 22} />{/each}
-              {#if rest}<span class="rest">+{rest}</span>{/if}
-            </span>
-          </a>
+          />
         {/each}
       </div>
     {/if}
@@ -248,14 +241,17 @@
         {/each}
       {/if}
       <h2>Swarms</h2>
-      {#each swarms as swarm (swarm)}
+      {#each swarms as { name, news } (name)}
         <a
           class="link"
-          href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
+          aria-current={name === board.swarm && swarms.length > 1 ? 'true' : undefined}
+          aria-label={news ? `${name}, ${amount(news)} new` : name}
+          href={addressOf(name, { source: { type: 'swarm' }, words: '', item: null })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
-          <span class="name">{swarm}</span>
+          <span class="name">{name}</span>
+          {#if news}<span class="count">{amount(news)}</span>{/if}
         </a>
       {/each}
     {/if}
@@ -357,8 +353,7 @@
     line-height: 16px;
   }
 
-  .link,
-  .topic {
+  .link {
     border-radius: 8px;
     color: var(--text-2);
     font-weight: 500;
@@ -374,8 +369,12 @@
     }
 
     &[aria-current] {
-      background: var(--on);
       color: var(--text-1);
+    }
+
+    /* The open swarm is where she is, not what she looks at. */
+    &[aria-current='page'] {
+      background: var(--on);
     }
 
     &:focus-visible {
@@ -413,105 +412,13 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .link:is(:hover, [aria-current]) .count,
-  .topic:is(:hover, [aria-current]) .voices {
+  .link:is(:hover, [aria-current]) .count {
     color: var(--text-2);
   }
 
   .link .count.you {
     color: var(--you-text);
     font-weight: 650;
-  }
-
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .topic {
-    --face: 22px;
-
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 1px;
-    padding: 0 20px 0 10px;
-
-    .name {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      min-width: 0;
-      height: 30px;
-      white-space: nowrap;
-
-      > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      :global(svg) {
-        color: var(--text-3);
-      }
-    }
-  }
-
-  .voices {
-    flex: none;
-    color: var(--text-3);
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* A long name takes the room of the faces first, down to one: those that find none wrap into a
-    second line, which is not shown. Only then does the name end in dots. */
-  .crowd {
-    display: flex;
-    flex: 1 1 var(--face);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px;
-    overflow: hidden;
-    min-width: var(--face);
-    height: var(--face);
-
-    :global(svg) {
-      filter: saturate(0.8);
-      transition: filter 0.15s;
-    }
-  }
-
-  .topic:is(:hover, [aria-current]) .crowd :global(svg) {
-    filter: none;
-  }
-
-  .wide {
-    display: block;
-
-    /* The number stops where the crowd below it stops. */
-    .line {
-      padding-right: 17px;
-    }
-
-    .crowd {
-      display: grid;
-      grid-template-columns: repeat(6, 22px);
-      justify-content: start;
-      overflow: visible;
-      height: auto;
-      padding: 2px 0 11px 29px;
-    }
-  }
-
-  .rest {
-    align-self: center;
-    padding-left: 3px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    font-weight: 550;
-    white-space: nowrap;
   }
 
   .invite {
@@ -619,49 +526,6 @@
       margin: 12px 0 6px;
     }
 
-    .topic {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      width: 68px;
-      margin: 0;
-      padding: 7px 0 6px;
-
-      .line {
-        order: 2;
-        max-width: 100%;
-        padding: 0;
-      }
-
-      .name {
-        height: auto;
-        font-size: 11.5px;
-        line-height: 14px;
-
-        :global(svg) {
-          display: none;
-        }
-      }
-    }
-
-    .voices {
-      display: none;
-    }
-
-    .crowd {
-      display: grid;
-      flex: none;
-      grid-template-columns: repeat(2, 20px);
-      gap: 3px;
-      min-width: 0;
-      height: auto;
-      padding: 0;
-    }
-
-    .crowd.single {
-      grid-template-columns: 20px;
-    }
-
     .me {
       padding: 0;
     }
@@ -701,18 +565,7 @@
       font-size: 16px;
     }
 
-    .topic {
-      --face: 28px;
-
-      font-size: 16px;
-
-      .name {
-        height: 42px;
-      }
-    }
-
-    .count,
-    .voices {
+    .count {
       font-size: 14px;
     }
 
@@ -724,25 +577,6 @@
     /* Both stand in the bar at the bottom. */
     .lists > .link:nth-child(-n + 2) {
       display: none;
-    }
-
-    .crowd :global(svg) {
-      width: 28px;
-      height: 28px;
-    }
-
-    .wide .line {
-      padding-right: 0;
-    }
-
-    .wide .crowd {
-      grid-template-columns: repeat(9, 28px);
-      gap: 5px;
-      padding-bottom: 14px;
-    }
-
-    .rest {
-      font-size: 13px;
     }
 
     .me {

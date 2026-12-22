@@ -20,6 +20,7 @@
   import Keys from './Keys.svelte';
   import { Moving } from './moving.svelte';
   import Side from './Side.svelte';
+  import type { Swarm } from './swarm';
   import Tabs from './Tabs.svelte';
   import { followWidth } from './width';
 
@@ -29,7 +30,7 @@
     view: View | null;
     go: Go;
     /** Every swarm this browser remembers. */
-    swarms: string[];
+    swarms: Swarm[];
     /** Whether it is done. */
     signOut: () => Promise<boolean>;
     /** The door stands before it. It hears no keys then. */
@@ -176,6 +177,10 @@
       display: flex;
       flex-direction: column;
       background: var(--list);
+
+      &:has(> .bare) {
+        background: var(--ground);
+      }
     }
 
     main {

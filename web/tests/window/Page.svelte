@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
+  import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
 
@@ -13,11 +15,18 @@
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
+  const choice = untrack(() => new Choice(board));
   $effect(() => followLinks((next) => (url = next)));
 
   const go: Go = (view, history) => {
     navigation.navigate(addressOf(DATA.swarm, view), { history });
   };
+
+  const SWARMS = [
+    { name: 'platform', news: 0 },
+    { name: 'support', news: 5 },
+    { name: 'office', news: 1 },
+  ];
 </script>
 
 {#if page.type === 'window'}
@@ -25,12 +34,12 @@
     {board}
     view={page.view}
     {go}
-    swarms={['platform', 'support', 'office']}
+    swarms={SWARMS}
     signOut={async () => false}
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >
-    {#snippet children(room)}<Window {board} view={page.view} {go} {room} />{/snippet}
+    {#snippet children(room)}<Window {board} {choice} view={page.view} {go} {room} />{/snippet}
   </Frame>
 {/if}
 

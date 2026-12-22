@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { birdOf, HEAD } from '../bird/bird';
+  import { birdOf, HEAD, turnOf } from '../bird/bird';
 
   let { name }: { name: string } = $props();
 
@@ -8,7 +8,7 @@
 
 <!-- In the colour of what stands around it. -->
 <g transform="translate({stance.x} {stance.y}) scale({stance.scale})">
-  <path d={crest.shape} />
+  <path transform={turnOf(crest.name)} d={crest.shape} />
   <path d={beak.shape} />
   <path d={HEAD} />
 </g>

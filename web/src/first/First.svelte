@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { cubicInOut, linear } from 'svelte/easing';
-  import { Tween } from 'svelte/motion';
+  import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
@@ -48,7 +48,9 @@
   const ALONE_MS = 1500;
   const GROW_MS = 1150;
   const ARRIVE_MS = 1400;
-  const passed = untrack(() => new Tween(from ? 0 : ARRIVE_MS, { easing: linear }));
+  const passed = untrack(
+    () => new Tween(from && !prefersReducedMotion.current ? 0 : ARRIVE_MS, { easing: linear }),
+  );
   const isArriving = $derived(passed.current < ARRIVE_MS);
   const origin = $derived.by(() => {
     if (!from || !isArriving || !room) return null;
@@ -62,7 +64,8 @@
   }
 
   onMount(() => {
-    if (from) arrive(ALONE_MS, ARRIVE_MS);
+    if (isArriving) arrive(ALONE_MS, ARRIVE_MS);
+    else if (from) uncover?.();
   });
 
   /** Whoever types or clicks never waits. A key still held down from the door is no letter. */
