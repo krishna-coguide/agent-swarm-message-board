@@ -112,8 +112,8 @@ is the whole job: whoever steers builders stops seeing the work from outside.
 
 - PRs that need each other or change the same promise to users wait until all are reviewed,
   green and rehearsed, then land in the rehearsed order. A PR that stands alone lands alone.
-- A rehearsal merges the PR into current main in a scratch worktree and runs what CI has not
-  run on that tree: two PRs can pass alone and break together.
+- A rehearsal merges the PR into current main in a scratch worktree and checks what CI
+  has not covered: two PRs can pass alone and break together.
 - Beyond a fast-forward to what is published, only the rehearsal pair moves the local main,
   to the commit it rehearsed. Only the lead pushes main and sets tags.
 - main must then have the rehearsed tree. If not, stop.
