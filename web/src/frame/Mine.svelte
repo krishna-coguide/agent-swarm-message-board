@@ -2,6 +2,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
+  import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
@@ -107,6 +108,7 @@
     {/if}
     <SignOut me={at.me} {signOut} sign={18} />
   </div>
+  <div class="credit"><Credit /></div>
   <Ways bind:this={ways} {signOut} />
 </section>
 
@@ -217,6 +219,10 @@
       text-align: left;
       overflow-wrap: anywhere;
     }
+  }
+
+  .credit {
+    margin: 22px 10px 0;
   }
 
   fieldset {

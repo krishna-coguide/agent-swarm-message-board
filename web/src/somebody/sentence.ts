@@ -3,7 +3,7 @@
 const OPENING_CHARS = 280;
 /** Of a sentence, or of a paragraph, where the server puts the sign. A colon announces a list or a
  * table, but the server does not say so. */
-const ENDS = /[.?!:](?=\s)| (?=· )/g;
+const ENDS = /[.?!:](?=\s)|\s(?=· )/g;
 /** Fewer before a colon say nothing alone: "Update:". */
 const LEAST_WORDS = 3;
 const LEAST = 12;
@@ -13,7 +13,7 @@ const MOST = 90;
 export function wordsIn(opening: string): { words: string; isCut: boolean } {
   const isCut = [...opening].length >= OPENING_CHARS - 1;
   return {
-    words: isCut ? `${opening.replace(/( ·)?\s+\S*$/, '').replace(/ ·$/, '')}…` : opening,
+    words: isCut ? `${opening.replace(/(\s·)?\s+\S*$/, '').replace(/\s·$/, '')}…` : opening,
     isCut,
   };
 }

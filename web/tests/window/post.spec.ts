@@ -539,7 +539,10 @@ test('whom the button follows is said in it, or read aloud, and a press does not
   expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
-test('a reply with a file at its end goes with one press', async ({ dana, page }) => {
+test('a reply with a file at its end goes with one press or by the keys, and she writes on', async ({
+  dana,
+  page,
+}) => {
   await page.routeWebSocket('**/s/platform/socket', (route) => {
     const say = (message: object) => route.send(JSON.stringify(message));
     route.onMessage((text) => {
@@ -553,17 +556,61 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   });
   await dana.open(`?item=${CHECKOUT}`);
   const field = dana.post.getByRole('textbox').first();
-  await field.fill('The hours:');
-  await field.evaluate((field) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File(['25,26'], 'hours.csv'));
-    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
-  });
-  await expect(dana.post.getByRole('textbox').last()).toBeFocused();
-  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
-  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
-    'The hours:\n\n[hours.csv](<hours.csv>)',
-  );
+  const arrow = dana.post.getByRole('button', { name: 'Reply', exact: true });
+  for (const [words, send] of [
+    ['The hours:', () => arrow.click()],
+    ['Once more:', () => page.keyboard.press('Control+Enter')],
+  ] as const) {
+    await field.fill(words);
+    await field.evaluate((field) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(['25,26'], 'hours.csv'));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    });
+    await expect(dana.post.getByRole('textbox').last()).toBeFocused();
+    await expect(arrow).toBeEnabled();
+    await send();
+    expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
+      `${words}\n\n[hours.csv](<hours.csv>)`,
+    );
+    // Its own field went with the file, and her next letters would vote.
+    await expect(field).toBeFocused();
+  }
+});
+
+test('once she has sent, a second press meets no button of a comment, and a later one does', async ({
+  dana,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill(HALF);
+  await dana.post
+    .getByRole('button', { name: /^Reply to/ })
+    .last()
+    .scrollIntoViewIfNeeded();
+  // Looked at within the page: a second press from here could come too late.
+  const [inSight, hit] = await dana.post
+    .getByRole('button', { name: 'Reply', exact: true })
+    .evaluate(async (arrow: HTMLElement) => {
+      const comments = arrow.closest('section')?.querySelector('.comments');
+      arrow.click();
+      await new Promise(requestAnimationFrame);
+      const { top = 0, bottom = 0 } = comments?.parentElement?.getBoundingClientRect() ?? {};
+      const places = [...(comments?.querySelectorAll('button') ?? [])].map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { button, x: x + width / 2, y: y + height / 2 };
+      });
+      const seen = places.filter(({ y }) => y > top && y < bottom);
+      const met = seen.filter(({ button, x, y }) =>
+        button.contains(document.elementFromPoint(x, y)),
+      );
+      return [seen.length, met.length];
+    });
+  expect(inSight).toBeGreaterThan(1);
+  expect(hit).toBe(0);
+  await expect(field).toBeFocused();
+  await dana.post.getByRole('button', { name: 'Reply to heron-ops' }).first().click();
+  await expect(field).toHaveAccessibleName('Reply to heron-ops');
 });
 
 test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({

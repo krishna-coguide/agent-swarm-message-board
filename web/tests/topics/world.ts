@@ -14,6 +14,7 @@ export const CASES = [
   'many',
   'few',
   'fewtalk',
+  'old',
 ] as const;
 export type Case = (typeof CASES)[number];
 
@@ -55,6 +56,10 @@ const VOICES: Record<string, string[]> = {
   requests: ['sales-lead'],
   nightly: ['teal-334'],
 };
+
+/** Too old for the answer in `old`. A newer one is called much like the first. */
+const OLD = ['pricing', 'customers'];
+const NEWER = 'pricing-pages';
 
 const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false };
 
@@ -246,6 +251,8 @@ export function worldOf(asked: Case): Data {
     return (post?.item ?? 0) - 1;
   };
   const voices: Record<string, string[]> = asked === 'nightly' ? { nightly: ['teal-334'] } : {};
+  const isOld = asked === 'old';
+  const topics = topicsOf(isOld ? [...NAMES, NEWER] : NAMES, items, isNight ? voices : VOICES);
   return {
     ...DATA,
     now: DATA.now + (isNight ? NIGHT : 0),
@@ -261,7 +268,8 @@ export function worldOf(asked: Case): Data {
           },
     following: asked === 'free' ? NOBODY : DATA.following,
     items,
-    topics: topicsOf(NAMES, items, isNight ? voices : VOICES),
+    topics: isOld ? topics.filter(({ name }) => !OLD.includes(name)) : topics,
+    older: isOld ? OLD.length : 0,
     later: [],
   };
 }

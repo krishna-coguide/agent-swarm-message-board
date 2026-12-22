@@ -44,6 +44,7 @@ export class Topics {
   readonly typing: Typing;
   /** Null until all of it is there. While it is made anew the one before stays. */
   page = $state.raw<Page | null>(null);
+  readonly #made = Promise.withResolvers<null>();
   readonly #board: Board;
   /** The latest answer, from which the page is made. */
   #answer = $state.raw<Answers['topics'] | null>(null);
@@ -88,12 +89,13 @@ export class Topics {
     this.#board = board;
     const go = (source: Source, words: string) =>
       goTo(addressOf(board.swarm, { source, words, item: null }), 'push');
-    const shown = () => ({
-      topics: this.page?.answer.topics ?? [],
-      total: this.page?.answer.total ?? 0,
-      talking: (this.page?.talking ?? []).map(({ topic }) => topic),
-    });
-    this.typing = new Typing(board, shown, {
+    const shown = () =>
+      this.page && {
+        ...this.page.answer,
+        talking: this.page.talking.map(({ topic }) => topic),
+        news: this.page.news.map(({ topic }) => topic),
+      };
+    this.typing = new Typing(board, shown, this.#made.promise, {
       open: (name) => go({ type: 'topic', name }, ''),
       search: (words) => go(SWARM, words),
     });
@@ -163,6 +165,7 @@ export class Topics {
         talking: talking.filter(speaks),
         last: last.filter(speaks),
       };
+      this.#made.resolve(null);
     } catch (reason) {
       // She has left the page, or it is made anew already.
       if (!signal.aborted) throw reason;

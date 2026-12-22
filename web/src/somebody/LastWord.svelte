@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import { unturned } from '../markdown/hidden';
+  import { drawnWords } from '../markdown/words';
   import Age from '../parts/Age.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
   import type { Word } from './heard.svelte';
@@ -19,12 +19,13 @@
   /** A short last sentence is never broken: its last word alone would hang below. */
   const SHORT = 25;
   const parts = $derived.by(() => {
-    const words = unturned(word?.words ?? '');
+    const words = drawnWords(word?.words ?? '');
     // With the space before it and what ends the one before. If all of it is one sentence, that one
     // is longer.
     const tail = words.slice(-SHORT - 2);
     const found = /[^.?!]+[.?!]*$/.exec(tail)?.[0] ?? '';
-    const end = found.trimStart();
+    // The sign between two blocks stays with what is before it.
+    const end = found.replace(/^[\s·]+/, '');
     const isShort = end.length <= SHORT && (found !== tail || tail === words);
     return isShort ? [words.slice(0, words.length - end.length), end] : [words, ''];
   });

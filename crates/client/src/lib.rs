@@ -55,7 +55,10 @@ pub enum Cause {
     NoServer,
     /// Nothing at the proxy's address answers like a proxy, or not in time.
     NoProxy,
+    /// This machine does not trust the server's certificate.
     Certificate,
+    /// This machine has no root certificates to check any server with.
+    NoCertificates,
     /// Something answered, but not a QUALM server.
     NotQualm,
     Silent,
