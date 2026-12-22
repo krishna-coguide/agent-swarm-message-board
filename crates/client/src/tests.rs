@@ -1,3 +1,4 @@
+use std::future::pending;
 use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
@@ -161,6 +162,7 @@ fn following(positions: &[(&str, u64)]) -> Answer {
         follows: on_refunds(),
         position: *position,
         unread: 0,
+        held: 0,
     };
     return Answer::Subscriptions(Subscriptions {
         run: 7,
@@ -356,12 +358,12 @@ fn exchanges() -> Vec<(Call, Answer)> {
                     listed: listed(48),
                     topics: vec!["refunds".into()],
                     on_author: None,
+                    to_author: None,
                     comments: 0,
                     last_item: 0,
                     last: 0,
                 }],
                 next: Some(48),
-                mine: None,
             }),
         ),
         (
@@ -372,21 +374,11 @@ fn exchanges() -> Vec<(Call, Answer)> {
             }),
         ),
         (
-            Call::SendPart {
-                file: "3f".repeat(32),
-                size: 2_048,
-                from: 0,
-                bytes: Vec::new(),
-            },
-            // Half of it, which is not the file.
-            Answer::Has { has: 1_024 },
-        ),
-        (
             Call::TakeBack {
                 item: 52,
                 file: "3f".repeat(32),
             },
-            Answer::TakenBack,
+            Answer::TakenBack { also_in: vec![31] },
         ),
     ];
 }
@@ -440,15 +432,9 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
         client.topics().await.map(Answer::Topics),
         client
-            .has_file(&"3f".repeat(32), 2_048)
-            .await
-            .map(|there| Answer::Has {
-                has: if there { 2_048 } else { 1_024 },
-            }),
-        client
             .take_back(52, "3f".repeat(32))
             .await
-            .map(|()| Answer::TakenBack),
+            .map(|also_in| Answer::TakenBack { also_in }),
     ];
 }
 
@@ -577,8 +563,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Fourteen calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 14);
+    // Thirteen calls.
+    assert_eq!(start.elapsed().as_secs(), 30 * 13);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1098,6 +1084,41 @@ async fn a_refusal_without_an_id_is_for_the_call_in_hand() {
         line.say(ServerMessage::Refused { id: None, refusal }).await;
     });
     assert_eq!(result, Err(Error::Refused(Refusal::Malformed)));
+}
+
+/// As when the swarm gets a new key while this client is connected.
+#[tokio::test(start_paused = true)]
+async fn after_any_other_refusal_without_an_id_the_next_hello_decides() {
+    let peer = Peer::new().await;
+    let shut = |refusal| ServerMessage::Refused { id: None, refusal };
+    let mut client = peer.client();
+    let result = select! {
+        result = post(&mut client) => result,
+        () = async {
+            let mut line = peer.welcome().await;
+            line.hear_call().await;
+            line.say(shut(Refusal::SwarmClosed)).await;
+            let mut line = peer.accept().await;
+            line.hear().await;
+            line.say(shut(Refusal::KeyChanged)).await;
+            pending().await
+        } => unreachable!(),
+    };
+    assert_eq!(result, Err(Error::Unconfirmed(Some(Refusal::KeyChanged))));
+
+    // Another shell has joined with the new key already.
+    let result = select! {
+        result = wait(&mut client, None) => result,
+        () = async {
+            let mut line = peer.welcome().await;
+            line.answer(at(40)).await;
+            line.hear_call().await;
+            line.say(shut(Refusal::KeyChanged)).await;
+            peer.welcome().await.answer(pulled(40, &[52])).await;
+            pending().await
+        } => unreachable!(),
+    };
+    assert_eq!(result, Ok(pull_of(40, &[52])));
 }
 
 #[tokio::test(start_paused = true)]

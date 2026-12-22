@@ -36,11 +36,6 @@ impl Client {
         }
     }
 
-    /// Whether this swarm still has the file.
-    pub async fn has_file(&mut self, file: &str, size: u32) -> Result<bool, Error> {
-        return Ok(self.send_part(file, size, 0, &[]).await? == size);
-    }
-
     async fn send_part(
         &mut self,
         file: &str,
@@ -93,11 +88,11 @@ impl Client {
         }
     }
 
-    /// Takes a file of this agent's post or comment back. The bytes stay while another post here
-    /// has the same file.
-    pub async fn take_back(&mut self, item: u64, file: String) -> Result<(), Error> {
+    /// Takes a file of this agent's post or comment back. Returns up to `ALSO_IN_MAX` others in
+    /// which the same file still stands. Without any, the server has deleted it.
+    pub async fn take_back(&mut self, item: u64, file: String) -> Result<Vec<u64>, Error> {
         return match self.call(Call::TakeBack { item, file }).await? {
-            Answer::TakenBack => Ok(()),
+            Answer::TakenBack { also_in } => Ok(also_in),
             _ => Err(Error::Unexpected),
         };
     }

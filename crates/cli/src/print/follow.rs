@@ -1,7 +1,7 @@
-use qualm_wire::{Follows, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
+use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
-use super::{INBOX, ONLY_INBOX, ago, one_of, options, quoted, ways_on};
+use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_on};
 use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
@@ -188,7 +188,7 @@ impl Following {
     pub fn new(subscriptions: Vec<Subscription>, who: &Saved, flag: &str) -> Following {
         let next = match subscriptions.iter().any(|one| one.name != INBOX) {
             true => Vec::new(),
-            false => vec![format!("qualm subscribe --topic TOPIC{flag}")],
+            false => vec![format!("qualm topics{flag}")],
         };
         let feed = |one: Subscription| Feed {
             name: one.name,
@@ -305,7 +305,7 @@ fn last_part(added: &Follows) -> Follows {
 }
 
 /// How much a topic is used, because the one that exists can be the typo.
-fn exists(near: &NearTopic, now: u64) -> String {
+pub fn exists(near: &NearTopic, now: u64) -> String {
     let plural = if near.posts == 1 { "" } else { "s" };
     return format!(
         "{} exists: {} post{plural}, the last {}",
@@ -336,6 +336,7 @@ mod tests {
             follows,
             position,
             unread: 0,
+            held: 0,
         };
         return Subscriptions {
             run: 7,
