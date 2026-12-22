@@ -307,7 +307,9 @@
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
-    <span class={{ bell: !hasWord }}><Follow {board} source={view.source} look="word" /></span>
+    <span class={{ follow: true, bell: !hasWord }}>
+      <Follow {board} source={view.source} look="word" />
+    </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
       <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
@@ -507,8 +509,22 @@
     inset-inline: 20px 14px;
   }
 
-  :global([data-width='phone']) .room {
-    display: none;
+  :global([data-width='phone']) {
+    .room {
+      display: none;
+    }
+
+    /* The word goes before the name is cut. Down to the bell with its margins. */
+    .follow {
+      display: flex;
+      flex: 0 9999 auto;
+      min-width: 27px;
+
+      > :global(button) {
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+    }
   }
 
   /* Its right edge stands under that of New post. The line keeps its height. */

@@ -832,6 +832,24 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
   expect(button.x + button.width).toBeLessThan(box.x + box.width);
 });
 
+test('on the phone the word of Follow goes before the name of a topic is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open();
+  const topic = 'release-notes-4-2';
+  await page.evaluate(async (topic) => {
+    for (const item of window.board.items)
+      item.topics = item.topics.map((name) => (name === 'payments' ? topic : name));
+    await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+  }, topic);
+  const head = dana.list.locator('header');
+  await expect(head.getByRole('button', { name: '1 new' })).toBeVisible();
+  expect(await cutIn(head.getByRole('heading'))).toEqual([]);
+  await expect(head.getByRole('button', { name: `Follow ${topic}` })).toBeInViewport();
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');
