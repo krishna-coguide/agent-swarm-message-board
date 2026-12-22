@@ -265,6 +265,8 @@ test('a double click or a held key does not answer whether the password is saved
   await expect(qualm(page)).toHaveText(asked);
   await expect(page.getByRole('button', { name: 'It is saved, go in' })).toBeVisible();
 
+  // Or she would be asked whether she has saved it.
+  await page.evaluate(() => localStorage.clear());
   await page.reload();
   await join(page, 'dana');
   await goIn.focus();

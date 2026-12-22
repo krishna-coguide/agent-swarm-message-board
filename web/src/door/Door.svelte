@@ -80,7 +80,8 @@
 
   const title = $derived.by(() => {
     if (step.at === 'closed') return 'This swarm is closed';
-    if (renewed) return 'New password';
+    if (renewed)
+      return renewed.stage === 'unsaved' ? 'Did you save your password?' : 'New password';
     if (visit.hasNewKey) return 'The door has a new key';
     return `${isBack ? 'Sign in to' : 'Join'} ${swarm === null ? 'a swarm' : `the ${swarm} swarm`}`;
   });
@@ -158,6 +159,12 @@
     const field = told?.field === 'name' ? nameField : keyField;
     field?.focus();
     if (told?.field) field?.select();
+  }
+
+  async function makeAnew() {
+    await visit.makeNew();
+    await tick();
+    measure();
   }
 
   async function comeIn() {
@@ -320,12 +327,7 @@
 {/snippet}
 
 {#snippet makeNew()}
-  <button
-    type="button"
-    class="quiet"
-    disabled={visit.making === 'waiting'}
-    onclick={() => void visit.makeNew()}
-  >
+  <button type="button" class="quiet" disabled={visit.making === 'waiting'} onclick={makeAnew}>
     {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
   </button>
 {/snippet}
@@ -400,6 +402,24 @@
           </p>
           <button type="button" class="main" onclick={() => visit.goBack()}>
             Back to {renewed.swarm}
+          </button>
+          {@render makeNew()}
+        </div>
+      {:else if renewed?.stage === 'unsaved'}
+        <div>
+          {@render sign('You are in the', renewed.swarm)}
+          <h1 tabindex="-1" {@attach takeFocus}>Did you save your password?</h1>
+          <p class="keep" role="alert">
+            {#if visit.making === 'no answer'}
+              No answer yet. Nothing has changed.
+            {:else if visit.making === 'failed'}
+              Something went wrong here. Nothing has changed.
+            {:else}
+              It was shown only once. If you don't have it, make&nbsp;a&nbsp;new&nbsp;one.
+            {/if}
+          </p>
+          <button type="button" class="main" onclick={() => visit.goBack()}>
+            It is saved, go in
           </button>
           {@render makeNew()}
         </div>

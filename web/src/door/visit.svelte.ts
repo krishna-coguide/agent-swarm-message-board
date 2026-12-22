@@ -50,7 +50,9 @@ type Stage =
   | { stage: 'cut' }
   | { stage: 'ended' }
   /** Another one was made after it. */
-  | { stage: 'replaced' };
+  | { stage: 'replaced' }
+  /** She may have lost the only copy: the page was loaded anew before she had saved it. */
+  | { stage: 'unsaved' };
 
 /** Who stands before the door. */
 type As =
@@ -63,8 +65,9 @@ type As =
 /** What the page then says. */
 export const NOT_IN = { no: 'not_kept', foreign: 'in_the_way', 'old page': 'old_page' } as const;
 
-/** Somebody who is signed in, and what the server has just taken for her. */
-export type Renewed = { swarm: string; name: string; made: Renewal };
+/** Somebody who is signed in, and what the server has just taken for her. Without it she is asked
+ * whether she saved the password she has. */
+export type Renewed = { swarm: string; name: string; made: Renewal | null };
 
 /** What the page does with the line to the swarm while somebody at the door is signed in already. */
 export type Inside = {
@@ -251,7 +254,7 @@ export class Visit {
         }
         if (this.askedToSave && !this.saved) says = SAYS.isItSaved();
         if (step.stage === 'both' && step.failed) says = TROUBLES.our_fault.says(name, narrow);
-        if (step.stage === 'ended') {
+        if (step.stage === 'ended' || step.stage === 'unsaved') {
           beside = 'only you fit in';
           says = SAYS.thereYouAre(name);
         }
@@ -277,7 +280,7 @@ export class Visit {
       bird: this.#rested,
       guest,
       says,
-      isShort: step.at === 'renewed',
+      isShort: step.at === 'renewed' && step.stage !== 'unsaved',
       light:
         step.at === 'closed'
           ? 'everybody has flown'
@@ -384,6 +387,8 @@ export class Visit {
       return;
     }
     if (this.step.kept === 'yes') {
+      // She has been asked, and says that it is saved.
+      mark({ swarm: this.step.swarm, name: this.name }, 'unsaved', false);
       if (seat) {
         this.#leaving = this.#empties = true;
         this.#awake = false;
@@ -403,6 +408,10 @@ export class Visit {
     this.as = 'back';
     this.name = this.#called = this.#rested = name;
     this.#awake = true;
+    if (made === null) {
+      this.step = { at: 'renewed', swarm, stage: 'unsaved' };
+      return;
+    }
     this.#renewsIn = swarm;
     this.credential = made.take();
     this.saved = this.askedToSave = this.#agreed = false;
@@ -414,7 +423,12 @@ export class Visit {
 
   async makeNew(): Promise<void> {
     const { step, name } = this;
-    if (step.at !== 'renewed' || step.stage !== 'replaced' || this.making === 'waiting') return;
+    if (
+      step.at !== 'renewed' ||
+      !['replaced', 'unsaved'].includes(step.stage) ||
+      this.making === 'waiting'
+    )
+      return;
     this.making = 'waiting';
     const made = await this.inside.make();
     if (this.#gone) return;
@@ -425,7 +439,8 @@ export class Visit {
   setSaved(isSaved: boolean): void {
     this.saved = isSaved;
     const { step, name } = this;
-    if (isSaved && step.at === 'renewed') mark({ swarm: step.swarm, name }, 'unsaved', false);
+    if (isSaved && (step.at === 'renewed' || step.at === 'joined'))
+      mark({ swarm: step.swarm, name }, 'unsaved', false);
   }
 
   /** Signs in with the new one, which ends the old one everywhere. */
@@ -539,8 +554,11 @@ export class Visit {
 
   /** From any page where she is signed in, back into the window. */
   goBack(): void {
-    if (this.step.at === 'renewed' && !this.isEnding && !this.#leaving)
-      this.#leave(this.step.swarm);
+    const { step, name } = this;
+    if (step.at !== 'renewed' || this.isEnding || this.#leaving) return;
+    // She says that it is saved, and is not asked again.
+    if (step.stage === 'unsaved') mark({ swarm: step.swarm, name }, 'unsaved', false);
+    this.#leave(step.swarm);
   }
 
   /** Whether somebody may go Back. The first time the password is asked for. */
@@ -730,9 +748,12 @@ export class Visit {
     const isIn = kept === 'yes' || kept === 'old page';
     if (isIn) remember({ swarm, name });
     // With the new key alone nobody has shown a password.
-    if (this.as !== 'known by cookie') mark({ swarm, name }, 'untried', false);
+    if (this.as !== 'known by cookie') {
+      mark({ swarm, name }, 'untried', false);
+      const isOnPage = this.as === 'new' || this.#renewsIn !== null;
+      if (isIn) mark({ swarm, name }, 'unsaved', isOnPage && !this.saved);
+    }
     if (this.#renewsIn !== null) {
-      if (isIn) mark({ swarm, name }, 'unsaved', !this.saved);
       this.#ended(swarm, kept);
       return;
     }

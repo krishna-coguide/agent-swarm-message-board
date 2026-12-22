@@ -205,3 +205,58 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await press(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
 });
+
+test('loaded anew before the password was saved: she is asked once, also at the door, and can make a new one', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+  await expect(page.getByLabel(/password$/)).toHaveCount(0);
+
+  // Not answered yet, and asked in the window too.
+  await page.goto(`${server.origin}/s/atlas/`);
+  await expect(heading(page)).toHaveText('Did you save your password?');
+  await press(page, 'Make a new one');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  // Back leads into the window, and the question stands as before.
+  await page.goBack();
+  await expect(window(page)).toBeVisible();
+  await page.reload();
+  await press(page, 'Make a new one');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  await press(page, 'End the old one');
+  await press(page, 'It is saved, end the old one');
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+
+  // That one was not copied either.
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+  await press(page, 'It is saved, go in');
+  await expect(window(page)).toBeVisible();
+  await page.goto(server.door);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+});
+
+test('the page goes between the press and the answer: she is asked whether she saved the new one', async ({
+  page,
+  context,
+}) => {
+  await server.joined(page, 'dana');
+  await make(page);
+  await press(page, 'End the old one');
+  const arrived = Promise.withResolvers<null>();
+  await page.route('**/sign-in', async (route) => {
+    await route.fetch();
+    arrived.resolve(null);
+  });
+  await press(page, 'It is saved, end the old one');
+  await arrived.promise;
+  // As in a crash: nobody asks.
+  await page.close();
+  const next = await context.newPage();
+  await next.goto(`${server.origin}/s/atlas/`);
+  await expect(heading(next)).toHaveText('Did you save your password?');
+});
