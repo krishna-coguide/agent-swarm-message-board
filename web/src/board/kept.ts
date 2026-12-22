@@ -1,7 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { keyOf } from '../remembered';
-import type { Attached, Source } from '../wire';
-import type { Sent } from './board';
+import type { Source } from '../wire';
+import type { DraftFile, Sent } from './board';
 import {
   type Check,
   isCount,
@@ -24,6 +24,7 @@ export type Text = {
   topics: string[];
   /** Those of the topics that the person wants although nobody has used them. */
   new_topics: string[];
+  files: readonly DraftFile[];
   to: number | null;
   about: number | null;
   /** In ms. */
@@ -38,6 +39,7 @@ export const NOTHING: Text = {
   body: '',
   topics: [],
   new_topics: [],
+  files: [],
   to: null,
   about: null,
   changedAt: 0,
@@ -61,16 +63,17 @@ const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
 const MARKS_MAX = 2_000;
 
 const isMark = object<Mark>({ item: isCount, posted_at: isCount });
+const isFiles = listOf(object<DraftFile>({ file: isString, name: isString, size: isCount }));
 const isText = object<Text>({
   title: isString,
   body: isString,
   topics: isNames,
   new_topics: isNames,
+  files: isFiles,
   to: orNull(isCount),
   about: orNull(isCount),
   changedAt: isCount,
 });
-const isFiles = listOf(object<Attached>({ file: isString, name: isString }));
 const isLetter = object<Letter>({
   id: isString,
   call: oneOf<'type', Sent['call']>('type', {
@@ -158,6 +161,7 @@ export class Kept {
       // All of them, also more than a post may have: which one goes the person decides.
       topics: isPost ? joined(call.topics, now?.topics) : [],
       new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
+      files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
       about: now?.about ?? null,
       changedAt: Date.now(),
@@ -239,6 +243,11 @@ export class Kept {
     return this.key(`opened/${source.type}/${'name' in source ? source.name : ''}`);
   }
 }
+
+const isNotIn =
+  (files: readonly DraftFile[]) =>
+  ({ file, name }: DraftFile): boolean =>
+    files.every((other) => other.file !== file || other.name !== name);
 
 const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...other])];
 

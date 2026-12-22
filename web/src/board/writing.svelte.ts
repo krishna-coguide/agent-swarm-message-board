@@ -1,5 +1,5 @@
 import type { Refusal } from '../wire';
-import type { Draft, Sent } from './board';
+import type { Draft, DraftFile, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
@@ -45,6 +45,13 @@ export class LiveDraft implements Draft {
     this.write({ new_topics: [...new_topics] });
   }
 
+  get files(): readonly DraftFile[] {
+    return this.text.files;
+  }
+  set files(files: readonly DraftFile[]) {
+    this.write({ files: [...files] });
+  }
+
   get to(): number | null {
     return this.text.to;
   }
@@ -85,8 +92,8 @@ export class LiveDraft implements Draft {
   }
 }
 
-const isEmpty = ({ title, body, topics, new_topics }: Text) =>
-  title === '' && body === '' && topics.length + new_topics.length === 0;
+const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
+  title === '' && body === '' && topics.length + new_topics.length + files.length === 0;
 
 /** What a text on its way needs from its board. */
 export type Post = {
