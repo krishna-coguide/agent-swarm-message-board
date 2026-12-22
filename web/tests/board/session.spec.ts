@@ -361,3 +361,12 @@ test('of a file she takes back and then sends once more nothing says that it is 
   await expect(comments(page)).toHaveText(['Since noon', 'Once more']);
   expect(await taking()).toBe('twice');
 });
+
+test('marks that would swap the numbers of a title do not reach its row', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, 'Pay \u2067100 - 1\u2069 euros');
+  await press(page, '1 new');
+  await expect(posts(page).first()).toContainText('Pay 100 - 1 euros');
+});

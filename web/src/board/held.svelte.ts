@@ -1,4 +1,5 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { unturned } from '../markdown/hidden';
 import type { Item, Kind, Rating, Row, Vote, Votes } from '../wire';
 import { isSame, type Named } from './named';
 
@@ -35,7 +36,7 @@ export class Held implements Named {
 
   hear(answer: { row: Row } | { text: Item }): void {
     const { rating, votes } = 'row' in answer ? answer.row.listed : answer.text;
-    if ('row' in answer) this.row = answer.row;
+    if ('row' in answer) this.row = asDrawn(answer.row);
     else this.text = answer.text;
     this.rating = rating;
     this.counted = votes;
@@ -97,6 +98,16 @@ export class Items {
     this.held.set(named.item, held);
     return held;
   }
+}
+
+/** A row says nothing of what it hides. The open post does, so its title stays as it is. */
+function asDrawn(row: Row): Row {
+  const { kind, opening } = row.listed;
+  const drawn: Kind =
+    kind.type === 'post'
+      ? { ...kind, title: unturned(kind.title) }
+      : { ...kind, on_title: unturned(kind.on_title) };
+  return { ...row, listed: { ...row.listed, kind: drawn, opening: opening && unturned(opening) } };
 }
 
 function withVote(votes: Votes, wish: { vote: Vote } | null): Votes {

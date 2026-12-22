@@ -20,9 +20,11 @@
   {#if inline.kind === 'text' && around.isOpened}
     <Opened text={inline.text} />
   {:else if inline.kind === 'text'}
-    {inline.text}
+    {inline.drawn ?? inline.text}
   {:else if inline.kind === 'unbroken'}
-    <span class="unbroken"><Text text={inline.text} /></span>
+    <span class="unbroken">
+      <Text text={around.isOpened ? inline.text : (inline.drawn ?? inline.text)} />
+    </span>
   {:else if inline.kind === 'code' && around.isOpened}
     <code><Opened text={inline.text} isExact /></code>
   {:else if inline.kind === 'code'}

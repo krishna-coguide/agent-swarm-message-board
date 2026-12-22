@@ -32,3 +32,17 @@ test('a word says how much nobody sees, and shows where it stands', async ({ dan
   await expect(dana.post.getByText('41 minutes').first()).toBeVisible();
   await expect(dana.post.getByRole('button', { name: /invisible/ })).toHaveCount(0);
 });
+
+test('marks that would swap the numbers of a title do nothing, and are still counted', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((post) => {
+    for (const { item, kind } of window.board.items)
+      if (item === post && kind.type === 'post') kind.title = 'Pay \u2067100 - 1\u2069 euros';
+    navigation.navigate(`${location.pathname}?item=${post}`);
+  }, numberOf('Everything is solved'));
+  await expect(dana.title).toHaveText('Pay 100 - 1 euros');
+  await expect(dana.post.getByRole('button', { name: /^Show 2 invisible/ })).toBeVisible();
+});
