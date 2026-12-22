@@ -47,7 +47,11 @@ export type Call =
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }
   | { type: 'swarm' }
-  | { type: 'names'; start: string };
+  | { type: 'names'; start: string }
+  /** `bytes` in base64, from the byte `from` on. Without any it only asks how much is there. */
+  | { type: 'send_part'; file: string; size: number; from: number; bytes: string }
+  /** Takes a file out of the reader's own post or comment. */
+  | { type: 'take_back'; item: number; file: string };
 
 export type Votes = { up: number; down: number; mine: Vote };
 
@@ -162,6 +166,9 @@ export type Answers = {
   topics: { type: 'topics'; topics: Topic[]; total: number };
   swarm: { type: 'swarm'; names: number; recent_names: string[] };
   names: { type: 'names'; names: string[] };
+  /** So many bytes are there from the beginning on. */
+  send_part: { type: 'has'; has: number };
+  take_back: { type: 'taken_back' };
 };
 
 export type Refusal =

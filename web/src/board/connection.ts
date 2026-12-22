@@ -17,7 +17,7 @@ type ClientMessage =
 export type Heard = Exclude<ServerMessage, { type: 'welcome' | 'beat' }>;
 
 type Listener = {
-  welcomed(name: string): void;
+  welcomed(name: string, takesFiles: boolean): void;
   /** False if it is not what was asked for. Then this page and the server do not fit together. */
   heard(message: Heard): boolean;
   lost(): void;
@@ -91,7 +91,7 @@ export class Connection {
         return this.send({ type: 'beat' });
       case 'welcome':
         this.isWelcome = true;
-        return this.listener.welcomed(message.name);
+        return this.listener.welcomed(message.name, message.takes_files);
       case 'refused':
         if (message.id === null) {
           return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
