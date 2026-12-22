@@ -6,6 +6,7 @@
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
+  import { waitOf } from '../parts/busy';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
@@ -82,6 +83,8 @@
   const refusal = $derived(sent?.state.type === 'refused' ? sent.state.refusal : null);
   const near = $derived(refusal?.code === 'near_topic' ? refusal.near : null);
   const isFull = $derived(refusal?.code === 'cannot_store');
+  /** It has waited, and goes out no more by itself. */
+  const isLate = $derived(refusal?.code === 'over_limit');
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
@@ -163,7 +166,9 @@
   );
   /** On the phone it does not fit beside what else stands there. */
   const isWordy = $derived(
-    isPhone && !isOutdated && (unheard || (isPost && (problem || (refusal && !isFull)))),
+    isPhone &&
+      !isOutdated &&
+      (unheard || progress === 'queued' || isLate || (isPost && (problem || (refusal && !isFull)))),
   );
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
@@ -251,12 +256,9 @@
     field.setSelectionRange(moved(selectionStart), moved(selectionEnd));
   }
 
-  /** The same words once more, where the server could not take them and there is nothing to change. */
-  function sendAgain(): void {
-    if (!sent) return;
-    const refused = sent;
-    board.send({ ...refused.call }, refused.on);
-    refused.throwAway();
+  /** The same words once more, where there is nothing to change. */
+  function retry(): void {
+    sent?.retry();
     focus();
   }
 
@@ -309,6 +311,10 @@
       event.preventDefault();
       if (line.trim()) topicField?.focus();
     }
+  }
+
+  function ignoreHeld(event: KeyboardEvent): void {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
   }
 
   /** As in Text.svelte: lines that stand under each other here also do once they are drawn. */
@@ -470,8 +476,13 @@
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent && refusal}
-              {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
+              {#if !isPhone || !isFull}<b>Not posted{isLate ? ' yet' : ''}.</b>{/if}
               {reasonOf(refusal, board.swarm, sent)}
+            {:else if sent?.state.type === 'queued'}
+              {const [why, until] = $derived(
+                waitOf(sent.state, { swarm: board.swarm, by: sent.by }),
+              )}
+              <b>{why}</b> <span>{until}</span>
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -522,10 +533,33 @@
             </button>
           {:else if refusal}
             {#if canGoAgain(refusal)}
-              <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
+              {#if isLate}
+                <button type="button" class="send other" onclick={change}>Take back</button>
+              {/if}
+              <button
+                type="button"
+                class={{ send: true, ready: board.offlineSince === null }}
+                disabled={board.offlineSince !== null}
+                onclick={retry}
+              >
+                {isLate ? (isPost ? 'Post' : 'Reply') : 'Retry'}
+              </button>
             {:else}
               <button type="button" class="send ready" onclick={change}> Change it </button>
             {/if}
+          {:else if progress === 'queued'}
+            <!-- It and Post stand in the same place, one after the other. The second half of a press on
+                 one is not meant for the other. -->
+            <button
+              type="button"
+              class="send other"
+              onclick={({ detail }) => {
+                if (detail < 2) void change();
+              }}
+              onkeydown={ignoreHeld}
+            >
+              Take back
+            </button>
           {:else if sent && isUnsure}
             <button
               type="button"
@@ -533,10 +567,7 @@
                 send: true,
                 ready: progress === 'unconfirmed' && board.offlineSince === null,
               }}
-              onclick={() => {
-                sent.retry();
-                focus();
-              }}
+              onclick={retry}
             >
               Retry
             </button>
@@ -544,7 +575,14 @@
             {#if canSend && !isPhone && !unheard && !isOutdated}
               <span class="how">{SEND_KEYS}</span>
             {/if}
-            <button bind:this={button} class={{ send: true, ready: canSend }}>
+            <button
+              bind:this={button}
+              class={{ send: true, ready: canSend }}
+              onclick={(event) => {
+                if (event.detail > 1) event.preventDefault();
+              }}
+              onkeydown={ignoreHeld}
+            >
               {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
             </button>
           {/if}
@@ -856,9 +894,13 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
 
-    .other {
-      color: var(--text-1);
+  .other {
+    color: var(--text-1);
+
+    + .send {
+      margin-left: 0;
     }
   }
 
@@ -1166,6 +1208,15 @@
         .status {
           flex: 1;
           order: 0;
+        }
+
+        /* Beside two buttons it would stand in four lines. */
+        .foot:has(.other + .send) {
+          flex-wrap: wrap;
+
+          .status {
+            flex-basis: 100%;
+          }
         }
       }
     }

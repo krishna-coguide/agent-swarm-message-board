@@ -2,6 +2,9 @@
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { clockOf } from '../parts/age';
+  import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain } from '../parts/refusal';
   import { canPost, type Foot } from './foot';
@@ -15,6 +18,7 @@
     /** On a phone the topics that can be taken, in place of the buttons. */
     topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
     swarm: string;
+    me: string;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
     /** There is something to read. */
@@ -33,6 +37,7 @@
     onretry: () => void;
     /** Posts it with this topic in place of the one that looks like another. */
     onpostin: (name: string, isNew: boolean) => void;
+    ontakeback: () => void;
     onthrowaway: () => void;
     onbringback: () => void;
   };
@@ -42,6 +47,7 @@
     offer,
     topics = null,
     swarm,
+    me,
     note,
     hasText,
     hasFiles,
@@ -55,6 +61,7 @@
     onpost,
     onretry,
     onpostin,
+    ontakeback,
     onthrowaway,
     onbringback,
   }: Props = $props();
@@ -65,15 +72,20 @@
   // The foot stands right under what is open above it. If a press closed that first, the button would
   // move away under it, and no click would come. On a phone the keyboard stays as well.
   const keepFocus = (event: MouseEvent) => event.preventDefault();
+  const ignoreHeld = (event: KeyboardEvent) => {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
+  };
 
   // From the press on nothing of it can be changed, and nobody knows whether others see it already.
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
+  // A device that lies in a pocket sleeps, and then nothing goes out by itself.
+  const sleeps = new MediaQuery('(hover: none) and (pointer: coarse)');
   /** Pressed now, it leads to where she goes on writing. */
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(
-    foot.says === 'unconfirmed'
-      ? foot.canRetry
-      : foot.says === 'refused' && canGoAgain(foot.refusal),
+    foot.says === 'refused'
+      ? !foot.isOffline && canGoAgain(foot.refusal)
+      : 'canRetry' in foot && foot.canRetry,
   );
 </script>
 
@@ -92,6 +104,13 @@
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
         {reason ?? 'It may be there already.'}
+      {:else if foot.says === 'queued'}
+        {const [why, until] = $derived(waitOf(foot.wait, { swarm, by: me }))}
+        <b>{why}</b>
+        {until}
+      {:else if foot.says === 'late'}
+        <b>Not posted yet.</b>
+        {lateOf(foot.limit, { swarm, by: me })}
       {:else if foot.says === 'near'}
         <b>Did you mean #{foot.near.name}?</b>
         It has {foot.near.posts}
@@ -154,6 +173,10 @@
           {foot.canRetry
             ? 'Retrying is safe. It will never be there twice.'
             : 'It goes again by itself. It will never be there twice.'}
+        {:else if foot.says === 'queued'}
+          {sleeps.current
+            ? `Come back after ${clockOf(foot.wait.until)} to post it.`
+            : 'Keep this page open and it posts by itself.'}
         {:else if foot.says === 'left'}
           {#if foot.missing}
             {#if note}{note}.{/if}
@@ -197,6 +220,19 @@
     >
       Post in #{near.name}
     </button>
+  {:else if foot.says === 'queued'}
+    <!-- It stands where Post stood, and is not meant by the second half of that press. -->
+    <button
+      onmousedown={keepFocus}
+      type="button"
+      class="read back"
+      onclick={({ detail }) => {
+        if (detail < 2) ontakeback();
+      }}
+      onkeydown={ignoreHeld}
+    >
+      Take back
+    </button>
   {:else}
     {#if hasText && !isGone}
       <button
@@ -210,18 +246,17 @@
         <Icon name={reading && !isPhone ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
-    {const isRetry = $derived(canRetry || foot.says === 'unconfirmed')}
+    {const isLate = $derived(foot.says === 'late')}
+    {const isRetry = $derived(!isLate && (canRetry || foot.says === 'unconfirmed'))}
     <button
       onmousedown={keepFocus}
       type="button"
       class={{ post: true, pale: leadsBack }}
-      disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
+      disabled={isRetry || isLate ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
       onclick={({ detail }) => {
-        if (detail < 2) (isRetry ? onretry : onpost)();
+        if (detail < 2) (isRetry || isLate ? onretry : onpost)();
       }}
-      onkeydown={(event) => {
-        if (event.repeat && event.key === 'Enter') event.preventDefault();
-      }}
+      onkeydown={ignoreHeld}
     >
       <!-- It keeps its width whatever it says. -->
       <span>Post to {swarm}</span>
@@ -400,6 +435,12 @@
     .tell {
       margin-right: auto;
       padding: 0 13px;
+    }
+
+    /* It stands where the button that posts stood. */
+    .back {
+      padding: 0 15px;
+      font-weight: 600;
     }
 
     .name {

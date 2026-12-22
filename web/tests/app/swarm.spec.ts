@@ -166,6 +166,37 @@ test('what waited when the page was loaded anew says so from the list, and goes 
   expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
 
+test('a new post that waits stands in the list, and New post is empty for the next', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  const head = page.getByRole('textbox', { name: 'Title' });
+  await page.getByRole('link', { name: 'New post' }).first().click();
+  await head.fill('Day 21');
+  await page.getByRole('button', { name: 'Topic' }).click();
+  await page.getByRole('combobox').fill('release');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  const row = page.getByRole('link', { name: /Day 21.*waits until/ });
+  await expect(row).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(head).toHaveValue('');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await row.click();
+  await expect(head).toHaveValue('Day 21');
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(head).toBeEditable();
+  await expect(page.getByText('Draft kept')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(row).toHaveCount(0);
+  expect(server.items).toHaveLength(21);
+});
+
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
   server,

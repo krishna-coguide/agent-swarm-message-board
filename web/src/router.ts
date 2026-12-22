@@ -18,8 +18,9 @@ export type Page =
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
-  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in. */
-  | { type: 'new'; swarm: string; about: number | null; topic: string | null }
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in.
+   * `sent` is a post of hers that is not stored yet, by its `id`. */
+  | { type: 'new'; swarm: string; about: number | null; topic: string | null; sent: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -60,7 +61,8 @@ export function pageAt(address: URL): Page {
     if (topics) return { type: 'topics', swarm };
     const topic = url.searchParams.get('topic');
     const isName = topic !== null && IS_NAME.test(topic);
-    return { type: 'new', swarm, about: item, topic: isName ? topic : null };
+    const sent = url.searchParams.get('sent');
+    return { type: 'new', swarm, about: item, topic: isName ? topic : null, sent };
   }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {

@@ -38,6 +38,7 @@
         {board}
         about={page.about}
         topic={page.topic}
+        opened={page.sent}
         width={room.width}
         onclose={() => go(feed(page.about), 'push')}
         onfeed={() => go(feed(page.about), 'push')}

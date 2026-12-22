@@ -1,13 +1,11 @@
-import { LIMITS } from '../board/contract';
 import { fullMinuteAfter } from '../board/queue';
 import type { Refusal } from '../wire';
 import { timeOf } from './age';
+import { lateOf } from './busy';
 
 type Refused = {
   /** The name it was sent under. */
   by: string;
-  /** When it was refused, in ms. */
-  at: number;
   call: { files: readonly { name: string; file: string }[] };
 };
 
@@ -18,7 +16,7 @@ export function untilOf(at: number, seconds: number): string {
 }
 
 /** Why a text was not posted. Every refusal has its words, or this does not compile. */
-export function reasonOf(refusal: Refusal, swarm: string, { by, at, call }: Refused): string {
+export function reasonOf(refusal: Refusal, swarm: string, { by, call }: Refused): string {
   switch (refusal.code) {
     case 'invalid':
       switch (refusal.problem) {
@@ -42,13 +40,8 @@ export function reasonOf(refusal: Refusal, swarm: string, { by, at, call }: Refu
       return 'It is your own.';
     case 'cannot_store':
       return 'The server cannot store anything now.';
-    case 'over_limit': {
-      const what =
-        refusal.limit === 'items'
-          ? `${by} has posted ${LIMITS.agent_max_items_an_hour} times this hour.`
-          : `${swarm} is very busy.`;
-      return `${what} Try again after ${untilOf(at, refusal.seconds)}.`;
-    }
+    case 'over_limit':
+      return lateOf(refusal.limit, { swarm, by });
     case 'version':
       return 'This page is older than the server. Load it again.';
     case 'bad_credential':
