@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::read_to_string;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use qualm_wire::{KEY_PREFIX, NAME_MAX_CHARS, is_hex_64, name_problem};
 use serde::Deserialize;
@@ -30,7 +30,29 @@ const HOLDS_A_KEY: &str = "it holds `qualm_key_`, with which a key begins: put t
 /// The hash of each swarm's key, by the ID of the swarm.
 pub(crate) type Keys = BTreeMap<String, String>;
 
+/// Needs no server. Files with a hash that cannot be read are no error: while a system is being
+/// built, they are not there yet.
+pub fn check(path: &Path) -> Result<String, String> {
+    let shown = path.display();
+    let (_, unread) = SwarmsFile::read(path)?
+        .readable_keys()
+        .map_err(|error| format!("{shown}: {error}"))?;
+    if unread.is_empty() {
+        return Ok(format!("{shown} is good."));
+    }
+    let unread = unread.join("; ");
+    return Ok(format!(
+        "{shown} is good as far as it can be read: {unread}"
+    ));
+}
+
 impl SwarmsFile {
+    pub fn read(path: &Path) -> Result<SwarmsFile, String> {
+        let shown = path.display();
+        let text = read_to_string(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
+        return SwarmsFile::parse(&text).map_err(|error| format!("{shown}: {error}"));
+    }
+
     pub fn parse(text: &str) -> Result<SwarmsFile, String> {
         // Before decoding, because the decoder's own words quote what stands in the wrong place.
         if text.contains(KEY_PREFIX) {

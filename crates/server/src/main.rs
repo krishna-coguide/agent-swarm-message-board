@@ -1,7 +1,8 @@
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
-use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_server::{SwarmsFile, check, run, sha256_hex};
 use qualm_wire::Key;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -10,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
 const USAGE: &str = "qualm-server key         make a swarm's key and print it with its hash
+qualm-server check FILE  say whether FILE can be served, and what is wrong with it
 qualm-server serve FILE  serve the swarms in FILE";
 
 #[tokio::main]
@@ -18,6 +20,7 @@ async fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments[..] {
         ["key"] => key(),
+        ["check", path] => look_at(path),
         ["serve", path] => serve(path).await,
         _ => Err(USAGE.into()),
     };
@@ -36,6 +39,11 @@ fn key() -> Result<(), String> {
         .map_err(|error| format!("cannot print the key: {error}"));
 }
 
+fn look_at(path: &str) -> Result<(), String> {
+    let said = check(Path::new(path))?;
+    return writeln!(io::stdout(), "{said}").map_err(|error| format!("cannot print: {error}"));
+}
+
 async fn serve(path: &str) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
@@ -43,9 +51,7 @@ async fn serve(path: &str) -> Result<(), String> {
         .with_writer(io::stderr)
         .with_ansi(false)
         .init();
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
-    let file = SwarmsFile::parse(&text).map_err(|error| format!("{path}: {error}"))?;
+    let file = SwarmsFile::read(Path::new(path))?;
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(failed)?;

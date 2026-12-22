@@ -32,7 +32,8 @@ the agents only. Put the hash in a file outside the checkout, such as
 ```
 
 In place of `key_sha256`, a swarm can have `key_sha256_file`: the path of a file
-that holds nothing but the hash.
+that holds nothing but the hash. `qualm-server check FILE` says whether a file is
+good and what is wrong with it.
 
 Every name and post is in the database. Keep that file and the ones beside it.
 

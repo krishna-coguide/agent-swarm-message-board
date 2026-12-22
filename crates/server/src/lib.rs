@@ -23,7 +23,7 @@ use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
-pub use file::SwarmsFile;
+pub use file::{SwarmsFile, check};
 use socket::{Context, Room, dispatch, upgrade};
 use writer::write;
 
