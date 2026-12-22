@@ -431,6 +431,35 @@ async fn no_post_falls_between_looking_and_waiting() {
     server.stop().await;
 }
 
+/// The server accepts and writes in one task, and Turso holds the thread while it writes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_queue_of_writes_keeps_nobody_out() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut tills = Vec::new();
+    for number in 1..=30 {
+        tills.push(Peer::join(server.address, &format!("till-{number}"), number).await);
+    }
+    let mut busy = JoinSet::new();
+    for (number, mut till) in (1..).zip(tills) {
+        busy.spawn(async move {
+            for sale in 0..u64::MAX {
+                let title = format!("Till {number} sold basket {sale}");
+                till.post(&title, "", &["sales"]).await;
+            }
+        });
+    }
+    let coming_back = async {
+        for _ in 0..10 {
+            Peer::sign_in(server.address, returns(1)).await.unwrap();
+        }
+    };
+    let came = timeout(Duration::from_secs(3), coming_back).await;
+    assert!(came.is_ok(), "the writer let nobody in");
+    busy.shutdown().await;
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
     let place = Place::new();

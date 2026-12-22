@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Field, Posted, Problem, Refusal};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
@@ -136,6 +137,8 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 answer(reply, confirmed)?;
             }
         }
+        // Turso holds the thread while it writes, so `run` gets to take new connections in between.
+        yield_now().await;
     }
     return Ok(());
 }
