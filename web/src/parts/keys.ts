@@ -27,6 +27,16 @@ addEventListener(
   true,
 );
 
-/** Single keys rest while somebody types, also while an input method puts a letter together. */
-export const isTyping = ({ target, isComposing }: KeyboardEvent) =>
-  isComposing || isField(target) || isWriting;
+/** A link, a button or a field outside of hers does something itself on Enter. */
+export const hasOwnEnter = ({ target }: KeyboardEvent, hers: string) =>
+  target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`);
+
+/** Under 'Read it' stands what she has not sent yet, and she may think that she still writes. Space
+ * and the keys with longer names go on turning pages and leading out. */
+const isLetterOverHers = (key: string) =>
+  key.length === 1 && key !== ' ' && document.querySelector('[data-part="text"].reading') !== null;
+
+/** Single keys rest while somebody types, also while an input method puts a letter together, and
+ * letters while she reads her own words. */
+export const isTyping = ({ key, target, isComposing }: KeyboardEvent) =>
+  isComposing || isField(target) || isWriting || isLetterOverHers(key);

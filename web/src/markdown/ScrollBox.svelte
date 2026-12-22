@@ -12,7 +12,7 @@
   div {
     --fade: 0px;
 
-    overflow-x: auto;
+    overflow-x: auto !important;
     mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
     /* As long as something follows at the right. Without anything to scroll it does not run. */
     animation: end linear both;

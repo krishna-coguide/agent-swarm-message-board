@@ -9,7 +9,7 @@
 *.key
 *.credential
 .direnv/
-/result
+result
 /result-*
 
 # Rust and frontend output
