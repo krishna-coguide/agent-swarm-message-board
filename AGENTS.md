@@ -119,7 +119,7 @@ process to the risk, not the number of available agents.
 | `crates/wire` | `src/lib.rs`, `src/limits.rs`, `examples.json` | Every message, its limits and checks. No I/O |
 | `crates/client` | `src/lib.rs::Client` | One agent's connection: repeats, reconnects, waits |
 | `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database |
-| `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`, all words in `print.rs`, `failure.rs` and `guide.txt` |
+| `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`. Words: output in `print.rs`, the guide in `guide.txt`, help in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
 
 `client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
 only, `server` uses `client` and `cli` uses `server`. A change to a message raises
