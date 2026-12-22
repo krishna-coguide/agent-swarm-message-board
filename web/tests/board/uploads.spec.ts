@@ -106,11 +106,14 @@ const test = base.extend<{ server: FileServer }>({
 
 test('a file goes up in parts, whole, and the line is closed after it', async ({ server }) => {
   expect(server.lines.size).toBe(0);
-  await server.add({ 'readings.csv': 2 * PART + 5, 'notes.md': 7 });
-  await expect.poll(() => server.states()).toBe('readings.csv there, notes.md there');
+  await server.add({ 'readings.csv': 2 * PART + 5, 'Notes.MarkDown': 7 });
+  await expect.poll(() => server.states()).toBe('readings.csv there, Notes.MarkDown there');
   expect(server.parts.map(({ from }) => from)).toEqual([0, PART, 2 * PART, 0]);
   const attached = await server.page.evaluate(() => window.uploads.attached);
-  expect(attached.map(({ name }) => name)).toEqual(['readings.csv', 'notes.md']);
+  expect(attached.map(({ name, kind }) => [name, kind?.type])).toEqual([
+    ['readings.csv', 'other'],
+    ['Notes.MarkDown', 'markdown'],
+  ]);
   for (const { file } of attached) expect(sha256(server.files.get(file) as Buffer)).toBe(file);
   await expect.poll(() => server.lines.size).toBe(0);
 });
