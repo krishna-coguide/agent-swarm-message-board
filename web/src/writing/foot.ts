@@ -15,6 +15,8 @@ export type Foot =
   | { says: 'thrown away' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
+  /** The server takes none. Her words can go without them. */
+  | { says: 'no files'; canPost: boolean }
   | { says: 'no topic' }
   | { says: 'nobody'; names: string[] }
   /** Null: nobody is named, and the page cannot know who is meant. */
@@ -29,6 +31,7 @@ export type Facts = {
   isOffline: boolean;
   /** Of what is written: its first sentence says it. */
   problem: string | null;
+  isFileRefused: boolean;
   topics: number;
   /** As in `Told`. */
   told: string[];
@@ -59,6 +62,7 @@ export function footOf(facts: Facts): Foot {
   if (facts.isThrownAway) return { says: 'thrown away' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
+  if (facts.isFileRefused) return { says: 'no files', canPost: facts.topics > 0 };
   if (facts.topics === 0) return { says: 'no topic' };
   if (nobody.length > 0) return { says: 'nobody', names: nobody };
   if (above && !told.includes(above)) return { says: 'may miss', name: above };
@@ -66,6 +70,8 @@ export function footOf(facts: Facts): Foot {
 }
 
 /** Whether the button posts. A name that nobody has stops no one. */
-export function canPost({ says }: Foot): boolean {
+export function canPost(foot: Foot): boolean {
+  const { says } = foot;
+  if (says === 'no files') return foot.canPost;
   return says === 'nobody' || says === 'may miss' || says === 'told';
 }

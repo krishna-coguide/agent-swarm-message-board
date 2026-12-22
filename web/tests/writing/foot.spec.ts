@@ -7,6 +7,7 @@ const WRITTEN: Facts = {
   isThrownAway: false,
   isOffline: false,
   problem: null,
+  isFileRefused: false,
   topics: 1,
   told: ['sales-lead'],
   nobody: [],
@@ -22,6 +23,7 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ isThrownAway: true }, 'thrown away'],
     [{ isOffline: true }, 'offline'],
     [{ problem: 'Too long.' }, 'problem'],
+    [{ isFileRefused: true }, 'no files'],
     [{ topics: 0 }, 'no topic'],
     [{ nobody: ['finch-2'] }, 'nobody'],
     [{ told: ['heron'] }, 'may miss'],
@@ -61,4 +63,6 @@ test('nobody is claimed to be told', () => {
 test('a name that nobody has does not stop her, a missing topic does', () => {
   expect(canPost(footOf({ ...WRITTEN, nobody: ['finch-2'] }))).toBe(true);
   expect(canPost(footOf({ ...WRITTEN, topics: 0 }))).toBe(false);
+  expect(canPost(footOf({ ...WRITTEN, isFileRefused: true }))).toBe(true);
+  expect(canPost(footOf({ ...WRITTEN, isFileRefused: true, topics: 0 }))).toBe(false);
 });

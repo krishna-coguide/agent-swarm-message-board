@@ -163,8 +163,8 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
-        (isFileRefused ? 'This server takes no files.' : null) ??
         filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+      isFileRefused,
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,
@@ -281,7 +281,8 @@
     if (left !== null) wake();
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
-    else if (foot.says === 'no topic') topicRow?.focus();
+    else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
+      topicRow?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
