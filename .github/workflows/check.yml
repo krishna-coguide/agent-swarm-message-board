@@ -9,39 +9,38 @@ permissions:
 
 jobs:
   look:
-    name: ${{ matrix.code }}, ${{ matrix.first }}, ${{ matrix.machine }}
+    name: ${{ matrix.first }} ${{ matrix.turned }}, ${{ matrix.machine }}
     runs-on: ubuntu-26.04
     # Only the first start of WebKit on a machine is cold, so each has a machine of its own.
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
-        first: [still]
-        machine: [1, 2, 3, 4, 5]
         include:
-          - { code: old, first: times, machine: 6 }
-          - { code: old, first: times, machine: 7 }
+          - { first: tests, machine: 1 }
+          - { first: tests, machine: 2 }
+          - { first: tests, machine: 3 }
+          - { first: tests, machine: 4, turned: turned }
+          - { first: foreign, machine: 5 }
+          - { first: foreign, machine: 6 }
+          - { first: foreign, machine: 7, turned: turned }
+          - { first: ours, machine: 8 }
+          - { first: ours, machine: 9 }
+          - { first: ours, machine: 10, turned: turned }
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: The page and its tests as they were
-        if: matrix.code == 'old'
-        run: |
-          git checkout d8e5720a -- src tests
-          git diff --exit-code --stat d8e5720a -- src tests ':!tests/window/times.spec.ts' ':!tests/window/cold.spec.ts'
       - name: Build
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)'; free -m
           CI=1 nix develop -c bash -c 'bun install --frozen-lockfile && bunx vite build && bunx vite build --mode tests'
-          (vmstat -t 5 > /tmp/load.txt &)
-      - name: WebKit for the first time on this machine
-        run: CI=1 nix develop -c bash look.sh ${{ matrix.code }} ${{ matrix.first }}
-      - name: The load meanwhile
-        if: always()
-        run: cat /tmp/load.txt
+      - name: WebKit for the first time on this machine, then warm
+        run: CI=1 nix develop -c bash look.sh ${{ matrix.first }} ${{ matrix.turned }}
+      # What the page showed when a web test failed. There is nothing if it failed before.
+      - if: failure()
+        working-directory: .
+        run: cat web/test-results/*/error-context.md || true
