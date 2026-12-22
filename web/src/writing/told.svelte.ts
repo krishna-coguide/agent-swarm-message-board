@@ -39,7 +39,8 @@ export class Names {
 
 type Written = {
   title: string;
-  body: string;
+  /** The names in the text, as its field has read them: once for each key is enough. */
+  named: string[];
   /** The name at the caret. */
   unfinished: string | null;
 };
@@ -54,8 +55,7 @@ export type Told = {
 /** Whom a text will tell, while it is being written, and which names nobody has. */
 export function followTold(names: Names, written: () => Written): Told {
   const title = $derived(readText(written().title).names);
-  const body = $derived(readText(written().body).names);
-  const named = $derived([...title, ...body.filter((name) => !title.includes(name))]);
+  const named = $derived([...title, ...written().named.filter((name) => !title.includes(name))]);
   const finished = $derived(
     named.filter((name) => name !== written().unfinished || names.exists(name)),
   );

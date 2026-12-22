@@ -109,11 +109,8 @@
   const names = new Names((call, signal) => board.ask(call, signal));
   const who = followTold(names, () => ({
     title: text.title,
-    body: text.body,
-    // Asked for later than the names, or both would wait for each other: see `known` below.
-    get unfinished() {
-      return field?.unfinished() ?? null;
-    },
+    named: field?.named() ?? [],
+    unfinished: field?.unfinished() ?? null,
   }));
   const people = $derived(
     [
