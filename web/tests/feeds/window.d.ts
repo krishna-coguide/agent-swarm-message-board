@@ -1,3 +1,4 @@
+import type { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import type { carryOut } from '../../src/feeds/carryOut';
 import type { Press } from '../../src/feeds/press';
 
@@ -5,5 +6,8 @@ declare global {
   interface Window {
     /** On the board of the page. */
     carryOut(press: Press): ReturnType<typeof carryOut>;
+    /** Hers in this tab, and it listens. */
+    beginSentence(): BegunSentence;
+    sentence: BegunSentence;
   }
 }
