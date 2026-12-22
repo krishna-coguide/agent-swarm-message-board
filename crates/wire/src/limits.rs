@@ -128,12 +128,17 @@ impl Call {
                 check_only(only)?;
                 check_room(*room)?;
             }
-            // The server keeps these numbers for `again`, whose answer has to fit a message.
+            // The server keeps these parts for `again`, whose answer has to fit a message.
             Call::Confirm { parts, .. } => {
-                let names = parts.iter().map(|part| &part.subscription);
+                parts.iter_mut().for_each(|part| sort_once(&mut part.items));
+                let names = || parts.iter().map(|part| &part.subscription);
                 let items: BTreeSet<u64> =
                     parts.iter().flat_map(|part| &part.items).copied().collect();
-                if has_repeats(names) || items.len() > PULLED_MAX_ITEMS {
+                if names().any(|name| name_problem(name).is_some())
+                    || has_repeats(names())
+                    || parts.len() > AGENT_MAX_SUBSCRIPTIONS + 1
+                    || items.len() > PULLED_MAX_ITEMS
+                {
                     return Err(Refusal::Malformed);
                 }
             }
@@ -578,9 +583,23 @@ mod tests {
             (vec![part("inbox", 0..200), part("work", 0..200)], true),
             (vec![part("inbox", 0..150), part("work", 100..201)], false),
             (vec![part("work", 0..1), part("work", 1..2)], false),
+            // The inbox and the most subscriptions there can be, and one more.
+            (
+                numbered(21).iter().map(|name| part(name, 0..1)).collect(),
+                true,
+            ),
+            (
+                numbered(22).iter().map(|name| part(name, 0..1)).collect(),
+                false,
+            ),
+            (vec![part("qualm_key_9c9c", 0..1)], false),
         ] {
             assert_eq!(confirm(parts).validate().is_ok(), accepted);
         }
+        let mut twice = part("work", 1..3);
+        twice.items.extend([2, 1]);
+        let once = confirm(vec![part("work", 1..3)]);
+        assert_eq!(confirm(vec![twice]).validate(), Ok(once));
     }
 
     #[test]
