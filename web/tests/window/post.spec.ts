@@ -899,6 +899,32 @@ test('at the end of the talk she follows the post, but not her own', async ({ da
   await expect(follow).toHaveCount(0);
 });
 
+test('what she has written takes the offer to follow away from the start, but not while it waits', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${BACKUP}`);
+  const offer = dana.post.getByRole('button', { name: 'Follow this post' });
+  await expect(offer).toBeVisible();
+  await page.evaluate(() => (window.board.fate = 'late'));
+  await dana.post.getByRole('textbox').fill('Thank you.');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByText('Replying')).toBeAttached();
+  await expect(offer).toHaveCount(0);
+  await page.evaluate(() => {
+    const until = Date.now() + 840_000;
+    const state = { type: 'queued', limit: 'items', until, isAgain: false } as const;
+    Object.assign(window.board.unsettled[0] ?? {}, { state });
+  });
+  await expect(offer).toBeVisible();
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(dana.post.getByRole('article', { name: 'Comment by dana' })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+});
+
 test('the fifty-first and the first beside twenty feeds are refused with a word', async ({
   dana,
   page,

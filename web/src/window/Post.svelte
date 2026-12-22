@@ -585,12 +585,17 @@
   const lightAt = (index: number) =>
     isLit(parts[index]) ? { above: isLit(parts[index - 1]), below: isLit(parts[index + 1]) } : null;
 
+  /** Once stored it needs no button, so the button goes before: hers would move. What waits or was
+   * refused can take long, and others go on. */
+  const isOnItsWay = $derived(
+    unsettled.some(({ state }) => ['sending', 'waiting', 'unconfirmed'].includes(state.type)),
+  );
   /** Whoever wrote the post or a comment hears of every comment anyway. */
   const canFollowPost = $derived.by(() => {
     if (!post || !board.following || isOpenEnded || post.author === board.me) return false;
     return (
       board.following.posts.includes(post.item) ||
-      comments.every(({ author }) => author !== board.me)
+      (!isOnItsWay && comments.every(({ author }) => author !== board.me))
     );
   });
   let full = $state.raw<Full | null>(null);
