@@ -203,6 +203,9 @@ test('what is shown of a text begins with the sentence, or a little before the w
   const from = (text: string) => fromFirstFound(text, 'restore');
   expect(from('It ran. A backup nobody has restored.')).toBe('… A backup nobody has restored.');
   expect(from('Restore it.')).toBe('Restore it.');
+  // No space comes after it any more, nor shortly before it.
+  const file = '[Notes](<what-was-left-when-the-shop-was-restored.md>)';
+  expect(from(`Both are kept. ${file}`)).toBe('… restored.md>)');
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
@@ -320,6 +323,31 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   await field.fill('refunds polite');
   await expect(dana.list.locator('mark')).toHaveText(['Refunds', 'polite']);
   await expect(dana.list.locator('mark').last()).toBeInViewport({ ratio: 1 });
+});
+
+test('a post found by the name of its file shows the name, and none of the marks', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'other' } as const;
+    const names = ['old-harbour.png', 'quay.md'];
+    post.files = names.map((name) => ({ file: name, name, size: 9, kind, state: 'there' }));
+    const files = '![Map of all shops](<old-harbour.png>)\n\n[quay.md](<quay.md>)';
+    post.body = `${'Both are kept. '.repeat(40)}\n\n${files}`;
+  }, CHECKOUT);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ });
+  await field.fill('harbour');
+  await expect(row.locator('mark')).toHaveText('harbour');
+  await expect(row).toHaveText(/old-harbour\s*\.png/);
+  await expect(row).not.toContainText('](<');
+  // Without a sentence its name stands among the words already, and once is enough.
+  await field.fill('quay');
+  await expect(row.locator('mark')).toHaveText('quay');
 });
 
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({

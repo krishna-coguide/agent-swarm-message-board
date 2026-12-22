@@ -30,7 +30,7 @@
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
-    /** All of the text, once it was asked for: its words, and as it was written. */
+    /** All of the text, once it was asked for: its words, its files' names, and as it was written. */
     texts: string[] | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
      * what is called when it is no longer. */

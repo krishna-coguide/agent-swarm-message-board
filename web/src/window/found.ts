@@ -42,7 +42,7 @@ export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE
   const end = /^.*[.!?:]\s+/s.exec(close)?.[0].length;
   let from = 0;
   if (end !== undefined && most === CHARS_BEFORE) from = at - close.length + end;
-  else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1, at);
+  else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1 || at, at);
   const piece = text.slice(from, from + MOST_CHARS).replace(/\s+/g, ' ');
   return from ? `… ${piece}` : piece;
 }
