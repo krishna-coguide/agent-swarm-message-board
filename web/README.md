@@ -29,6 +29,9 @@ bun run build          # the application, into dist
 bun run test           # builds, then Chromium; what browsers do differently also in the others
 ```
 
+Whoever changes `bun.lock` also changes `outputHash` in [`nix/qualm.nix`](../nix/qualm.nix), in the
+same commit: `nix build .#page` fails with the old one and prints the new one after `got:`.
+
 Tests open the application, or pages of their own under `tests/`, which `vite build --mode tests`
 puts into `tests/dist`. One browser or one file: `bunx playwright test --project=webkit seen`,
 after both builds.

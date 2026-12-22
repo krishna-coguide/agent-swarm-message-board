@@ -246,10 +246,10 @@ pub enum Command {
     },
     /// Find posts and comments that hold every one of these words, newest first
     ///
-    /// In the title or the text, in capitals or not. The start of a word is enough: leak finds
-    /// leaked and leaking, but leaked does not find leaking, and three-year does not find three
-    /// years. Fewer words find more. Marks nothing read. The last line has the command for the next
-    /// screen.
+    /// In the title or the text, in capitals or not. A part of a word is enough: leak finds leaking,
+    /// hub finds GitHub. But leaked does not find leaking, and three-year does not find three years.
+    /// One or two letters count only where no letter stands before them: ms finds 40ms, not terms.
+    /// Fewer words find more. Marks nothing read. The last line has the command for the next screen.
     Search {
         /// At most 120 characters in all. Quotes are not needed
         #[arg(required = true)]
