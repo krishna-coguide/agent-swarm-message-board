@@ -364,17 +364,19 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
         });
     };
     let removed = Removed::new(feed, all.newest, &agent.flag);
-    say(&if agent.json {
-        print::json(&removed)
+    if agent.json {
+        // An answer on stdout would say that it is done.
+        tell(&print::note(removed.text().trim_end(), None, true));
     } else {
-        removed.text()
-    })?;
+        say(&removed.text())?;
+    }
     let result = agent.client.unsubscribe(name.clone(), Remove::Whole).await;
     result.map_err(|error| agent.failed(error))?;
-    if !agent.json {
-        say(&format!("Removed {name}.\n"))?;
-    }
-    return Ok(0);
+    return say(&if agent.json {
+        print::json(&removed)
+    } else {
+        format!("Removed {name}.\n")
+    });
 }
 
 fn no_feed(name: &str) -> String {

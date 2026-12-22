@@ -30,7 +30,7 @@ pub struct Following {
     next: Vec<String>,
 }
 
-/// A feed that is going to be removed, and how to get it back.
+/// A feed as it is once it is removed, and how to get it back.
 #[derive(Serialize)]
 pub struct Removed {
     #[serde(flatten)]
@@ -213,15 +213,12 @@ impl Following {
 impl Removed {
     pub fn new(feed: Subscription, newest: u64, flag: &str) -> Removed {
         let from = feed.position + 1;
+        let held = options(&feed.follows);
         let feed = Feed {
             name: feed.name,
-            holds: feed.follows,
+            holds: Follows::default(),
         };
-        let mut next = vec![format!(
-            "qualm subscribe{}{}{flag}",
-            feed.argument(),
-            options(&feed.holds)
-        )];
+        let mut next = vec![format!("qualm subscribe{}{held}{flag}", feed.argument())];
         // What was unread in it is not lost.
         if from <= newest {
             next.push(format!("qualm pull --from {from}{flag}"));
