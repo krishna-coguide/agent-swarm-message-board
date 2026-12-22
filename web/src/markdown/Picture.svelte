@@ -5,10 +5,11 @@
 
   // Kept in here, so that a click counts for this picture and for no other in its place.
   let stage = $state<'closed' | 'loading' | 'open' | 'lost'>('closed');
+  let width = $state(0);
+  let height = $state(0);
 
   const WORDS = { closed: 'Show picture', loading: 'Loading', open: 'Hide', lost: 'Try again' };
   const description = $props.id();
-  const text = $derived(picture.description || 'A picture without a description');
 
   function press() {
     if (stage === 'open') stage = 'closed';
@@ -16,36 +17,9 @@
   }
 </script>
 
-{#snippet site()}<span class="site">{picture.site}</span>{/snippet}
-
 <!-- Another site learns who reads if its picture is loaded. So nothing is asked of it before the
      click, and then once: the same element waits out of sight and is shown when it is whole. -->
-<span class="picture">
-  <span class={['strip', { long: picture.isLong }]}>
-    <span class="words" title={picture.address}>
-      {#if picture.isLong}{@render site()}{/if}
-      <span id={description} class={{ missing: !picture.description }}>
-        {text}{#if picture.title}{` "${picture.title}"`}{/if}
-      </span>
-      <span class="foot">
-        {#if stage === 'lost'}
-          <a href={picture.address} target="_blank" rel="noopener noreferrer">{@render site()}</a>
-        {:else}
-          {@render site()}
-        {/if}
-        <span role="status">{stage === 'lost' ? 'This picture did not load.' : ''}</span>
-      </span>
-    </span>
-    <button
-      type="button"
-      class={{ quiet: stage === 'open' }}
-      aria-describedby={description}
-      aria-disabled={stage === 'loading'}
-      onclick={press}
-    >
-      {WORDS[stage]}
-    </button>
-  </span>
+<figure class={{ across: width > 3 * height }}>
   {#if stage === 'loading' || stage === 'open'}
     <a
       hidden={stage === 'loading'}
@@ -56,109 +30,117 @@
       <img
         referrerpolicy="no-referrer"
         src={picture.address}
-        alt={text}
+        alt={picture.description}
+        bind:naturalWidth={width}
+        bind:naturalHeight={height}
         onload={() => (stage = 'open')}
         onerror={() => (stage = 'lost')}
       />
     </a>
   {/if}
-</span>
+  <figcaption>
+    <p id={description}>
+      {picture.description}{#if picture.title}{` "${picture.title}"`}{/if}
+    </p>
+    <!-- The button stands beside the site, so that everybody sees whom the click tells. -->
+    <p class="small">
+      <a href={picture.address} title={picture.address} target="_blank" rel="noopener noreferrer">
+        {picture.site}
+      </a>
+      <span role="status">{stage === 'lost' ? 'This picture did not load.' : ''}</span>
+      <button
+        type="button"
+        aria-describedby={description}
+        aria-disabled={stage === 'loading'}
+        onclick={press}
+      >
+        {WORDS[stage]}
+      </button>
+    </p>
+  </figcaption>
+</figure>
 
 <style>
-  /* Spans, because it can stand in a paragraph, a heading or a cell. A box of its own for the
-     site: no writing before it can turn it. */
-  .picture,
-  .words > *,
-  a:not([hidden]),
+  figure {
+    display: flow-root;
+  }
+
+  figure + :global(figure) {
+    margin-top: 18px;
+  }
+
+  /* The sentence stands beside it, and a long one runs on below. */
   img {
+    float: left;
+    max-width: min(var(--picture-width, 320px), 100%);
+    max-height: var(--picture-height, 220px);
+    margin: 4px 20px 10px 0;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--edge-strong);
+  }
+
+  a:focus-visible > img {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .across img {
+    float: none;
     display: block;
+    max-width: 100%;
+    margin: 4px 0 10px;
   }
 
-  .picture {
-    margin: 16px 0 20px;
-    padding: 6px;
-    border-radius: 5px;
-    background: light-dark(#f4f4f5, #2b2b2f);
-    box-shadow: inset 0 0 0 1px light-dark(#0000001f, #ffffff24);
-    color: var(--text-body);
-    font-size: 15px;
-    font-weight: 400;
-    line-height: 22px;
-  }
-
-  .strip {
+  .small {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 20px;
-    padding: 8px 8px 8px 12px;
-
-    &.long {
-      align-items: start;
-    }
-  }
-
-  /* In a narrow cell the button stands below them. */
-  .words {
-    flex: 1 1 8rem;
-    min-width: 0;
-  }
-
-  .missing {
-    color: var(--text-2);
-  }
-
-  .site,
-  [role='status'] {
+    margin-top: 4px;
+    color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
   }
 
-  .site {
-    color: var(--text-2);
-  }
-
-  .words > .foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 10px;
-    margin-top: 2px;
+  /* Quieter than a link in the text. */
+  figure .small a {
+    /* Else the end of a long site is cut off, and that says whose it is. */
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
   }
 
   [role='status'] {
-    color: var(--text-1);
-  }
+    color: var(--text-2);
 
-  button {
-    flex: none;
-    width: 112px;
-    height: 32px;
-    border-radius: 8px;
-    background: light-dark(#fff, transparent);
-    box-shadow: inset 0 0 0 1px var(--edge-strong);
-    color: var(--text-1);
-    font-weight: 500;
-    text-align: center;
-
-    &.quiet {
-      background: none;
-      box-shadow: none;
-      color: var(--text-2);
-      text-align: end;
+    &:not(:empty) {
+      margin-left: 12px;
     }
   }
 
-  .words a {
-    width: fit-content;
+  button {
+    position: relative;
+    margin-left: 12px;
+    color: var(--text-1);
+    font-weight: 500;
+
+    /* Room for a finger. */
+    &::after {
+      position: absolute;
+      inset: -9px -8px;
+      content: '';
+    }
   }
 
-  /* Never larger than it is, than the text or than the window. */
-  img {
+  figure .small a:hover,
+  button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  :global([data-width='phone']) img {
+    float: none;
+    display: block;
     max-width: 100%;
-    max-height: 80dvh;
-    margin: 6px auto 0;
-    border-radius: 2px;
-    outline: 1px solid light-dark(#00000014, transparent);
+    max-height: 420px;
+    margin: 0 0 12px;
   }
 </style>

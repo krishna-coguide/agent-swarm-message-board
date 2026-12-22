@@ -129,7 +129,7 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(title(page)).toHaveText('Refunds fail');
   server.name = 'moss';
   await page.reload();
-  await expect(page.getByText('You are not signed in as dana.')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('I cannot keep you signed in here.');
   await expect(title(page)).toHaveCount(0);
 });
 
@@ -196,4 +196,25 @@ test('if the browser keeps nothing, the strip says so, and reloading asks', asyn
   });
   await page.getByRole('button', { name: 'Reload' }).click();
   await expect.poll(() => asked).toEqual(['beforeunload']);
+});
+
+test('another swarm says how much is new in it, the open one says nothing', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  support.store('heron', null, 'Seen last time');
+  await support.open(page);
+  await page.goto('/s/support/');
+  await expect(page.getByText('Seen last time').first()).toBeVisible();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  support.store('heron', null, 'Night shift');
+  await lists.getByRole('link', { name: 'support, 1 new' }).click();
+  await expect(page).toHaveURL(/\/s\/support\/$/);
+  await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  server.store('heron', null, 'While she was away');
+  await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
 });

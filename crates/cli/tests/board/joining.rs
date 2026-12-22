@@ -15,6 +15,11 @@ use crate::ids;
 use crate::relay::{Line, relay};
 use crate::shell::{Board, Said, Shell, key, one_line, sales_key};
 
+const AUTHORITY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/board/testdata/test-only-authority.crt"
+);
+
 #[test]
 fn a_join_that_was_killed_is_finished_under_another_spelling() {
     let board = Board::new("lost-join");
@@ -186,14 +191,67 @@ fn a_private_authority_is_trusted_once_it_is_named() {
     assert_eq!(said.code, Some(5));
     assert!(said.err.contains("set SSL_CERT_FILE"), "{}", said.err);
 
-    let authority = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/board/testdata/test-only-authority.crt"
-    );
     let mut command = shell.qualm(&args);
-    let output = command.env("SSL_CERT_FILE", authority).output();
+    let output = command.env("SSL_CERT_FILE", AUTHORITY).output();
     let said = Said::new(output.unwrap());
     assert_eq!(said.code, Some(0), "{}", said.err);
+}
+
+#[test]
+fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
+    let board = Board::new("proxy");
+    let shell = board.shell("reviewer");
+    let run = |url: &str, environment: &[(&str, &str)]| {
+        let mut command = shell.qualm(&["join", "reviewer", "--server", url]);
+        command.env("SSL_CERT_FILE", AUTHORITY);
+        let output = command.envs(environment.iter().copied()).output();
+        let said = Said::new(output.unwrap());
+        assert!(!format!("{}{}", said.out, said.err).contains("horse"));
+        return said;
+    };
+    let url = format!("https://{}", relay(vec![Line::Encrypted(board.address)]));
+    let place = relay(vec![Line::Proxy("Basic Y2xlcms6aG9yc2VA"), Line::Proxy("")]);
+    let proxy = format!("http://clerk:horse%40@{place}");
+    let said = run(&url, &[("HTTPS_PROXY", &proxy)]);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+
+    let said = run("https://board.example", &[("HTTPS_PROXY", &proxy)]);
+    assert_eq!(said.code, Some(4));
+    assert_eq!(
+        said.err,
+        format!(
+            "The proxy {place} does not let this command reach board.example.\n\
+             Next: ask the person who set it up to allow it, or to check the proxy's password\n"
+        )
+    );
+
+    // Nobody listens on port 1.
+    let nobody = [("HTTPS_PROXY", "http://clerk:horse@127.0.0.1:1")];
+    let said = run("https://board.example", &nobody);
+    assert_eq!(said.code, Some(5));
+    assert_eq!(
+        said.err,
+        "The proxy 127.0.0.1:1 did not answer. If it asks a person first, allow it there.\n\
+         Next: run the same command again\n"
+    );
+
+    // The small one wins.
+    let broken = [
+        ("https_proxy", "http://clerk:1#horse@proxy.example"),
+        ("HTTPS_PROXY", &proxy),
+    ];
+    let said = run("https://board.example", &broken);
+    assert_eq!(said.code, Some(2));
+    assert_eq!(
+        said.err,
+        "https_proxy is not a proxy that qualm can use.\n\
+         Next: set it to http://HOST:PORT, or name the server's host in NO_PROXY\n"
+    );
+    // It does not matter where no proxy is needed.
+    assert_eq!(run(&board.url(), &broken).code, Some(0));
+    let url = format!("https://{}", relay(vec![Line::Encrypted(board.address)]));
+    let near = [broken[0], ("NO_PROXY", "127.0.0.1")];
+    assert_eq!(run(&url, &near).code, Some(0));
 }
 
 #[test]

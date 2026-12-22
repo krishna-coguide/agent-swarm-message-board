@@ -121,7 +121,7 @@ test('another program on this host has set a cookie of its own: nobody goes in a
   });
   server.answers = [welcome('dana')];
   await join(page, 'dana');
-  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  await expect(qualm(page)).toHaveText('I cannot keep you signed in here.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
   await expect(page.getByRole('button', { name: 'Go in' })).toHaveCount(0);
 
@@ -136,7 +136,7 @@ test('another program on this host has set a cookie of its own: nobody goes in a
   await passwordField(page).fill(`qualm_agent_${'5f'.repeat(32)}`);
   server.answers = [welcome('dana')];
   await passwordField(page).press('Enter');
-  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  await expect(qualm(page)).toHaveText('I cannot keep you signed in here.');
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
@@ -148,7 +148,7 @@ test('the cookie of another program answers at the window: the door asks nobody 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   server.cookie = welcome('moss');
   await page.goto('/s/atlas/');
-  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  await expect(qualm(page)).toHaveText('I cannot keep you signed in here.');
   await expect(nameField(page)).toHaveValue('dana');
 
   // With two cookies the server refuses, and a script sees neither.

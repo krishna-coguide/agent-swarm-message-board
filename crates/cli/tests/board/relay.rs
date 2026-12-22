@@ -28,8 +28,10 @@ pub enum Line {
     },
     /// The server seems to say this in place of `atlas`.
     Forged(SocketAddr, &'static [u8; 5]),
-    /// Speaks TLS with `qualm`, like a proxy in front of the server.
+    /// Speaks TLS with `qualm`, like a web server in front of ours.
     Encrypted(SocketAddr),
+    /// An HTTP proxy that lets through whoever sends this in `Proxy-Authorization`.
+    Proxy(&'static str),
 }
 
 /// Stands between `qualm` and its server and treats each connection as the next `Line` says.
@@ -47,6 +49,7 @@ pub fn relay(lines: Vec<Line>) -> SocketAddr {
                     take_turns(client, server, |answer| forged(answer, swarm))
                 }
                 Line::Encrypted(server) => take_turns(encrypted(client), server, <[u8]>::to_vec),
+                Line::Proxy(authorization) => lead_through(client, authorization),
             });
         }
     });
@@ -80,6 +83,25 @@ fn carry(mut client: TcpStream, server: SocketAddr, kept: usize, held: Option<Sy
     }
     client.shutdown(Shutdown::Both).ok();
     server.shutdown(Shutdown::Both).ok();
+}
+
+fn lead_through(mut client: TcpStream, authorization: &str) {
+    let mut asked = Vec::new();
+    while !asked.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        client.read_exact(&mut byte).unwrap();
+        asked.extend(byte);
+    }
+    let asked = String::from_utf8(asked).unwrap();
+    if !asked.contains(&format!("\r\nProxy-Authorization: {authorization}\r\n")) {
+        client
+            .write_all(b"HTTP/1.1 407 Who are you\r\n\r\n")
+            .unwrap();
+        return;
+    }
+    let place = asked.split(' ').nth(1).unwrap().parse().unwrap();
+    client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+    carry(client, place, usize::MAX, None);
 }
 
 /// Enough for a join, in which each side waits for the other.
@@ -131,7 +153,12 @@ fn provider() -> Arc<CryptoProvider> {
     let url = format!("https://{}", listener.local_addr().unwrap());
     let hang_up = thread::spawn(move || drop(listener.accept()));
     let mut client = Client::new(Address::parse(&url).unwrap(), new_credential());
-    assert!(Runtime::new().unwrap().block_on(client.read(1)).is_err());
+    assert!(
+        Runtime::new()
+            .unwrap()
+            .block_on(client.read(1, None))
+            .is_err()
+    );
     hang_up.join().unwrap();
     return CryptoProvider::get_default().unwrap().clone();
 }

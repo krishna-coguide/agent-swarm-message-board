@@ -2,7 +2,7 @@
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { Topic } from '../wire';
-  import { voicesOf } from './moving.svelte';
+  import { voicesOf } from './voices';
 
   /** Between the line and the birds beside it, in px. */
   const GAP = 7;

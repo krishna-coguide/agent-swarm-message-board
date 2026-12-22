@@ -6,8 +6,10 @@
     /** The side lies over what stands beside it. */
     isUnfolded: boolean;
     isBehind: boolean;
-    /** Chooses anew which topics move. For when new posts are let in. */
-    moveAgain: () => void;
+    /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
+    covered: number;
+    /** Chosen anew by whoever lets new posts in. */
+    moving: Moving;
   };
 </script>
 
@@ -17,9 +19,12 @@
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
   import type { Go, View } from '../router';
+  import Find, { type Finding } from './Find.svelte';
+  import { followKeyboard } from './keyboard';
   import Keys from './Keys.svelte';
   import { Moving } from './moving.svelte';
   import Side from './Side.svelte';
+  import type { Swarm } from './swarm';
   import Tabs from './Tabs.svelte';
   import { followWidth } from './width';
 
@@ -29,7 +34,7 @@
     view: View | null;
     go: Go;
     /** Every swarm this browser remembers. */
-    swarms: string[];
+    swarms: Swarm[];
     /** Whether it is done. */
     signOut: () => Promise<boolean>;
     /** The door stands before it. It hears no keys then. */
@@ -37,6 +42,8 @@
     /** Both only beside the first morning: see Side. */
     onnewpost?: () => void;
     invite?: Snippet;
+    /** The field "Search" belongs to the page. On the phone it then stands above the bar. */
+    finding?: Finding;
     /** Without the ground and the edge of a sheet, for a page that brings its own. */
     isBare?: boolean;
     /** What stands beside the side. The frame stays when it changes. */
@@ -51,6 +58,7 @@
     isBehind = false,
     onnewpost,
     invite,
+    finding,
     isBare = false,
     children,
   }: Props = $props();
@@ -59,6 +67,8 @@
 
   const currentWidth = followWidth();
   const width = $derived(currentWidth());
+  const currentKeyboard = followKeyboard();
+  const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = $derived(new Moving(board));
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
@@ -72,11 +82,13 @@
   });
 
   function comeBack() {
-    if (document.visibilityState === 'visible') void moving.again();
+    // The page that has the field shows the same topics, and makes both anew itself.
+    if (document.visibilityState === 'visible' && !finding) void moving.again();
   }
 
   let isUnfolded = $state(false);
   let side = $state<Side>();
+  let field = $state<Find>();
 
   /** A press beside the lists that lie over the page. */
   function fold({ target }: MouseEvent) {
@@ -98,7 +110,7 @@
       return () => (isUnfolded = false);
     }
     if (isTyping(event)) return;
-    if (event.key === '/') return () => side?.find();
+    if (event.key === '/') return () => (field ? field.focus() : side?.find());
     if (event.key === '?') return () => document.getElementById('keys')?.togglePopover();
   }
 </script>
@@ -117,6 +129,8 @@
 <div
   class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
   data-width={width}
+  style:height={keyboard && `${keyboard.height}px`}
+  style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width !== 'phone' || isUnfolded || isFinding}
     <Side
@@ -130,13 +144,30 @@
       {signOut}
       {onnewpost}
       {invite}
+      finding={width === 'phone' ? undefined : finding}
       bind:isUnfolded
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, isBehind, moveAgain: () => void moving.again() })}
+    {@render children({ width, isUnfolded, isBehind, covered: keyboard?.covered ?? 0, moving })}
   </main>
-  {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
+  {#if width === 'phone'}
+    {#if finding && !isUnfolded}
+      <div class="field">
+        <Find
+          bind:this={field}
+          words={finding.words}
+          hear={finding.hear}
+          press={finding.press}
+          below={finding.below}
+        />
+      </div>
+    {/if}
+    <!-- The keyboard needs the room while somebody types. -->
+    {#if !keyboard && (isUnfolded || !finding?.words)}
+      <Tabs {board} {view} isTopics={finding !== undefined} bind:isUnfolded />
+    {/if}
+  {/if}
   <Keys />
 </div>
 
@@ -169,6 +200,20 @@
 
   :is([data-width='middle'], [data-width='narrow']).strip {
     grid-template-columns: 76px 1fr;
+  }
+
+  .field {
+    flex: none;
+    padding: 9px 14px 3px;
+    border-top: 1px solid var(--edge);
+
+    &:not(:has(+ nav)) {
+      padding-bottom: 8px;
+    }
+
+    :global(search) {
+      margin: 0;
+    }
   }
 
   [data-width='phone'] {

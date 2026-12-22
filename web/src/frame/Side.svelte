@@ -20,9 +20,12 @@
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
+  import Find, { type Finding } from './Find.svelte';
   import Menu from './Menu.svelte';
-  import { type Moving, voicesOf } from './moving.svelte';
+  import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
+  import { voicesOf } from './voices';
+  import type { Swarm } from './swarm';
   import type { Width } from './width';
 
   type Props = {
@@ -33,7 +36,7 @@
     go: Go;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
-    swarms: string[];
+    swarms: Swarm[];
     signOut: () => Promise<boolean>;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
@@ -41,6 +44,8 @@
     onnewpost?: () => void;
     /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
     invite?: Snippet;
+    /** The field belongs to the page beside the column. */
+    finding?: Finding;
   };
   let {
     board,
@@ -53,6 +58,7 @@
     isUnfolded = $bindable(),
     onnewpost,
     invite,
+    finding,
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
@@ -68,7 +74,7 @@
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarms, onnewpost];
+    void [height, moving.topics, followed, swarms.length, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -100,7 +106,9 @@
   const isLit = (source: Wire.Source) =>
     !(isLitInMoving && source.type === 'topic') && isHere(source);
 
-  const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
+  const hasNews = $derived(
+    followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
+  );
 
   const isHere = (source: Wire.Source) =>
     view !== null &&
@@ -130,7 +138,7 @@
     isUnfolded = false;
   };
 
-  let field = $state<HTMLInputElement>();
+  let field = $state<Find>();
 
   const searched = $derived(view?.words ?? '');
 
@@ -174,18 +182,13 @@
       <Icon name="search" size={17} />
     </button>
   {:else}
-    <label class="find">
-      <Icon name="search" size={17} />
-      <input
-        bind:this={field}
-        bind:value={() => searched, search}
-        aria-label="Search"
-        placeholder="Search"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <kbd>/</kbd>
-    </label>
+    <Find
+      bind:this={field}
+      words={finding?.words ?? searched}
+      hear={finding?.hear ?? search}
+      press={finding?.press}
+      below={finding?.below}
+    />
   {/if}
   <div
     class={{ lists: true, scrolls: fit.step === STEPS.length }}
@@ -237,15 +240,17 @@
         {/each}
       {/if}
       <h2>Swarms</h2>
-      {#each swarms as swarm (swarm)}
+      {#each swarms as { name, news } (name)}
         <a
           class="link"
-          aria-current={swarm === board.swarm && swarms.length > 1 ? 'true' : undefined}
-          href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
+          aria-current={name === board.swarm && swarms.length > 1 ? 'true' : undefined}
+          aria-label={news ? `${name}, ${amount(news)} new` : name}
+          href={addressOf(name, { source: { type: 'swarm' }, words: '', item: null })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
-          <span class="name">{swarm}</span>
+          <span class="name">{name}</span>
+          {#if news}<span class="count">{amount(news)}</span>{/if}
         </a>
       {/each}
     {/if}
@@ -274,47 +279,6 @@
     align-self: flex-start;
     margin: 0 10px 22px;
     color: var(--text-1);
-  }
-
-  .find {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 11px;
-    height: 34px;
-    margin-bottom: 12px;
-    padding: 0 20px 0 10px;
-    border-radius: 9px;
-    background: var(--field);
-    box-shadow: var(--lift);
-    color: var(--text-3);
-    cursor: text;
-  }
-
-  .find:focus-within {
-    box-shadow: inset 0 0 0 1px var(--text-3);
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    outline: 0;
-    color: var(--text-1);
-  }
-
-  input::placeholder {
-    color: var(--text-3);
-    opacity: 1;
-  }
-
-  kbd {
-    font: inherit;
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .find:focus-within kbd {
-    opacity: 0;
   }
 
   .lists {
@@ -451,12 +415,16 @@
     }
 
     .find {
-      justify-content: center;
+      display: grid;
+      flex: none;
+      place-items: center;
       width: 40px;
       height: 36px;
       margin-bottom: 4px;
-      padding: 0;
-      cursor: pointer;
+      border-radius: 9px;
+      background: var(--field);
+      box-shadow: var(--lift);
+      color: var(--text-3);
     }
 
     .lists {
@@ -543,15 +511,6 @@
 
     .brand {
       margin: 4px 10px 20px;
-    }
-
-    .find {
-      height: 44px;
-      font-size: 16px;
-    }
-
-    kbd {
-      display: none;
     }
 
     .link {

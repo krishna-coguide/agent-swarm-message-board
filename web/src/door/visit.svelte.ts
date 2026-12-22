@@ -124,7 +124,7 @@ export class Visit {
   readonly canSend = $derived(
     this.step.at === 'form' &&
       !this.isDark &&
-      (this.trouble === null || this.trouble === 'our_fault') &&
+      (this.trouble === null || this.trouble === 'our_fault' || this.trouble === 'in_the_way') &&
       this.secret !== '' &&
       (this.name !== '' || this.as === 'known by cookie'),
   );
@@ -150,6 +150,9 @@ export class Visit {
     }
     if (trouble) says = TROUBLES[trouble].says(name, narrow);
     if (trouble === 'name_taken' || trouble === 'too_long') beside = '';
+    // Before anybody has typed a password here none is proven.
+    if (trouble === 'in_the_way' && this.as === 'back' && this.secret !== '')
+      guest = { is: 'outside' };
     switch (step.at) {
       case 'asking':
         guest = { is: 'behind', front: step.others[0] ?? '', signedIn: together(step.others) };
@@ -160,6 +163,14 @@ export class Visit {
         says = this.askedToSave && !this.saved ? SAYS.isItSaved() : SAYS.noAnswer();
         break;
       case 'joined':
+        if (step.kept === 'foreign') {
+          guest = { is: 'outside' };
+          says =
+            this.askedToSave && !this.saved
+              ? SAYS.isItSaved()
+              : TROUBLES.in_the_way.says(name, narrow);
+          break;
+        }
         guest = { is: 'seated', wasNew: true };
         if (!step.seated) break;
         beside = 'only you fit in';
@@ -185,6 +196,7 @@ export class Visit {
       speaks:
         this.#awake || this.hasNewKey || trouble !== null || this.isDark || step.at === 'closed',
       name,
+      isAlone: trouble === 'too_long' || trouble === 'name_taken',
       beside: name ? beside : '',
       bird: this.#rested,
       guest,

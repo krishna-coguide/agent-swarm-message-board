@@ -21,6 +21,12 @@
   const go: Go = (view, history) => {
     navigation.navigate(addressOf(DATA.swarm, view), { history });
   };
+
+  const SWARMS = [
+    { name: 'platform', news: 0 },
+    { name: 'support', news: 5 },
+    { name: 'office', news: 1 },
+  ];
 </script>
 
 {#if page.type === 'window'}
@@ -28,7 +34,7 @@
     {board}
     view={page.view}
     {go}
-    swarms={['platform', 'support', 'office']}
+    swarms={SWARMS}
     signOut={async () => false}
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}

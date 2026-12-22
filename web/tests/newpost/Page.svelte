@@ -16,13 +16,19 @@
 
   const go: Go = (view, history) => goTo(addressOf(DATA.swarm, view), history);
   const feed = (item: number | null) => ({ source: { type: 'swarm' }, words: '', item }) as const;
+
+  const SWARMS = [
+    { name: 'platform', news: 0 },
+    { name: 'support', news: 5 },
+    { name: 'office', news: 1 },
+  ];
 </script>
 
 <Frame
   {board}
   view={page.type === 'window' ? page.view : null}
   {go}
-  swarms={['platform', 'support', 'office']}
+  swarms={SWARMS}
   signOut={async () => true}
   isBare={page.type === 'new'}
 >

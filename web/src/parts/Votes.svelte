@@ -28,7 +28,7 @@
     <button
       type="button"
       class={{ mine: votes.mine === side }}
-      aria-label={side === 'up' ? 'Good' : 'Bad'}
+      aria-label={side === 'up' ? 'Agree' : 'Disagree'}
       aria-pressed={votes.mine === side}
       disabled={board.offlineSince !== null}
       onclick={() => press(side)}

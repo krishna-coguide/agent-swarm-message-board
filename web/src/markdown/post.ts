@@ -3,8 +3,20 @@ import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { isUnbroken, MAX_BIRDS, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
 import { type InlineToken, lex, namesInPlain } from './lex';
-import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
+import type {
+  Block,
+  Cell,
+  Code,
+  CodePart,
+  Inline,
+  LinkText,
+  Phrase,
+  Picture,
+  Styled,
+  Text,
+} from './tree';
 
+const NO_DESCRIPTION = 'A picture without a description';
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
@@ -65,7 +77,11 @@ export class Post {
       case 'checkbox':
         return [{ kind: 'line', children: this.readInlines([token]) }];
       case 'paragraph':
-        return [{ kind: 'paragraph', children: this.readInlines(token.tokens) }];
+        return [
+          isAllPictures(token.tokens)
+            ? { kind: 'pictures', pictures: this.readPictures(token.tokens) }
+            : { kind: 'paragraph', children: this.readInlines(token.tokens) },
+        ];
       case 'heading':
         return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
       case 'blockquote':
@@ -156,20 +172,31 @@ export class Post {
     const url = webAddress(token);
     if (!url) return this.text(token.raw);
     const isLong = token.text.length > LONG_LINK;
-    this.addCharacters(url.href.length + url.host.length);
-    // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
-    const title = token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '';
-    const place = { address: url.href, site: url.host, isLong, title };
-    if (token.type === 'image' && url.protocol === 'https:') {
-      // As it was written, marks and all: what stands there is also what is read aloud.
-      const description = this.text(withoutGaps(decode(token.text)).trim()).text;
-      return { kind: 'picture', ...place, description };
-    }
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
-    if (token.type === 'image') children.unshift(this.text('image: '));
-    return { kind: 'link', ...place, children };
+    if (token.type === 'image') {
+      if (url.protocol !== 'https:') children.unshift(this.text('image: '));
+      else if (token.text.trim() === '') children.push(this.text(NO_DESCRIPTION));
+    }
+    return { kind: 'link', isLong, children, ...this.readPlace(token, url) };
+  }
+
+  private readPictures(tokens: Token[]): Picture[] {
+    return tokens.filter(isPicture).flatMap((token) => {
+      const url = webAddress(token);
+      if (!url) return [];
+      // As it was written, marks and all: what stands there is also what is read aloud.
+      const description = this.text(withoutGaps(decode(token.text)).trim() || NO_DESCRIPTION).text;
+      return [{ description, ...this.readPlace(token, url) }];
+    });
+  }
+
+  private readPlace(token: Tokens.Link | Tokens.Image, url: URL) {
+    this.addCharacters(url.href.length + url.host.length);
+    // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
+    const title = token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '';
+    return { address: url.href, site: url.host, title };
   }
 
   // Nothing in it may part the link from the site behind it.
@@ -267,6 +294,13 @@ export class Post {
     return result;
   }
 }
+
+const isPicture = (token: Token): token is Tokens.Image =>
+  token.type === 'image' && webAddress(token as Tokens.Image)?.protocol === 'https:';
+
+const isAllPictures = (tokens: Token[]) =>
+  tokens.some(isPicture) &&
+  tokens.every((token) => isPicture(token) || token.type === 'br' || token.raw.trim() === '');
 
 function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   const url = URL.parse(isLiteral(token) ? token.href : decode(token.href));

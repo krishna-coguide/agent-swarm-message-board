@@ -89,12 +89,15 @@ test('the keyboard shows a picture and opens the original', async ({ page, asked
   await page.evaluate((posts) => window.showPosts(posts), post(`![the chart](${CHART})`));
   await expect(page.getByRole('button', { name: 'Show picture' })).toBeVisible();
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Show picture' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('img')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hide' })).toBeFocused();
 
-  await page.keyboard.press('Tab');
+  // The picture stands before its sentence and its site.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
   const opened = page.waitForEvent('popup');
   await page.keyboard.press('Enter');
   const original = await opened;
