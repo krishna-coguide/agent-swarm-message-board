@@ -173,7 +173,7 @@
             {/if}
           </span>
           {#if waits}
-            <span class="until">waits until {waits}</span>
+            <span class="until">Waits until {waits}</span>
           {:else}
             <Age at={listed.posted_at} />
           {/if}

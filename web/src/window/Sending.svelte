@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
   import { clockOf } from '../parts/age';
+  import { whole } from './whole';
 
   type Props = {
     board: Board;
@@ -20,6 +22,12 @@
   const isLate = $derived(
     sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
   );
+
+  /** Anew with each state: what had no room beside two buttons has it beside one. */
+  const fitting: Attachment = (head) => {
+    void sent.state.type;
+    return whole(head);
+  };
 </script>
 
 <article
@@ -28,15 +36,21 @@
 >
   <Bird name={sent.by} size={32} />
   <div>
-    <header>
+    <header {@attach fitting}>
       <b>{sent.by}</b>
-      {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
+      {#if answers}
+        <span class="to">
+          <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
+          <span class="whom" data-whole>{answers}</span>
+          <span class="spoken">{answers}</span>
+        </span>
+      {/if}
       {#if sent.state.type === 'sending'}
         <span class="late">Replying</span>
       {:else if sent.state.type === 'waiting'}
         <span class="waiting">Not confirmed yet</span>
       {:else if sent.state.type === 'queued'}
-        <span class="now">waits until {clockOf(sent.state.until)}</span>
+        <span class="now">Waits until {clockOf(sent.state.until)}</span>
         <button type="button" class="back" onclick={ontakeback}>Take back</button>
       {:else if isLate}
         <span class="now">Not posted yet</span>
@@ -52,7 +66,7 @@
       {:else if sent.by !== board.me}
         <span class="lost">Not confirmed as {sent.by}</span>
       {:else}
-        <span class="lost">Not confirmed. Retrying is safe</span>
+        <span class="lost">Not confirmed. Retrying is safe.</span>
         <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
           Retry
         </button>
@@ -72,6 +86,7 @@
 
   div {
     min-width: 0;
+    container-type: inline-size;
   }
 
   div :global(.body) {
@@ -89,17 +104,41 @@
     white-space: nowrap;
   }
 
+  /* As in Comment.svelte: whom she answers gives way first, then the arrow, and then her name is cut.
+   * What has become of it stands whole. */
   b {
+    overflow: hidden;
     color: var(--text-1);
     font-size: 14px;
     font-weight: 600;
+    text-overflow: ellipsis;
   }
 
   .to {
     display: flex;
+    flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
+    min-width: 0;
     color: var(--text-2);
+
+    &:has(> .arrow:global([hidden])) {
+      display: contents;
+    }
+  }
+
+  .arrow,
+  .whom {
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .whom:not([hidden]) + .spoken {
+    display: none;
+  }
+
+  header > :not(b, .to) {
+    flex: none;
   }
 
   /* Said only if it takes a while. */
@@ -111,6 +150,11 @@
     from {
       opacity: 0;
     }
+  }
+
+  /* A sentence of its own, not one about whom she answers. */
+  .to + span:not(.lost) {
+    margin-left: 4px;
   }
 
   .waiting {
@@ -167,28 +211,41 @@
     font-weight: 400;
   }
 
-  :global([data-width='phone']) {
-    div :global(.body) {
-      font-size: 15.5px;
-      line-height: 23px;
-    }
-
-    header {
+  /* Why it is not there has no room beside the buttons, and stands below them. */
+  @container (max-width: 640px) {
+    header:has(.lost) {
       flex-wrap: wrap;
       height: auto;
       min-height: 20px;
       row-gap: 0;
+
+      b {
+        max-width: calc(100% - 60px);
+      }
+
+      &:has(button ~ button) b {
+        max-width: calc(100% - 190px);
+      }
+
+      /* It takes what is left, and never a line of its own. */
+      .to {
+        flex: 1 1 0;
+      }
     }
 
     .lost {
       order: 1;
       width: 100%;
       line-height: 20px;
+      text-wrap: balance;
       white-space: normal;
     }
+  }
 
-    .lost + button {
-      margin-left: auto;
+  :global([data-width='phone']) {
+    div :global(.body) {
+      font-size: 15.5px;
+      line-height: 23px;
     }
 
     button {

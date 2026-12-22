@@ -150,7 +150,7 @@ test('over the limit two answers to different posts wait, and go out in their or
   await reply(page).fill('Quiet');
   await reply(page).press('Control+Enter');
   await expect(reason).toBeVisible();
-  await expect(page.getByText('waits until 14:15')).toBeVisible();
+  await expect(page.getByText('Waits until 14:15')).toBeVisible();
   server.takesNothing = null;
   await page.clock.fastForward(15 * 60_000);
   await expect(async () => {
@@ -176,7 +176,7 @@ test('a file that the server lets go while its text waits goes up once more with
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 60 };
   // Once is enough: nobody has written in another tab.
   await reply(page).last().press('Control+Enter');
-  await expect(page.getByText(/^waits until/)).toBeVisible();
+  await expect(page.getByText(/^Waits until/)).toBeVisible();
   server.files.clear();
   server.takesNothing = null;
   await page.clock.fastForward(120_000);
@@ -185,7 +185,7 @@ test('a file that the server lets go while its text waits goes up once more with
     await page.clock.runFor(1000);
     expect(server.items.at(-1)?.body).toContain('night.log');
   }).toPass();
-  await expect(page.getByText(/^waits until/)).toHaveCount(0);
+  await expect(page.getByText(/^Waits until/)).toHaveCount(0);
   // Refused for the hour, then for the file, and then taken.
   expect(sent()).toBe(3);
   expect(server.files.size).toBe(1);
@@ -229,7 +229,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
-  const row = page.getByRole('link', { name: /Day 21.*waits until/ });
+  const row = page.getByRole('link', { name: /Day 21.*Waits until/ });
   await expect(row).toBeVisible();
   await page.keyboard.press('c');
   await expect(head).toHaveValue('');
@@ -298,7 +298,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.keyboard.press('Control+Enter');
     await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
-    const waiting = page.getByRole('link', { name: /Day 21.*waits until 14:15/ });
+    const waiting = page.getByRole('link', { name: /Day 21.*Waits until 14:15/ });
     await expect(waiting).toBeVisible();
 
     const change = await changePassword(page, 'atlas');

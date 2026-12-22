@@ -72,7 +72,7 @@ test('a comment that is not confirmed is said so, and posted once', async ({ dan
   await page.keyboard.press('r');
   await page.keyboard.type('It needs its own post.');
   await page.keyboard.press('Control+Enter');
-  await expect(dana.post.getByText('Not confirmed. Retrying is safe')).toBeVisible();
+  await expect(dana.post.getByText('Not confirmed. Retrying is safe.')).toBeVisible();
   await expect(dana.post.getByRole('textbox')).toHaveValue('');
 
   await page.evaluate(() => (window.board.fate = 'stored'));
@@ -619,8 +619,53 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
   await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   const sent = dana.post.getByRole('article', { name: /not posted yet/ });
-  await expect(sent.getByText('wren-2')).toBeVisible();
+  await expect(sent.locator('.whom')).toHaveText('wren-2');
+  await expect(sent.locator('.whom')).toBeVisible();
   await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
+});
+
+test('whatever became of her answer, she can always get at it', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = { code: 'not_found' }));
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+  await page.keyboard.type('Does the lock hold at night?');
+  await page.keyboard.press('Control+Enter');
+  const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+  const buttons = sent.locator('header').getByRole('button');
+  await expect(sent).toContainText('Not posted. What it replies to is no longer there.');
+  for (const code of ['not_found', 'over_limit'] as const) {
+    await page.evaluate((code) => {
+      const refusal =
+        code === 'not_found' ? { code } : { code, limit: 'items' as const, seconds: 9 };
+      Object.assign(window.board.unsettled[0] ?? {}, { state: { type: 'refused', refusal } });
+    }, code);
+    for (const width of [1440, 820, 761, 390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await sent.scrollIntoViewIfNeeded();
+      const places = () =>
+        sent.locator('header').evaluate((head) => {
+          const { right } = head.getBoundingClientRect();
+          const [name, ...pressed] = head.querySelectorAll('b, button');
+          const middle = (one: Element | undefined) => {
+            const { top, bottom } = one?.getBoundingClientRect() ?? new DOMRect();
+            return Math.round((top + bottom) / 2);
+          };
+          return {
+            // The last one's edge hangs out by 7, so that its word ends with the line.
+            areInside: pressed.every((one) => one.getBoundingClientRect().right <= right + 7.5),
+            areBeside: pressed.every((one) => Math.abs(middle(one) - middle(name)) <= 1),
+          };
+        });
+      await expect.poll(places).toEqual({ areInside: true, areBeside: true });
+      await expect(buttons).toHaveCount(2);
+    }
+  }
+  // What had no room beside the buttons comes back with it.
+  await expect(sent.locator('.whom')).toBeHidden();
+  await page.evaluate(() => {
+    Object.assign(window.board.unsettled[0] ?? {}, { state: { type: 'sending' } });
+  });
+  await expect(sent.locator('.whom')).toBeVisible();
 });
 
 test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
