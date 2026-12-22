@@ -224,7 +224,7 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && silence}
-              <div class="silence">Nobody has spoken for {silence}</div>
+              <div class="silence">Nobody has spoken {silence}</div>
             {/if}
           </div>
         </div>
