@@ -166,6 +166,7 @@
                 width={room.width}
                 onclose={() => openInFeed(page.about)}
                 onopen={openInFeed}
+                onsit={(name, topics) => room.moving.sit(name, topics)}
               />
             {/key}
           {:else if isRoom && morning}

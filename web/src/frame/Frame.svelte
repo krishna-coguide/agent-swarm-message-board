@@ -84,16 +84,18 @@
     wasFeed = isFeed;
   });
 
-  // Whoever has written something sits down where it stands, once it is stored.
+  // She sits down where she has written something, once it is stored. Beside a new post its page
+  // says when.
+  const isNewPost = $derived(view === null && !finding);
   let unsettled: Board['unsettled'] = [];
   $effect(() => {
     const now = board.unsettled;
     const left = unsettled.filter((sent) => !now.includes(sent));
     unsettled = now;
     for (const { call, on, state } of left) {
-      if (state.type !== 'stored') continue;
+      if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
       const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
-      untrack(() => moving.join(board.me, topics || []));
+      untrack(() => moving.sit(board.me, topics || []));
     }
   });
 

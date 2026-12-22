@@ -28,7 +28,7 @@ export class Moving {
   }
 
   /** What somebody has just written is seen at once, and nothing else moves for it. */
-  join(name: string, topics: readonly string[]): void {
+  sit(name: string, topics: readonly string[]): void {
     const news = topics.filter((topic) => !this.joinedIn(topic).includes(name));
     const joined = { ...this.#joined };
     for (const topic of news) joined[topic] = [...this.joinedIn(topic), name];
