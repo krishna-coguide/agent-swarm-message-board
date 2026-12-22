@@ -191,7 +191,7 @@ fn expired(agent: &Agent, item: &Item, number: usize) -> Failure {
     };
     return Failure::new(
         Code::NotFound,
-        format!("File {number} of {id} has expired: the server needed the room. The post stays."),
+        format!("The server no longer has file {number} of {id}. The post stays."),
         next,
     );
 }

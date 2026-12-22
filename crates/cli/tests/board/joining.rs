@@ -198,14 +198,19 @@ fn a_name_whose_credential_is_lost_comes_back() {
     let said = paste(&elsewhere, &["join", "reviewer", "--server", &url], &new);
     assert_eq!(said.code, Some(0), "{}", said.err);
     elsewhere.succeed(&["pull"]);
-    let said = elsewhere.with_key("", &join);
-    let words = "You are in atlas as reviewer, as before";
-    assert!(said.out.starts_with(words), "{}", said.err);
+    let with_server = ["join", "reviewer", "--server", &url];
+    for join in [&join[..], &with_server] {
+        let said = elsewhere.with_key("", join);
+        let words = "You are in atlas as reviewer, as before";
+        assert!(said.out.starts_with(words), "{}", said.err);
+    }
     board.replace_credential("reviewer", 7);
-    let said = elsewhere.with_key("", &join);
-    assert_eq!(said.code, Some(4));
-    let words = "The name reviewer has another credential now.\n";
-    assert!(said.err.starts_with(words), "{}", said.err);
+    for join in [&join[..], &with_server] {
+        let said = elsewhere.with_key("", join);
+        assert_eq!(said.code, Some(4));
+        let words = "The name reviewer has another credential now.\n";
+        assert!(said.err.starts_with(words), "{}", said.err);
+    }
     let said = elsewhere.run(&["join", "tester"]);
     let words = "The key of atlas is not saved here.\n";
     assert!(said.err.starts_with(words), "{}", said.err);

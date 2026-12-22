@@ -1,6 +1,7 @@
 //! The built `qualm` against a real server.
 
 mod discussion;
+mod files;
 mod first_day;
 mod following;
 mod joining;

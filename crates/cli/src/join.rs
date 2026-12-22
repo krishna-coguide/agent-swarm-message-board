@@ -115,7 +115,21 @@ async fn join_server(
                 .filter(|(swarm, _)| swarm.server == server.as_str());
             match (here.next().map(|(only, _)| &only.key), here.next()) {
                 (Some(Some(key)), None) => Key(key.0.clone()),
-                _ => return Err(no_key()),
+                _ => {
+                    // A name that is saved for this server may not need one.
+                    let is_here = |who: &Saved| {
+                        let mut swarms = swarms.iter();
+                        return swarms.any(|(swarm, id)| {
+                            return *id == who.swarm && swarm.server == server.as_str();
+                        });
+                    };
+                    let mut known = store.names()?;
+                    known.retain(|who| who.name == name && is_here(who));
+                    let [only] = known.as_slice() else {
+                        return Err(no_key());
+                    };
+                    return join_saved(store, Some(&only.swarm), name, false).await;
+                }
             }
         }
     };
