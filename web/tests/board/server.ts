@@ -61,6 +61,8 @@ export class Server {
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
+  /** Instead of any rows. */
+  givesNoRows: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
   /** The hashes of what has gone up. The kinds are no matter here. */
@@ -184,6 +186,7 @@ export class Server {
         return { type: 'watching' };
       case 'feed': {
         const { before, source, words } = call;
+        if (this.givesNoRows) return this.givesNoRows;
         if (source.type === 'subscription' && !this.subscriptions()[source.name])
           return { code: 'subscription_gone', name: source.name };
         const sought = words?.toLowerCase().split(/\s+/) ?? [];

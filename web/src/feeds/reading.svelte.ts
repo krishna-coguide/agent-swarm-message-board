@@ -8,7 +8,8 @@ import { isNewer, type Opened } from '../board/kept';
 import { MAX_NEW_PAGES } from '../board/list';
 import type { Mark, Named } from '../board/named';
 import { once } from '../board/once.svelte';
-import type { Follows, Row } from '../wire';
+import type { Follows, Row, Source } from '../wire';
+import { Best } from '../window/best.svelte';
 import { NOTHING } from './parts';
 
 /** With more than so many the number says only that. */
@@ -20,16 +21,14 @@ const MANY = MAX_NEW_PAGES * LIMITS.feed_max_rows;
 export class Reading {
   /** How far she had read, and when, before she came now. Null: this browser does not know. */
   readonly before: Opened | null;
-  /** From here on it is new: what she had read before, or else what stood there when she came. It holds
-   * until she comes again, also for a list that is made anew. */
-  private from: Mark | null;
-  private list: List;
+  /** The rows by time, and the same ones in the other order. */
+  private stands: { list: List; best: Best };
   /** She wants to see the older ones too. */
   private wantsEarlier = $state.raw(false);
+  /** How far it went when she first saw it now. */
+  private arrived: Mark | null = null;
   /** Whether a row stands above the line is settled when it comes, and not again when she has read it. */
   private readonly settled: Record<number, boolean> = {};
-  /** What is newer than this has come while she was here. Her own posts are new only then. */
-  private seen = Infinity;
   private renewing = new AbortController();
   private readonly stop: () => void;
 
@@ -38,8 +37,7 @@ export class Reading {
     readonly name: string,
   ) {
     this.before = board.lastOpened(name);
-    this.from = this.hasLine ? this.before : null;
-    this.list = $state.raw(this.newest());
+    this.stands = $state.raw(this.withBest(this.newest()));
     this.stop = $effect.root(() => {
       $effect(() => this.readOn());
     });
@@ -49,6 +47,14 @@ export class Reading {
   leave(): void {
     this.renewing.abort();
     this.stop();
+  }
+
+  get best(): Best {
+    return this.stands.best;
+  }
+
+  private get list(): List {
+    return this.stands.list;
   }
 
   /** The words that what stands there is made of. */
@@ -89,8 +95,14 @@ export class Reading {
     return this.rows !== null && !(last && this.list.hasMore && this.isAfter(last.listed));
   });
 
+  /** She has asked for the older ones, and the server gives none. */
+  readonly isEarlierRefused = $derived.by(
+    () => this.wantsEarlier && this.earlier.length === 0 && this.list.isMoreRefused,
+  );
+
   readonly hasEarlier = $derived.by(() => {
-    if (!this.hasLine || this.wantsEarlier || this.isEnded || !this.rows) return false;
+    if (!this.hasLine || this.isEnded || !this.rows) return false;
+    if (this.wantsEarlier) return this.isEarlierRefused;
     return this.list.hasMore || this.rows.some((row) => !this.isAbove(row));
   });
 
@@ -105,9 +117,14 @@ export class Reading {
     return isCut || count > MANY ? 'many' : count;
   });
 
-  /** Older rows, as far as they belong to what stands there. */
+  /** At its lower end more comes by itself. */
+  readonly goesOn = $derived.by(() => {
+    if (!this.list.hasMore || this.isEarlierRefused) return false;
+    return !this.hasLine || this.wantsEarlier || !this.isWhole;
+  });
+
   more(): void {
-    if (!this.hasLine || this.wantsEarlier || !this.isWhole) this.list.more();
+    if (this.goesOn) this.list.more();
   }
 
   showEarlier(): void {
@@ -118,9 +135,17 @@ export class Reading {
   /** She sees what stands there. */
   opened(): void {
     this.list.opened();
-    const now = this.board.lastOpened(this.name);
-    this.from ??= now;
-    if (now) this.seen = Math.min(this.seen, now.item);
+    this.arrived ??= this.board.lastOpened(this.name);
+  }
+
+  choose(isBest: boolean): void {
+    this.best.isChosen = isBest;
+    this.catchUp();
+  }
+
+  /** Only by a press of hers, or while the list is out of her sight. */
+  catchUp(): void {
+    if (this.isChanged) void this.renew();
   }
 
   /** What waits comes in, and if the feed is another one by now, so do its words. Until the new rows are
@@ -128,28 +153,54 @@ export class Reading {
   async renew(): Promise<void> {
     this.renewing.abort();
     this.renewing = new AbortController();
-    if (this.isChanged)
-      this.list = await once(() => {
-        const list = this.newest();
-        return Array.isArray(list.rows) ? list : null;
-      }, this.renewing.signal);
-    this.list.letIn();
+    const { signal } = this.renewing;
+    if (!this.isChanged) {
+      this.list.letIn();
+      void this.best.again();
+      return;
+    }
+    const list = await once(() => {
+      const newest = this.newest();
+      return Array.isArray(newest.rows) ? newest : null;
+    }, signal);
+    const next = this.withBest(list);
+    const { best } = next;
+    const isReady = () => !this.best.isChosen || best.items !== null || best.isRefused || null;
+    await once(isReady, signal);
+    if (this.best.isChosen && best.isRefused) return;
+    best.isChosen = this.best.isChosen;
+    this.stands = next;
+    // It can be out of her sight. Whether she sees it says `opened`.
+    list.letInUnopened();
+  }
+
+  private get source(): Source {
+    return { type: 'subscription', name: this.name };
+  }
+
+  private withBest(list: List): { list: List; best: Best } {
+    return { list, best: new Best(this.board, this.source, list) };
   }
 
   private newest(): List {
-    return this.board.list({ type: 'subscription', name: this.name }, '');
+    return this.board.list(this.source, '');
   }
 
+  /** It holds until she comes again, also for a list that is made anew. */
   private isAfter(row: Mark): boolean {
-    return this.from !== null && isNewer(row, this.from);
+    const from = this.hasLine ? this.before : this.arrived;
+    return from !== null && isNewer(row, from);
   }
 
   private isAbove(row: Row): boolean {
     const { listed } = row;
     const known = this.settled[listed.item];
     if (known !== undefined) return known;
+    // Her own are new only if they came while she was here.
     const isHers = listed.author === this.board.me;
-    const isNew = isHers ? listed.item > this.seen : !untrack(() => this.board.isRead(row));
+    const isNew = isHers
+      ? listed.item > (this.arrived?.item ?? Infinity)
+      : !untrack(() => this.board.isRead(row));
     const isAbove = this.isAfter(listed) && isNew;
     this.settled[listed.item] = isAbove;
     return isAbove;
@@ -169,16 +220,11 @@ export class Reading {
   }
 
   /** For the number: the first page of the new list may end before what she had read. */
-  private pages = 0;
   private readOn(): void {
-    if (!this.isChanged) {
-      this.pages = 0;
-      return;
-    }
+    if (!this.isChanged) return;
     const list = this.newest();
     const { loaded, hasMore } = list;
-    if (!loaded || !hasMore || !this.isPast(loaded) || this.pages >= MAX_NEW_PAGES - 1) return;
-    this.pages += 1;
-    untrack(() => list.more());
+    if (loaded && hasMore && loaded.length < MANY && this.isPast(loaded))
+      untrack(() => list.more());
   }
 }

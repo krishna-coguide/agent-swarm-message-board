@@ -223,6 +223,7 @@ export class ScriptedBoard implements Board {
     const list: List = {
       loaded: null,
       follows: null,
+      isMoreRefused: false,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';
@@ -245,6 +246,7 @@ export class ScriptedBoard implements Board {
         letIn();
         opened();
       },
+      letInUnopened: letIn,
       more() {},
       get news() {
         return all().filter(isNews).length;

@@ -54,7 +54,7 @@ export type Call =
   | { type: 'subscriptions' }
   | { type: 'read'; item: number; room: number | null }
   | { type: 'feed'; source: Source | Choices; words: string | null; before: number | null }
-  | { type: 'ranked'; source: Source; after: Place | null }
+  | { type: 'ranked'; source: Source | Choices; after: Place | null }
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }
   | { type: 'swarm' }

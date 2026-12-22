@@ -227,17 +227,17 @@ test('one just made in the terminal, opened before the page has heard of it, has
   await expect.poll(isEnded).toBe(true);
 });
 
-for (const { posts, waiting } of [
-  { posts: 4, waiting: 5 },
-  { posts: 12, waiting: 'many' },
+for (const { posts, rows, waiting } of [
+  { posts: 4, rows: 2, waiting: 5 },
+  { posts: 210, rows: 50, waiting: 'many' },
 ])
-  test(`${posts + 1} new ones of somebody she follows now, two on a page: ${waiting}`, async ({
+  test(`${posts + 1} new ones of somebody she follows now, ${rows} on a page: ${waiting}`, async ({
     page,
     server,
   }) => {
-    for (let at = 0; at < posts; at += 1) server.store('kestrel', null, `${at}`, ['other']);
     await readIn(page, 'releases: New release');
-    server.mostRows = 2;
+    for (let at = 0; at < posts; at += 1) server.store('kestrel', null, `${at}`, ['other']);
+    server.mostRows = rows;
     await change(page, server, about(['releases'], ['kestrel']));
     await expect.poll(() => now(page)).toMatchObject({ waiting });
     expect(await stood(page)).toEqual(['releases: New release']);
@@ -287,4 +287,135 @@ test('ended while there is more below: that still comes, and nothing newer', asy
   await expect.poll(() => now(page)).toMatchObject({ seen, waiting: 0 });
   await page.evaluate(() => window.atFeed.reading.more());
   await expect.poll(() => now(page)).toMatchObject({ isWhole: true });
+});
+
+const best = (page: Page) => page.evaluate(() => window.atFeed.best);
+const choose = (page: Page, isBest: boolean) =>
+  page.evaluate((isBest) => window.atFeed.reading.choose(isBest), isBest);
+
+test('best first keeps to the words that stand there, also for its next page', async ({
+  page,
+  server,
+}) => {
+  server.ranks.set(1, 9).set(3, 5).set(4, 7);
+  server.mostRows = 1;
+  await readIn(page, 'releases: New release');
+  await choose(page, true);
+  await expect.poll(() => best(page)).toEqual(['Old release']);
+  await change(page, server, about(['releases'], ['kestrel']));
+  await page.evaluate(() => window.atFeed.reading.best.more());
+  expect(await best(page)).toEqual(['Old release', 'New release']);
+});
+
+test('best first is made anew with its list, and never stands empty meanwhile', async ({
+  page,
+  server,
+}) => {
+  server.ranks.set(1, 9).set(3, 5).set(4, 7);
+  await readIn(page, 'releases: New release');
+  await choose(page, true);
+  await expect.poll(() => best(page)).toEqual(['Old release', 'New release']);
+  const asked = Promise.withResolvers<boolean>();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  await change(page, server, about(['releases'], ['kestrel']));
+  await expect.poll(() => now(page)).toMatchObject({ waiting: 1 });
+  server.onCall = ({ type }) => {
+    if (type !== 'ranked') return true;
+    asked.resolve(true);
+    return promise;
+  };
+  await renew(page);
+  await asked.promise;
+  expect(await now(page)).toMatchObject({ seen: 'releases: New release', waiting: 1 });
+  expect(await best(page)).toEqual(['Old release', 'New release']);
+  resolve(true);
+  await expect
+    .poll(() => best(page))
+    .toEqual(['Old release', 'New one of hers', 'New release', 'Old one of hers']);
+  expect(await page.evaluate(() => window.atFeed.reading.best.isChosen)).toBe(true);
+  expect(await now(page)).toMatchObject({ waiting: 0 });
+});
+
+test('the other order makes a changed feed anew, and lets nothing in where it is the same', async ({
+  page,
+  server,
+}) => {
+  await readIn(page, 'releases: New release');
+  server.store('heron', null, 'Newest release', ['releases']);
+  await expect.poll(() => now(page)).toMatchObject({ waiting: 1 });
+  await choose(page, true);
+  await choose(page, false);
+  expect(await now(page)).toMatchObject({ seen: 'releases: New release', waiting: 1 });
+  await change(page, server, about(['releases'], ['kestrel']));
+  await choose(page, true);
+  const seen = 'releases kestrel: Newest release, New one of hers, New release';
+  await expect.poll(() => now(page)).toMatchObject({ seen, waiting: 0 });
+});
+
+test('the lower end goes on by itself only until every new one is there, or she wants the older ones', async ({
+  page,
+  server,
+}) => {
+  server.mostRows = 1;
+  await change(page, server, about(['releases', 'other']));
+  await readIn(page, 'releases other: New one of hers');
+  expect(await now(page)).toMatchObject({ isWhole: false, goesOn: true });
+  await page.evaluate(() => window.atFeed.reading.more());
+  await expect
+    .poll(() => now(page))
+    .toMatchObject({
+      seen: 'releases other: New one of hers, New release',
+      goesOn: true,
+    });
+  await page.evaluate(() => window.atFeed.reading.more());
+  // One more is there below, and she has not asked for it.
+  await expect
+    .poll(() => now(page))
+    .toMatchObject({ isWhole: true, goesOn: false, hasEarlier: true });
+  await showEarlier(page);
+  expect(await now(page)).toMatchObject({ earlier: ['Old one of hers'], goesOn: true });
+});
+
+test('refused, she can ask for the older ones again', async ({ page, server }) => {
+  server.mostRows = 1;
+  await readIn(page, 'releases: New release');
+  server.givesNoRows = { code: 'cannot_store' };
+  const refused = { isEarlierRefused: true, hasEarlier: true, goesOn: false, earlier: [] };
+  await page.evaluate(() => window.atFeed.reading.more());
+  await expect.poll(() => now(page)).toMatchObject({ isEarlierRefused: false, isWhole: false });
+  await showEarlier(page);
+  await expect.poll(() => now(page)).toMatchObject(refused);
+  server.givesNoRows = null;
+  const release = hold(server);
+  await showEarlier(page);
+  expect(await now(page)).toMatchObject({ isEarlierRefused: false, earlier: [] });
+  release();
+  await expect
+    .poll(() => now(page))
+    .toMatchObject({ isEarlierRefused: false, hasEarlier: false, earlier: ['Old release'] });
+});
+
+test('made anew behind a post it has not been looked at, until she is back', async ({
+  page,
+  server,
+}) => {
+  await readIn(page, 'releases: New release');
+  // Now it is known how far the swarm went when she looked.
+  await page.evaluate(async () => void (await window.session.board?.ask({ type: 'topics' })));
+  await expect
+    .poll(() => page.evaluate(() => window.session.board?.lastOpened('morning')?.item))
+    .toBe(4);
+  await page.evaluate(() => void (window.atFeed.isInSight = false));
+  await change(page, server, about(['releases'], ['kestrel']));
+  server.store('kestrel', null, 'Newest one of hers', ['other']);
+  await expect.poll(() => now(page)).toMatchObject({ waiting: 2 });
+  await page.evaluate(() => window.atFeed.reading.catchUp());
+  const seen = 'releases kestrel: Newest one of hers, New one of hers, New release';
+  await expect.poll(() => now(page)).toMatchObject({ seen, waiting: 0 });
+  const comeAgain = async (seen: string) => {
+    await page.evaluate(() => window.atFeed.leave());
+    await readIn(page, seen);
+  };
+  await comeAgain('releases kestrel: Newest one of hers');
+  await comeAgain('releases kestrel: ');
 });
