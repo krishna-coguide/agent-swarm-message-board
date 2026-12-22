@@ -292,8 +292,8 @@
     }
 
     header:has(> :global(.room)) {
-      height: 58px;
-      min-height: 0;
+      height: auto;
+      min-height: 58px;
       padding-block: 6px 0;
     }
 
@@ -304,6 +304,21 @@
     header:has(> :global(.room)) h1 {
       padding-block: 6px;
       line-height: inherit;
+      overflow-wrap: normal;
+    }
+
+    header:has(> :global(.room)) h1.broken {
+      /* Its first line stands where a single one does. */
+      margin-block: 6px 2px;
+      line-height: 27px;
+    }
+
+    .rows:has(> :global(.order > .fresh)) {
+      margin-top: -7px;
+      padding-top: 7px;
+    }
+
+    header:has(> :global(.room)) h1:not(.broken) {
       white-space: nowrap;
     }
 
