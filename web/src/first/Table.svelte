@@ -5,6 +5,7 @@
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
+  import { SEND_KEYS } from '../parts/keys';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
@@ -435,6 +436,9 @@
               Retry
             </button>
           {:else}
+            {#if canSend && !isPhone && !unheard && !isOutdated}
+              <span class="how">{SEND_KEYS}</span>
+            {/if}
             <button bind:this={button} class={{ send: true, ready: canSend }}>
               {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
             </button>
@@ -721,6 +725,16 @@
     }
   }
 
+  .how {
+    margin-left: auto;
+    color: var(--text-3);
+    font-size: 13px;
+
+    + .send {
+      margin-left: 0;
+    }
+  }
+
   /* Two buttons, and the names of topics can be long. */
   .near {
     flex-wrap: wrap;
@@ -748,7 +762,7 @@
 
     .write {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: 1fr auto auto;
       align-items: end;
       padding-top: 15px;
       border-top: 1px solid var(--edge);
@@ -805,6 +819,11 @@
 
     .send {
       font-size: 17px;
+    }
+
+    .how {
+      margin-right: 14px;
+      line-height: 40px;
     }
 
     /* Her line and what is said about it are as high together as the button beside them. */
