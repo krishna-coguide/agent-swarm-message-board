@@ -61,7 +61,7 @@
   {/each}
 {/snippet}
 
-<footer>
+<footer data-part="leaves">
   <div class="says">
     <p class="first" role="status">
       {#if foot.says === 'posting' || foot.says === 'told'}

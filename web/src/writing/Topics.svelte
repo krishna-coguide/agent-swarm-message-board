@@ -174,7 +174,13 @@
       {/if}
     </span>
   {:else if !isFull && !isLocked}
-    <button bind:this={opener} type="button" class="add" onclick={() => (isOpen = true)}>
+    <button
+      bind:this={opener}
+      type="button"
+      class="add"
+      data-part="leaves"
+      onclick={() => (isOpen = true)}
+    >
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
