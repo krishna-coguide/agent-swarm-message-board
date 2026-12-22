@@ -536,7 +536,7 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
                 field: Field::Subscription,
                 problem: Problem::InUse,
             } => Failure {
-                next: print::subscribe_command(&feed, &topics, &agent.flag),
+                next: vec![print::subscribe_command(&feed, &topics, &agent.flag)],
                 ..agent.failed(Error::Refused(refusal))
             },
             refusal => agent.failed(Error::Refused(refusal)),
@@ -555,12 +555,12 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
                 }
                 if let Some(other) = before.first() {
                     failure.message += &format!(" You have {}.", other.name);
-                    failure.next = format!(
+                    failure.next = vec![format!(
                         "qualm subscribe {}{}{}",
                         other.name,
                         print::topic_options(&topics),
                         agent.flag
-                    );
+                    )];
                 }
             }
             return Err(failure);
@@ -603,11 +603,9 @@ async fn post(
             return Err(Failure::new(
                 Code::NoDash,
                 "Text was piped in, but the command does not say to read it.",
-                format!(
-                    "to post the text, {} -\n      to post the title alone, add </dev/null",
-                    print::again(&agent.typed, "")
-                ),
-            ));
+                format!("to post the text, {} -", print::again(&agent.typed, "")),
+            )
+            .or("to post the title alone, add </dev/null"));
         }
         None => String::new(),
         Some("-") => read_text(io::stdin().lock(), "stdin")?,

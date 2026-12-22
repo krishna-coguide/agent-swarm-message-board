@@ -89,7 +89,7 @@ fn assert_refused(said: &Said, error: &str, code: i32) {
     let failure = one_line(&said.err);
     assert_eq!(failure["error"], json!(error), "{failure}");
     assert_eq!((said.code, said.out.as_str()), (Some(code), ""));
-    assert!(failure["message"].is_string() && failure["next"].is_string());
+    assert!(failure["message"].is_string() && failure["next"][0].is_string());
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
     assert_eq!(said.code, Some(2));
     assert!(
         said.err
-            .contains("qualm post 'Refunds fail' --topic refunds -\n")
+            .contains("qualm post 'Refunds fail' --topic refunds -\n   or to post the title alone")
     );
     assert_eq!(shell.run(&["read", "1"]).code, Some(2));
 

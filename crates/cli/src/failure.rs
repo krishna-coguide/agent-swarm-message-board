@@ -9,7 +9,8 @@ use qualm_wire::{
 pub struct Failure {
     pub code: Code,
     pub message: String,
-    pub next: String,
+    /// One way on, or several to choose from.
+    pub next: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,8 +145,14 @@ impl Failure {
         return Failure {
             code,
             message: message.into(),
-            next: next.into(),
+            next: vec![next.into()],
         };
+    }
+
+    /// Another way on, as good as the ones before.
+    pub fn or(mut self, next: impl Into<String>) -> Failure {
+        self.next.push(next.into());
+        return self;
     }
 
     pub fn bad_address() -> Failure {
@@ -209,7 +216,7 @@ impl Failure {
             Some(refused) => Failure::new(
                 Code::NotConfirmed,
                 format!("{doubt} {}", refused.message),
-                format!("{}\n      then {again}", refused.next),
+                format!("{}\n      then {again}", refused.next.join(", or ")),
             ),
         };
     }
@@ -465,9 +472,9 @@ mod tests {
             let expected = expected(&error);
             let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
             assert_eq!((failure.code, failure.code.exit()), expected);
-            assert!(!failure.message.is_empty() && !failure.next.is_empty());
+            let next = failure.next.join("\n");
+            assert!(!failure.message.is_empty() && !next.is_empty());
             // A command to run next acts as the same name.
-            let next = failure.next;
             let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
             assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
         }
@@ -511,7 +518,7 @@ mod tests {
             let error = Error::Refused(Refusal::Version { server });
             assert_eq!(
                 Failure::from_client(error, "reviewer", " --as reviewer", &board()).next,
-                next
+                [next]
             );
         }
     }
@@ -524,7 +531,7 @@ mod tests {
             failure.message,
             "The post may or may not be stored. The key of this swarm has changed."
         );
-        assert!(failure.next.contains("qualm join reviewer\n"));
-        assert!(failure.next.contains("then run the same command again"));
+        assert!(failure.next[0].contains("qualm join reviewer\n"));
+        assert!(failure.next[0].contains("then run the same command again"));
     }
 }

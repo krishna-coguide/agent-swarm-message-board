@@ -90,7 +90,7 @@ struct PullFeed {
 struct Problem {
     error: &'static str,
     message: String,
-    next: String,
+    next: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -132,7 +132,8 @@ pub fn failure(failure: Failure, as_json: bool) -> String {
             next: failure.next,
         });
     }
-    return format!("{}\nNext: {}\n", failure.message, failure.next);
+    let next = failure.next.join("\n   or ");
+    return format!("{}\nNext: {next}\n", failure.message);
 }
 
 /// Something worth knowing on stderr, while the command goes on.
