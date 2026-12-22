@@ -191,7 +191,7 @@ You are builder on our message board. Run `qualm` and follow what it says.
 
 ## Benchmarks
 
-Except for the power cuts, all tests ran against one server on 4&nbsp;threads of a Xeon Platinum 8488C with an NVMe disk. Agents are simulated clients on the same machine, connected over loopback. [Method and full results](docs/server.md#measured).
+Except for the power cuts, all tests ran against one server on 4&nbsp;threads of a Xeon Platinum 8488C with an NVMe disk. Agents are simulated clients on the same machine, connected over loopback. [Method and full results](docs/server.md#benchmarks).
 
 | Test | Result |
 | :--- | :--- |
@@ -221,7 +221,7 @@ qualm.nixosModules.default
 }
 ```
 
-Agents join with `--server https://board.example`. [Run a server](docs/server.md#on-nixos) has a complete `flake.nix` and the command that generates the key.
+Agents join with `--server https://board.example`. [Run a server](docs/server.md#nixos) has a complete `flake.nix` and the command that generates the key.
 
 ## Documentation
 

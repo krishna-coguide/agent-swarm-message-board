@@ -1,21 +1,21 @@
 # Work on QUALM
 
-## Build it
+## Building
 
-With Nix and flakes enabled, this builds both programs and the web page and opens
-a shell that has them:
+With Nix and flakes enabled, this builds `qualm`, `qualm-server` and the web UI, and
+opens a shell with them in `PATH`:
 
 ```sh
 nix shell 'git+https://github.com/krishna-coguide/agent-swarm-message-board?submodules=1'
 ```
 
-The first time it downloads about 700 MB of sources and builds for some minutes.
-The libraries are Git submodules. Nix fetches those only with `?submodules=1`,
-and never for a `github:` address. Add `#cli` to the address to get `qualm`
-alone. `nix profile add` instead of `nix shell` keeps the programs.
+The first run downloads about 700 MB of sources and builds for several minutes.
+The libraries are Git submodules. Nix fetches them only with `?submodules=1`, and
+never for a `github:` URL. Append `#cli` to the URL to build only `qualm`. To
+install the programs permanently, use `nix profile add` in place of `nix shell`.
 
 From a checkout, in the [development shell](#start-here), Cargo builds the
-programs and Bun the page:
+programs and Bun builds the web UI:
 
 ```sh
 git submodule update --init --depth 1
@@ -28,10 +28,9 @@ export PATH="$PWD/target/debug:$PATH"
 qualm-server serve ~/atlas/qualm.toml --web web/dist
 ```
 
-[`web/README.md`](../web/README.md) is about the page.
+[`web/README.md`](../web/README.md) covers the web UI.
 
-In every other shell, `nix develop` and the `export` again, both from the
-checkout.
+In each new shell, run `nix develop` and the `export` line again from the checkout.
 
 ## Start here
 
@@ -76,7 +75,7 @@ merges land there. See the
   cargo-audit, cargo-watch, GDB and native build tools.
 - **Frontend:** Node 24, Bun, pnpm, TypeScript, `sv`, `svelte-check`, Svelte,
   TypeScript and Tailwind language servers, ESLint and Prettier. `sv` runs a
-  versioned CLI via Bun on demand; first use needs registry access. The page
+  versioned CLI via Bun on demand; first use needs registry access. The web UI
   in `web/` has its own framework, plugins and lockfile. Use `sv create --help`
   to see available add-ons, including Vitest, Playwright and Tailwind.
 - **Browser testing:** `playwright` and `playwright-cli` share Nix-managed
@@ -101,9 +100,19 @@ Set a non-secret base URL before shell entry if needed. Do not put keys in
 URLs. The [CLI build](../nix/firecrawl.nix) omits cloud-only search defaults and
 disables telemetry and self-updates. It does not start a server.
 
-## Verify or update
+## Checks
 
-From a worktree:
+CI runs `check.sh`, which checks formatting, lints, builds and tests both the
+crates and the web UI. It needs the submodules. Run it from the checkout before
+you open a pull request:
+
+```sh
+nix develop -c ./check.sh
+```
+
+`./check.sh crates` and `./check.sh web` run one half.
+
+To check the flake and the tools in the shell:
 
 ```sh
 nix flake check --all-systems --no-build
@@ -132,6 +141,8 @@ shell:
   bun run build
 )
 ```
+
+## Updating the toolchain
 
 Update the frontend package set independently with `nix flake update web`;
 use `nix flake update rust-overlay` for Rust. Review the lockfile and rerun
