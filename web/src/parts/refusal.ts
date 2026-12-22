@@ -5,11 +5,11 @@ import { timeOf } from './age';
 const MINUTE = 60;
 
 type Refused = {
-  swarm: string;
   /** The name it was sent under. */
   by: string;
   /** When it was refused, in ms. */
   at: number;
+  call: { files: readonly { name: string; file: string }[] };
 };
 
 /** When a time is over that began `at`, in ms: the full minute after it, or the first try would come
@@ -20,7 +20,7 @@ export function untilOf(at: number, seconds: number): string {
 }
 
 /** Why a text was not posted. Every refusal has its words, or this does not compile. */
-export function reasonOf(refusal: Refusal, { swarm, by, at }: Refused): string {
+export function reasonOf(refusal: Refusal, swarm: string, { by, at, call }: Refused): string {
   switch (refusal.code) {
     case 'invalid':
       switch (refusal.problem) {
@@ -58,13 +58,17 @@ export function reasonOf(refusal: Refusal, { swarm, by, at }: Refused): string {
       return 'You have to sign in again.';
     case 'swarm_closed':
       return 'This swarm is closed.';
+    case 'takes_no_files':
+      return 'This server takes no files.';
+    case 'files_missing': {
+      const gone = call.files.find(({ file }) => refusal.files.includes(file));
+      return `${gone?.name ?? 'A file'} is no longer here.`;
+    }
     case 'bad_key':
     case 'name_taken':
     case 'subscription_gone':
     case 'position_unknown':
     case 'not_yours':
-    case 'files_missing':
-    case 'takes_no_files':
     case 'malformed':
       return 'Something went wrong here, and it was not you. Your text is kept.';
   }

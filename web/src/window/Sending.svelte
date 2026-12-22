@@ -32,7 +32,7 @@
       {:else if sent.state.type === 'refused'}
         {const { refusal } = $derived(sent.state)}
         <span class="lost">
-          Not posted. {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+          Not posted. {reasonOf(refusal, board.swarm, sent)}
         </span>
         {#if refusal.code === 'over_limit'}
           <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
@@ -50,7 +50,7 @@
         </button>
       {/if}
     </header>
-    <Body body={sent.call.body} mentions={[]} />
+    <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
   </div>
 </article>
 
