@@ -56,7 +56,7 @@ export type Together = {
     readonly swarm: string;
     readonly name: string;
     readonly silence: Silence;
-    /** `wordsIn` has something, or it is the last swarm and `draft` does. */
+    /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
@@ -77,8 +77,9 @@ export type Together = {
    * `files` names those that would not: no server of the others has them, nor this page. Asked at the
    * press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
-  /** What she has written there and not posted, the latest first, also while nobody is let in. Without
-   * a text that this page cannot read, which `stake` counts. */
+  /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
+   * is not posted, and with the last swarm each New post that was begun without one. Without a text that
+   * this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
   /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
    * one with this ID, or with null any that was begun while no swarm was open. */

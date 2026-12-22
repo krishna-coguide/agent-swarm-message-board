@@ -114,9 +114,9 @@ export class Anywhere implements Shelf, Moving {
     return true;
   }
 
-  /** Whether signing out of everything would lose one. */
-  get isBegun(): boolean {
-    return hasAnywhere() || this.all().length > 0;
+  /** Whether one would be lost if these sign out, and nobody is left. */
+  isBegun(names: readonly Remembered[]): boolean {
+    return hasAnywhere(names) || this.all(names).length > 0;
   }
 
   /** The files, in every text of hers, that only the servers of these swarms have. `bare`: those on view
@@ -200,9 +200,12 @@ export class Anywhere implements Shelf, Moving {
     this.letGo = null;
   }
 
-  private all(): Found[] {
-    const own = [...this.unkept.values()].filter(({ owner }) => isIn(owner)).map(placed);
-    return [...own, ...begun().filter(({ id }) => !this.unkept.has(id))];
+  /** Of whoever is signed in, or of these. The latest first, but before them those that this browser has
+   * no room for. */
+  all(names: readonly Remembered[] = swarms()): Found[] {
+    const isHers = ({ owner }: Begun) => names.some((who) => isSame(who, owner));
+    const own = [...this.unkept.values()].filter(isHers).map(placed);
+    return [...own, ...begun(names).filter(({ id }) => !this.unkept.has(id))];
   }
 
   private goTo(found: Found | null): Text | null {

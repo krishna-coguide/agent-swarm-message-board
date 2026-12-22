@@ -19,7 +19,7 @@ import { isTooOld, LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
-import { wordsOf } from './words';
+import { latestFirst, type Timed, wordsAnywhere, wordsOf } from './words';
 import type { BringBack } from './writing.svelte';
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
@@ -64,9 +64,7 @@ export class LiveTogether implements Together {
       const session = this.sessions.get(swarm);
       const silence = session?.silence;
       if (!silence) return [];
-      const isLastBegun = isEverySwarm([swarm]) && this.anywhere.isBegun;
-      const hasWords = isLastBegun || this.wordsIn(swarm).length > 0;
-      return [{ swarm, name, silence, hasWords }];
+      return [{ swarm, name, silence, hasWords: this.wordsIn(swarm).length > 0 }];
     });
   });
 
@@ -196,7 +194,8 @@ export class LiveTogether implements Together {
     const isAll = isEverySwarm(leaving);
     const staying = isAll ? [] : leaving.flatMap((swarm) => this.returningFrom(swarm));
     const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
-    if (isAll && this.anywhere.isBegun) stakes.push('begun');
+    const who = leaving.flatMap((swarm) => this.whoIn(swarm) ?? []);
+    if (isAll && this.anywhere.isBegun(who)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
     const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
     return { stake: stake ?? 'nothing', files };
@@ -204,10 +203,25 @@ export class LiveTogether implements Together {
 
   wordsIn(swarm: string): readonly Words[] {
     this.hearOthers();
-    const mine = this.sessions.get(swarm)?.mine;
-    if (mine) return mine.words;
     const who = this.whoIn(swarm);
-    return who ? wordsOf(new Kept(who.swarm, who.name)) : [];
+    const there =
+      this.sessions.get(swarm)?.mine?.words ?? (who ? wordsOf(new Kept(who.swarm, who.name)) : []);
+    const isLast = who && isEverySwarm([swarm]);
+    return latestFirst(isLast ? [...there, ...this.begunAnywhere(who)] : there);
+  }
+
+  private begunAnywhere(who: Remembered): Timed[] {
+    // What is kept is not reactive, and whatever is written here changes this one too.
+    void this.draft.written;
+    const { list } = this.uploads;
+    return this.anywhere.all([who]).map((found) => {
+      // Of another one this page has no bytes.
+      const files = found.id === this.draft.id ? list : [];
+      return wordsAnywhere(
+        found,
+        ({ name }) => files.find(({ upload }) => upload.name === name)?.upload.source ?? null,
+      );
+    });
   }
 
   isPostToCome(id: string | null): boolean {
@@ -267,10 +281,15 @@ export class LiveTogether implements Together {
   get unkept(): Unkept {
     const words = this.anywhere.hasUnkept ? 'words' : null;
     const inEach = this.known.map((session) => this.unkeptOf(session));
+    return unkeptIn([...inEach, words, this.unkeptAnywhere]);
+  }
+
+  private get unkeptAnywhere(): Unkept {
+    // `unkeptOf` has counted it with the words of the last swarm.
+    if (this.known.some(({ swarm }) => this.isClosed(swarm) && isEverySwarm([swarm]))) return null;
     const { place } = this.draft;
-    const isClosed = place !== null && this.isClosed(place);
-    const draft = isClosed ? inFiles(this.uploads.list.map(({ upload }) => upload)) : null;
-    return unkeptIn([...inEach, words, draft ?? this.uploads.unkept]);
+    if (place === null || !this.isClosed(place)) return this.uploads.unkept;
+    return inFiles(this.uploads.list.map(({ upload }) => upload));
   }
 
   /** A closed swarm gives no file back, so also one that it has got is only on this page. */

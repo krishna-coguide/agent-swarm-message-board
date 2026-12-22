@@ -85,8 +85,9 @@ function handOn(left: Remembered): void {
   }
 }
 
-/** Whether signing out of everything would lose such a post, also one that this page cannot read. */
-export const hasAnywhere = () => begunBy(swarms()).length > 0;
+/** Whether such a post would be lost if these sign out and nobody is left, also one that this page cannot
+ * read. */
+export const hasAnywhere = (names: readonly Remembered[]) => begunBy(names).length > 0;
 
 /** Not of somebody else who will come back, as whatever is kept under another name. */
 function begunBy(names: readonly Remembered[]) {
