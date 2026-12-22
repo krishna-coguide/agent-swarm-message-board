@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use qualm_server::{SwarmsFile, run, sha256_hex};
@@ -9,8 +10,9 @@ use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
-const USAGE: &str = "qualm-server key         make a swarm's key and print it with its hash
-qualm-server serve FILE  serve the swarms in FILE";
+const USAGE: &str =
+    "qualm-server key                     make a swarm's key and print it with its hash
+qualm-server serve FILE [--web DIR]  serve the swarms in FILE, and the web page built in DIR";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -18,7 +20,8 @@ async fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments[..] {
         ["key"] => key(),
-        ["serve", path] => serve(path).await,
+        ["serve", path] => serve(path, None).await,
+        ["serve", path, "--web", web] => serve(path, Some(web.into())).await,
         _ => Err(USAGE.into()),
     };
     if let Err(error) = result {
@@ -36,7 +39,7 @@ fn key() -> Result<(), String> {
         .map_err(|error| format!("cannot print the key: {error}"));
 }
 
-async fn serve(path: &str) -> Result<(), String> {
+async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
         .with_max_level(Level::INFO)
@@ -53,7 +56,7 @@ async fn serve(path: &str) -> Result<(), String> {
     let stop = CancellationToken::new();
     let (ready, listening) = oneshot::channel();
     let serving = async {
-        let result = run(file, stop.clone(), ready).await;
+        let result = run(file, web, stop.clone(), ready).await;
         stop.cancel();
         return result;
     };
