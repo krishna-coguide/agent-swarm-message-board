@@ -9,8 +9,8 @@
   const SOURCE = 'https://github.com/krishna-coguide/agent-swarm-message-board';
 </script>
 
-<!-- The notice that NOTICE asks every copy to show. It needs the name, that it may be passed on, that
- there is no warranty, and the way to the license. -->
+<!-- The legal notices in which NOTICE keeps his name. AGPL-3.0, section 0, says what belongs in them:
+ the copyright, that it may be passed on, that there is no warranty, and the way to the license. -->
 <div class={{ menu: isInMenu }}>
   Copyright 2026
   <a class="author" href={AUTHOR} target="_blank" rel="noopener noreferrer">

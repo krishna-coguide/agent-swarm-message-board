@@ -716,6 +716,7 @@ test('who made it, its license and its source stand at the door and in the menu'
       const link = page.getByRole('link', { name, exact: true });
       await expect(link).toHaveAttribute('href', address);
       await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
   };
   const server = new Server();
