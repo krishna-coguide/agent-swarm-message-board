@@ -168,6 +168,7 @@ async fn a_file_is_what_its_bytes_say_also_after_a_restart() {
     for (item, names, by_name) in [
         (1, ["photo.md", "wave.gif", "notes.md"], FileKind::Markdown),
         (2, ["photo.webp", "wave.webp", "notes"], FileKind::Other),
+        (3, ["photo", "wave", "NOTES.MARKDOWN"], FileKind::Markdown),
     ] {
         let server = Server::start(&with_room(&place)).await;
         let mut heron = Peer::join(server.address, "heron", 1).await;

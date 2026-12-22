@@ -487,11 +487,20 @@ pub async fn sign_in(
     if room.key_sha256 != known.key_sha256 {
         return Err(Fault::Refused(Refusal::KeyChanged));
     }
+    let credential_sha256 = sha256_hex(&credential.0);
+    if known.is_next {
+        let entered = enter(context, known.swarm, room, known.name, credential_sha256).await;
+        return match entered {
+            // It has been replaced since it was looked up.
+            Err(Fault::Refused(Refusal::NameTaken)) => Err(Fault::Refused(Refusal::BadCredential)),
+            entered => entered,
+        };
+    }
     return Ok(Member {
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
-        credential_sha256: sha256_hex(&credential.0),
+        credential_sha256,
         room,
     });
 }
@@ -506,7 +515,17 @@ pub async fn join(
     at: Option<&str>,
 ) -> Result<Member, Fault> {
     let (swarm, room) = opens(context, key, at)?;
-    let credential_sha256 = sha256_hex(&credential.0);
+    return enter(context, swarm, room, name, sha256_hex(&credential.0)).await;
+}
+
+/// Makes the name, or takes the credential for the one in use from here on.
+async fn enter(
+    context: &Context,
+    swarm: String,
+    room: Arc<Room>,
+    name: String,
+    credential_sha256: String,
+) -> Result<Member, Fault> {
     let agent = written(&context.writes, |reply| Write::Join {
         swarm: swarm.clone(),
         room: room.clone(),
