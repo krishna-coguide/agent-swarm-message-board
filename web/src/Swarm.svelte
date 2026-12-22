@@ -88,17 +88,19 @@
     return isOut;
   }
 
-  // It comes back with everything that is kept, so nobody has to be asked.
+  // What is kept comes back, so for that nobody has to be asked.
   let isReloading = false;
   function reload(): void {
-    isReloading = true;
+    isReloading = !board?.hasUnkept;
     location.reload();
   }
 
-  /** What was sent and may not have arrived. A refused one is only a text that is kept. */
+  /** If something is not kept, or was sent and may not have arrived. A refused one is only a text
+   * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     if (isReloading) return;
-    if (board?.unsettled.some(({ state }) => state.type !== 'refused')) event.preventDefault();
+    const isOnItsWay = board?.unsettled.some(({ state }) => state.type !== 'refused');
+    if (board?.hasUnkept || isOnItsWay) event.preventDefault();
   }
 
   let timer = 0;
@@ -171,7 +173,10 @@
 {/if}
 {#if shutOut}<Door {swarm} refusal={shutOut} enter={comeIn} />{/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
-{#if isTooOld || (isFileGone && !shutOut)}<Updated {reload} />{/if}
+{#if isTooOld || (isFileGone && !shutOut)}<Updated
+    hasUnkept={board?.hasUnkept ?? false}
+    {reload}
+  />{/if}
 
 <style>
   .behind {
