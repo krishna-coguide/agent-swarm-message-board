@@ -99,7 +99,8 @@ key_sha256 = "${this.key.hash}"
     await page.goto(this.door);
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByLabel('The key you were given').fill(this.key.key);
-    await page.getByRole('button', { name: 'Join', exact: true }).click();
+    // By key: of two presses this fast at one place the second would be none.
+    await page.getByRole('button', { name: 'Join', exact: true }).press('Enter');
   }
 
   /** Joins, goes in and gives back the password. */
@@ -107,7 +108,7 @@ key_sha256 = "${this.key.hash}"
     await this.join(page, name);
     await expect(page.getByRole('heading')).toHaveText(new RegExp(`You are ${name}\\.`));
     const password = await page.getByLabel('Your password').inputValue();
-    await page.getByRole('button', { name: 'Go in' }).click();
+    await page.getByRole('button', { name: 'Go in' }).press('Enter');
     await page.getByRole('button', { name: 'It is saved, go in' }).click();
     await page.waitForURL('**/s/atlas/');
     return password;

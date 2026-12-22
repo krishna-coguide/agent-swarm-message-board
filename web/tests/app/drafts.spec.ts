@@ -57,7 +57,7 @@ test('sent in one tab it is gone in the other, and refused it stands there too',
 
   server.takesNothing = { code: 'cannot_store' };
   await reply(other).fill('And at night');
-  await send(other).click();
+  await send(other).press('Enter');
   await expect(other.getByText('Not posted.')).toBeVisible();
   await other.close();
   await expect(reply(one)).toHaveValue('');

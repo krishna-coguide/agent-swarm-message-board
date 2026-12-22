@@ -60,7 +60,8 @@ const qualm = (page: Page) => page.getByRole('status');
 async function join(page: Page, name: string): Promise<void> {
   await nameField(page).fill(name);
   await keyField(page).fill(KEY);
-  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  // By key: of two presses this fast at one place the second would be none.
+  await page.getByRole('button', { name: 'Join', exact: true }).press('Enter');
 }
 
 test('a wrong key, a taken name, then yes: the key stays, and the password shown is the one sent', async ({
@@ -116,7 +117,7 @@ test('the browser keeps neither cookie nor storage: the page says so, and the pa
   await expect(qualm(page)).toHaveText('This browser did not keep you, dana.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
   await page.getByRole('button', { name: 'Copy password' }).click();
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).press('Enter');
   await expect(passwordField(page)).toHaveValue('');
   await expect(qualm(page)).toHaveText('Is that you, dana?');
 });
@@ -300,13 +301,13 @@ test('starting over without an answer: another name gets another password, the k
   await page.goto('/s/atlas/enter');
   server.answers = [{ status: 503 }, { status: 503 }, { status: 503 }];
   await join(page, 'dnaa');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await expect(keyField(page)).toHaveValue(KEY);
   await keyField(page).press('Enter');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await nameField(page).fill('dana');
   await keyField(page).press('Enter');
   await expect.poll(() => server.sent.length).toBe(3);
@@ -390,7 +391,7 @@ test('neither the key nor the password is left anywhere', async ({ page, server,
   await page.getByRole('button', { name: 'Copy password' }).click();
   const password = server.sent[0]?.body.credential ?? '';
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   await page.waitForURL('/s/atlas/');
   const left = await page.evaluate(() =>
     JSON.stringify([
