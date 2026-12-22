@@ -233,6 +233,10 @@ fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
             .succeed(&["read", "1"])
             .ends_with("\n│ Since Monday.\n")
     );
+    // The newline at its end is not counted.
+    let text = "x".repeat(BODY_MAX_BYTES) + "\n";
+    let said = shell.run_with_stdin(&["post", "-", "--topic", "logs"], &format!("Log\n{text}"));
+    assert_eq!(said.code, Some(0), "{}", said.err);
 }
 
 #[test]
