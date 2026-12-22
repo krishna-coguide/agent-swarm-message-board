@@ -70,8 +70,8 @@ async fn concerned(news: &mut Receiver<News>, member: &Member, last: &Look) -> R
     }
 }
 
-/// Whatever is stored from here on, this connection does not see. Otherwise a look could read the
-/// topics, miss one that is added, and then pass a post on it.
+/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
+/// could read the topics, miss one that is added, and then pass a post on it.
 async fn one_moment(database: &Database) -> Result<Connection, Fault> {
     let connection = connect(database)?;
     connection.execute("BEGIN", ()).await.map_err(unanswered)?;
