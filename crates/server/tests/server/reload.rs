@@ -23,7 +23,7 @@ fn file(place: &Place, swarms: &[(&str, u8)]) -> String {
 }
 
 /// Tries until the server has read its file again. `last` is what it says until then.
-async fn soon(address: SocketAddr, sign_in: impl Fn() -> SignIn, last: &Refusal) -> Peer {
+pub async fn soon(address: SocketAddr, sign_in: impl Fn() -> SignIn, last: &Refusal) -> Peer {
     let trying = async {
         loop {
             match Peer::sign_in(address, sign_in()).await {

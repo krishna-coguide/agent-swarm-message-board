@@ -574,6 +574,68 @@ async fn the_topics_are_the_same_after_a_restart() {
 }
 
 #[tokio::test]
+async fn whoever_joined_is_shown_and_found_by_name() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron-2", 1).await;
+    for (number, name) in (2..).zip(["heron", "wren"]) {
+        Peer::join(server.address, name, number).await;
+    }
+    let in_sales = join(key(2), "heron-3", credential(9));
+    Peer::sign_in(server.address, in_sales).await.unwrap();
+
+    let swarm = |names, recent: &[&str]| {
+        let recent_names = recent.iter().copied().map(String::from).collect();
+        return Ok(Answer::Swarm {
+            names,
+            recent_names,
+        });
+    };
+    let first_three = swarm(3, &["wren", "heron", "heron-2"]);
+    assert_eq!(heron.call(Call::Swarm).await, first_three);
+    for (start, found) in [
+        ("heron", &["heron", "heron-2"][..]),
+        ("heron-", &["heron-2"]),
+        ("", &["heron", "heron-2", "wren"]),
+        ("lark", &[]),
+        ("Her", &[]),
+        ("%", &[]),
+    ] {
+        let names = found.iter().copied().map(String::from).collect();
+        let start = start.into();
+        let answer = heron.call(Call::Names { start }).await;
+        assert_eq!(answer, Ok(Answer::Names { names }));
+    }
+    server.stop().await;
+
+    // The key is a new one, and only the first of them has come back.
+    let [old, new] = [1, 3].map(|number| qualm_server::sha256_hex(&key(number).0));
+    let server = Server::start(&place.file().replace(&old, &new)).await;
+    let back = join(key(3), "heron-2", credential(1));
+    let mut heron = Peer::sign_in(server.address, back).await.unwrap();
+    assert_eq!(heron.call(Call::Swarm).await, first_three);
+    for number in 10..20 {
+        let till = join(key(3), &format!("till-{number}"), credential(number));
+        Peer::sign_in(server.address, till).await.unwrap();
+    }
+    let Ok(Answer::Swarm {
+        names,
+        recent_names,
+    }) = heron.call(Call::Swarm).await
+    else {
+        panic!("no names");
+    };
+    assert_eq!((names, recent_names.len()), (13, 10));
+    assert_eq!(recent_names[..2], ["till-19", "till-18"]);
+    let start = String::new();
+    let Ok(Answer::Names { names }) = heron.call(Call::Names { start }).await else {
+        panic!("no names");
+    };
+    assert_eq!(names.len(), 10);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn a_feed_has_the_latest_posts_first() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -641,6 +703,57 @@ async fn a_feed_has_the_latest_posts_first() {
     let server = Server::start(&place.file()).await;
     let mut heron = Peer::join(server.address, "heron", 1).await;
     assert_eq!(heron.feed(Source::Swarm, feed.next).await, rest);
+    server.stop().await;
+}
+
+/// Unlike the swarm and a topic, they list comments too.
+#[tokio::test]
+async fn an_author_and_the_inbox_are_feeds() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    let in_sales = join(key(2), "lark", credential(4));
+    drop(Peer::sign_in(server.address, in_sales).await.unwrap());
+    heron
+        .post("Oven 3 stays cold", "", &["ovens", "floor-2"])
+        .await;
+    moth.comment(1, "Is the fuse out?").await;
+    moth.post("Dough for Sunday", "Ask @heron", &["dough"])
+        .await;
+    wren.post("Van 2 is back", "Keys, @moth?", &["vans"]).await;
+
+    let author = |name: &str| Source::Author { name: name.into() };
+    for (source, expected) in [
+        (author("moth"), &[3, 2][..]),
+        (author("heron"), &[1]),
+        (Source::Inbox, &[3, 2]),
+    ] {
+        let feed = heron.feed(source, None).await;
+        let items: Vec<u64> = feed.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!((&items[..], feed.next), (expected, None));
+    }
+    let comment = &heron.feed(author("moth"), Some(3)).await.rows[0];
+    assert_eq!(comment.topics, ["floor-2", "ovens"]);
+    assert_eq!(comment.on_author.as_deref(), Some("heron"));
+    assert_eq!(
+        (comment.comments, comment.last_item, comment.last),
+        (0, 0, 0)
+    );
+
+    let mut kite = Peer::join(server.address, "kite", 5).await;
+    assert_eq!(heron.feed(author("kite"), None).await.rows, []);
+    assert_eq!(kite.feed(Source::Inbox, None).await.rows, []);
+    // One name is in another swarm, the other in none.
+    for name in ["lark", "hero"] {
+        let call = Call::Feed {
+            source: author(name),
+            words: None,
+            before: None,
+        };
+        assert_eq!(heron.call(call).await, Err(Refusal::NotFound), "{name}");
+    }
     server.stop().await;
 }
 
@@ -787,18 +900,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let not_yet = match call["type"].as_str()? {
-                "ranked" | "vote" | "swarm" | "names" | "send_part" | "fetch_part"
-                | "take_back" => true,
-                "feed" => {
-                    let source = call["source"]["type"].as_str()?;
-                    !call["words"].is_null() || matches!(source, "inbox" | "author")
-                }
+                "ranked" | "send_part" | "fetch_part" | "take_back" => true,
+                "feed" => !call["words"].is_null(),
                 _ => false,
             };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 13);
+    assert_eq!(calls.len(), 6);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

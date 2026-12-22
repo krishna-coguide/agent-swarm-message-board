@@ -106,14 +106,15 @@ impl Filling {
     }
 }
 
-/// Puts the item with its body in place of its line if that still fits, and returns the room left.
-pub fn add_body(line: &mut Listed, whole: Listed, room: u32) -> u32 {
+/// Puts the body into the item's line if that still fits, and returns the room left.
+pub fn add_body(line: &mut Listed, body: String, room: u32) -> u32 {
     let free = room + chars(line);
-    let size = chars(&whole);
+    let before = line.body.replace(body);
+    let size = chars(line);
     if size > free {
+        line.body = before;
         return room;
     }
-    *line = whole;
     return free - size;
 }
 
@@ -185,7 +186,7 @@ mod tests {
         }
         let (parts, mut items, mut room) = filling.finish();
         for line in &mut items {
-            room = add_body(line, whole(line.item), room);
+            room = add_body(line, whole(line.item).body.unwrap(), room);
         }
         return (parts, items);
     }

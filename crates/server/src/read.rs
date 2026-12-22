@@ -15,7 +15,8 @@ pub async fn read(
     room: u32,
 ) -> Result<Discussion, Fault> {
     let moment = one_moment(database).await?;
-    let found = item(&moment, &member.swarm, number).await?;
+    let standing = member.room.standing.borrow().clone();
+    let found = item(&moment, member, &standing, number).await?;
     let asked = found.ok_or(Fault::Refused(Refusal::NotFound))?;
     let post = match &asked.kind {
         Kind::Post { .. } => number,
@@ -30,7 +31,7 @@ pub async fn read(
     for number in &later {
         // Hundreds of short reads in a row are one long one.
         yield_now().await;
-        let comment = item(&moment, &member.swarm, *number).await?;
+        let comment = item(&moment, member, &standing, *number).await?;
         let comment = comment.expect("it was there at this moment");
         let size = chars(&comment) + 1; // The comma.
         if size > room {

@@ -277,11 +277,15 @@ async fn show(
             let connection = connect(&context.database).ok()?;
             let just_stored = OnPage {
                 item: stored.number,
+                on_author: None,
                 comments: 0,
                 last_item: 0,
                 last: 0,
             };
-            let row = row(&connection, member, just_stored).await.ok()?;
+            let standing = member.room.standing.borrow().clone();
+            let row = row(&connection, member, &standing, just_stored)
+                .await
+                .ok()?;
             for id in concerned {
                 let row = row.clone();
                 line.send(&ServerMessage::New { id, row }).await?;

@@ -9,4 +9,5 @@ mod process;
 mod reading;
 mod reload;
 mod update;
+mod voting;
 mod watching;

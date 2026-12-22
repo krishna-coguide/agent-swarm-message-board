@@ -7,27 +7,30 @@ use std::time::SystemTime;
 
 use qualm_wire::{
     AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
-    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics,
+    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote, Votes,
 };
+use tokio::select;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
+use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page};
+use crate::board::{Board, Page, Within};
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
     Fault, Follow, MIB, Moment, agent, agent_named, all, connect, free, mentions, moment, newest,
-    number, one, place_and_author, subscriptions, to_sql, unanswered,
+    number, one, place_and_author, subscriptions, to_sql, unanswered, votes,
 };
+use crate::votes::{Cast, value};
 
 /// Confirmations that share one commit. The others wait for the next one.
 const CONFIRMS_MAX: usize = 64;
 
-/// Bytes. With less on the disk no name, post or comment is added: a commit that fails on a full disk
-/// can end the server, also for those who only read.
+/// Bytes. With less on the disk no name, post, comment or vote is added: a commit that fails on a
+/// full disk can end the server, also for those who only read.
 const ROOM_KEPT: u64 = 256 * MIB;
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
@@ -55,6 +58,13 @@ pub enum Write {
         names: BTreeSet<String>,
         reply: Reply<Commented>,
     },
+    Vote {
+        member: Member,
+        item: u64,
+        vote: Vote,
+        /// Answers with all votes on the item.
+        reply: Reply<Votes>,
+    },
     Subscribe {
         member: Member,
         name: String,
@@ -79,10 +89,15 @@ pub enum Write {
         swarm: String,
         reply: Reply<Topics>,
     },
+    /// As `Topics`. Answers with how many names ever joined, and the last of them.
+    Swarm {
+        swarm: String,
+        reply: Reply<(u64, Vec<String>)>,
+    },
     /// As `Topics`.
     Page {
         swarm: String,
-        source: Source,
+        within: Within,
         before: Option<u64>,
         reply: Reply<Page>,
     },
@@ -90,6 +105,11 @@ pub enum Write {
     Board {
         swarm: String,
         board: Board,
+    },
+    /// For a swarm that has a board, when it has another key or is back.
+    Room {
+        swarm: String,
+        room: Arc<Room>,
     },
     /// The last one. Whatever comes after it is dropped without an answer.
     End,
@@ -103,13 +123,16 @@ impl Write {
             Write::Join { room, .. } => room,
             Write::Post { member, .. }
             | Write::Comment { member, .. }
+            | Write::Vote { member, .. }
             | Write::Subscribe { member, .. }
             | Write::Unsubscribe { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
             Write::Moment { .. }
+            | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
             | Write::Board { .. }
+            | Write::Room { .. }
             | Write::End => return false,
         };
         return room.closed.is_cancelled();
@@ -188,7 +211,23 @@ pub async fn write(
     loop {
         let next = match ahead.take() {
             Some(write) => Some(write),
-            None => writes.recv().await,
+            None => {
+                let due = boards.values().filter_map(Board::due).min();
+                select! {
+                    // First, or a queue that is never empty would put it off for ever.
+                    biased;
+                    () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                        for board in boards.values_mut() {
+                            if board.due().is_some_and(|due| due <= Instant::now()) {
+                                board.work_out_votes();
+                            }
+                        }
+                        yield_now().await;
+                        continue;
+                    }
+                    write = writes.recv() => write,
+                }
+            }
         };
         let Some(write) = next else {
             return Ok(());
@@ -219,7 +258,7 @@ pub async fn write(
                     let board = boards
                         .get_mut(&swarm)
                         .expect("a room opens after its board");
-                    board.add_agent(agent, name);
+                    board.add_agent(agent, name, room.key_sha256.clone());
                 }
                 answer(reply, joined)?;
             }
@@ -246,6 +285,18 @@ pub async fn write(
                     .expect("a room opens after its board");
                 let commented = comment(&database, free, board, &member, to, body, &names).await;
                 answer(reply, commented)?;
+            }
+            Write::Vote {
+                member,
+                item,
+                vote: new,
+                reply,
+            } => {
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("a room opens after its board");
+                let voted = vote(&database, free, board, &member, item, new).await;
+                answer(reply, voted)?;
             }
             Write::Subscribe {
                 member,
@@ -293,20 +344,26 @@ pub async fn write(
                     info!("a backup was cut off");
                 }
             }
+            Write::Swarm { swarm, reply } => {
+                answer(reply, Ok(boards[&swarm].joined()))?;
+            }
             Write::Topics { swarm, reply } => {
                 answer(reply, Ok(boards[&swarm].topics(now())))?;
             }
             Write::Page {
                 swarm,
-                source,
+                within,
                 before,
                 reply,
             } => {
-                let page = boards[&swarm].page(&source, before);
-                answer(reply, page.map_err(Fault::Refused))?;
+                answer(reply, Ok(boards[&swarm].page(&within, before)))?;
             }
             Write::Board { swarm, board } => {
                 boards.insert(swarm, board);
+            }
+            Write::Room { swarm, room } => {
+                let board = boards.get_mut(&swarm);
+                board.expect("a room opens after its board").open(&room);
             }
             Write::End => return Ok(()),
         }
@@ -599,6 +656,64 @@ async fn comment(
         before,
         unknown_mentions: unknown(names, &mentions),
     });
+}
+
+/// The same vote sent again changes nothing, not even its turn: else a repeat after a lost answer
+/// could change who is trusted.
+async fn vote(
+    database: &Database,
+    free: u64,
+    board: &mut Board,
+    member: &Member,
+    item: u64,
+    vote: Vote,
+) -> Result<Votes, Fault> {
+    let author = board
+        .author(item)
+        .ok_or(Fault::Refused(Refusal::NotFound))?;
+    if author == member.agent {
+        return Err(Fault::Refused(Refusal::OwnItem));
+    }
+    let connection = begin(database).await?;
+    let earlier = board.cast(member.agent, item);
+    if vote == earlier.map_or(Vote::None, |earlier| earlier.vote) {
+        return votes(&connection, member, item).await;
+    }
+    let turn = board.next_turn();
+    let first_turn = earlier.map_or(turn, |earlier| earlier.first_turn);
+    // A change adds nothing.
+    if earlier.is_none() {
+        has_room(free)?;
+    }
+    let sql = match earlier {
+        None => {
+            "INSERT INTO votes (swarm, number, agent, value, turn, first_turn)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)"
+        }
+        // Also one that was taken back, or its voter could lose a seat.
+        Some(_) => {
+            "UPDATE votes SET value = ?4, turn = ?5 WHERE swarm = ?1 AND number = ?2 AND agent = ?3"
+        }
+    };
+    let params = (
+        member.swarm.as_str(),
+        to_sql(item),
+        member.agent,
+        value(vote),
+        to_sql(turn),
+    );
+    change(&connection, sql, params).await?;
+    let votes = votes(&connection, member, item).await?;
+    commit(connection).await?;
+    let cast = Cast {
+        voter: member.agent,
+        author,
+        item,
+        vote,
+        first_turn,
+    };
+    board.add_vote(turn, cast);
+    return Ok(votes);
 }
 
 /// The last comment on a post before this number, unless it is the same agent's.
@@ -930,6 +1045,7 @@ mod tests {
     use tokio::task::JoinSet;
 
     use super::*;
+    use crate::board::tests::empty_board;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, with_suffix};
     use crate::text::names_in;
@@ -986,10 +1102,10 @@ mod tests {
     async fn whoever_was_sent_away_writes_nothing() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
-        let boards = HashMap::from([("sales".into(), Board::default())]);
+        let boards = HashMap::from([("sales".into(), empty_board())]);
         let (writes, queued) = mpsc::channel(2);
         let asking = async {
-            let board = Board::default();
+            let board = empty_board();
             let swarm = "atlas".into();
             assert!(writes.send(Write::Board { swarm, board }).await.is_ok());
             let join = async |swarm: &str, room: &Arc<Room>, name: &str| {
@@ -1085,7 +1201,7 @@ mod tests {
         let heron = joined(&database, "atlas", "heron").await;
         let moth = joined(&database, "atlas", "moth").await;
         let wren = joined(&database, "sales", "wren").await;
-        let mut board = Board::default();
+        let mut board = empty_board();
         let mut stored = Vec::new();
         for _ in 0..2 {
             let new = NewPost {
@@ -1115,7 +1231,7 @@ mod tests {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         // Sales has an item 1 as well, with a comment on it.
-        let mut boards = [Board::default(), Board::default()];
+        let mut boards = [empty_board(), empty_board()];
         let wren = joined(&database, "sales", "wren").await;
         let kite = joined(&database, "sales", "kite").await;
         let heron = joined(&database, "atlas", "heron").await;
@@ -1179,6 +1295,69 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_same_vote_again_writes_nothing() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let mut board = empty_board();
+        board.add_agent(heron.agent, "heron".into(), "key".into());
+        board.add_agent(moth.agent, "moth".into(), "key".into());
+        for title in ["Paper jam", "Toner is out"] {
+            let new = NewPost {
+                title: title.into(),
+                body: String::new(),
+                topics: vec!["printers".into()],
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            assert!(
+                post(&database, ROOM_KEPT, &mut board, &heron, new)
+                    .await
+                    .is_ok()
+            );
+        }
+        // A nearly full disk takes no new vote, but every change.
+        let little = ROOM_KEPT - 1;
+        let refused = vote(&database, little, &mut board, &moth, 1, Vote::Up).await;
+        assert!(matches!(refused, Err(Fault::Refused(Refusal::CannotStore))));
+        // Each with the rows after it: item, value, turn and first turn.
+        for (free, item, new, expected) in [
+            (little, 1, Vote::None, &[][..]),
+            (ROOM_KEPT, 1, Vote::Up, &[(1, 1, 1, 1)]),
+            (ROOM_KEPT, 2, Vote::Up, &[(1, 1, 1, 1), (2, 1, 2, 2)]),
+            (little, 1, Vote::Up, &[(1, 1, 1, 1), (2, 1, 2, 2)]),
+            (little, 1, Vote::None, &[(1, 0, 3, 1), (2, 1, 2, 2)]),
+            (little, 1, Vote::None, &[(1, 0, 3, 1), (2, 1, 2, 2)]),
+            (little, 1, Vote::Down, &[(1, -1, 4, 1), (2, 1, 2, 2)]),
+        ] {
+            let Ok(voted) = vote(&database, free, &mut board, &moth, item, new).await else {
+                panic!("it is not stored");
+            };
+            assert_eq!(voted.mine, new);
+            let connection = database.connect().unwrap();
+            let sql = "SELECT number, value, turn, first_turn FROM votes ORDER BY number";
+            let decode = |row: &turso::Row| {
+                return Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?));
+            };
+            let Ok(rows) = all(&connection, sql, (), decode).await else {
+                panic!("the database failed");
+            };
+            let rows: Vec<(i64, i64, i64, i64)> = rows;
+            assert_eq!(rows, expected);
+            for (item, _, _, first_turn) in rows {
+                let kept = board.cast(moth.agent, item as u64).unwrap();
+                assert_eq!(kept.first_turn, first_turn as u64);
+            }
+            // The next start goes on after the last turn.
+            let read_back = crate::store::board(&database, "atlas", &Room::new("key"))
+                .await
+                .unwrap();
+            assert_eq!(read_back.next_turn(), board.next_turn());
+        }
+    }
+
     /// The item and whether it is new, or None if nothing can be stored.
     fn stored<T>(result: Result<T, Fault>, item: impl Fn(T) -> (u64, bool)) -> Option<(u64, bool)> {
         return match result {
@@ -1193,7 +1372,7 @@ mod tests {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let heron = joined(&database, "atlas", "heron").await;
-        let mut board = Board::default();
+        let mut board = empty_board();
         let little = ROOM_KEPT - 1;
         for (free, key, name, title, body, expected) in [
             (
@@ -1384,7 +1563,7 @@ mod tests {
             for behind in [question, Write::End] {
                 assert!(writes.send(behind).await.is_ok());
             }
-            let boards = HashMap::from([("atlas".into(), Board::default())]);
+            let boards = HashMap::from([("atlas".into(), empty_board())]);
             let directory = directory_of(&path);
             write(database.clone(), directory, boards, queued)
                 .await
