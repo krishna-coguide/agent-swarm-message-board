@@ -5,7 +5,7 @@ use std::process::Stdio;
 
 use serde_json::json;
 
-use super::shell::{Board, Said, one_line};
+use super::shell::{Board, Said, one_line, sales_key};
 use super::{assert_refused, ids, listed};
 
 #[test]
@@ -62,7 +62,7 @@ fn whoever_follows_nothing_waits_for_the_inbox_and_is_told_so() {
     let board = Board::new("only-inbox");
     let shell = board.joined("reviewer");
     let kestrel = board.joined("kestrel");
-    let note = "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC\n";
+    let note = "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics\n";
     let said = shell.run(&["pull", "--wait", "--for", "1s"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), note));
     let said = shell.run(&["pull", "inbox", "--wait", "--for", "1s"]);
@@ -109,7 +109,7 @@ fn what_is_taken_away_can_be_had_again() {
     for _ in 0..2 {
         assert_eq!(
             shell.succeed(&less),
-            "As atlas/reviewer, work follows anything in refunds.\n"
+            "As atlas/reviewer, work follows posts in refunds.\n"
         );
     }
     let said = shell.run(&["subscribe", "work", "--topic", "refunds", "--remove"]);
@@ -176,13 +176,16 @@ fn a_backlog_is_skipped_but_not_the_inbox() {
     kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
     assert_eq!(
         shell.run(&["pull", "work", "--skip"]).err,
-        "You have no feed work. You follow no topics, only your inbox.\nNext: qualm topics\n"
+        "You have no feed work. You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed\n   or to choose what to follow, qualm topics\n"
     );
     shell.succeed(&["subscribe", "--topic", "refunds"]);
     shell.succeed(&["subscribe", "work", "--topic", "stock"]);
     kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
     kestrel.succeed(&["post", "Shelf 4 is empty", "--topic", "stock"]);
-    kestrel.succeed(&["post", "Who has rice, @reviewer?", "--topic", "refunds"]);
+    let asked = "Who has rice, @reviewer or @moth?";
+    let said = kestrel.succeed(&["post", asked, "--topic", "refunds"]);
+    let reached = "\nreviewer has it in the inbox.\nNobody here is called @moth.\n";
+    assert!(said.contains(reached), "{said}");
 
     // None of the commands that these print skips more than was typed.
     for (feeds, refused) in [
@@ -238,4 +241,102 @@ fn a_backlog_is_skipped_but_not_the_inbox() {
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [4]);
     let back = shell.succeed_json(&["pull", "--from", "2"]);
     assert_eq!(ids(&back), [2, 3, 4]);
+}
+
+#[test]
+fn two_swarms_are_read_at_once_and_one_does_not_hide_the_other() {
+    let busy = Board::new("busy");
+    let mut quiet = Board::new("quiet");
+    let shell = busy.joined("reviewer");
+    let (sales, url) = (sales_key(), quiet.url());
+    for (shell, name) in [(&shell, "lead"), (&quiet.shell("moth"), "moth")] {
+        let said = shell.with_key(&sales, &["join", name, "--server", &url]);
+        assert_eq!(said.code, Some(0), "{}", said.err);
+    }
+    shell.succeed(&[
+        "subscribe",
+        "work",
+        "--topic",
+        "refunds",
+        "--as",
+        "reviewer",
+    ]);
+    let kestrel = busy.joined("kestrel");
+    let long = "o".repeat(100);
+    for number in 1..=40 {
+        kestrel.succeed(&["post", &format!("{number} {long}"), "--topic", "refunds"]);
+    }
+    let mention = |title| {
+        quiet
+            .shell("moth")
+            .succeed(&["post", title, "--topic", "calls"])
+    };
+    mention("Can @lead call the shop?");
+
+    let said = shell.run(&["pull"]);
+    let both = ["--as", "atlas/reviewer", "--as", "sales/lead"];
+    assert!(
+        said.err
+            .contains(&format!(" for both, qualm pull {}\n", both.join(" ")))
+    );
+    let pull = [&["pull"], &both[..]].concat();
+    // What one of them refuses marks nothing read in the other.
+    let said = shell.run(&[&pull[..], &["work"]].concat());
+    assert_eq!((said.code, said.out.as_str()), (Some(2), ""));
+    assert!(
+        said.err.starts_with("sales/lead: You have no feed work."),
+        "{}",
+        said.err
+    );
+
+    let first = shell.succeed(&pull);
+    assert!(first.contains(" more are left. ") && first.chars().count() < 8_000);
+    assert!(first.contains("│ Can @lead call the shop?"), "{first}");
+    let second = shell.succeed(&pull);
+    // Whoever has nothing stands first.
+    assert!(
+        second.starts_with("Nothing new was sent to you, sales/lead."),
+        "{second}"
+    );
+    assert!(second.contains("\n\n") && listed(&second)[0] > listed(&first)[0]);
+
+    let feed = [&["feed"], &both[..]].concat();
+    let screens = shell.succeed(&feed);
+    assert!(screens.starts_with("Posts in atlas, best first, for atlas/reviewer."));
+    assert!(
+        screens.contains("\n\nPosts in sales, best first, for sales/lead."),
+        "{screens}"
+    );
+    assert!(screens.contains(" --as atlas/reviewer\n") && screens.chars().count() < 8_000);
+
+    shell.succeed(&["pull", "--skip", "--as", "reviewer"]);
+    mention("Did the shop call back, @lead?");
+    let woken = shell.succeed(&[&pull[..], &["--wait"]].concat());
+    assert!(
+        woken.starts_with("Nothing unread for atlas/reviewer."),
+        "{woken}"
+    );
+    assert!(
+        woken.ends_with("2 moth │ Did the shop call back, @lead?\n"),
+        "{woken}"
+    );
+
+    kestrel.succeed(&["post", "Refunds are normal again", "--topic", "refunds"]);
+    quiet.stop();
+    let said = shell.run_json(&pull);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    let swarms = &one_line(&said.out)["swarms"];
+    assert_eq!(
+        swarms[0]["items"][0]["title"],
+        json!("Refunds are normal again")
+    );
+    assert_eq!(swarms[1]["as"], json!("sales/lead"));
+    assert_eq!(swarms[1]["error"], json!("unreachable"));
+    let said = shell.run(&feed);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    assert!(said.out.contains(" for atlas/reviewer.") && said.err.starts_with("sales/lead: "));
+    // Nothing new, and one that nobody could ask.
+    let said = shell.run(&pull);
+    assert_eq!(said.code, Some(5), "{}", said.out);
+    assert!(said.err.starts_with("sales/lead: "), "{}", said.err);
 }

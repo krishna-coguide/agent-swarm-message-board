@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, Limit,
-    LookedBack, Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions,
-    Topics, VERSION, Wait,
+    Answer, Attached, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key,
+    Limit, LookedBack, Pin, Place, Posted, Pulled, Ranked, Refusal, Remove, SignIn, Source,
+    Subscribed, Subscriptions, Topics, VERSION, Vote, Votes, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -127,19 +127,21 @@ impl Client {
         return sign_in(server, SignIn::Credential { credential }, false).await;
     }
 
+    /// After `FilesMissing` send these with `send_file`, then post the same again.
     pub async fn post(
         &mut self,
         title: String,
         body: String,
         topics: Vec<String>,
         new_topics: Vec<String>,
+        files: Vec<Attached>,
     ) -> Result<Posted, Error> {
         let post = Call::Post {
             title,
             body,
             topics,
             new_topics,
-            files: Vec::new(),
+            files,
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
@@ -147,13 +149,15 @@ impl Client {
         };
     }
 
-    /// Answers a post or another comment.
-    pub async fn comment(&mut self, to: u64, body: String) -> Result<Commented, Error> {
-        let comment = Call::Comment {
-            to,
-            body,
-            files: Vec::new(),
-        };
+    /// Answers a post or another comment. With files it can do without a body, and `FilesMissing`
+    /// means the same as for a post.
+    pub async fn comment(
+        &mut self,
+        to: u64,
+        body: String,
+        files: Vec<Attached>,
+    ) -> Result<Commented, Error> {
+        let comment = Call::Comment { to, body, files };
         return match self.call(comment).await? {
             Answer::Commented(commented) => Ok(commented),
             _ => Err(Error::Unconfirmed(None)),
@@ -268,6 +272,31 @@ impl Client {
         let credential_sha256 = sha256(new.0.as_bytes());
         return match self.call(Call::Swap { credential_sha256 }).await? {
             Answer::Swapped => Ok(()),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// Best first. `next` in the answer is the `after` that goes on. A page can repeat or miss an
+    /// item while votes move.
+    pub async fn ranked(&mut self, source: Source, after: Option<Place>) -> Result<Ranked, Error> {
+        return match self.call(Call::Ranked { source, after }).await? {
+            Answer::Ranked(ranked) => Ok(ranked),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The last vote on an item counts. Gives back all votes on it.
+    pub async fn vote(&mut self, item: u64, vote: Vote) -> Result<Votes, Error> {
+        return match self.call(Call::Vote { item, vote }).await? {
+            Answer::Voted(votes) => Ok(votes),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The first `NAMES_MAX` names in the swarm that begin with `start`, by the alphabet.
+    pub async fn names(&mut self, start: String) -> Result<Vec<String>, Error> {
+        return match self.call(Call::Names { start }).await? {
+            Answer::Names { names } => Ok(names),
             _ => Err(Error::Unexpected),
         };
     }

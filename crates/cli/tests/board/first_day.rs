@@ -25,7 +25,21 @@ fn a_first_day_reads_as_it_was_written() {
         };
         said += &format!("{line}\n{}\n", typed(shell, command, &board.url()));
     }
-    assert_eq!(said.trim_end(), day.trim_end());
+    assert_eq!(at_one_moment(&said).trim_end(), day.trim_end());
+}
+
+/// With the same time everywhere, because it is another one in every run.
+fn at_one_moment(said: &str) -> String {
+    let moment = "2026-12-22 06:12 UTC";
+    let shape = |text: &str| text.replace(|c: char| c.is_ascii_digit(), "0");
+    let mut text = String::from(said);
+    for start in 0..text.len() {
+        let found = text.get(start..start + moment.len());
+        if found.is_some_and(|found| shape(found) == shape(moment)) {
+            text.replace_range(start..start + moment.len(), moment);
+        }
+    }
+    return text;
 }
 
 /// Both outputs of a command as a terminal shows them, and its exit code if it is not 0.

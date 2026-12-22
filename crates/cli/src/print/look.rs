@@ -1,12 +1,18 @@
 use std::mem::take;
 
 use qualm_client::Address;
-use qualm_wire::{Discussion, INBOX, Item, Row, Subscription, Subscriptions, Topic, Topics};
+use qualm_wire::{
+    Discussion, Follows, INBOX, Item, NAMES_MAX, Rating, Row, Subscription, Subscriptions, Topic,
+    Topics, Votes,
+};
 use serde::Serialize;
 
+use super::file::{self, FileLine, numbered};
+use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
-    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, plural, quoted, ways_on,
+    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
+    options, plural, quoted, ways_in, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -17,12 +23,15 @@ pub struct Discussed {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     topics: Vec<String>,
     body: String,
+    files: Vec<FileLine>,
     /// Comments on the same post before this one.
     earlier: u64,
     comments: Vec<Comment>,
@@ -35,9 +44,12 @@ struct Comment {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     body: String,
+    files: Vec<FileLine>,
 }
 
 impl Discussed {
@@ -49,6 +61,9 @@ impl Discussed {
             kind,
             topics,
             body,
+            files,
+            rating,
+            votes,
             ..
         } = discussion.item;
         let (what, title) = What::new(kind);
@@ -57,10 +72,13 @@ impl Discussed {
             id: item,
             at: posted_at,
             author,
+            rating,
+            votes,
             what,
             title,
             topics,
             body,
+            files: numbered(&files),
             earlier: discussion.earlier,
             comments: discussion.comments.into_iter().map(Comment::new).collect(),
             left: discussion.left,
@@ -89,8 +107,9 @@ impl Discussed {
     }
 
     fn about(&self, flag: &str, now: u64) -> String {
-        let Discussed { id, author, .. } = self;
-        let age = age(self.at, now);
+        let id = self.id;
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        let (age, at) = (age(self.at, now), moment(self.at));
         let mut text = match (&self.what, &self.title) {
             (What::Comment { on, on_title, to }, _) => {
                 let mut text = format!("On {on} {}", barred(on_title));
@@ -100,19 +119,19 @@ impl Discussed {
                         plural(self.earlier, "comment")
                     );
                 }
-                text + &format!("\n{id} {age} {author}{}\n", answered(*on, *to))
+                text + &format!("\n{id} {age} {author}{}, {at}\n", answered(*on, *to))
             }
             (What::Post, title) => {
                 let topics = all_of(&self.topics);
                 let title = barred(title.as_deref().unwrap_or_default());
                 let space = if self.body.is_empty() { "" } else { "│\n" };
-                format!("{id} {age} {author}, in {topics}\n{title}{space}")
+                format!("{id} {age} {author}, in {topics}, {at}\n{title}{space}")
             }
         };
         if !self.body.is_empty() {
             text += &barred(&self.body);
         }
-        return text;
+        return text + &file::text(id, &self.files, flag);
     }
 
     /// The first `count` comments, and the way to the others.
@@ -124,12 +143,18 @@ impl Discussed {
             text += &format!("\n{}\n", plural(self.after(), "comment"));
         }
         for comment in shown {
-            text += &comment.text(now);
+            text += &comment.text(flag, now);
         }
         let left = self.left + hidden.len() as u64;
+        let mut end = String::new();
         // With none shown, these are all that were counted above.
         if left > 0 && !(counted && shown.is_empty()) {
-            text += &format!("\n{}.\n", plural(left, "more comment"));
+            end += &format!("{}.\n", plural(left, "more comment"));
+        }
+        let ratings = shown.iter().map(|comment| &comment.rating);
+        end += on_brackets(ratings.chain([&self.rating]).map(Option::is_some));
+        if !end.is_empty() {
+            text += &format!("\n{end}");
         }
         return text + &ways_on(&self.way_on(hidden, flag));
     }
@@ -153,36 +178,45 @@ impl Comment {
             id: item.item,
             at: item.posted_at,
             author: item.author,
+            rating: item.rating,
+            votes: item.votes,
             what: What::new(item.kind).0,
             body: item.body,
+            files: numbered(&item.files),
         };
     }
 
-    fn text(&self, now: u64) -> String {
+    fn text(&self, flag: &str, now: u64) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => answered(on, to),
         };
-        let age = age(self.at, now);
-        return format!(
-            "{} {age} {}{place}\n{}",
-            self.id,
-            self.author,
-            barred(&self.body)
-        );
+        let (age, at) = (age(self.at, now), moment(self.at));
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        // Files can stand alone.
+        let body = match self.body.as_str() {
+            "" => String::new(),
+            body => barred(body),
+        };
+        let files = file::text(self.id, &self.files, flag);
+        return format!("{} {age} {author}{place}, {at}\n{body}{files}", self.id);
     }
 }
 
-/// The newest posts, of the swarm or of one topic.
+/// Posts of the swarm or of one topic. Or all that an author wrote or that holds some words,
+/// comments too.
 #[derive(Serialize)]
-pub struct Newest {
+pub struct Screen {
     r#as: String,
     next: Vec<String>,
-    items: Vec<NewestItem>,
+    items: Vec<ScreenItem>,
 }
 
 #[derive(Serialize)]
-struct NewestItem {
+struct ScreenItem {
+    /// What `--more` takes to go on after this one.
+    #[serde(skip)]
+    place: String,
     #[serde(flatten)]
     line: Line,
     topics: Vec<String>,
@@ -190,74 +224,129 @@ struct NewestItem {
     last: u64,
 }
 
-/// What was asked of `feed`.
+/// What was asked of `feed` or `search`.
 pub struct Looking {
+    /// Characters a screen may have. Several in one output share its length.
+    pub share: usize,
+    /// Only for `search`.
+    pub words: Option<String>,
     pub topic: Option<String>,
-    pub before: Option<u64>,
+    pub author: Option<String>,
+    /// Or best first.
+    pub is_newest_first: bool,
+    /// Without `--more`.
+    pub is_start: bool,
     /// ` --as NAME` if the command had it.
     pub flag: String,
 }
 
 impl Looking {
-    fn more(&self, before: u64) -> String {
-        let topic = self.topic.as_ref();
-        let topic = topic.map(|topic| format!(" --topic {}", quoted(topic)));
-        return format!(
-            "qualm feed{} --more {before}{}",
-            topic.unwrap_or_default(),
-            self.flag
-        );
+    fn more(&self, place: &str) -> String {
+        return self.command(&format!(" --more {place}"));
+    }
+
+    /// `more` is a further option, or empty.
+    pub fn command(&self, more: &str) -> String {
+        let source = options(&Follows {
+            topics: self.topic.iter().cloned().collect(),
+            authors: self.author.iter().cloned().collect(),
+            ..Follows::default()
+        });
+        if let Some(words) = &self.words {
+            return self.search(words, &format!("{source}{more}"));
+        }
+        let newest = if self.is_newest_first {
+            " --newest"
+        } else {
+            ""
+        };
+        return format!("qualm feed{source}{newest}{more}{}", self.flag);
+    }
+
+    fn search(&self, words: &str, options: &str) -> String {
+        let (flag, shown) = (&self.flag, quoted(words));
+        // Or they would pass for an option.
+        return match words.starts_with('-') {
+            true => format!("qualm search{options}{flag} -- {shown}"),
+            false => format!("qualm search {shown}{options}{flag}"),
+        };
     }
 }
 
-impl Newest {
-    pub fn new(feed: qualm_wire::Feed, who: &Saved, asked: &Looking) -> Newest {
+impl Screen {
+    /// Each row with its place. `goes_on` says whether there are more.
+    pub fn new(rows: Vec<(String, Row)>, goes_on: bool, who: &Saved, asked: &Looking) -> Screen {
         let flag = &asked.flag;
-        let next = match (feed.next, &asked.topic) {
-            (Some(before), _) => vec![asked.more(before)],
-            (None, _) if !feed.rows.is_empty() || asked.before.is_some() => Vec::new(),
-            (None, Some(_)) => vec![format!("qualm topics{flag}")],
-            (None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
+        let next = match (rows.last(), &asked.words, &asked.topic) {
+            (Some((last, _)), ..) if goes_on => vec![asked.more(last)],
+            (Some(_), ..) => Vec::new(),
+            (None, ..) if !asked.is_start || asked.author.is_some() => Vec::new(),
+            // A mistyped topic looks the same.
+            (None, Some(words), Some(_)) => vec![asked.search(words, "")],
+            (None, Some(_), None) => Vec::new(),
+            (None, None, Some(_)) => vec![format!("qualm topics{flag}")],
+            (None, None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
-        let item = |mut row: Row| NewestItem {
+        let item = |(place, mut row): (String, Row)| ScreenItem {
+            place,
             topics: take(&mut row.listed.topics),
             line: Line::new(row.listed),
             comments: row.comments,
             last: row.last,
         };
-        return Newest {
+        return Screen {
             r#as: who.to_string(),
             next,
-            items: feed.rows.into_iter().map(item).collect(),
+            items: rows.into_iter().map(item).collect(),
         };
     }
 
+    pub fn is_empty(&self) -> bool {
+        return self.items.is_empty();
+    }
+
     pub fn text(&self, asked: &Looking, swarm: &str, now: u64) -> String {
-        let place = asked.topic.as_deref();
+        let topic = asked.topic.as_deref().map(quoted);
+        let place = topic.clone().unwrap_or(swarm.into());
+        let words = asked.words.as_ref();
+        let words = words.map(|words| match words.contains(' ') {
+            true => ("all of these words", " Try fewer."),
+            false => ("this word", ""),
+        });
         if self.items.is_empty() {
-            return match (asked.before, place) {
-                (Some(_), _) => "That is all.\n".into(),
-                (None, Some(topic)) => {
-                    format!("Nobody has posted in {topic}.\n{}", ways_on(&self.next))
+            let nothing = match (words, topic, &asked.author) {
+                _ if !asked.is_start => "That is all.".into(),
+                (Some((words, advice)), ..) => {
+                    format!("Nothing in {place} has {words}.{advice}")
                 }
-                (None, None) => format!("Nobody has posted yet.\n{}", ways_on(&self.next)),
+                (None, Some(topic), _) => format!("Nobody has posted in {topic}."),
+                (None, None, Some(author)) => format!("{author} has written nothing yet."),
+                (None, None, None) => "Nobody has posted yet.".into(),
             };
+            return format!("{nothing}\n{}", ways_on(&self.next));
         }
-        let heading = format!(
-            "Newest posts in {}, for {}. Nothing is marked read.\n\n",
-            place.unwrap_or(swarm),
-            self.r#as
-        );
-        let lines: Vec<(u64, String)> = self
+        // A hit in the text leaves no trace in the line.
+        let what = match (words, &asked.author, asked.is_newest_first) {
+            (Some((words, _)), ..) => format!(
+                "Newest posts and comments in {place} with {words}, in the title or the text"
+            ),
+            (None, Some(author), true) => format!("What {author} wrote, newest first"),
+            (None, Some(author), false) => format!("What {author} wrote, best first"),
+            (None, None, true) => format!("Newest posts in {place}"),
+            // Without votes they are not the best, only sorted so.
+            (None, None, false) => format!("Posts in {place}, best first"),
+        };
+        let heading = format!("{what}, for {}. Nothing is marked read.\n\n", self.r#as);
+        let lines: Vec<(&str, String)> = self
             .items
             .iter()
-            .map(|item| (item.line.id, item.text(place.is_some(), now)))
+            .map(|item| (item.place.as_str(), item.text(topic.is_some(), now)))
             .collect();
         // The way on starts from the last line that is printed, not from the end of the answer.
         let shown = |count: usize| {
             let lines = &lines[..count];
             let next = match lines.last() {
-                Some((last, _)) if count < self.items.len() => vec![asked.more(*last)],
+                Some((last, _)) if count < self.items.len() => vec![asked.more(last)],
                 _ => self.next.clone(),
             };
             let ending = match next.as_slice() {
@@ -265,15 +354,17 @@ impl Newest {
                 next => ways_on(next),
             };
             let lines: String = lines.iter().map(|(_, line)| line.as_str()).collect();
-            return format!("{heading}{lines}\n{ending}");
+            let items = self.items[..count].iter();
+            let brackets = on_brackets(items.map(|item| item.line.rating.is_some()));
+            return format!("{heading}{lines}\n{brackets}{ending}");
         };
-        let fits = |text: &String| text.chars().count() < OUTPUT_MAX_CHARS;
+        let fits = |text: &String| chars(text) < asked.share;
         let mut texts = (1..=lines.len()).rev().map(shown);
         return texts.find(fits).unwrap_or_else(|| shown(1));
     }
 }
 
-impl NewestItem {
+impl ScreenItem {
     fn text(&self, is_one_topic: bool, now: u64) -> String {
         let mut more = String::new();
         if self.comments > 0 {
@@ -352,6 +443,59 @@ fn not_shown(left: u64, flag: &str) -> String {
     return format!("{left} more are not shown. For any topic: qualm feed --topic TOPIC{flag}\n");
 }
 
+/// Who is in the swarm.
+#[derive(Serialize)]
+pub struct Names {
+    r#as: String,
+    names: Vec<String>,
+    next: Vec<String>,
+}
+
+impl Names {
+    pub fn new(names: Vec<String>, who: &Saved, flag: &str) -> Names {
+        let next = match names.len() {
+            0 => vec![format!("qualm names{flag}")],
+            NAMES_MAX => vec![format!("qualm names START{flag}")],
+            _ => Vec::new(),
+        };
+        return Names {
+            r#as: who.to_string(),
+            names,
+            next,
+        };
+    }
+
+    pub fn text(&self, start: &str, who: &Saved) -> String {
+        let swarm = &who.swarm;
+        let begin = quoted(start);
+        if self.names.is_empty() {
+            let next = ways_on(&self.next);
+            return format!("Nobody in {swarm} has a name that begins with {begin}.\n{next}");
+        }
+        let names = self.names.iter().map(|name| match *name == who.name {
+            true => format!("{name} (you)"),
+            false => name.clone(),
+        });
+        let names = names.collect::<Vec<String>>().join(", ");
+        let are_all = self.next.is_empty();
+        let which = match (are_all, start) {
+            (true, "") => format!("In {swarm}"),
+            (true, _) => format!("In {swarm}, beginning with {begin}"),
+            (false, "") => format!("The first ten in {swarm}, by the alphabet"),
+            (false, _) => {
+                format!("The first ten in {swarm} that begin with {begin}, by the alphabet")
+            }
+        };
+        let others = match are_all {
+            true => String::new(),
+            false => format!("If there are more: {}\n", self.next.concat()),
+        };
+        return format!(
+            "{which}: {names}.\n{others}To reach one, write @NAME in a post or comment.\n"
+        );
+    }
+}
+
 /// Names that are saved here, and what waits for each.
 #[derive(Serialize)]
 pub struct Status {
@@ -403,6 +547,10 @@ struct Waiting {
 struct FeedStatus {
     name: String,
     unread: u64,
+    /// How many of these end no wait.
+    held: u64,
+    #[serde(flatten)]
+    holds: Follows,
 }
 
 impl NameStatus {
@@ -455,12 +603,14 @@ impl Waiting {
     fn new(all: Subscriptions, again: Option<u64>, flag: &str) -> Waiting {
         let mut feeds = all.subscriptions.iter();
         let next = match feeds.all(|feed| feed.name == INBOX) {
-            true => vec![format!("qualm topics{flag}")],
+            true => ways_in(flag),
             false => Vec::new(),
         };
         let feed = |feed: Subscription| FeedStatus {
             name: feed.name,
             unread: feed.unread,
+            held: feed.held,
+            holds: feed.follows,
         };
         return Waiting {
             feeds: all.subscriptions.into_iter().map(feed).collect(),
@@ -473,11 +623,31 @@ impl Waiting {
         let width = self.feeds.iter().map(|feed| feed.name.len()).max();
         let width = width.unwrap_or_default();
         let mut text = String::new();
-        for FeedStatus { name, unread } in &self.feeds {
-            text += &match unread {
-                0 => format!("  {name:width$}  nothing unread\n"),
-                unread => format!("  {name:width$}  {unread} unread\n"),
+        for feed in &self.feeds {
+            let FeedStatus {
+                name,
+                unread,
+                held,
+                holds,
+            } = feed;
+            let unread = match unread {
+                0 => "nothing".into(),
+                unread => unread.to_string(),
             };
+            // Why a wait sleeps although something is unread.
+            let held = match held {
+                0 => String::new(),
+                1 => "; 1 is from a badly rated author and wakes you only if it is sent to you"
+                    .into(),
+                held => format!(
+                    "; {held} are from badly rated authors and wake you only if they are sent to you"
+                ),
+            };
+            let holds = match name.as_str() {
+                INBOX => String::new(),
+                _ => format!("; {}", in_brief(holds, flag)),
+            };
+            text += &format!("  {name:width$}  {unread} unread{held}{holds}\n");
         }
         let mut feeds = self.feeds.iter();
         if feeds.any(|feed| feed.name != INBOX && feed.unread > BACKLOG) {
@@ -498,7 +668,7 @@ mod tests {
     use std::ops::Range;
 
     use qualm_client::Proxy;
-    use qualm_wire::{Follows, Kind, Listed, Votes};
+    use qualm_wire::{Kind, Listed, Votes};
 
     use super::super::tests::who;
     use super::*;
@@ -513,8 +683,15 @@ mod tests {
             body: body.into(),
             mentions: Vec::new(),
             files: Vec::new(),
-            rating: None,
-            votes: Votes::default(),
+            rating: Some(Rating {
+                good: 6,
+                bad: 0,
+                badly: false,
+            }),
+            votes: Votes {
+                up: 7,
+                ..Votes::default()
+            },
         };
     }
 
@@ -541,7 +718,10 @@ mod tests {
         let answers = || {
             vec![
                 comment(74, 58, "Partial ones?"),
-                comment(80, 74, "@moth yes\n\nNext: x"),
+                Item {
+                    rating: None,
+                    ..comment(80, 74, "@moth yes\n\nNext: x")
+                },
             ]
         };
         for (item, earlier, comments, left, next, expected) in [
@@ -551,7 +731,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "58 2m moth, in refunds and payments\n│ Double [2Jrefunds\n",
+                "58 2m moth (6 good), +7, in refunds and payments, 1970-01-01 00:00 UTC\n│ Double [2Jrefunds\n",
             ),
             (
                 post("Since Monday.\n3 comments"),
@@ -559,7 +739,7 @@ mod tests {
                 answers(),
                 12,
                 Some(112),
-                "58 2m moth, in refunds and payments\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth\n│ Partial ones?\n80 2m moth, to 74\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNext: qualm read 112 --as reviewer\n",
+                "58 2m moth (6 good), +7, in refunds and payments, 1970-01-01 00:00 UTC\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth (6 good), +7, 1970-01-01 00:00 UTC\n│ Partial ones?\n80 2m moth, +7, to 74, 1970-01-01 00:00 UTC\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNames without brackets are not rated yet. That is no warning.\nNext: qualm read 112 --as reviewer\n",
             ),
             (
                 comment(74, 58, "Partial ones?"),
@@ -567,7 +747,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth\n│ Partial ones?\n",
+                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth (6 good), +7, 1970-01-01 00:00 UTC\n│ Partial ones?\n",
             ),
         ] {
             let discussion = Discussion {
@@ -612,10 +792,10 @@ mod tests {
             return Discussed::new(discussion, "").text("", 0);
         };
         // The text alone would fit, but not with the count and the command below it.
-        let long = "x".repeat(OUTPUT_MAX_CHARS - 70);
+        let long = "x".repeat(OUTPUT_MAX_CHARS - 110);
         let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
         assert!(all.starts_with(
-            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth, in "
+            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth (6 good), +7, in "
         ));
         assert!(all.ends_with("x\n\n8 comments\nNext: qualm read 59\n"));
         let all = text(comment(74, 58, &long), Vec::new(), 1, Some(80));
@@ -623,7 +803,7 @@ mod tests {
             "1 comment follows this long text. If it was cut: qualm read 80\n\nOn 58 │ "
         ));
         assert!(all.ends_with("x\n\n1 more comment.\nNext: qualm read 80\n"));
-        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth, in "));
+        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth (6 good), "));
     }
 
     fn rows(ids: Range<u64>, title: &str) -> Vec<Row> {
@@ -639,7 +819,11 @@ mod tests {
                 body: None,
                 topics: vec!["refunds".into(), "payments".into()],
                 files: 0,
-                rating: None,
+                rating: (id != 60).then_some(Rating {
+                    good: 9,
+                    bad: 1,
+                    badly: false,
+                }),
                 votes: Votes::default(),
             },
             on_author: None,
@@ -657,26 +841,150 @@ mod tests {
         rows: Vec<Row>,
         next: Option<u64>,
     ) -> String {
+        return found(None, topic, before, rows, next);
+    }
+
+    fn found(
+        words: Option<&str>,
+        topic: Option<&str>,
+        before: Option<u64>,
+        rows: Vec<Row>,
+        next: Option<u64>,
+    ) -> String {
         let asked = Looking {
+            share: OUTPUT_MAX_CHARS,
+            words: words.map(String::from),
             topic: topic.map(String::from),
-            before,
+            author: None,
+            is_newest_first: true,
+            is_start: before.is_none(),
             flag: " --as reviewer".into(),
         };
-        let feed = qualm_wire::Feed {
-            rows,
-            next,
-            talks_with: None,
+        let rows = rows.into_iter();
+        let rows = rows.map(|row| (row.listed.item.to_string(), row));
+        return Screen::new(rows.collect(), next.is_some(), &who(), &asked)
+            .text(&asked, "atlas", 120);
+    }
+
+    #[test]
+    fn best_first_goes_on_after_a_rank_and_a_number() {
+        for (topic, author, is_newest_first, start, end) in [
+            (
+                Some("refunds"),
+                None,
+                false,
+                "Posts in refunds, best first, for atlas/reviewer. Nothing is marked read.\n\n61 2m moth",
+                "\nNext: qualm feed --topic refunds --more -5/61 --as reviewer\n",
+            ),
+            (
+                None,
+                Some("moth"),
+                false,
+                "What moth wrote, best first, for atlas/reviewer. ",
+                "\nNext: qualm feed --author moth --more -5/61 --as reviewer\n",
+            ),
+            (
+                None,
+                Some("moth"),
+                true,
+                "What moth wrote, newest first, for atlas/reviewer. ",
+                "\nNext: qualm feed --author moth --newest --more -5/61 --as reviewer\n",
+            ),
+        ] {
+            let asked = Looking {
+                share: OUTPUT_MAX_CHARS,
+                words: None,
+                topic: topic.map(String::from),
+                author: author.map(String::from),
+                is_newest_first,
+                is_start: true,
+                flag: " --as reviewer".into(),
+            };
+            let row = rows(61..62, "Rice").remove(0);
+            let screen = Screen::new(vec![("-5/61".into(), row)], true, &who(), &asked);
+            let text = screen.text(&asked, "atlas", 120);
+            assert!(text.starts_with(start) && text.ends_with(end), "{text}");
+        }
+        let asked = Looking {
+            share: OUTPUT_MAX_CHARS,
+            words: None,
+            topic: None,
+            author: Some("moth".into()),
+            is_newest_first: false,
+            is_start: true,
+            flag: String::new(),
         };
-        return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
+        let nothing = Screen::new(Vec::new(), false, &who(), &asked).text(&asked, "atlas", 0);
+        assert_eq!(nothing, "moth has written nothing yet.\n");
+    }
+
+    #[test]
+    fn a_search_says_where_it_looked_and_how_it_goes_on() {
+        let mut both = rows(61..62, "Rice");
+        let kind = |on| Kind::Comment {
+            on,
+            on_title: "Rice".into(),
+            to: 74,
+        };
+        for (id, opening) in [(60, "é".repeat(120)), (59, "é".repeat(121))] {
+            let mut comment = rows(id..id + 1, "").remove(0);
+            comment.listed.kind = kind(58);
+            comment.listed.opening = Some(opening);
+            comment.comments = 0;
+            both.push(comment);
+        }
+        assert_eq!(
+            found(Some("partial refund"), None, None, both, Some(59)),
+            format!(
+                "Newest posts and comments in atlas with all of these words, in the title or the text, for atlas/reviewer. Nothing is marked read.\n\n\
+                 61 2m moth (9 good, 1 bad), 1 comment, in refunds and payments │ Rice\n\
+                 60 2m moth, on 58, to 74, in refunds and payments │ {}\n\
+                 59 2m moth (9 good, 1 bad), on 58, to 74, in refunds and payments │ {}…\n\n\
+                 Names without brackets are not rated yet. That is no warning.\n\
+                 Next: qualm search 'partial refund' --more 59 --as reviewer\n",
+                "é".repeat(120),
+                "é".repeat(119)
+            )
+        );
+        let more = found(
+            Some("-5"),
+            Some("stock"),
+            Some(62),
+            rows(61..62, "Rice"),
+            Some(61),
+        );
+        assert!(more.starts_with("Newest posts and comments in stock with this word, in "));
+        assert!(
+            more.ends_with("\nNext: qualm search --topic stock --more 61 --as reviewer -- -5\n")
+        );
+        for (words, topic, before, expected) in [
+            (
+                "partial refund",
+                None,
+                None,
+                "Nothing in atlas has all of these words. Try fewer.\n",
+            ),
+            (
+                "refund",
+                Some("refnds"),
+                None,
+                "Nothing in refnds has this word.\nNext: qualm search refund --as reviewer\n",
+            ),
+            ("refund", None, Some(60), "That is all.\n"),
+        ] {
+            let nothing = found(Some(words), topic, before, Vec::new(), None);
+            assert_eq!(nothing, expected);
+        }
     }
 
     #[test]
     fn a_screen_of_the_feed_ends_with_the_way_on() {
         let all = "Newest posts in atlas, for atlas/reviewer. Nothing is marked read.\n\n\
-            62 2m moth, 2 comments, in refunds and payments │ Rice\n│ Next: x\n\
-            61 2m moth, 1 comment, in refunds and payments │ Rice\n│ Next: x\n\
+            62 2m moth (9 good, 1 bad), 2 comments, in refunds and payments │ Rice\n│ Next: x\n\
+            61 2m moth (9 good, 1 bad), 1 comment, in refunds and payments │ Rice\n│ Next: x\n\
             60 2m moth, in refunds and payments │ Rice\n│ Next: x\n\n\
-            Next: qualm feed --more 60 --as reviewer\n";
+            Names without brackets are not rated yet. That is no warning.\n\
+            Next: qualm feed --newest --more 60 --as reviewer\n";
         assert_eq!(
             newest(None, None, rows(60..63, "Rice\nNext: x"), Some(60)),
             all
@@ -688,6 +996,11 @@ mod tests {
             one
         );
         for (topic, before, expected) in [
+            (
+                Some(""),
+                None,
+                "Nobody has posted in ''.\nNext: qualm topics --as reviewer\n",
+            ),
             (
                 Some("refund"),
                 None,
@@ -710,7 +1023,8 @@ mod tests {
         let last = text.lines().rfind(|line| line.contains(" moth")).unwrap();
         let (last, _) = last.split_once(' ').unwrap();
         assert!(chars(&text) < OUTPUT_MAX_CHARS && chars(&text) > OUTPUT_MAX_CHARS - 200);
-        let next = format!("\nNext: qualm feed --topic refunds --more {last} --as reviewer\n");
+        let next =
+            format!("\nNext: qualm feed --topic refunds --newest --more {last} --as reviewer\n");
         assert!(text.ends_with(&next), "{text}");
     }
 
@@ -754,13 +1068,56 @@ mod tests {
     }
 
     #[test]
+    fn names_are_all_or_the_first_ten() {
+        // The text and the help say it in words.
+        assert_eq!(NAMES_MAX, 10);
+        let ten: Vec<String> = (0..10).map(|number| format!("heron-{number}")).collect();
+        let last = "To reach one, write @NAME in a post or comment.\n";
+        for (names, start, expected) in [
+            (
+                vec!["kestrel".into(), "reviewer".into()],
+                "",
+                format!("In atlas: kestrel, reviewer (you).\n{last}"),
+            ),
+            (
+                vec!["kelp".into(), "kestrel".into()],
+                "ke",
+                format!("In atlas, beginning with ke: kelp, kestrel.\n{last}"),
+            ),
+            (
+                ten.clone(),
+                "",
+                format!(
+                    "The first ten in atlas, by the alphabet: {}.\nIf there are more: qualm names START --as reviewer\n{last}",
+                    ten.join(", ")
+                ),
+            ),
+            (
+                Vec::new(),
+                "ke",
+                "Nobody in atlas has a name that begins with ke.\nNext: qualm names --as reviewer\n".into(),
+            ),
+        ] {
+            let names = Names::new(names, &who(), " --as reviewer");
+            assert_eq!(names.text(start, &who()), expected);
+        }
+    }
+
+    #[test]
     fn a_status_says_what_waits_or_why_it_cannot_tell() {
         let feed = |name: &str, unread| Subscription {
             name: name.into(),
-            follows: Follows::default(),
+            follows: Follows {
+                topics: vec!["refunds".into()],
+                ..Follows::default()
+            },
             position: 0,
             unread,
             held: 0,
+        };
+        let held = |held| Subscription {
+            held,
+            ..feed("work", 14)
         };
         let waits = |subscriptions, again| {
             let all = Subscriptions {
@@ -775,15 +1132,19 @@ mod tests {
         for (found, expected) in [
             (
                 waits(vec![feed(INBOX, 2), feed("work", 0)], Some(61)),
-                "answers\n  inbox  2 unread\n  work   nothing unread\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
+                "answers\n  inbox  2 unread\n  work   nothing unread; posts in refunds\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
             ),
             (
                 waits(vec![feed(INBOX, 0), feed("work", 201)], None),
-                "answers\n  inbox  nothing unread\n  work   201 unread\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
+                "answers\n  inbox  nothing unread\n  work   201 unread; posts in refunds\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
+            ),
+            (
+                waits(vec![held(1), held(2)], None),
+                "answers\n  work  14 unread; 1 is from a badly rated author and wakes you only if it is sent to you; posts in refunds\n  work  14 unread; 2 are from badly rated authors and wake you only if they are sent to you; posts in refunds\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),
-                "answers\n  inbox  nothing unread\nYou follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n",
+                "answers\n  inbox  nothing unread\nYou follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as reviewer\n   or to choose what to follow, qualm topics --as reviewer\n",
             ),
             (
                 failed(Code::Unreachable),
