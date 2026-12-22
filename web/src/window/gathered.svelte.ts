@@ -19,6 +19,16 @@ export type Placed = { readonly board: Board; readonly item: number };
 export const isSame = (one: Placed | null, other: Placed | null): boolean =>
   one !== null && other !== null && one.board === other.board && one.item === other.item;
 
+/** The post that lies open, also where she came for a comment on it. Null until that is known. */
+export function postOf(open: Placed | null): Placed | null {
+  if (!open) return null;
+  const { board, item } = open;
+  const kind = board.row(item)?.listed.kind;
+  if (kind) return kind.type === 'comment' ? { board, item: kind.on } : open;
+  const { post } = board.thread(item);
+  return post && post !== 'gone' ? { board, item: post.item } : null;
+}
+
 /** What a swarm could show, the first one first. */
 type Offer = {
   readonly items: readonly number[];

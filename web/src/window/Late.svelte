@@ -11,7 +11,7 @@
   import { lateOf } from '../parts/busy';
   import { addressOf, besideAll } from '../router';
   import { isPost, placeOf } from '../writing/sent';
-  import { isSame, type Placed } from './gathered.svelte';
+  import { isSame, type Placed, postOf } from './gathered.svelte';
 
   type Props = {
     /** Of all her swarms: a text can be refused while she is in another one. */
@@ -25,14 +25,8 @@
 
   const NUMBERS = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
-  const openPost = $derived.by(() => {
-    if (open === null) return null;
-    const { board, item } = open;
-    const kind = board.row(item)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? { board, item: kind.on } : open;
-    const { post } = board.thread(item);
-    return post && post !== 'gone' ? { board, item: post.item } : open;
-  });
+  // Until it is known what she came for, that is all there is to compare.
+  const openPost = $derived(postOf(open) ?? open);
   /** Of each swarm in the order she pressed. The swarm whose first one is the oldest stands first. */
   const late = $derived(
     boards

@@ -16,7 +16,7 @@
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
-  import { isSame, type Placed } from './gathered.svelte';
+  import { isSame, type Placed, postOf } from './gathered.svelte';
   import Late from './Late.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import Row from './Row.svelte';
@@ -55,15 +55,7 @@
   const isOneOf = (one: PlacedRow, others: readonly (Placed | null)[]) =>
     others.some((other) => other !== null && isSame(placed(one), other));
 
-  /** The post that lies open, also where she came for a comment on it. */
-  const openPost = $derived.by((): Placed | null => {
-    if (!open) return null;
-    const { board, item } = open;
-    const kind = board.row(item)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? { board, item: kind.on } : open;
-    const { post } = board.thread(item);
-    return post && post !== 'gone' ? { board, item: post.item } : null;
-  });
+  const openPost = $derived(postOf(open));
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];

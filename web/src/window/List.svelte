@@ -60,6 +60,7 @@
   import Follow from './Follow.svelte';
   import type { Full } from './full';
   import FullNote from './FullNote.svelte';
+  import { postOf } from './gathered.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
@@ -277,14 +278,8 @@
     }));
   }
 
-  /** The post that lies open, also where she came for a comment on it. Null until that is known. */
-  const openPost = $derived.by(() => {
-    if (open === null) return null;
-    const kind = board.row(open)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? kind.on : open;
-    const { post } = board.thread(open);
-    return post && post !== 'gone' ? post.item : null;
-  });
+  const placedOpen = $derived(open === null ? null : { board, item: open });
+  const openPost = $derived(postOf(placedOpen)?.item ?? null);
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
@@ -399,7 +394,7 @@
 />
 
 {#snippet late()}
-  <Late {boards} open={open === null ? null : { board, item: open }} />
+  <Late {boards} open={placedOpen} />
 {/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
