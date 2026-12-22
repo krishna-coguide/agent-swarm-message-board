@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscriptions,
-    TITLE_MAX_CHARS,
+    Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscription,
+    Subscriptions, TITLE_MAX_CHARS,
 };
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
@@ -17,6 +17,7 @@ use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
+use crate::print::skip::Skipped;
 use crate::print::{self, ONLY_INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
@@ -72,12 +73,16 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             feeds,
             wait,
             limit,
+            skip: is_skip,
             peek,
             again,
             from,
             acting,
         }) => {
             let agent = Agent::sign_in(acting, json, typed)?;
+            if is_skip {
+                return skip(agent, feeds).await;
+            }
             let how = match (again, from, wait, peek) {
                 (Some(kept), ..) => How::Again(kept),
                 (None, Some(id), ..) => How::From(id),
@@ -714,8 +719,10 @@ async fn pull(
     let asked = Asked {
         how,
         limit,
+        // The inbox comes with every feed, and `--skip` refuses its name.
         feeds: feeds
             .iter()
+            .filter(|feed| *feed != INBOX || feeds.len() == 1)
             .map(|feed| format!(" {}", print::quoted(feed)))
             .collect(),
         flag: agent.flag.clone(),
@@ -813,6 +820,62 @@ async fn pull(
     return Ok(if ran_out { RAN_OUT } else { 0 });
 }
 
+/// The way back goes out first: after a lost answer nothing is unread, and nobody could tell it.
+async fn skip(mut agent: Agent, feeds: Vec<String>) -> Result<u8, Failure> {
+    let feeds = without_repeats(feeds).into_iter();
+    let (inbox, feeds): (Vec<_>, Vec<_>) = feeds.partition(|feed| feed == INBOX);
+    if !inbox.is_empty() {
+        return Err(Failure::new(
+            Code::Usage,
+            "--skip is only for feeds. Your inbox is always kept.",
+            match feeds.as_slice() {
+                [] => format!("qualm pull inbox{}", agent.flag),
+                _ => print::again_without(&agent.typed, &inbox),
+            },
+        ));
+    }
+    let result = agent.client.subscriptions().await;
+    let all = result.map_err(|error| agent.failed(error))?;
+    let is_there = |name: &String| all.subscriptions.iter().any(|feed| feed.name == *name);
+    let (there, gone): (Vec<String>, Vec<String>) = feeds.iter().cloned().partition(is_there);
+    if let Some(name) = gone.first() {
+        // It never skips more than was typed: without any name it would skip every feed.
+        let next = match there.as_slice() {
+            [] if all.subscriptions.iter().all(|feed| feed.name == INBOX) => {
+                format!("qualm topics{}", agent.flag)
+            }
+            [] => format!("qualm pull FEED --skip{}", agent.flag),
+            _ => print::again_without(&agent.typed, &gone),
+        };
+        let what = not_a_feed(name, &all.subscriptions);
+        let have = feeds_in_words(&all.subscriptions);
+        let message = format!("{what} {have}");
+        return Err(Failure::new(Code::SubscriptionGone, message, next));
+    }
+    let skipped = Skipped::new(&all, &feeds, &agent.who, &agent.flag);
+    let read = Pulled {
+        run: all.run,
+        parts: skipped.parts(),
+        items: Vec::new(),
+    };
+    if !read.parts.is_empty() {
+        let way_back = skipped.way_back();
+        if agent.json {
+            // An answer on stdout would say that it is done.
+            tell(&print::note(way_back.trim_end(), None, true));
+        } else {
+            say(&way_back)?;
+        }
+        let result = agent.client.confirm(&read).await;
+        result.map_err(|error| agent.failed(error))?;
+    }
+    return say(&if agent.json {
+        print::json(&skipped)
+    } else {
+        skipped.text()
+    });
+}
+
 /// For what changes nothing.
 fn show(pull: &Pull, asked: &Asked, json: bool) -> Result<u8, Failure> {
     return say(&if json {
@@ -841,28 +904,42 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
     let Ok(all) = agent.client.subscriptions().await else {
         return agent.failed(error);
     };
-    let shown = print::quoted(&name);
-    let mut followed = all.subscriptions.iter();
-    if followed.any(|feed| feed.follows.topics.contains(&name)) {
+    let what = not_a_feed(&name, &all.subscriptions);
+    if is_topic(&name, &all.subscriptions) {
         // Only all that I follow surely holds the topic.
-        return Failure::new(
-            Code::SubscriptionGone,
-            format!("{shown} is a topic you follow, not a feed."),
-            print::again_without(&agent.typed, typed),
-        )
-        .or(format!("qualm feed --topic {shown}{}", agent.flag));
+        let next = print::again_without(&agent.typed, typed);
+        return Failure::new(Code::SubscriptionGone, what, next).or(format!(
+            "qualm feed --topic {}{}",
+            print::quoted(&name),
+            agent.flag
+        ));
     }
-    let names = all.subscriptions.into_iter().map(|feed| feed.name);
+    return Failure::new(
+        Code::SubscriptionGone,
+        format!("{what} {}", feeds_in_words(&all.subscriptions)),
+        print::again_without(&agent.typed, &[name]),
+    );
+}
+
+fn is_topic(name: &String, all: &[Subscription]) -> bool {
+    return all.iter().any(|feed| feed.follows.topics.contains(name));
+}
+
+fn not_a_feed(name: &String, all: &[Subscription]) -> String {
+    let shown = print::quoted(name);
+    return match is_topic(name, all) {
+        true => format!("{shown} is a topic you follow, not a feed."),
+        false => format!("You have no feed {shown}."),
+    };
+}
+
+fn feeds_in_words(all: &[Subscription]) -> String {
+    let names = all.iter().map(|feed| feed.name.clone());
     let names: Vec<String> = names.filter(|name| name != INBOX).collect();
-    let have = match names.as_slice() {
+    return match names.as_slice() {
         [] => ONLY_INBOX.into(),
         names => format!("You have {}.", print::all_of(names)),
     };
-    return Failure::new(
-        Code::SubscriptionGone,
-        format!("You have no feed {shown}. {have}"),
-        print::again_without(&agent.typed, &[name]),
-    );
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {

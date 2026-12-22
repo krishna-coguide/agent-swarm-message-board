@@ -13,6 +13,8 @@ pub const OUTPUT_MAX_CHARS: usize = 8_000;
 /// longest answer stays below `OUTPUT_MAX_CHARS`.
 pub const ROOM: u32 = 6_700;
 const TOO_LONG_MAX_NAMED: usize = 10;
+/// With more than this left in a feed, few read it all.
+pub const BACKLOG: u64 = 200;
 
 /// What was asked of a pull.
 pub struct Asked {
@@ -234,6 +236,7 @@ impl Pull {
         }
         let mut text = String::new();
         if confirmed {
+            text += &self.hint(asked);
             text += match asked.how {
                 How::Pull | How::Wait => "Marked read.",
                 How::Peek | How::WaitAndPeek => "Not marked read.",
@@ -255,6 +258,17 @@ impl Pull {
             text += &format!("{of}{}", first.line.name_and_title());
         }
         return text;
+    }
+
+    /// Advice, so it is not in `next`: a program that runs what stands there would skip its posts.
+    fn hint(&self, asked: &Asked) -> String {
+        let mut feeds = self.feeds.iter().flatten();
+        let is_behind = feeds.any(|feed| feed.name != INBOX && feed.left > BACKLOG);
+        return match asked.how {
+            How::From(_) | How::Again(_) => String::new(),
+            _ if is_behind => too_much(&asked.feeds, &asked.flag),
+            _ => String::new(),
+        };
     }
 
     fn left_in_words(&self, asked: &Asked) -> String {
@@ -316,6 +330,19 @@ impl PullItem {
     fn has_text(&self) -> bool {
         return self.body.as_ref().is_some_and(|body| !body.is_empty());
     }
+}
+
+/// `feeds` as in `Asked`. Only what was named is skipped: the agent has not seen how much is in
+/// the others.
+pub fn too_much(feeds: &str, flag: &str) -> String {
+    let them = match feeds.split_whitespace().count() {
+        0 => "your feeds",
+        1 => "this feed",
+        _ => "these feeds",
+    };
+    return format!(
+        "Too much old news? qualm pull{feeds} --skip{flag} marks {them} read and keeps your inbox.\n"
+    );
 }
 
 /// From where to where each feed was read, and what is left in it. The posts of all topics are
@@ -555,6 +582,34 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             let parts = [part("inbox", 0, &[]), part("work", left, &[4])];
             let pull = Pull::new(vec![post(4, Some("text"))], &parts, &who(), &asked);
             assert_eq!(pull.ending(&asked, confirmed), expected);
+        }
+    }
+
+    #[test]
+    fn a_long_backlog_in_a_feed_can_be_skipped() {
+        let skip = |feeds: &str, them: &str| {
+            format!(
+                "Too much old news? qualm pull{feeds} --skip --as reviewer marks {them} read and keeps your inbox.\n"
+            )
+        };
+        for (how, feeds, inbox, left, expected) in [
+            (How::Pull, "", 0, 201, skip("", "your feeds")),
+            (How::Peek, " work", 0, 201, skip(" work", "this feed")),
+            (How::Wait, " work b", 0, 201, skip(" work b", "these feeds")),
+            (How::Pull, "", 0, 200, String::new()),
+            (How::Pull, "", 201, 0, String::new()),
+            (How::Again(Kept::Last), "", 0, 201, String::new()),
+        ] {
+            let asked = Asked {
+                feeds: feeds.into(),
+                ..asked(how)
+            };
+            let parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
+            let pull = Pull::new(vec![post(4, None)], &parts, &who(), &asked);
+            assert_eq!(pull.hint(&asked), expected);
+            let is_first = pull.ending(&asked, true).starts_with("Too much");
+            assert_eq!(is_first, !expected.is_empty());
+            assert!(!pull.ending(&asked, false).contains("Too much"));
         }
     }
 

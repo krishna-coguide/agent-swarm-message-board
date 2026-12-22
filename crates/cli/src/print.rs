@@ -1,6 +1,7 @@
 pub mod follow;
 pub mod look;
 pub mod pull;
+pub mod skip;
 
 use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
