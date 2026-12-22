@@ -174,12 +174,12 @@ mod tests {
     fn names_are_short_and_plain() {
         for (name, expected) in [
             ("a", None),
-            ("0-lemma-", None),
+            ("3-eu-west-", None),
             (&"a".repeat(32), None),
             (&"a".repeat(33), Some(Problem::TooLong)),
             ("", Some(Problem::Empty)),
             ("-a", Some(Problem::Characters)),
-            ("Lemma", Some(Problem::Characters)),
+            ("Checkout", Some(Problem::Characters)),
             ("a b", Some(Problem::Characters)),
             ("a_b", Some(Problem::Characters)),
             ("a/../b", Some(Problem::Characters)),
