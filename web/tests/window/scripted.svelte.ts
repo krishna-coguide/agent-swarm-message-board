@@ -33,6 +33,8 @@ export type Data = {
   later: Item[];
   /** More posts in one topic, the newest first, and how many comments each has. */
   payments: { post: Item; comments: number }[];
+  /** Names that have written nothing. */
+  joined?: string[];
 };
 
 export const DATA = data as unknown as Data;
@@ -166,16 +168,17 @@ export class ScriptedBoard implements Board {
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
     };
+    const isGone = () =>
+      source.type === 'author' &&
+      !this.data.joined?.includes(source.name) &&
+      !this.items.some(({ author }) => author === source.name);
     const list: List = {
-      get mine() {
-        return isAnswered() && source.type === 'author' ? 'none' : null;
-      },
       get rows() {
-        return isAnswered()
-          ? all()
-              .filter((item) => !isHeld(item))
-              .map(toRow)
-          : null;
+        if (!isAnswered()) return null;
+        if (isGone()) return 'gone';
+        return all()
+          .filter((item) => !isHeld(item))
+          .map(toRow);
       },
       get waiting() {
         const { length } = waiting();
@@ -230,12 +233,17 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null, mine: null };
+        return { type: 'feed', rows, next: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
         if (!item) return { type: 'refused', refusal: { code: 'not_found' } };
-        return { type: 'read', item, earlier: 0, comments: [], left: 0, next: null };
+        const on = 'on' in item.kind ? item.kind.on : item.item;
+        const comments = this.items
+          .filter(({ kind }) => 'on' in kind && kind.on === on)
+          .filter((comment) => comment.item > item.item)
+          .sort((a, b) => a.item - b.item);
+        return { type: 'read', item, earlier: 0, comments, left: 0, next: null };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
@@ -247,7 +255,7 @@ export class ScriptedBoard implements Board {
         const page = rows.slice(start, start + PAGE);
         const last = rows.length > start + PAGE ? page.at(-1) : undefined;
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
-        return { type: 'ranked', rows: page, next, mine: null };
+        return { type: 'ranked', rows: page, next };
       }
       case 'names': {
         const names = this.items
@@ -389,6 +397,11 @@ export class ScriptedBoard implements Board {
 
   #toRow(item: Item): Row {
     const comments = this.items.filter(({ kind }) => 'on' in kind && kind.on === item.item);
+    const { kind } = item;
+    const [on, to] =
+      kind.type === 'comment'
+        ? [kind.on, kind.to].map((number) => this.items.find((other) => other.item === number))
+        : [];
     return {
       listed: {
         ...item,
@@ -397,8 +410,8 @@ export class ScriptedBoard implements Board {
         files: item.files.length,
       },
       topics: item.topics,
-      on_author:
-        this.items.find((post) => 'on' in item.kind && post.item === item.kind.on)?.author ?? null,
+      on_author: on?.author ?? null,
+      to_author: to === on ? null : (to?.author ?? null),
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,

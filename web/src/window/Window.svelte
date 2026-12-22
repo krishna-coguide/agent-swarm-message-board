@@ -36,19 +36,21 @@
   });
 
   // Without an item in the address the open post stays if it is in the list, else its first one
-  // opens. Beside an empty list it stays, or the feed's first one opens. Decided once for each list:
-  // new rows never change what is being read.
+  // opens. Beside an empty list, or an Inbox with nothing new, it stays, or the feed's first one
+  // opens. Decided once for each list: new rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
     // While somebody types a search, what was being read stays beside it.
     if (view.words && choice.lastOpen !== null) return choice.lastOpen;
     if (!isListed) return null;
     return untrack(() => {
-      const numbers = rowsOf(shown).map(({ listed }) => listed.item);
+      const rows = rowsOf(shown);
+      const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
-      const isEmpty = !isFeed && numbers.length === 0;
-      if (lastOpen !== null && (isEmpty || numbers.includes(lastOpen))) return lastOpen;
-      return isFeed || isEmpty ? inFeed : (numbers[0] ?? null);
+      const isInbox = view.source.type === 'inbox' && !view.words;
+      const isQuiet = !isFeed && (!rows.length || (isInbox && !rows.some(shown.isNew)));
+      if (lastOpen !== null && (isQuiet || numbers.includes(lastOpen))) return lastOpen;
+      return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
     });
   });
   const open = $derived(view.item ?? (width === 'phone' ? null : first));

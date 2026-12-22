@@ -7,6 +7,8 @@ import { Connection, socketOf } from './connection';
 export class LiveSession implements Session {
   board = $state.raw<LiveBoard | null>(null);
   refusal = $state.raw<Session['refusal']>(null);
+  /** The same as `board`. While nobody is let in it holds only what she typed. */
+  private last = $state.raw<LiveBoard | null>(null);
   private connection: Connection | undefined;
 
   constructor(readonly swarm: string) {
@@ -14,10 +16,14 @@ export class LiveSession implements Session {
   }
 
   get offlineSince(): number | null {
-    return this.board?.offlineSince ?? null;
+    return this.last?.offlineSince ?? null;
   }
 
-  /** Also when the door has let somebody in again. What is on the page stays there. */
+  get writing(): Session['writing'] {
+    return this.last;
+  }
+
+  /** Also when the door has let somebody in again. */
   connect(): void {
     this.connection?.close();
     this.refusal = null;
@@ -28,21 +34,24 @@ export class LiveSession implements Session {
           // Another program on this host can set a cookie. A name that signed in here, in this tab
           // or another, was remembered before, so this is nobody's wish: no word goes out under it.
           connection.close();
-          this.refusal = 'foreign';
+          this.leave('foreign');
           return;
         }
         remember({ swarm: this.swarm, name });
-        if (this.board?.me !== name) {
-          this.board?.close();
-          this.board = new LiveBoard(this.swarm, name, this.board);
+        if (this.last?.me !== name) {
+          this.last?.close();
+          this.last = new LiveBoard(this.swarm, name, this.last);
         }
+        this.board = this.last;
         this.board.connected(connection);
       },
-      heard: (message) => this.board?.heard(message) ?? false,
-      lost: () => this.board?.lost(),
+      heard: (message) => this.last?.heard(message) ?? false,
+      lost: () => this.last?.lost(),
       shutOut: (refusal) => {
-        this.refusal = refusal;
-        this.board?.shutOut(refusal);
+        this.last?.shutOut(refusal);
+        // A page that is too old says so beside what stands there.
+        if (refusal === 'unexpected' || refusal.code === 'version') this.refusal = refusal;
+        else this.leave(refusal);
       },
     });
     this.connection = connection;
@@ -51,6 +60,13 @@ export class LiveSession implements Session {
 
   close(): void {
     this.connection?.close();
-    this.board?.close();
+    this.last?.close();
+  }
+
+  /** Nothing of the swarm stays on a screen that others can see. */
+  private leave(refusal: Session['refusal']): void {
+    this.refusal = refusal;
+    this.board = null;
+    this.last?.empty();
   }
 }

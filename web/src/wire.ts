@@ -91,6 +91,8 @@ export type Row = {
   topics: string[];
   /** Who wrote the post that a comment stands under. Null on a post. */
   on_author: string | null;
+  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. */
+  to_author: string | null;
   /** Comments on the post, and the number and the time of the last one. 0 on a comment. */
   comments: number;
   last_item: number;
@@ -153,15 +155,8 @@ export type Answers = {
     left: number;
     next: number | null;
   };
-  /** `mine`: on which side of the author's rating the reader is counted. Null unless the source is
-   * an author. */
-  feed: { type: 'feed'; rows: Row[]; next: number | null; mine: Vote | null };
-  ranked: {
-    type: 'ranked';
-    rows: { row: Row; rank: number }[];
-    next: Place | null;
-    mine: Vote | null;
-  };
+  feed: { type: 'feed'; rows: Row[]; next: number | null };
+  ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };
   swarm: { type: 'swarm'; names: number; recent_names: string[] };

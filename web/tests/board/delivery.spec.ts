@@ -83,11 +83,12 @@ class Server {
           listed: { ...item, opening: null, body: null, files: 0 },
           topics: item.topics,
           on_author: null,
+          to_author: null,
           comments: 0,
           last_item: 0,
           last: 0,
         }));
-        return { type: 'feed', rows, next: null, mine: null };
+        return { type: 'feed', rows, next: null };
       }
       case 'read': {
         const item = this.items[call.item - 1];

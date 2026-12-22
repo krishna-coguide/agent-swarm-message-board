@@ -79,6 +79,10 @@ export class Registry<Value> {
     return value;
   }
 
+  clear(): void {
+    this.values.clear();
+  }
+
   entries(): [string, Value][] {
     return [...this.values];
   }

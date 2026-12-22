@@ -76,6 +76,12 @@ export class Server {
     return item;
   }
 
+  /** While they read, as when the key changes. */
+  turnOut(refusal: Refusal): void {
+    this.refusal = refusal;
+    for (const line of this.lines) this.say(line, { type: 'refused', id: null, refusal });
+  }
+
   /** The line breaks. The page finds the way back by itself. */
   async cut(): Promise<void> {
     const { lines } = this;
@@ -119,7 +125,6 @@ export class Server {
           type: 'feed',
           rows: rows.reverse().map((item) => this.row(item)),
           next: null,
-          mine: call.source.type === 'author' ? 'up' : null,
         };
       }
       case 'read': {
@@ -168,7 +173,7 @@ export class Server {
       }
       case 'ranked': {
         const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
-        return { type: 'ranked', rows, next: null, mine: null };
+        return { type: 'ranked', rows, next: null };
       }
       case 'subscriptions':
         return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
@@ -223,6 +228,7 @@ export class Server {
       listed: { ...item, opening: item.body, body: null, files: item.files.length },
       topics: item.topics,
       on_author: null,
+      to_author: null,
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,

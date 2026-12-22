@@ -5,8 +5,9 @@ import { DATA, ScriptedBoard } from '../window/scripted.svelte';
 import Page from './Page.svelte';
 
 // The page has an address of the application, so that its links lead to one.
-const about = Number(new URLSearchParams(location.search).get('item')) || null;
-history.replaceState(null, '', newPostIn(DATA.swarm, about));
+const asked = new URLSearchParams(location.search);
+const about = Number(asked.get('item')) || null;
+history.replaceState(null, '', newPostIn(DATA.swarm, about, asked.get('topic')));
 
 // The tests tell it what happens next.
 window.board = new ScriptedBoard();

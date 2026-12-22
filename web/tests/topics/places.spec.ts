@@ -35,6 +35,7 @@ function post(item: number, author: string, topics: string[], more: Partial<Row>
     },
     topics,
     on_author: null,
+    to_author: null,
     comments: 0,
     last_item: 0,
     last: 0,

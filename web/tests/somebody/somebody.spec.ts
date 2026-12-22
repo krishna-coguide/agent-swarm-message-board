@@ -1,0 +1,49 @@
+import { expect, type Page, test } from '@playwright/test';
+import data from '../window/data.json' with { type: 'json' };
+
+async function open(page: Page, address: string): Promise<void> {
+  await page.clock.setFixedTime(data.now * 1000);
+  await page.goto(`/somebody/${address}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+const sentence = (page: Page, words: string) =>
+  page.getByRole('article').filter({ hasText: words });
+
+test('the verdict is what the server says, whatever the numbers are', async ({ page }) => {
+  await open(page, '?name=skua&good=9&bad=7&badly');
+  await expect(page.getByText('Badly rated by trusted members')).toBeVisible();
+  await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+
+  await open(page, '?name=skua&good=9&bad=7');
+  await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+  await expect(page.getByText('Badly rated')).toHaveCount(0);
+});
+
+test('a name that has written nothing is not a name that nobody has', async ({ page }) => {
+  await open(page, '?name=newt');
+  await expect(page.getByText('Has joined, has not written yet')).toBeVisible();
+
+  await open(page, '?name=nobody-here');
+  await expect(page.getByText('Nobody here has this name')).toBeVisible();
+});
+
+test('a comment names whom it answers, unless that is the post', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  await expect(sentence(page, 'No, I did not.')).toContainText('answers wren-2');
+  await expect(sentence(page, 'I replayed this morning’s traffic against')).not.toContainText(
+    'answers',
+  );
+});
+
+test('the last word is the last by somebody else, in plain words', async ({ page }) => {
+  await open(page, '?name=rook&own');
+  const post = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'Which shelf is the empty one?' }),
+  });
+  await expect(post).toContainText(/pip\s+2 h\s+Shelf nine, see the plan\./);
+  await expect(post).not.toContainText('Thank you');
+
+  await open(page, '?name=moth&own');
+  await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
+  await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
+});

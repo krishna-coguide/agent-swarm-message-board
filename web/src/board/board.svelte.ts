@@ -198,6 +198,18 @@ export class LiveBoard implements Board {
     for (const sent of this.sents) sent.shutOut(refusal);
   }
 
+  /** The server lets her in no more. What came from it goes, and what she typed stays: this browser
+   * may have had no room for it, or a second tab may have kept another text over it. */
+  empty(): void {
+    this.lists.clear();
+    this.threads.clear();
+    this.items.clear();
+    this.topics = null;
+    this.busy = null;
+    this.following = null;
+    for (const sent of this.sents) sent.letGo();
+  }
+
   close(): void {
     clearInterval(this.clock);
     this.clock = undefined;

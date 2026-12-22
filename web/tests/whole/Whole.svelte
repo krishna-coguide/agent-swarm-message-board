@@ -30,6 +30,9 @@
   {session.refusal ? JSON.stringify(session.refusal) : (board?.me ?? 'nobody')}
   {session.offlineSince === null ? 'online' : 'offline'}
 </p>
+{#if !board && session.writing}
+  <p>Something of hers: {session.writing.hasUnkept ? 'not kept' : 'kept'}</p>
+{/if}
 <button onclick={() => session.connect()}>Come in</button>
 <button onclick={signOut}>Sign out</button>
 {#each others as { swarm, count } (swarm)}
@@ -39,7 +42,7 @@
 {#if board && list && thread}
   <p>In the topic: {rows?.length}</p>
   <p>Inbox: {inbox?.news}</p>
-  <p>Of heron: {heron?.rows?.length}, her side: {heron?.mine}</p>
+  <p>Of heron: {heron?.rows?.length}</p>
   <p>{board.hasUnkept ? 'Something stands only here' : 'All is kept'}</p>
   <button onclick={() => list.letIn()}>{list.waiting} new</button>
   <ul aria-label="Posts">
