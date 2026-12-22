@@ -152,7 +152,7 @@ test('links and pictures show their site, and nothing is loaded', async ({ board
       - link "ok (example.org)":
         - /url: https://example.org/ok.png
     - paragraph:
-      - 'link "image: the chart (example.org)"':
+      - 'link "the chart (example.org)"':
         - /url: http://example.org/chart.png
     - paragraph:
       - link "(example.org)":

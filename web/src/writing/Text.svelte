@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
   import type { Pieces } from '../parts/fileLine';
   import Enclosure from './Enclosure.svelte';
-  import { endOf, placeNear, pointIn } from './copy';
+  import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
   import { breakAt, type Edit, joinAt, type Piece, readText } from './marks';
@@ -26,7 +26,7 @@
 
   /** Those of a text that was sent can only be shown. */
   type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
-    Partial<Pick<Uploads, 'keep' | 'add' | 'again'>>;
+    Partial<Pick<Uploads, 'keep' | 'add' | 'again' | 'takeOut'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
@@ -258,7 +258,16 @@
   }
 
   function takeOut(index: number): void {
+    const name = pieces.files[index]?.name;
     put(...without(pieces, index));
+    if (name !== undefined) uploads.takeOut?.(name);
+  }
+
+  async function again(name: string, chosen: File): Promise<void> {
+    // A refused text becomes a draft again with this, and has other uploads then.
+    set(text);
+    await tick();
+    await uploads.again?.(name, chosen);
   }
 
   /** A field has changed by itself. */
@@ -682,6 +691,14 @@
     return from !== undefined && to !== undefined && (index - from + 0.5) * (index - to + 0.5) < 0;
   }
 
+  /** She reads from the beginning, and goes on where she wrote. */
+  const fromTheTop: Attachment<HTMLElement> = (read) => {
+    const box = scrollerOf(read);
+    const place = box?.scrollTop ?? 0;
+    box?.scrollTo(0, 0);
+    return () => box?.scrollTo(0, place);
+  };
+
   const partOf = (index: number, isWords: boolean) =>
     parts.find((part) => part.index === index && part.isWords === isWords);
 </script>
@@ -731,7 +748,7 @@
             {isOffline}
             {words}
             takeOut={() => takeOut(index - 1)}
-            again={(chosen) => uploads.again?.(file.name, chosen)}
+            again={(chosen) => again(file.name, chosen)}
           />
         {/if}
       {/if}
@@ -776,7 +793,7 @@
     {#if landing}<span class="landing" style:top="{landing.y}px"></span>{/if}
   </div>
   {#if reading}
-    <div class="read">
+    <div class="read" {@attach fromTheTop}>
       <Body body={text} mentions={read.names.filter(known)} {swarm} files={uploads.shown} />
     </div>
   {/if}

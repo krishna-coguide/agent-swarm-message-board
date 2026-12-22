@@ -3,13 +3,17 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
+  import { groundOf, onGround } from '../files/ground';
   import { addressOf, endingOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
 
   const REMARKS: Record<Remark, string> = {
     stands_still: 'This will not move once it is posted.',
-    too_large: 'This is too large to show here, so it can only be saved.',
+    too_large:
+      'This is too large to show here, so it can only be saved. At half the width it would show.',
+    far_too_large:
+      'This is too large to show here, so it can only be saved. A smaller picture would show.',
     only_saved: "This can't be shown here, only saved.",
     photo_may_tell: 'This photo may say where it was taken.',
     film_may_tell: 'This film may say where it was taken.',
@@ -86,6 +90,7 @@
             const pen = canvas.getContext('2d');
             if (pen) pen.imageSmoothingQuality = 'high';
             pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+            canvas.style.background = groundOf(picture);
           }
           picture.close();
         },
@@ -135,7 +140,7 @@
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
         {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" />
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}
       </div>
@@ -210,6 +215,11 @@
       display: flex;
       min-width: 0;
       white-space: pre;
+    }
+
+    /* On a narrow phone the question takes two lines. */
+    :global(.asks) {
+      white-space: normal;
     }
 
     /* The words at its upper edge, the small line at its lower one. */

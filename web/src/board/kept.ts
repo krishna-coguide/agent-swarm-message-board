@@ -79,6 +79,7 @@ const isRemark = wordOf<Remark>({
   stands_still: true,
   only_saved: true,
   too_large: true,
+  far_too_large: true,
 });
 const isFiles = listOf(
   object<DraftFile>({

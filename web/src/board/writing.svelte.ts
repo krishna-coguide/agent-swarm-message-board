@@ -260,6 +260,11 @@ export class LiveSent implements Sent, Queued {
 
   private hear(state: Known): void {
     this.known = state;
+    if (state.type === 'refused' && state.refusal.code === 'files_missing') {
+      const { files } = state.refusal;
+      for (const { upload } of this.uploads.list)
+        if (upload.hash && files.includes(upload.hash)) upload.stage = 'gone';
+    }
     if (state.type !== 'stored') this.post.kept.keepLetter(this.letter);
     if (state.type === 'refused' && state.refusal.code === 'over_limit')
       this.post.queue.refused(this, state.refusal);

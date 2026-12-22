@@ -141,6 +141,7 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
+  let foldedFiles = $state(0);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
   /** Not even its beginning has room above a comment that answers it. */
   let isHeadOnly = $state(false);
@@ -643,6 +644,7 @@
       folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
       {isOpened}
       onhidden={(count) => hiddenIn.set(post.item, count)}
+      onfolded={(files) => (foldedFiles = files)}
       onfound={onunfold}
     />
     <div class="acts">
@@ -663,7 +665,7 @@
         </span>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
-          <Unfold onclick={onunfold} />
+          <Unfold files={foldedFiles} onclick={onunfold} />
         </span>{/if}
       {@render word()}
     </div>
@@ -751,8 +753,7 @@
     }
   }
 
-  .follow,
-  .unfold {
+  .follow {
     margin-left: auto;
   }
 
@@ -848,13 +849,23 @@
 
   .acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
+    gap: 0 20px;
     min-height: 51px;
     margin-top: 14px;
     padding-bottom: 18px;
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
+
+    /* At the right, and at the left if it has a line of its own. */
+    > :has(+ .unfold) {
+      margin-right: auto;
+    }
+
+    > .unfold:first-child {
+      margin-left: auto;
+    }
 
     /* Her own post, on which nobody has said anything yet. */
     &:not(:has(> :not(.unfold))) {
