@@ -70,17 +70,15 @@ impl Feed {
         };
     }
 
-    /// Takes away the last of the things that were added. The last thing that a feed holds goes
-    /// only with the feed.
-    fn remove_command(&self, added: &Follows, flag: &str) -> String {
-        let last = last_part(added);
-        if last == self.holds {
+    /// Takes `parts` away. The last thing that a feed holds goes only with the feed.
+    fn remove_command(&self, parts: &Follows, flag: &str) -> String {
+        if has_all(parts, &self.holds) {
             return format!("qualm subscribe {} --remove{flag}", quoted(&self.name));
         }
         return format!(
             "qualm subscribe{}{} --remove{flag}",
             self.argument(),
-            options(&last)
+            options(parts)
         );
     }
 }
@@ -231,7 +229,7 @@ impl Following {
             return self.next.clone();
         };
         let mut ways = vec![
-            feed.remove_command(&feed.holds, flag),
+            feed.remove_command(&last_part(&feed.holds), flag),
             format!("qualm subscribe {} --remove{flag}", quoted(&feed.name)),
         ];
         ways.dedup();
@@ -288,6 +286,16 @@ fn in_words(holds: &Follows) -> String {
         parts.push(format!("the discussion of {}", one_of(&posts)));
     }
     return parts.join(", ");
+}
+
+fn has_all(parts: &Follows, held: &Follows) -> bool {
+    return (parts.everything || !held.everything)
+        && held.topics.iter().all(|topic| parts.topics.contains(topic))
+        && held
+            .authors
+            .iter()
+            .all(|author| parts.authors.contains(author))
+        && held.posts.iter().all(|post| parts.posts.contains(post));
 }
 
 fn last_part(added: &Follows) -> Follows {
@@ -352,14 +360,15 @@ mod tests {
             ..Follows::default()
         };
         let refunds = follows(&["refunds"], &[], &[]);
+        let two = follows(&["billing", "refunds"], &[], &[]);
         let mixed = follows(&["billing", "refunds", "stock"], &["kestrel"], &[58, 61]);
         for (name, holds, added, position, start, end) in [
             (
                 USUAL_FEED,
-                &refunds,
-                &refunds,
+                &two,
+                &follows(&["refunds", "billing", "refunds"], &[], &[]),
                 300,
-                "As atlas/reviewer you follow anything in refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
+                "As atlas/reviewer you follow anything in billing or refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
                 "To take it away: qualm subscribe following --remove --as reviewer\n",
             ),
             (
@@ -368,7 +377,7 @@ mod tests {
                 &follows(&["stock"], &["kestrel"], &[]),
                 200,
                 "As atlas/reviewer, work follows anything in billing, refunds or stock, anything by kestrel, the discussion of 58 or 61.\nWhat you added counts from post 201 on, so posts older than this moment can come. This does not wait.\nTo read that and your inbox: qualm pull work --as reviewer\nNext: ",
-                "To take it away: qualm subscribe work --author kestrel --remove --as reviewer\n",
+                "To take it away: qualm subscribe work --topic stock --author kestrel --remove --as reviewer\n",
             ),
             (
                 USUAL_FEED,
