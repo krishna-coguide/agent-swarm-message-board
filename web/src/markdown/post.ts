@@ -33,6 +33,8 @@ const NO_DESCRIPTION = 'A picture without a description';
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
 const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
+// What ends a sentence or a part of it, in Arabic too.
+const SIGNS = /^[.,;:!?)\]\u2026\u060c\u061b\u061f]+/;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
 // They have a width and no ink, and a browser does not close them up as it does spaces.
@@ -508,6 +510,7 @@ function withFilesJoined(blocks: Block[]): Block[] {
 
 /** Says how each text is drawn, which hangs on the whole paragraph. */
 function settled(paragraph: Inline[]): Inline[] {
+  takeSigns(paragraph, startsTurned(paragraph));
   const texts = textsIn(paragraph);
   const isNeeded = texts.some(({ text }) => isRightToLeft(text));
   for (const written of texts) {
@@ -517,11 +520,40 @@ function settled(paragraph: Inline[]): Inline[] {
   return paragraph;
 }
 
+/** A line can end behind the box of a link, and a full stop would stand alone on the next one. So it
+ * goes into the box, behind the site. From right to left that would be before the link: there it
+ * goes to the end of the words, if they run the same way. */
+function takeSigns(nodes: Inline[], isTurned: boolean): void {
+  for (const [at, node] of nodes.entries()) {
+    if (node.kind === 'strong' || node.kind === 'em' || node.kind === 'del') {
+      takeSigns(node.children, isTurned);
+    }
+    const next = nodes[at + 1];
+    if ((node.kind !== 'link' && node.kind !== 'file') || next?.kind !== 'text') continue;
+    const [sign] = SIGNS.exec(next.text) ?? [];
+    if (!sign || (node.kind === 'link' && node.title)) continue;
+    if (!isTurned) node.sign = sign;
+    else if (startsTurned(node.children)) node.children.push({ kind: 'text', text: sign });
+    else continue;
+    next.text = next.text.slice(sign.length);
+  }
+}
+
+/** Whether a browser lays them out from right to left. Links, code and names have no say in it. */
+function startsTurned(nodes: Inline[]): boolean {
+  const words = textsIn(nodes, false).map(({ text }) => text);
+  return isRightToLeft(/\p{L}/u.exec(words.join(''))?.[0] ?? '');
+}
+
 /** Without code, which is copied as it is. */
-const textsIn = (nodes: Inline[]): Extract<Inline, { kind: 'text' | 'unbroken' }>[] =>
+const textsIn = (
+  nodes: Inline[],
+  withLinks = true,
+): Extract<Inline, { kind: 'text' | 'unbroken' }>[] =>
   nodes.flatMap((node) => {
     if (node.kind === 'text' || node.kind === 'unbroken') return [node];
-    return 'children' in node ? textsIn(node.children) : [];
+    if (!withLinks && (node.kind === 'link' || node.kind === 'file')) return [];
+    return 'children' in node ? textsIn(node.children, withLinks) : [];
   });
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.

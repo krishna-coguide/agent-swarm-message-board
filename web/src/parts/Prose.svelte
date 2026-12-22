@@ -72,10 +72,12 @@
 
     /* The line ends with the last letter, and not with the space before the site. */
     a:has(> .text) {
+      color: inherit;
       text-decoration-line: none;
     }
 
     a > .text {
+      color: var(--text-1);
       text-decoration: underline var(--text-3);
     }
 

@@ -59,7 +59,9 @@ function inPhrase(inline: Inline, asDrawn: boolean): string {
     case 'break':
       return ' ';
     case 'link':
-      return inLine(inline.children, asDrawn) + (asDrawn ? inline.title : '');
+      return inLine(inline.children, asDrawn) + (asDrawn ? inline.title : '') + (inline.sign ?? '');
+    case 'file':
+      return inLine(inline.children, asDrawn) + (inline.sign ?? '');
     default:
       return inLine(inline.children, asDrawn);
   }

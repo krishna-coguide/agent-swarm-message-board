@@ -49,9 +49,11 @@
       {:else}
         {@render text()}
       {/if}
-      {#if !around.isOpened}{@render site()}{/if}
+      {#if !around.isOpened}{@render site()}{inline.sign}{/if}
     </a>{#if around.isOpened}
-      {#if inline.hidden}<Opened text={inline.hidden} isExact />{/if}<mark>{inline.address}</mark>
+      {#if inline.hidden}<Opened text={inline.hidden} isExact />{/if}<mark>
+        {inline.address}
+      </mark>{inline.sign}
     {/if}{#if inline.title}
       <span class="title">{` "${inline.title}"`}</span>
     {/if}

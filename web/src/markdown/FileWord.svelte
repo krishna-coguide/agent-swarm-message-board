@@ -19,7 +19,7 @@
     {@render text()}
   {:else}
     {@render text()} <bdi class="site">({word.name})</bdi>
-  {/if}
+  {/if}{word.sign}
 {/snippet}
 
 <!-- A file that has gone leaves its words. The router would take any other link for a page. -->
