@@ -4,7 +4,8 @@ import type { Answers } from '../wire';
 const DAY = 24 * 60 * 60;
 const WEEK = 7 * DAY;
 
-type Rows = Answers['feed']['rows'];
+/** The newest first. */
+export type Rows = Answers['feed']['rows'];
 
 export type Counted = {
   /** How many of each since then. */

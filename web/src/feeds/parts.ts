@@ -18,6 +18,10 @@ export const without = (a: Follows, b: Follows): Follows => ({
 
 export const shared = (a: Follows, b: Follows): Follows => without(a, without(a, b));
 
+/** `now` was `from` when somebody else made `to` of it: what has changed in it since is put onto that. */
+export const carriedOver = (to: Follows, from: Follows, now: Follows): Follows =>
+  plus(without(to, without(from, now)), without(now, from));
+
 /** As the server counts them against the limit: "everything" is none. */
 export const countOf = ({ topics, authors, posts }: Follows): number =>
   topics.length + authors.length + posts.length;

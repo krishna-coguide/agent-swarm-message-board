@@ -1,7 +1,9 @@
 import { LiveSession } from '../../src/board/session.svelte';
 import { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import { carryOut } from '../../src/feeds/carryOut';
+import { Shaped } from './shaped.svelte';
 
+window.Shaped = Shaped;
 const session = new LiveSession('atlas', () => false);
 window.session = session;
 window.carryOut = (press) => {

@@ -1,6 +1,7 @@
 import type { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import type { carryOut } from '../../src/feeds/carryOut';
 import type { Press } from '../../src/feeds/press';
+import type { Shaped } from './shaped.svelte';
 
 declare global {
   interface Window {
@@ -9,5 +10,7 @@ declare global {
     /** Hers in this tab, and it listens. */
     beginSentence(): BegunSentence;
     sentence: BegunSentence;
+    Shaped: typeof Shaped;
+    shaped: Shaped;
   }
 }
