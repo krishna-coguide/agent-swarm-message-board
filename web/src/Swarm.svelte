@@ -59,8 +59,10 @@
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
   // Without a name it will be the door that comes.
-  const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
+  const remembers = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
   const { board, refusal, waitsForTab } = $derived(session);
+  // A browser that keeps nothing knows only who was let in on this page.
+  const expected = $derived(remembers ?? session.mine?.me);
   let isSlow = $state(false);
   const shown = $derived(
     board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),

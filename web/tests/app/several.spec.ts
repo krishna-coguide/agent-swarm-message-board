@@ -255,6 +255,22 @@ test('the browser keeps nothing, and she is sent away while she is elsewhere: he
   await expect(reply(page)).toHaveValue('Only here');
 });
 
+test('the browser keeps nothing, and another tab holds a new password: the page says so', async ({
+  page,
+  swarms: { support },
+}) => {
+  await keepNothing(page);
+  await page.goto('/s/support/');
+  await expect(title(page)).toHaveText('Two in support');
+  const change = await changePassword(page, 'support');
+  support.turnOut({ code: 'bad_credential' });
+  const rows = page.getByRole('region', { name: 'Feed' });
+  await expect(rows.getByText('A new password is in another tab.')).toBeVisible();
+  support.refusal = null;
+  await change.end();
+  await expect(title(page)).toHaveText('Two in support');
+});
+
 test('the browser keeps nothing: signing out says that what she has begun goes', async ({
   page,
 }) => {
