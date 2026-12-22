@@ -414,6 +414,32 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
+test('whoever presses what is new or a button of the list while she writes goes on writing, and votes for nothing', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.click();
+  await page.keyboard.type('Half a ');
+  // The second press finds something else there.
+  await dana.post.getByRole('button', { name: '1 new' }).dblclick();
+  await page.keyboard.type('du');
+  await dana.list.getByRole('button', { name: 'Best' }).click();
+  await expect(dana.list.getByRole('button', { name: 'Best' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.type('ck');
+  await expect(field).toHaveValue('Half a duck');
+  expect(await votes()).toEqual(before);
+});
+
 test('a new comment waits if it would push down what is not confirmed', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
   await dana.open(`?item=${numberOf('@dana the customer')}`);
