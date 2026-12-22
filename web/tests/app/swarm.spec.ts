@@ -236,6 +236,27 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveText('Night 20');
 });
 
+test('a new post waits for the server, and until then no field takes words', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  let answer: (isLetIn: boolean) => void = () => {};
+  const answered = new Promise<boolean>((resolve) => (answer = resolve));
+  server.onHello = () => answered;
+  await page.goto('/s/atlas/new');
+  await expect(page.getByRole('navigation', { name: 'Lists' })).toBeVisible();
+  await expect(page.getByText(/^No connection since/)).toHaveCount(0);
+  answer(false);
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  server.onHello = () => true;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Since noon');
+  await expect(page.getByText('Draft kept')).toBeVisible();
+});
+
 test('another name in this browser than the one remembered opens no window', async ({
   page,
   server,
