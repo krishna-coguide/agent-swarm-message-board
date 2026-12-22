@@ -598,14 +598,17 @@ const textsIn = (nodes: Inline[]): Written[] =>
   });
 
 /** Puts what can turn into a place of its own. If that is too much for one, the next begins on a new
- * line, and its first letter gives the direction anew. */
-function withTurning(nodes: Inline[]): Inline[] {
+ * line, and its first letter gives the direction anew. `isInside`: what stands around these can turn, and
+ * so all code and names in them are isolated as well. */
+function withTurning(nodes: Inline[], isInside = false): Inline[] {
+  const canTurnHere = nodes.some(isTurning);
   for (const link of linksIn(nodes)) {
     // A box, and so its words are a paragraph of their own. They have no links in them.
-    link.children = withTurning(link.children) as LinkText[];
+    link.children = withTurning(link.children, canTurnHere) as LinkText[];
   }
-  if (!nodes.some(isTurning)) return nodes;
+  if (!canTurnHere && !isInside) return nodes;
   const groups = groupsOf(nodes);
+  if (!canTurnHere && groups.length === 1) return nodes;
   return groups.map((children) => ({ kind: 'turning', isBlock: groups.length > 1, children }));
 }
 
