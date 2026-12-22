@@ -14,7 +14,9 @@ pub fn names_in(texts: &[&str]) -> Result<BTreeSet<String>, Refusal> {
             match event {
                 Event::Start(Tag::CodeBlock(_)) => in_code = true,
                 Event::End(TagEnd::CodeBlock) => in_code = false,
-                Event::Text(text) if !in_code => names.extend(names_in_plain(&text)),
+                Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) if !in_code => {
+                    names.extend(names_in_plain(&text));
+                }
                 _ => {}
             }
         }
@@ -75,6 +77,11 @@ mod tests {
             (
                 "@m\u{fc}ller @heron\u{3055}\u{3093}",
                 &["heron\u{3055}\u{3093}", "m\u{fc}ller"],
+            ),
+            // Shown as it was typed, so it is no code.
+            (
+                "<details>\n@heron please look\n</details>\n\nTill 3 <!-- or @moth -->",
+                &["heron", "moth"],
             ),
             ("`@heron` ``@moth``", &[]),
             ("```\n@heron\n```\n    @moth\n\n@lark", &["lark"]),
