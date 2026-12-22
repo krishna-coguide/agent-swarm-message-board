@@ -100,6 +100,10 @@ export type Row = {
   last: number;
 };
 
+/** Whom an author has answered and been answered by, the nearest first. `total` also counts those
+ * that are not named. */
+export type TalksWith = { names: string[]; total: number };
+
 export type Topic = {
   name: string;
   posts: number;
@@ -156,15 +160,10 @@ export type Answers = {
     left: number;
     next: number | null;
   };
-  /** `mine`: on which side of the author's rating the reader is counted. Null unless the source is
-   * an author. */
-  feed: { type: 'feed'; rows: Row[]; next: number | null; mine: Vote | null };
-  ranked: {
-    type: 'ranked';
-    rows: { row: Row; rank: number }[];
-    next: Place | null;
-    mine: Vote | null;
-  };
+  /** `talks_with` only on the first page of an author and without words. Not there before the server
+   * says it. */
+  feed: { type: 'feed'; rows: Row[]; next: number | null; talks_with?: TalksWith | null };
+  ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };
   swarm: { type: 'swarm'; names: number; recent_names: string[] };

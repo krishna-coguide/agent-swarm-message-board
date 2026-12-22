@@ -1,7 +1,4 @@
-import type { Rating, Row, Topic } from '../wire';
-
-/** Those who have written to him and he to them, the nearest first, and how many there are in all. */
-export type TalksWith = { names: readonly string[]; total: number };
+import type { Rating, Row, TalksWith, Topic } from '../wire';
 
 export type Company = {
   talksWith: TalksWith;

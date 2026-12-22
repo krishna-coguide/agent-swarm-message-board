@@ -9,6 +9,7 @@ import type {
   Refusal,
   Row,
   Source,
+  TalksWith,
   Topic,
   Votes,
 } from '../../src/wire';
@@ -35,8 +36,8 @@ export type Data = {
   payments: { post: Item; comments: number }[];
   /** Names that have written nothing. */
   joined?: string[];
-  /** Who talks with somebody, the nearest first. */
-  talksWith?: Record<string, List['talksWith']>;
+  /** By author. */
+  talksWith?: Record<string, TalksWith>;
 };
 
 export const DATA = data as unknown as Data;
@@ -174,15 +175,18 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
+    const { data } = this;
     const list: List = {
-      mine: null,
-      talksWith: source.type === 'author' ? this.data.talksWith?.[source.name] : undefined,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';
         return all()
           .filter((item) => !isHeld(item))
           .map(toRow);
+      },
+      get talksWith() {
+        if (!isAnswered() || source.type !== 'author') return null;
+        return data.talksWith?.[source.name] ?? null;
       },
       get waiting() {
         const { length } = waiting();
@@ -237,7 +241,7 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null, mine: null };
+        return { type: 'feed', rows, next: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
@@ -259,7 +263,7 @@ export class ScriptedBoard implements Board {
         const page = rows.slice(start, start + PAGE);
         const last = rows.length > start + PAGE ? page.at(-1) : undefined;
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
-        return { type: 'ranked', rows: page, next, mine: null };
+        return { type: 'ranked', rows: page, next };
       }
       case 'names': {
         const names = this.items

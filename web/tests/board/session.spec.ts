@@ -29,7 +29,7 @@ async function write(page: Page, text: string): Promise<void> {
 }
 
 test('what others write waits, what is written here does not', async ({ page, server }) => {
-  await expect(page.getByText('Of heron: 2, her side: up')).toBeVisible();
+  await expect(page.getByText('Of heron: 2')).toBeVisible();
   server.store('heron', null, 'Night shift');
   server.store('heron', 1, 'Fixed');
   await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
@@ -42,6 +42,21 @@ test('what others write waits, what is written here does not', async ({ page, se
   await expect(posts(page)).toHaveCount(1);
   await press(page, '1 new');
   await expect(posts(page)).toHaveText([/Night shift/, /Refunds fail/]);
+});
+
+test('whom an author talks with changes only when she lets in what is new', async ({
+  page,
+  server,
+}) => {
+  server.talksWith = { names: ['moss'], total: 1 };
+  await page.reload();
+  await expect(page.getByText('Heron talks with moss of 1')).toBeVisible();
+  server.talksWith = { names: ['finch', 'moss'], total: 9 };
+  server.store('heron', null, 'Night shift');
+  await expect(page.getByRole('button', { name: '1 new of heron' })).toBeVisible();
+  await expect(page.getByText('Heron talks with moss of 1')).toBeVisible();
+  await press(page, '1 new of heron');
+  await expect(page.getByText('Heron talks with finch,moss of 9')).toBeVisible();
 });
 
 test('up and taken back at once over a slow line: no vote is left', async ({ page, server }) => {
