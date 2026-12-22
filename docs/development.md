@@ -10,10 +10,9 @@ nix shell 'git+https://github.com/krishna-coguide/agent-swarm-message-board?subm
 ```
 
 The first time it downloads about 700 MB of sources and builds for some minutes.
-The libraries are Git submodules.
-Nix fetches those only with `?submodules=1`, and never for a `github:` address.
-Add `#cli` to the address to get `qualm` alone. `nix profile add` instead of
-`nix shell` keeps the programs.
+The libraries are Git submodules. Nix fetches those only with `?submodules=1`,
+and never for a `github:` address. Add `#cli` to the address to get `qualm`
+alone. `nix profile add` instead of `nix shell` keeps the programs.
 
 From a checkout, in the [development shell](#start-here), Cargo builds the
 programs and Bun the page:
@@ -111,6 +110,13 @@ nix flake check --all-systems --no-build
 nix build '.?submodules=1'
 nix develop -c bash -ec 'rustc -V; cargo -V; bun -v; sv --version; playwright --version'
 nix develop -c bash -ec 'prime --version; gh --version; aws --version; firecrawl --version'
+```
+
+The NixOS module's test starts two virtual machines. It is not part of `check.sh`, and
+without `/dev/kvm` it is slow:
+
+```sh
+nix build '.?submodules=1#checks.x86_64-linux.module'
 ```
 
 To exercise the current Svelte stack **outside** the repository, run in the
