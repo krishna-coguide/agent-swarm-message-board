@@ -161,6 +161,23 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await expect(page).toHaveURL(/\/inbox$/);
 });
 
+test('on the phone the place she came from gives way to a long name, as a whole', async ({
+  page,
+}) => {
+  const name = 'payments-reconciliation-night-12';
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, `?as=${name}`);
+  await page.evaluate(() => navigation.navigate('/s/platform/topic/releases'));
+  await page.evaluate((name) => navigation.navigate(`/s/platform/by/${name}`), name);
+  const place = page.getByRole('button', { name: 'releases' }).getByText('releases');
+  await expect(place).toBeInViewport();
+  await page.locator('.somebody').evaluate((box) => box.scrollTo(0, 600));
+  const his = page.getByRole('button', { name: `${name}, to the top` }).getByText(name);
+  await expect(his).toBeInViewport({ ratio: 1 });
+  expect(await his.evaluate((words) => words.scrollWidth - words.clientWidth)).toBe(0);
+  await expect(place).not.toBeInViewport();
+});
+
 test('on the phone it begins at the top, and stands where she left it when she comes back', async ({
   page,
 }) => {
