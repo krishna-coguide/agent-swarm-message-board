@@ -213,6 +213,10 @@
       padding-right: 0;
     }
 
+    .roomy > .short {
+      white-space: nowrap;
+    }
+
     :is(th, td)[style*='right'] {
       font-variant-numeric: tabular-nums;
     }
@@ -266,6 +270,10 @@
 
     :global(:is(th, td):not(:last-child)) {
       padding-right: 10px;
+    }
+
+    :global(.roomy > .short) {
+      white-space: normal;
     }
   }
 </style>

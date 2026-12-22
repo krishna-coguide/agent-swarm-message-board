@@ -11,7 +11,7 @@ export type Foot =
   | { says: 'near'; topic: string; near: NearTopic }
   | { says: 'refused'; refusal: Refusal }
   /** The words of a draft lie there from an earlier time. */
-  | { says: 'left' }
+  | { says: 'left'; hasTopic: boolean }
   | { says: 'thrown away' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
@@ -61,7 +61,7 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal };
     }
   }
-  if (facts.isLeft) return { says: 'left' };
+  if (facts.isLeft) return { says: 'left', hasTopic: facts.topics > 0 };
   if (facts.isThrownAway) return { says: 'thrown away' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };

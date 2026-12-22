@@ -156,13 +156,19 @@ test('a question she has not seen yet still counts in her inbox', async ({ dana,
   await expect(page.getByRole('link', { name: 'Inbox, 1 new' })).toBeVisible();
 });
 
-test('an answer goes to whom it was begun for', async ({ dana, page }) => {
+test('an answer goes to the sentence it was begun under, and that one stays', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
   await expect(page.getByRole('textbox', { name: 'Reply to heron' })).toBeFocused();
   await page.keyboard.type('With the');
   await dana.arrive(answer(3, 'moss', 'The build is red.', 2));
-  await expect(page.getByText('The build is red.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'moss has answered' })).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(page.getByText('The build is red.')).toBeHidden();
   await page.keyboard.type(' build');
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('With the build').first()).toBeVisible();
@@ -173,6 +179,22 @@ test('an answer goes to whom it was begun for', async ({ dana, page }) => {
     words: 'With the build',
     to: 2,
   });
+
+  // Hers stands long enough to be read, and then comes what waited.
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('The build is red.')).toBeHidden();
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('The build is red.')).toBeVisible();
+
+  // Whoever asks for the next one answers that.
+  await page.keyboard.type('Since when');
+  await dana.arrive(answer(5, 'heron', 'I look.', 3));
+  await page.getByRole('button', { name: 'heron has answered' }).click();
+  await expect(page.getByText('I look.')).toBeVisible();
+  await expect(dana.line).toHaveValue('Since when');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.line).toHaveValue('');
+  expect((await dana.stored()).at(-1)?.to).toBe(5);
 });
 
 test('a refused post comes back as the post it was', async ({ dana, page }) => {

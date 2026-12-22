@@ -77,7 +77,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class={{ says: true, left: foot.says === 'left' }}>
+  <div class={{ says: true, one: foot.says === 'left' && foot.hasTopic }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {hasUnkept} />
@@ -97,7 +97,7 @@
         {foot.near.posts === 1 ? 'post' : 'posts'}.
       {:else if foot.says === 'refused'}
         <b>Not posted.</b> {reason}
-      {:else if foot.says === 'left'}
+      {:else if foot.says === 'left' && foot.hasTopic}
         {#if note}{note}.{/if}
         <b>Nobody has seen this.</b>
         {#if !hasFiles}Only this browser has it.{/if}
@@ -113,7 +113,7 @@
         <b>This server takes no files.</b>
       {:else if foot.says === 'unfinished'}
         <b>Finish #{foot.topic}, or take it out</b>
-      {:else if foot.says === 'no topic'}
+      {:else if foot.says === 'no topic' || foot.says === 'left'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
         <b>Nobody here is called {OR.format(foot.names)}.</b>
@@ -152,7 +152,12 @@
           {foot.canRetry
             ? 'Retrying is safe. It will never be there twice.'
             : 'It goes again by itself. It will never be there twice.'}
-        {:else if !isGone && foot.says !== 'left'}
+        {:else if foot.says === 'left'}
+          {#if !foot.hasTopic}
+            {#if note}{note}.{/if}
+            Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
+          {/if}
+        {:else if !isGone}
           Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
           {#if hasFiles}<br />Files stay while there is room.{/if}
         {/if}
@@ -248,8 +253,8 @@
     }
   }
 
-  /* It has no second line, so its button stands beside the others. */
-  .left > p:last-child {
+  /* Without a second line its button stands beside the others. */
+  .one > p:last-child {
     display: none;
   }
 
@@ -366,6 +371,7 @@
 
       > p:last-child {
         display: block;
+        min-height: 21px;
       }
     }
 

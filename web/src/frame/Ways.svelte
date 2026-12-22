@@ -12,6 +12,7 @@
 
 <script lang="ts">
   import LetOthersIn from '../parts/LetOthersIn.svelte';
+  import { popoverOver } from '../parts/over';
 
   let { signOut }: { signOut: SigningOut } = $props();
 
@@ -23,7 +24,7 @@
   }
 </script>
 
-<div popover bind:this={panel} aria-labelledby={id}>
+<div popover bind:this={panel} aria-labelledby={id} {@attach popoverOver}>
   <h2 {id}>{letInto(signOut)}</h2>
   <LetOthersIn swarm={oneOf(signOut)} isSeveral={signOut.isSeveral} />
 </div>

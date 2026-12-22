@@ -6,7 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
@@ -49,9 +49,11 @@
 
   /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
   const sent = $derived(board.unsettled.find(isPost));
+  /** The empty topic in which this stands. */
+  const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
    * without a word, and the next post is about something else. */
-  let carried = $state.raw(untrack(() => (sent || draft.title || draft.body ? null : topic)));
+  let carried = $state.raw(untrack(() => (sent ? null : topicToCarry())));
   const text = $derived(
     sent?.call ??
       (carried === null
@@ -63,6 +65,14 @@
             new_topics: draft.new_topics,
           }),
   );
+  /** To a draft from elsewhere only the topic is added under whose name it stands now. */
+  function topicToCarry(): string | null {
+    const chosen = [...draft.topics, ...draft.new_topics];
+    if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
+      return null;
+    return draft.title || draft.body ? here : topic;
+  }
+
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
@@ -299,6 +309,8 @@
   }
 
   function sendDraft(): void {
+    // What is carried goes too, though she has changed nothing.
+    change({});
     const { title, body, topics, new_topics } = draft;
     sentAbout = draft.about;
     reading = false;
@@ -341,8 +353,10 @@
   }
 
   async function throwAway(): Promise<void> {
-    const { title: head, body, topics, new_topics, about } = draft;
+    const { title: head, body, new_topics, about } = draft;
+    const { topics } = text;
     change(NOTHING);
+    carried = here;
     thrownAway = { title: head, body, topics, new_topics, about };
     await tick();
     title?.focus();
@@ -399,7 +413,12 @@
       </div>
     </div>
   {/if}
-  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
+  <div
+    class="card"
+    data-part="card"
+    {@attach !reading && intoWords(() => field?.focus())}
+    {@attach hearPress(() => (left = null))}
+  >
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
@@ -464,7 +483,7 @@
           {chosen}
           {board}
           isOfferOutside={isPhone}
-          offeredFirst={open?.topics ?? []}
+          offeredFirst={[...(here ? [here] : []), ...(open?.topics ?? [])]}
           isFirst={isFirst && onclose !== null}
           {isLocked}
           onadd={add}

@@ -31,6 +31,12 @@ export class Choice {
   #members = $state.raw<Record<string, string[]>>({});
   /** How far each list was scrolled when it was left. */
   readonly places: Record<string, number> = {};
+  /** As `Columns` says. */
+  readonly kept: { whole: string[]; key: string | null; top: number } = {
+    whole: [],
+    key: null,
+    top: 0,
+  };
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -92,9 +98,10 @@ export class Choice {
     const { source, words } = view;
     const list = this.#board.list(source, words);
     const { waiting } = list;
-    if (waiting === 0) return 0;
     const newest = rowsOf(list)[0]?.listed.item ?? 0;
     list.letIn();
+    // Only something of her own, or nothing.
+    if (waiting === 0) return 0;
     this.round += 1;
     this.places[keyOf(view)] = 0;
     if (source.type === 'swarm' && !words) {

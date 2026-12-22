@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
   import LetOthersIn from '../parts/LetOthersIn.svelte';
+  import { popoverOver } from '../parts/over';
 
   let { swarm }: { swarm: string } = $props();
 
@@ -11,7 +12,7 @@
 <button type="button" popovertarget={id}>
   <Icon name="plus" size={18} /><span>Let others in</span>
 </button>
-<section {id} popover aria-labelledby="{id}-name">
+<section {id} popover aria-labelledby="{id}-name" {@attach popoverOver}>
   <h2 id="{id}-name">Let others in</h2>
   <LetOthersIn {swarm} isMorning />
 </section>

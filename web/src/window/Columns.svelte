@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
   import { openedAt } from '../files/opened';
@@ -44,6 +44,9 @@
     author: string | null;
     newPost: string;
     letIn: () => void;
+    /** How the open post was left when another page came in between: what was unfolded, and how far
+     * it was scrolled. */
+    kept: { whole: string[]; key: string | null; top: number };
   };
   let {
     room,
@@ -60,6 +63,7 @@
     author,
     newPost,
     letIn,
+    kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
@@ -67,11 +71,13 @@
   const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
-    void key;
     isTouched = false;
+    if (start?.key !== key) start = null;
   });
 
-  let whole = $state.raw<string[]>([]);
+  let whole = $state.raw(untrack(() => kept.whole));
+  // Only for the post that lay open then, until another one is opened.
+  let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
@@ -109,7 +115,7 @@
   }
 
   function unfold() {
-    if (key !== null) whole = [...whole, key];
+    if (key !== null) whole = kept.whole = [...whole, key];
   }
 
   function press(event: KeyboardEvent) {
@@ -218,6 +224,8 @@
             {covered}
             onunfold={unfold}
             ontouch={() => (isTouched = true)}
+            top={start?.key === key ? start.top : 0}
+            onscrolled={(top) => Object.assign(kept, { key, top })}
           />
         </div>
       {/key}
