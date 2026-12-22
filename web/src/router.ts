@@ -51,8 +51,10 @@ const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const FILE = new RegExp(`^/s/${NAME}/files/`);
+/** Of hers. Both words of the house have an address without `feed/`. */
+const FEED = `(?<following>following)|feed/(?!(?:following|inbox)$)(?<feed>${NAME})`;
 const WINDOW = new RegExp(
-  `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
+  `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME})|${FEED})?$`,
 );
 
 /** People get the address of a swarm without the last stroke, and type it so. */
@@ -176,6 +178,8 @@ function sourceOf(groups: Record<string, string | undefined>): Source {
   if (groups.inbox) return { type: 'inbox' };
   if (groups.topic) return { type: 'topic', name: groups.topic };
   if (groups.author) return { type: 'author', name: groups.author };
+  const feed = groups.following ?? groups.feed;
+  if (feed) return { type: 'subscription', name: feed };
   return { type: 'swarm' };
 }
 

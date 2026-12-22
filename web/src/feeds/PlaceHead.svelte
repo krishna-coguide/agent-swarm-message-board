@@ -1,6 +1,13 @@
 <!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
+<script lang="ts" module>
+  /** What stands in the place of the sentence. `said`: why the feed did not come back, or what that waits
+   * for. */
+  export type Stands =
+    { type: 'sentence' | 'back' } | { type: 'ended'; isResting: boolean; said: string | null };
+</script>
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -22,16 +29,14 @@
     /** Following: the sentence is what the place is. */
     isLarge?: boolean;
     /** Where she came from. Only the phone shows it. */
-    back: { href: string; name: string };
+    back: { label: string; go: () => void };
     /** The address of New post. */
     newPost: string;
     /** What came meanwhile, or that the connection is gone. */
     fresh?: Snippet;
     /** It has no room beside the name and stands at the end of the line with Newest and Best. */
     isFreshBelow?: boolean;
-    /** What stands in the place of the sentence. `said`: why the feed did not come back. */
-    stands:
-      { type: 'sentence' | 'back' } | { type: 'ended'; isResting: boolean; said: string | null };
+    stands: Stands;
     /** `more`: "12 more", for a sentence without words. */
     onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
@@ -113,7 +118,9 @@
 {/snippet}
 
 <header {@attach keepsFocus}>
-  <a href={back.href}><Icon name="back" size={16} />{back.name}</a>
+  <button type="button" class="back" onclick={back.go}>
+    <Icon name="back" size={16} />{back.label}
+  </button>
   <div class="top">
     <h1 bind:this={heading} tabindex="-1" class={{ quiet: stands.type === 'ended' }}>
       {#each partsOf(name, 0) as text, at (at)}{#if at > 0}<wbr />{/if}{text}{/each}
@@ -189,7 +196,7 @@
     box-shadow: inset -1px 0 var(--edge);
   }
 
-  a {
+  .back {
     display: none;
   }
 
@@ -397,7 +404,7 @@
       box-shadow: none;
     }
 
-    a {
+    .back {
       display: flex;
       align-items: center;
       gap: 4px;
@@ -422,7 +429,7 @@
       height: 24px;
     }
 
-    a > :global(svg) {
+    .back > :global(svg) {
       width: 18px;
       height: 18px;
     }

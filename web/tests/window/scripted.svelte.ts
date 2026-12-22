@@ -88,6 +88,8 @@ export class ScriptedBoard implements Board {
     return this.following && new SvelteMap([['following', this.following]]);
   }
 
+  readonly presses = { of: () => null };
+
   lastHeld(feed: string): Follows | null {
     return this.feeds?.get(feed) ?? null;
   }

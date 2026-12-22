@@ -6,6 +6,7 @@
   import type { Renewing } from './door/renewal';
   import type { LiveSession } from './board/session.svelte';
   import type { LiveTogether } from './board/together.svelte';
+  import Place from './feeds/Place.svelte';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -95,6 +96,10 @@
     if (view?.source.type !== 'author' || view.words) return null;
     return shown?.list(view.source, '').rows === 'gone' ? view.source.name : null;
   });
+  /** Nor has she a feed of that name. */
+  const isNoFeed = $derived(
+    view?.source.type === 'subscription' && shown?.list(view.source, '').rows === 'gone',
+  );
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
@@ -107,6 +112,12 @@
   );
   /** Not state: only the next address looks at it. */
   let entered: string | null = null;
+  /** The feed below an address that names nothing. */
+  const elsewhere = (view: View): View => ({
+    ...view,
+    source: { type: 'swarm' },
+    ...(isNoFeed && { item: null, lost: `${location.host}${location.pathname}` }),
+  });
   let stoodAt: typeof view = null;
   /** The open topic, if nobody had posted there when she came. It stays while she writes and until
    * she goes on, or the first post, also her own, would take the page away under her hand. */
@@ -358,6 +369,17 @@
             {#key view.source.name}
               <Somebody board={shown} {choice} name={view.source.name} {room} />
             {/key}
+          {:else if view?.source.type === 'subscription' && !view.words && !isNoFeed && choice}
+            {#key view.source.name}
+              <Place
+                board={shown}
+                {choice}
+                feed={view.source.name}
+                {view}
+                {room}
+                file={page.type === 'window' ? page.file : undefined}
+              />
+            {/key}
           {:else if isNeverCalled}
             <NeverCalled board={shown} />
           {:else if emptyTopic}
@@ -375,7 +397,7 @@
             <Window
               board={shown}
               {choice}
-              view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
+              view={nobody === null && !isNoFeed ? view : elsewhere(view)}
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}

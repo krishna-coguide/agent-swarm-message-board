@@ -58,9 +58,9 @@ export class AtFeed {
 
   get now() {
     const { fresh, earlier, waiting, hasEarlier, isWhole, isEnded } = this.reading;
-    const { goesOn, isEarlierRefused } = this.reading;
+    const { end, isEarlierRefused } = this.reading;
     const seen = fresh && this.seen();
-    const states = { hasEarlier, isEarlierRefused, isWhole, isEnded, goesOn };
+    const states = { hasEarlier, isEarlierRefused, isWhole, isEnded, goesOn: end !== null };
     return { seen, earlier: titlesOf(earlier), waiting, ...states };
   }
 }

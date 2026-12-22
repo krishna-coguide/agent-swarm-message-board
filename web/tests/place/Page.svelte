@@ -25,7 +25,7 @@
     name={place.name}
     follows={place.follows}
     isLarge={place.name === 'Following'}
-    back={{ href: '#', name: 'dana' }}
+    back={{ label: 'dana', go: () => {} }}
     newPost="/s/platform/new"
     {fresh}
     bind:isFreshBelow

@@ -1,0 +1,373 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page, test as base } from '@playwright/test';
+import { NOTHING } from '../../src/feeds/parts';
+import type { Follows } from '../../src/wire';
+import { Server } from '../board/server';
+
+const about = (topics: string[], authors: string[] = []): Follows => ({
+  ...NOTHING,
+  topics,
+  authors,
+});
+const MORNING = '/s/atlas/feed/morning';
+const KEY = 'of/atlas/dana/opened/subscription/morning';
+
+/** Yesterday she had read as far as the second one. */
+const test = base.extend<{ server: Server }>({
+  server: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      const server = new Server();
+      server.store('heron', null, 'Old release', ['releases']);
+      server.store('kestrel', null, 'Old one of hers', ['other']);
+      server.feeds.set('morning', about(['releases']));
+      await page.addInitScript(
+        (mark) => {
+          const key = 'of/atlas/dana/opened/subscription/morning';
+          if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mark));
+        },
+        {
+          item: 2,
+          posted_at: server.items[1]?.posted_at,
+          looked: Date.now() - 24 * 3_600_000,
+        },
+      );
+      server.store('heron', null, 'New release', ['releases']);
+      server.store('kestrel', null, 'New one of hers', ['other']);
+      await server.open(page);
+      await use(server);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+const place = (page: Page) => page.getByRole('region', { name: 'morning', exact: true });
+const rows = (page: Page) => place(page).locator('.rows a');
+const heading = (page: Page) => page.getByRole('heading', { name: 'morning', exact: true });
+
+test('what is new since yesterday, a line, and the earlier ones when she asks', async ({
+  page,
+}) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  const line = place(page).getByText('That is everything new since yesterday.');
+  await expect(line).toBeVisible();
+  await place(page).getByRole('button', { name: 'Earlier ones' }).click();
+  await expect(rows(page)).toHaveText([/New release/, /Old release/]);
+  await expect(line).toBeVisible();
+  await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toHaveCount(0);
+});
+
+test('nothing new: the line, and at once the earlier ones, the first of them open', async ({
+  page,
+  server,
+}) => {
+  server.feeds.set('morning', about([], ['kestrel']));
+  await page.goto('/s/atlas/?item=3');
+  await expect(page.getByRole('heading', { name: 'New release' })).toBeVisible();
+  await page.evaluate(() => {
+    const [mark] = Object.keys(localStorage).filter((key) => key.endsWith('/morning'));
+    const kept = JSON.parse(localStorage.getItem(mark ?? '') ?? '{}');
+    localStorage.setItem(mark ?? '', JSON.stringify({ ...kept, item: 4, posted_at: 9e9 }));
+  });
+  await page.goto(MORNING);
+  await expect(place(page).getByText('Nothing new since yesterday.')).toBeVisible();
+  await expect(rows(page)).toHaveText([/New one of hers/, /Old one of hers/]);
+  await expect(page.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+  await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toHaveCount(0);
+});
+
+test('a feed that has never had a post: only the line', async ({ page, server }) => {
+  server.feeds.set('morning', about(['quiet']));
+  await page.goto(MORNING);
+  await expect(place(page).getByText('Nothing new since yesterday.')).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Open post' }).getByRole('heading')).toHaveCount(0);
+});
+
+test('without a post, and never opened here: it says so', async ({ page, server }) => {
+  server.feeds.set('night', about(['quiet']));
+  await page.goto('/s/atlas/feed/night');
+  const list = page.getByRole('region', { name: 'night', exact: true });
+  await expect(list.getByText('Nothing here yet.')).toBeVisible();
+});
+
+test('she has looked, and the next time it says when', async ({ page }) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  await page.reload();
+  await expect(place(page).getByText(/^Nothing new since \d\d:\d\d\.$/)).toBeVisible();
+});
+
+test('she opens a post and comes back: the same rows, though she has read them', async ({
+  page,
+}) => {
+  await page.goto(MORNING);
+  await rows(page).first().click();
+  await expect(page).toHaveURL(/item=3$/);
+  await expect(rows(page)).toHaveText([/New release/]);
+  await page.goBack();
+  await expect(rows(page)).toHaveText([/New release/]);
+  await expect(place(page).getByText('new since yesterday')).toBeVisible();
+});
+
+const sentence = (page: Page) => page.getByRole('button', { name: /^Tell me about/ });
+
+test('changed elsewhere while she reads: words and rows change only when she presses', async ({
+  page,
+  server,
+}) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  // Only now it is kept how far the swarm went when she came.
+  const seen = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '').item, KEY);
+  await expect.poll(seen).toBe(4);
+  server.feeds.set('morning', about(['releases'], ['kestrel']));
+  // The newest one opens by itself and is read then, the other one is only seen.
+  server.store('kestrel', null, 'Seen in the list', ['other']);
+  server.store('kestrel', null, 'Newest one of hers', ['other']);
+  // The page hears of it with the next line.
+  await server.cut();
+  const more = place(page).getByRole('button', { name: '3 new' });
+  await expect(more).toBeVisible();
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  await expect(rows(page)).toHaveText([/New release/]);
+  await more.click();
+  await expect(sentence(page)).toHaveAccessibleName(/kestrel/);
+  await expect(rows(page)).toHaveText([
+    /Newest one of hers/,
+    /Seen in the list/,
+    /New one of hers/,
+    /New release/,
+  ]);
+  await expect(place(page).getByText('new since yesterday')).toBeVisible();
+  // Now she has seen that too.
+  await page.reload();
+  await expect(place(page).getByText(/^Nothing new since/)).toBeVisible();
+});
+
+test('changed while she was in another tab: it is there when she comes back', async ({
+  page,
+  server,
+}) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  server.feeds.set('morning', about(['releases'], ['kestrel']));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await expect(sentence(page)).toHaveAccessibleName(/kestrel/);
+});
+
+test('ended in a terminal while she reads: the rows stay, and nothing opens', async ({
+  page,
+  server,
+}) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  const before = await rows(page).first().boundingBox();
+  server.feeds.delete('morning');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
+  await expect(rows(page)).toHaveText([/New release/]);
+  expect(await rows(page).first().boundingBox()).toEqual(before);
+});
+
+const end = async (page: Page, server: Server) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  server.feeds.delete('morning');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
+};
+const bringBack = (page: Page) => place(page).getByRole('button', { name: 'Bring it back' });
+const sent = ({ calls }: Server) =>
+  calls.map(({ type }) => type).filter((type) => type.endsWith('subscribe'));
+
+test('it comes back in the same place, and the line says so until she opens a post', async ({
+  page,
+  server,
+}) => {
+  await end(page, server);
+  await bringBack(page).click();
+  await expect(place(page).getByText('This feed is back, from now on.').first()).toBeVisible();
+  expect(server.feeds.get('morning')?.topics).toEqual(['releases']);
+  expect(sent(server)).toEqual(['subscribe']);
+  await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toBeVisible();
+  await rows(page).first().click();
+  await expect(sentence(page)).toBeVisible();
+});
+
+test('it cannot come back: the line says why, and the button stays', async ({ page, server }) => {
+  await end(page, server);
+  server.feeds.answer = () => ({ code: 'cannot_store' });
+  await bringBack(page).click();
+  await expect(place(page).getByText('morning could not be brought back.').first()).toBeVisible();
+  await expect(bringBack(page)).toBeVisible();
+});
+
+test('without a line it comes back as soon as there is one', async ({ page, server }) => {
+  await end(page, server);
+  server.onHello = () => false;
+  await server.cut();
+  await expect(page.getByText(/^No connection since/).first()).toBeVisible();
+  await bringBack(page).click();
+  const waits = 'morning comes back as soon as the connection does.';
+  await expect(place(page).getByText(waits).first()).toBeVisible();
+  server.onHello = () => true;
+  await expect(place(page).getByText('This feed is back, from now on.').first()).toBeVisible();
+  expect(sent(server)).toEqual(['subscribe']);
+});
+
+test('a name that no feed of hers has leads nowhere', async ({ page }) => {
+  await page.goto('/s/atlas/feed/evening');
+  await expect(page.getByText('/s/atlas/feed/evening')).toBeVisible();
+  await expect(heading(page)).toHaveCount(0);
+});
+
+/** She comes back to the tab, and the page has asked what has become of her feeds. */
+async function hearFeeds(page: Page, server: Server): Promise<void> {
+  const asked = () => server.calls.filter(({ type }) => type === 'subscriptions').length;
+  const before = asked();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(asked).toBeGreaterThan(before);
+}
+
+test('its topic is taken out elsewhere: the post that is open stays, though its row is gone', async ({
+  page,
+  server,
+}) => {
+  server.feeds.set('morning', about(['releases'], ['kestrel']));
+  await page.goto(MORNING);
+  const post = page.getByRole('region', { name: 'Open post' });
+  await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+  server.feeds.set('morning', about(['releases']));
+  await hearFeeds(page, server);
+  await expect(rows(page)).toHaveText([/New release/]);
+  await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+});
+
+test('ended once more after it was back: it says so, and comes back with its last words', async ({
+  page,
+  server,
+}) => {
+  await end(page, server);
+  await bringBack(page).click();
+  await expect(place(page).getByText('This feed is back, from now on.').first()).toBeVisible();
+  server.feeds.set('morning', about(['releases', 'pricing']));
+  await hearFeeds(page, server);
+  server.feeds.delete('morning');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(bringBack(page)).toBeVisible();
+  await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
+  await expect(place(page).getByText('is back, from now on')).toHaveCount(0);
+  await bringBack(page).click();
+  await expect(place(page).getByText('This feed is back, from now on.').first()).toBeVisible();
+  expect(server.feeds.get('morning')?.topics).toEqual(['releases', 'pricing']);
+});
+
+test('a page of rows that she has read elsewhere shows none, and yet it goes on below it', async ({
+  page,
+  server,
+}) => {
+  server.mostRows = 1;
+  server.store('heron', null, 'Second release', ['releases']);
+  await page.goto('/s/atlas/?item=3');
+  await expect(page.getByRole('heading', { name: 'New release' })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([key]) => key.includes('read'))
+          .map(([, kept]) => kept)
+          .join(),
+      ),
+    )
+    .toContain('3');
+  await page.goto(MORNING);
+  await expect(rows(page).first()).toHaveText(/Second release/);
+  await expect(place(page).getByText('That is everything new since yesterday.')).toBeVisible();
+  await place(page).getByRole('button', { name: 'Earlier ones' }).click();
+  await expect(rows(page)).toHaveText([/Second release/, /New release/, /Old release/]);
+});
+
+test('its words are replaced elsewhere, and none of the new ones stands above the line: the open post stays', async ({
+  page,
+  server,
+}) => {
+  server.feeds.set('morning', about([], ['kestrel']));
+  await page.goto(MORNING);
+  const post = page.getByRole('region', { name: 'Open post' });
+  await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+  server.feeds.set('morning', about(['pricing']));
+  await hearFeeds(page, server);
+  await expect(rows(page)).toHaveCount(0);
+  await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+  // Into an empty list the next one comes at once, and it does not open either.
+  server.store('pip', null, 'New price', ['pricing']);
+  await expect(rows(page)).toHaveText([/New price/]);
+  await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
+});
+
+test.describe('on the phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  /** A post covers the list, and behind it the feed becomes another one. */
+  const changeBehindPost = async (page: Page, server: Server) => {
+    await page.goto(MORNING);
+    await rows(page).first().click();
+    await expect(page).toHaveURL(/item=3$/);
+    server.feeds.set('morning', about(['releases'], ['kestrel']));
+    server.store('kestrel', null, 'Behind the post', ['other']);
+    const asked = () => server.calls.filter(({ type }) => type === 'feed').length;
+    const before = asked();
+    await server.cut();
+    await expect.poll(asked).toBeGreaterThan(before);
+    await expect.poll(() => server.calls.at(-1)?.type).not.toBe('subscriptions');
+  };
+
+  test('what has come behind a post, and she has not seen, is new the next time', async ({
+    page,
+    server,
+  }) => {
+    await changeBehindPost(page, server);
+    await page.goto(MORNING);
+    await expect(rows(page)).toHaveText([/Behind the post/]);
+    await expect(place(page).getByText(/everything new since/)).toBeVisible();
+  });
+
+  test('once she is back at the list she has looked', async ({ page, server }) => {
+    await changeBehindPost(page, server);
+    await page.goBack();
+    await expect(rows(page)).toHaveText([/Behind the post/, /New one of hers/, /New release/]);
+    await page.goto(MORNING);
+    await expect(place(page).getByText(/^Nothing new since/)).toBeVisible();
+  });
+
+  test('the way back says where she came from, and leads there', async ({ page }) => {
+    await page.goto('/s/atlas/topic/releases');
+    await page.evaluate((address) => navigation.navigate(address), MORNING);
+    await expect(heading(page)).toBeVisible();
+    await place(page).getByRole('button', { name: 'releases', exact: true }).click();
+    await expect(page).toHaveURL(/topic\/releases$/);
+  });
+
+  test('a post covers the list, and back it is what the feed is by now', async ({
+    page,
+    server,
+  }) => {
+    await page.goto(MORNING);
+    await rows(page).first().click();
+    await expect(page).toHaveURL(/item=3$/);
+    server.feeds.set('morning', about(['releases'], ['kestrel']));
+    // The page hears of it with the next line.
+    await server.cut();
+    await expect
+      .poll(() => server.calls.filter(({ type }) => type === 'subscriptions').length)
+      .toBe(2);
+    await page.goBack();
+    await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  });
+});

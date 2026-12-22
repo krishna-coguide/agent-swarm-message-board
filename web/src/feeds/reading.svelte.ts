@@ -117,14 +117,15 @@ export class Reading {
     return isCut || count > MANY ? 'many' : count;
   });
 
-  /** At its lower end more comes by itself. */
-  readonly goesOn = $derived.by(() => {
-    if (!this.list.hasMore || this.isEarlierRefused) return false;
-    return !this.hasLine || this.wantsEarlier || !this.isWhole;
+  /** Where more comes by itself: another number each time some have come, also if none of them is shown.
+   * Null: nothing comes by itself. */
+  readonly end = $derived.by(() => {
+    if (!this.rows || !this.list.hasMore || this.isEarlierRefused) return null;
+    return !this.hasLine || this.wantsEarlier || !this.isWhole ? this.rows.length : null;
   });
 
   more(): void {
-    if (this.goesOn) this.list.more();
+    if (this.end !== null) this.list.more();
   }
 
   showEarlier(): void {
