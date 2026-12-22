@@ -7,6 +7,7 @@
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
+  import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
   import { isMarked, type Remembered, swarms } from './remembered';
   import { type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
@@ -69,12 +70,8 @@
   /** As the browser remembers it: while the page loads `at` is whoever is let in first. */
   const me = $derived(remembered.find(({ swarm }) => swarm === last)?.name ?? at?.me ?? '');
   const boardOf = (swarm: string) => boards.find((board) => board.swarm === swarm);
-  const known = $derived(
-    remembered.map(({ swarm: name }) => ({
-      name,
-      news: boardOf(name)?.list(FEED.source, '').news ?? 0,
-    })),
-  );
+  const newsIn = (swarm: string) => boardOf(swarm)?.list(FEED.source, '').news ?? 0;
+  const known = $derived(swarmsOf(remembered, together, newsIn));
 
   // A search still leads into the swarm she was in last.
   const go: Go = ({ words }, history) =>

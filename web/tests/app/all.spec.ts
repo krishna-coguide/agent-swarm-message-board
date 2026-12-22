@@ -309,6 +309,40 @@ test('somebody else signs in there: what she has thrown away under the open post
   await expect(page.getByRole('button', { name: 'Bring it back' })).toHaveCount(0);
 });
 
+test('a swarm that nobody hears says so in place of its number, also behind her bird', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/s/support/');
+  await expect(title(page)).toHaveText('Promises');
+  await lists(page).getByRole('link', { name: 'platform' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  store(support, 'Meanwhile', 3);
+  const inSide = lists(page).getByRole('link', { name: /^support/ });
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+  await support.cut();
+  await expect(inSide).toHaveAccessibleName('support, no connection');
+  await expect(inSide).toHaveText('support no connection');
+  await waitOnce(page);
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+
+  support.turnOut({ code: 'key_changed' });
+  await expect(inSide).toHaveAccessibleName('support, new key');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(
+    lists(page).getByRole('button', { name: 'Following and swarms, support: new key' }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^dana/ }).click();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers.getByRole('link', { name: 'support, new key' })).toBeVisible();
+
+  await platform.cut();
+  await expect(hers.getByRole('link', { name: 'platform, no connection' })).toBeVisible();
+});
+
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
   page,
   swarms: { support },

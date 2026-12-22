@@ -15,6 +15,7 @@
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
   import Frame, { type Room } from './frame/Frame.svelte';
+  import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
@@ -159,7 +160,7 @@
   const others = $derived(together.boards.filter((other) => other.swarm !== swarm));
   const newsIn = (name: string) =>
     others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
-  const known = $derived(remembered.map(({ swarm: name }) => ({ name, news: newsIn(name) })));
+  const known = $derived(swarmsOf(remembered, together, newsIn));
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as

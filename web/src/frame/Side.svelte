@@ -147,6 +147,9 @@
       return (moving.answerOf(board)?.total ?? 0) > shown.length;
     }),
   );
+  const unheard = $derived(
+    swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
+  );
   const hasNews = $derived(
     followed.some(({ board, source }) => newsIn(board, source) !== 0) ||
       swarms.some(({ news }) => news !== 0),
@@ -320,7 +323,7 @@
     {#if isStrip}
       <button
         class={{ link: true, news: hasNews }}
-        aria-label="Following and swarms{hasNews ? ', something new' : ''}"
+        aria-label="Following and swarms{hasNews ? ', something new' : ''}{unheard}"
         aria-expanded="false"
         onclick={() => (isUnfolded = true)}
       >
@@ -336,17 +339,17 @@
         {/each}
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
-      {#each swarms as { name, news } (name)}
+      {#each swarms as { name, news, word } (name)}
         <a
           class="link"
           aria-current={markOf(name)}
-          aria-label={news ? `${name}, ${amount(news)} new` : name}
+          aria-label={word ? `${name}, ${word}` : news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
           <span class="name">{name}</span>
-          {#if news}<span class="count">{amount(news)}</span>{/if}
+          {#if word || news}<span class="count">{word ?? amount(news)}</span>{/if}
         </a>
       {/each}
     {/if}
@@ -483,6 +486,7 @@
   }
 
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 12.5px;
