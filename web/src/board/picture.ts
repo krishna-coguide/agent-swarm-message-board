@@ -1,8 +1,11 @@
 import type { File as Kept } from '../wire';
 import { LIMITS } from './contract';
+import type { Remark } from './place';
+
+type Sight = { kind: Kept['kind']; remark?: Remark };
 
 /** What the others will see of a file once it is posted. */
-export async function sightOf(file: Blob): Promise<Kept['kind'] | null> {
+export async function sightOf(file: Blob): Promise<Sight | null> {
   try {
     // The server looks no further either.
     const head = new TextDecoder('latin1').decode(await file.slice(0, 1_048_576).arrayBuffer());
@@ -20,8 +23,11 @@ export async function sightOf(file: Blob): Promise<Kept['kind'] | null> {
     const { width, height } = picture;
     picture.close();
     const most = moves ? LIMITS.moving_picture_max_pixels : LIMITS.picture_max_pixels;
-    if (width * height > most) return { type: 'too_large' };
-    return { type: 'picture', width, height, moves };
+    if (width * height > most) {
+      const isAtHalf = Math.ceil(width / 2) * Math.ceil(height / 2) <= most;
+      return { kind: { type: 'too_large' }, remark: isAtHalf ? 'too_large' : 'far_too_large' };
+    }
+    return { kind: { type: 'picture', width, height, moves } };
   } catch {
     return null;
   }

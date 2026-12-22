@@ -92,6 +92,10 @@
   const isAsSent = $derived(
     uploads.list.length > 0 && splitPieces(draft.body, uploads.names).texts.every((text) => !text),
   );
+  /** Those of a draft she comes back to are only asked for, which is no way worth a word. */
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
+  );
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
@@ -127,6 +131,11 @@
     isReading = false;
     await tick();
     field?.focus();
+  }
+
+  async function tell(name: string): Promise<void> {
+    if (isReading) await focus();
+    field?.tell(name);
   }
 
   /** It is being written now, and no longer lies there pale. */
@@ -297,6 +306,7 @@
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
+      {#if problem && !isComing}<b>{problem}</b>{/if}
       Nobody has seen this. {uploads.list.length ? '' : 'Only this browser has it.'}
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
@@ -337,14 +347,25 @@
 {#snippet whoIsTold()}
   {#if written.nobody.length}
     <b>Nobody here is called {written.nobody.join(', ')}.</b>
-  {:else if missed}
-    <b>{missed} may miss this.</b>
-  {:else if told.length || hasOthers}
-    {#each told as name, index (name)}
-      {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
-    {/each}
-    {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
-    will be told.
+  {:else}
+    {#if missed}
+      <b>{missed} may miss this.</b>
+      <button
+        type="button"
+        class="tell"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => tell(missed)}
+      >
+        Tell {missed}
+      </button>
+    {/if}
+    {#if told.length || hasOthers}
+      {#each told as name, index (name)}
+        {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
+      {/each}
+      {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
+      will be told.
+    {/if}
   {/if}
 {/snippet}
 
@@ -505,6 +526,10 @@
     font-weight: 600;
   }
 
+  .tell {
+    margin: 0 4px;
+  }
+
   .how {
     flex: none;
     margin-left: auto;
@@ -520,6 +545,7 @@
     font-size: 13px;
     line-height: 18px;
 
+    b,
     button {
       color: var(--text-1);
       font-weight: 500;
@@ -649,6 +675,11 @@
         inset: -4px;
         content: '';
       }
+    }
+
+    /* The signs stand right above it. */
+    .tell::after {
+      inset: -7px -8px -19px;
     }
 
     /* Everything said here has the same height, so that the signs above it stay where they are. */

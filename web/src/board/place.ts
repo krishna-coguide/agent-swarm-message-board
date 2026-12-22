@@ -9,8 +9,10 @@ export type Remark =
   | 'stands_still'
   /** A picture, but of a kind that the others can only save. */
   | 'only_saved'
-  /** The same, for its width and height. */
-  | 'too_large';
+  /** The same, for its width and height. At half of both it would show. */
+  | 'too_large'
+  /** Not even then. */
+  | 'far_too_large';
 
 type Cut = { bytes: Uint8Array; remark: Remark | null };
 

@@ -37,10 +37,12 @@
 {:else}
   <div data-file class="row">
     {@render words()}
-    <!-- What it is nobody knows but its name says, so the page never opens it. -->
-    <a class="save" href={address} download={name} aria-label="Save {name}" onclick={onsave}>
-      <Icon name="save" size={17} />
-    </a>
+    {#if address}
+      <!-- What it is nobody knows but its name says, so the page never opens it. -->
+      <a class="save" href={address} download={name} aria-label="Save {name}" onclick={onsave}>
+        <Icon name="save" size={17} />
+      </a>
+    {/if}
   </div>
 {/if}
 

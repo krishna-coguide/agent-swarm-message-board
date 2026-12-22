@@ -5,6 +5,7 @@ import type { File } from '../wire';
 /** A file at its place in a text. */
 export type Shown = {
   file: File;
+  /** Empty for one that has not gone up. */
   address: string;
   /** What is to be seen on it. Empty if nobody has said it. */
   sentence: string;
@@ -21,6 +22,8 @@ type Owner = {
   /** A file that did not come may be gone. A browser does not tell the page that a download broke
    * off, so this is called with every one. */
   readAgain: () => void;
+  /** Its bytes, if this page has them: of a text that is not sent the server may not have it. */
+  sourceOf?: (name: string) => Blob | null;
   /** Only for the author. */
   readonly takeBack?: ((file: File) => void) | undefined;
   /** What became of that. */
@@ -47,7 +50,7 @@ export const isReadable = ({ kind, size }: File) =>
   kind.type === 'markdown' && size <= READ_MAX_BYTES;
 
 export function addressOf(swarm: string, { file }: { file: string }): string {
-  return `/s/${swarm}/files/${file}`;
+  return file && `/s/${swarm}/files/${file}`;
 }
 
 // Ten pictures of the largest size take a browser three gigabytes.

@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import { endOf } from './copy';
+  import { endOf, scrollerOf } from './copy';
   import { type Line, linesOf, type Look, lookBefore, type Piece } from './marks';
 
   type Props = {
@@ -12,7 +12,9 @@
     label: string;
     /** Stands in it while it is empty. */
     placeholder: string;
-    /** Stands behind the last word of a text that was left here. It lies there pale meanwhile. */
+    /** It is a text that was left here. */
+    isPale: boolean;
+    /** Stands behind its last word then. */
     note: string | null;
     /** False if there is no room for the note. */
     isNoteBehind?: boolean;
@@ -37,6 +39,7 @@
     looks,
     label,
     placeholder,
+    isPale,
     note,
     isNoteBehind = $bindable(true),
     people,
@@ -219,12 +222,6 @@
     const isOpen = getComputedStyle(element).overflowX === 'visible';
     return isOpen && parent ? clipOf(parent) : element;
   }
-
-  function scrollerOf(element: HTMLElement): HTMLElement | null {
-    const parent = element.parentElement;
-    const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
-    return !parent || scrolls ? parent : scrollerOf(parent);
-  }
 </script>
 
 <svelte:document onselectionchange={followCaret} />
@@ -235,7 +232,7 @@
     'field',
     {
       plain: isComposing || !isAlike,
-      pale: note,
+      pale: isPale,
       below: isBelow && ((offer && !isOfferOutside) || isNobody),
     },
   ]}

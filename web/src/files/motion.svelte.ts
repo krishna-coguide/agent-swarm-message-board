@@ -1,6 +1,25 @@
 import { lengthOf } from './length';
 
-/** A picture that moves. It lies still on its first frame, and once somebody presses it runs once. */
+// About what a screen shows.
+const STILL_MAX_PIXELS = 4_000_000;
+
+/** A browser lets go of an `<img>` when it needs room, and never of this: ten photos of a phone would
+ * take half a gigabyte. */
+async function lighter(picture: ImageBitmap): Promise<ImageBitmap> {
+  const { width, height } = picture;
+  const scale = Math.sqrt(STILL_MAX_PIXELS / (width * height));
+  if (scale >= 1) return picture;
+  const light = await createImageBitmap(picture, {
+    resizeWidth: Math.max(1, Math.round(width * scale)),
+    resizeHeight: Math.max(1, Math.round(height * scale)),
+    resizeQuality: 'high',
+  });
+  picture.close();
+  return light;
+}
+
+/** A picture that moves. It lies still on its first frame, and once somebody presses it runs once.
+ * Also one that is drawn from its own bytes, because the server may not have it: that lies still. */
 export class Motion {
   /** The first frame. */
   still = $state.raw<ImageBitmap | null>(null);
@@ -17,6 +36,7 @@ export class Motion {
   constructor(
     readonly address: string,
     readonly onlost: () => void,
+    readonly source: Blob | null = null,
   ) {}
 
   async load(): Promise<void> {
@@ -24,15 +44,21 @@ export class Motion {
     this.#isAsked = true;
     this.isLost = false;
     try {
-      const response = await fetch(this.address);
-      if (!response.ok) throw new Error(response.statusText);
-      const file = await response.blob();
-      this.length = lengthOf(new DataView(await file.arrayBuffer()));
-      if (this.#hasBegun) this.begin();
-      this.still = await createImageBitmap(file);
+      this.still = this.source
+        ? await lighter(await createImageBitmap(this.source))
+        : await createImageBitmap(await this.#fetch());
     } catch {
       this.lose();
     }
+  }
+
+  async #fetch(): Promise<Blob> {
+    const response = await fetch(this.address);
+    if (!response.ok) throw new Error(response.statusText);
+    const file = await response.blob();
+    this.length = lengthOf(new DataView(await file.arrayBuffer()));
+    if (this.#hasBegun) this.begin();
+    return file;
   }
 
   lose(): void {
