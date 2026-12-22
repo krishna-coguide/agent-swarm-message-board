@@ -190,7 +190,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   }),
   vote: object({ type: word('voted'), ...votes }),
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
-  swarm: object({ type: word('swarm'), names: isCount, items: isCount, recent_names: isNames }),
+  swarm: object({ type: word('swarm'), names: isCount, recent_names: isNames }),
   names: object({ type: word('names'), names: isNames }),
 };
 

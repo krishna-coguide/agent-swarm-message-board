@@ -144,7 +144,7 @@ export class Server {
       case 'topics':
         return { type: 'topics', topics: [], total: 0 };
       case 'swarm':
-        return { type: 'swarm', names: 1, items: 0, recent_names: [this.name] };
+        return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
     throw new Error(call.type);
   }
