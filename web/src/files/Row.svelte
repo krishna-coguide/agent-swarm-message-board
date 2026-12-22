@@ -2,19 +2,39 @@
   import Icon from '../parts/Icon.svelte';
   import { sizeOf } from './shown';
 
-  let { name, size, address }: { name: string; size: number; address: string } = $props();
+  type Props = {
+    name: string;
+    size: number;
+    address: string;
+    /** Where it is read, if it can be. */
+    opens?: string;
+  };
+  let { name, size, address, opens }: Props = $props();
 
   // What it is is said by its ending, so a long name is cut off before it.
   const ending = $derived(/\.[^.]{1,9}$/.exec(name)?.[0] ?? '');
 </script>
 
-<div class="row">
+{#snippet words()}
   <Icon name="leaf" />
   <b title={name}><span>{name.slice(0, name.length - ending.length)}</span>{ending}</b>
   <span class="size">{sizeOf(size)}</span>
-  <!-- What it is nobody knows but its name says, so the page never opens it. -->
-  <a href={address} download={name} aria-label="Save {name}"><Icon name="save" size={17} /></a>
-</div>
+{/snippet}
+
+{#if opens}
+  <a class="row" href={opens} aria-label="{name}, {sizeOf(size)}">
+    {@render words()}
+    <span class="next"><Icon name="next" /></span>
+  </a>
+{:else}
+  <div class="row">
+    {@render words()}
+    <!-- What it is nobody knows but its name says, so the page never opens it. -->
+    <a class="save" href={address} download={name} aria-label="Save {name}">
+      <Icon name="save" size={17} />
+    </a>
+  </div>
+{/if}
 
 <style>
   .row {
@@ -47,7 +67,19 @@
     flex: none;
   }
 
-  .row a {
+  a.row {
+    text-decoration: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  .next {
+    margin: 0 8px 0 auto;
+  }
+
+  .row .save {
     display: grid;
     flex: none;
     place-items: center;
@@ -67,7 +99,7 @@
     max-width: none;
     height: 48px;
 
-    a {
+    .save {
       width: 40px;
       height: 40px;
     }
