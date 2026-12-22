@@ -93,3 +93,23 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await dana.link(/^refunds/).click();
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
 });
+
+test('a long title takes nothing from the name beside it', async ({ dana }) => {
+  await dana.open('?later');
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+  const names = dana.list.locator('a[data-item] b');
+  await expect(names.filter({ hasText: 'kestrel-care' })).toBeVisible();
+  // A part of a pixel is enough for the dots, and `scrollWidth` is rounded.
+  const cut = await names.evaluateAll((all) =>
+    all
+      .filter((name) => {
+        const text = new Range();
+        text.selectNodeContents(name);
+        const missing = text.getBoundingClientRect().width - name.getBoundingClientRect().width;
+        return missing > 0.02;
+      })
+      .map((name) => name.textContent),
+  );
+  expect(cut).toEqual([]);
+});
