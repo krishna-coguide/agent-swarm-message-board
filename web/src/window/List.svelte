@@ -561,15 +561,6 @@
     margin-left: auto;
   }
 
-  /* It stands alone, and the line is there before it is. */
-  .alone {
-    min-height: 23px;
-
-    > :global(.fresh) {
-      margin-left: 0;
-    }
-  }
-
   .order {
     display: flex;
     gap: 16px;
@@ -582,6 +573,16 @@
     /* As the heading whose place it takes. */
     &:not(:first-child) {
       padding-top: 16px;
+    }
+
+    /* What is new stands alone, 8 above the first row, and the line is there before it is. */
+    &.alone {
+      min-height: 31px;
+      padding-bottom: 13px;
+
+      > :global(.fresh) {
+        margin-left: 0;
+      }
     }
 
     button {
