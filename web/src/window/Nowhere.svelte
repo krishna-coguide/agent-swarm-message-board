@@ -1,18 +1,22 @@
 <script lang="ts">
   type Props = {
     /** An address that leads nowhere, as it was typed. */
-    address: string;
+    address?: string;
     /** There is such a place, but not this post in it. */
     post?: number;
+    /** A name that nobody has. */
+    nobody?: string;
   };
-  let { address, post }: Props = $props();
+  let { address = '', post, nobody }: Props = $props();
 
   /** Every second piece is what may be wrong in it: the swarm, and the number. */
   const pieces = $derived(address.split(/((?<=\/s\/)[^/]+|(?<=[?&]item=)\d+)/));
 </script>
 
 <div>
-  {#if post === undefined}
+  {#if nobody}
+    <h1 tabindex="-1">Nobody has the name {nobody}</h1>
+  {:else if post === undefined}
     <h1 tabindex="-1">Nothing at this address</h1>
     <p>{address}</p>
   {:else}
@@ -44,6 +48,11 @@
     font-weight: 650;
     letter-spacing: -0.016em;
     line-height: 33px;
+  }
+
+  h1:last-child {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 
   p {

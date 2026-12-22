@@ -34,7 +34,7 @@
   import type { Board } from '../board/board';
   import { addressOf } from '../router';
   import { apartOf } from './apart';
-  import type { Row as RowOf } from '../wire';
+  import type { Row as RowOf, Topic } from '../wire';
   import { BEST, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
@@ -48,6 +48,7 @@
   import Shelf from './Shelf.svelte';
   import { topicsNear } from './slip';
   import { Texts } from './texts.svelte';
+  import { Names } from '../writing/told.svelte';
 
   type Props = {
     board: Board;
@@ -102,11 +103,20 @@
     });
   });
 
-  const near = $derived(
-    apart && !/\s/.test(apart.head) && !apart.groups.length
-      ? topicsNear(apart.head, board.topics?.topics ?? [])
-      : [],
+  /** The only word, if it is nowhere. It can still be the name of somebody or something. */
+  const lone = $derived(
+    apart && !/\s/.test(apart.head) && !apart.groups.length ? apart.head.toLowerCase() : '',
   );
+  const names = $derived(new Names((call, signal) => board.ask(call, signal)));
+  const members = $derived(
+    lone && rested === view.words ? names.find(lone).catch((): string[] => []) : null,
+  );
+  const topics = $derived(board.topics?.topics ?? []);
+
+  /** Nothing is asked for it. */
+  const ratingOf = (name: string) =>
+    rowsOf(board.list({ type: 'swarm' }, '')).find(({ listed }) => listed.author === name)?.listed
+      .rating;
 
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
@@ -215,6 +225,12 @@
   children={groups || isOffline ? rows : null}
 />
 
+{#snippet topicRows(topics: readonly Topic[])}
+  {#each topics as { name } (name)}
+    <Near swarm={board.swarm} source={{ type: 'topic', name }} />
+  {/each}
+{/snippet}
+
 {#snippet rows()}
   {#if isOffline}
     {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
@@ -227,17 +243,17 @@
         </button>
       </div>
     {/if}
-    {#if apart}<p role="status">{apart.line}</p>{/if}
-    {#each near as { name } (name)}
-      <Near
-        {name}
-        href={addressOf(board.swarm, {
-          source: { type: 'topic', name },
-          words: '',
-          item: null,
-        })}
-      />
-    {/each}
+    {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
+    {#if members}
+      {#await members then found}
+        {#each found as name (name)}
+          <Near swarm={board.swarm} source={{ type: 'author', name }} rating={ratingOf(name)} />
+        {/each}
+        {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
+        <p role="status">{apart?.line}</p>
+        {@render topicRows(found.length ? [] : topicsNear(lone, topics))}
+      {/await}
+    {/if}
     {#each groups as { name, rows } (name)}
       {#if name}<h2>{name}</h2>{/if}
       {#each rows as row (row.listed.item)}
@@ -265,9 +281,7 @@
       {/each}
     {:else}
       {#if !apart}
-        <p>
-          {list.rows === 'gone' ? `Nobody here is called ${nameOf(view)}` : nothingIn(view.source)}
-        </p>
+        <p>{nothingIn(view.source)}</p>
       {/if}
     {/each}
   {/if}

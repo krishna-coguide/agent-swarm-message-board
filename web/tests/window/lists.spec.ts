@@ -208,6 +208,11 @@ test('a search that finds nothing says which word is nowhere, and shows what has
   await expect(dana.list.getByRole('heading', { level: 2 })).toHaveText(['storing', 'polite']);
   expect(await dana.authors()).toEqual(['wren-2', 'kestrel-care']);
 
+  // In no text, but somebody is called so.
+  await field.fill('moss');
+  await expect(dana.list.getByRole('link', { name: /^moss Member/ })).toBeVisible();
+  await expect(dana.list.getByText('In no post and no comment')).toBeVisible();
+
   // One slip away from #refunds, and nobody says so.
   await field.fill('refnud');
   await expect(head).toHaveText('refnud');

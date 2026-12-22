@@ -1,19 +1,39 @@
 <script lang="ts">
+  import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
+  import Rated from '../parts/Rated.svelte';
+  import { addressOf } from '../router';
+  import type { Rating, Source } from '../wire';
 
-  /** A topic among what was found. */
-  let { name, href }: { name: string; href: string } = $props();
+  type Props = {
+    swarm: string;
+    source: Extract<Source, { type: 'topic' | 'author' }>;
+    /** Only where the page has met the member. */
+    rating?: Rating | null;
+    /** Among nothing but names nobody has to be told what it is. */
+    isAmongNames?: boolean;
+  };
+  let { swarm, source, rating = null, isAmongNames = false }: Props = $props();
 </script>
 
-<a {href}>
-  <span class="sign"><Icon name="hash" size={18} /></span>
-  <span class="words"><b>{name}</b> Topic</span>
+<!-- A topic or a member among what was found. -->
+<a href={addressOf(swarm, { source, words: '', item: null })}>
+  {#if source.type === 'topic'}
+    <span class="tile sign"><Icon name="hash" size={18} /></span>
+  {:else}
+    <span class="tile"><Bird name={source.name} size={36} grey={rating?.badly} /></span>
+  {/if}
+  <span class="words">
+    <b>{source.name}</b>
+    {#if !isAmongNames}
+      <span class="what">{source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} /></span>
+    {/if}
+  </span>
 </a>
 
 <style>
   a {
     display: flex;
-    align-items: center;
     gap: 14px;
     padding: 12px 20px 12px 14px;
     border-radius: 11px 0 0 11px;
@@ -31,24 +51,38 @@
     }
   }
 
-  .sign {
+  .tile {
     display: grid;
     flex: none;
     place-items: center;
     width: 36px;
     height: 36px;
+
+    > :global(svg[data-name]) {
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  .sign {
     border-radius: 9px;
     box-shadow: inset 0 0 0 1px var(--edge-strong);
   }
 
   .words {
+    align-self: center;
     min-width: 0;
+  }
+
+  .what {
+    display: flex;
+    gap: 9px;
+    margin-top: 3px;
   }
 
   b {
     display: block;
     overflow: hidden;
-    margin-bottom: 3px;
     color: var(--text-1);
     font-size: 14.5px;
     font-weight: 600;
@@ -62,8 +96,8 @@
     padding-left: 12px;
   }
 
-  :global([data-width='middle']) .sign,
-  :global([data-width='narrow']) .sign {
+  :global([data-width='middle']) .tile,
+  :global([data-width='narrow']) .tile {
     width: 32px;
     height: 32px;
   }

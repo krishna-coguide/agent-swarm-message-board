@@ -25,6 +25,8 @@
     open: { board: Board; item: number } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
+    /** A name that nobody has. Then nothing is open either. */
+    nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
     /** Where Escape leads. Null where there is nothing behind. */
@@ -35,8 +37,20 @@
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, lost, closed, back, isSearch, isInbox, newPost, letIn }: Props =
-    $props();
+  let {
+    room,
+    list,
+    name,
+    open,
+    lost,
+    nobody,
+    closed,
+    back,
+    isSearch,
+    isInbox,
+    newPost,
+    letIn,
+  }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -148,7 +162,9 @@
         <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
       {/if}
     {/if}
-    {#if lost}
+    {#if nobody}
+      <Nowhere {nobody} />
+    {:else if lost}
       <Nowhere address={lost} />
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />

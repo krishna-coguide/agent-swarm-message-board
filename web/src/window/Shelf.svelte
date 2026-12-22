@@ -161,6 +161,10 @@
     margin-top: 8px;
   }
 
+  .rows > :global(a + p) {
+    margin-top: 10px;
+  }
+
   .blanks {
     animation: show 0.15s 0.3s both;
     mask: linear-gradient(#000, transparent);
@@ -262,7 +266,7 @@
     }
 
     .rows > :global(p) {
-      padding-inline: 18px;
+      padding: 1px 18px 6px;
     }
   }
 </style>

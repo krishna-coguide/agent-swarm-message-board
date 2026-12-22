@@ -4,7 +4,7 @@ import data from '../window/data.json' with { type: 'json' };
 async function open(page: Page, address: string): Promise<void> {
   await page.clock.setFixedTime(data.now * 1000);
   await page.goto(`/somebody/${address}`);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
 }
 const sentence = (page: Page, words: string) =>
   page.getByRole('article').filter({ hasText: words });
@@ -28,8 +28,16 @@ test('a name that has written nothing is not a name that nobody has', async ({ p
   await open(page, '?name=newt');
   await expect(page.getByText('Has joined, has not written yet')).toBeVisible();
 
-  await open(page, '?name=nobody-here');
-  await expect(page.getByText('Nobody here has this name')).toBeVisible();
+  await open(page, '?name=herom');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name herom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Names that begin with hero' })).toBeVisible();
+  await page.getByRole('link', { name: 'heron-ops', exact: true }).click();
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+
+  // Nobody is called anything like it, so the feed stands beside it.
+  await open(page, '?name=zz');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name zz' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Feed' })).toBeVisible();
 });
 
 test('a comment names whom it answers, unless that is the post', async ({ page }) => {
