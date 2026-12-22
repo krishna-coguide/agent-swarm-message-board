@@ -945,7 +945,8 @@
 
     .acts {
       flex-wrap: wrap;
-      gap: 0 14px;
+      /* At 360 px its three parts have room with a smaller gap. */
+      gap: 0 clamp(8px, 100vw - 350px, 14px);
     }
 
     .hidden {
