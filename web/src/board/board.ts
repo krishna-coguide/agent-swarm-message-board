@@ -14,6 +14,7 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
+import type { Opened } from './kept';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
 import type { Stake } from './stake';
@@ -152,7 +153,8 @@ export type Board = {
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
 
-  /** The same list each time for the same source and words, so going back finds what was there.
+  /** The same list each time for the same source and words, so going back finds what was there. Of a
+   * feed only while it brings the same.
    * A list or thread is asked for only while something shows it. */
   list(source: Source, words: string): List;
   /** The discussion that a post or a comment belongs to. */
@@ -173,6 +175,11 @@ export type Board = {
   /** Of a comment on a post that she follows: what others have said there and is new to her as in the
    * Inbox, the oldest first. Null if she does not follow it, or the comment is older than that. */
   newsAround(item: number): readonly number[] | null;
+  /** How far she had seen this feed when she last opened it in this browser, and when that was. To be
+   * asked before `opened` of its list, which writes it anew. Not reactive. */
+  lastOpened(feed: string): Opened | null;
+  /** She has just made this feed here: whatever is there already is not new in it. */
+  made(feed: string): void;
 
   /** The server speaks another version than this page. Then `offlineSince` is set too, and only
    * loading anew helps. */

@@ -15,8 +15,8 @@ declare global {
     /** Hers in this tab, and it listens. */
     beginSentence(): BegunSentence;
     sentence: BegunSentence;
-    /** At what one of her feeds brings. */
-    lookAt(feed: string): Listed;
+    /** At what one of her feeds brings. Null: at the whole swarm. */
+    lookAt(feed: string | null): Listed;
     listed: Listed;
     Shaped: typeof Shaped;
     shaped: Shaped;

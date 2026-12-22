@@ -1,9 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { isBoolean, isCount, isNames, isString, listOf, object } from '../board/checks';
-import { read } from '../board/kept';
-import { keyOf, type Remembered, swarms } from '../remembered';
+import { isFollows, isString, object } from '../board/checks';
+import { parse, sentenceKey } from '../board/kept';
+import { type Remembered, swarms } from '../remembered';
 import type { Follows } from '../wire';
 import { isNothing, isSame, NOTHING } from './parts';
 
@@ -15,15 +15,7 @@ type Begun = {
 
 const NONE: Begun = { wants: NOTHING, called: '' };
 
-const isBegun = object<Begun>({
-  wants: object<Follows>({
-    topics: isNames,
-    authors: isNames,
-    posts: listOf(isCount),
-    everything: isBoolean,
-  }),
-  called: isString,
-});
+const isBegun = object<Begun>({ wants: isFollows, called: isString });
 
 /** The sentence of a feed that has no name yet. This browser keeps it like a draft: what she did last,
  * in whichever tab, stands in all of them. */
@@ -31,13 +23,12 @@ export class BegunSentence {
   private begun = $state.raw(NONE);
   /** The browser has no room for it, so it would be lost with the page. Reactive. */
   isUnkept = $state.raw(false);
-  // Not under `draft/`: whatever stands there without a number is a New post.
   private readonly key: string;
   /** What this tab has last seen or written in the browser. */
   private seen: string | null = null;
 
   constructor(private readonly who: Remembered) {
-    this.key = keyOf(who.swarm, who.name, 'sentence');
+    this.key = sentenceKey(who.swarm, who.name);
     this.look();
   }
 
@@ -93,7 +84,7 @@ export class BegunSentence {
     // Not put in again, or whatever hangs on her words would be asked for with every letter of the name.
     if (lies === this.seen) return;
     this.seen = lies;
-    const kept = lies === null ? NONE : read(this.key, isBegun);
+    const kept = lies === null ? NONE : parse(lies, isBegun);
     if (kept) this.begun = kept;
   }
 

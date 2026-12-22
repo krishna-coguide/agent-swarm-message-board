@@ -4,7 +4,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
 import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';
-import { type Begun, begun, type Found, isIn, placed } from './begun';
+import { type Begun, begun, begunIn, type Found, isIn, placed } from './begun';
 import type { DraftFile, Placeless } from './board';
 import { hold } from './connection';
 import type { Letter } from './delivery';
@@ -45,15 +45,18 @@ export class Anywhere implements Shelf, Moving {
     if (!found) return this.goTo(null) ?? NOTHING;
     const { text, owner, homes } = found;
     if (text.changedAt < than.changedAt || JSON.stringify(text) === JSON.stringify(than)) {
-      Object.assign(this, { owner, homes });
+      this.owner = owner;
+      this.learn(homes);
       return null;
     }
     return this.goTo(found);
   }
 
-  /** Not joined yet: until then the later of two texts that crossed stays, as it was written. */
-  heard(): null {
-    return null;
+  heard({ key, newValue }: StorageEvent): Text | null {
+    // Not `read`, which would go on to another one.
+    const found = key === ANYWHERE + this.id && this.current() ? begunIn(newValue) : null;
+    if (found) this.learn(found.homes);
+    return found?.text ?? null;
   }
 
   keep(text: Text | null): void {
@@ -174,10 +177,18 @@ export class Anywhere implements Shelf, Moving {
   stored(file: string, swarm: string): void {
     // Another tab may have written some since.
     const found = this.current();
-    const homes = found?.homes ?? this.homes;
-    const others = (homes[file] ?? []).filter((home) => home !== swarm);
-    this.homes = { ...homes, [file]: [...others, swarm] };
+    if (found) this.learn(found.homes);
+    const others = (this.homes[file] ?? []).filter((home) => home !== swarm);
+    this.homes = { ...this.homes, [file]: [...others, swarm] };
     if (found) this.write({ ...found, homes: this.homes });
+  }
+
+  /** Another tab may have brought a file to another swarm in the same moment. */
+  private learn(homes: Begun['homes']): void {
+    const all = { ...homes };
+    for (const [file, own] of Object.entries(this.homes))
+      all[file] = [...(homes[file] ?? []).filter((home) => !own.includes(home)), ...own];
+    this.homes = all;
   }
 
   private get lock(): string {

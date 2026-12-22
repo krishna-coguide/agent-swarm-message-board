@@ -315,6 +315,12 @@ export class ScriptedBoard implements Board {
     this.news = { [first + 2]: numbers };
     return numbers;
   }
+  lastOpened(): null {
+    return null;
+  }
+
+  made(): void {}
+
   newsAround(comment: number): number[] | null {
     return this.news[comment] ?? null;
   }

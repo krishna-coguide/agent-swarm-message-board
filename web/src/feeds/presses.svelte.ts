@@ -54,6 +54,11 @@ export class Presses {
     });
   }
 
+  /** The browser has no room for the one that has no name yet. Reactive. */
+  get hasUnkept(): boolean {
+    return this.begun.isUnkept;
+  }
+
   /** The server lets her in no more, for now or for good. What came from it goes, her words stay. */
   empty(): void {
     for (const [, sentence] of this.all.entries()) sentence.askAnew();
@@ -222,6 +227,7 @@ export class OpenSentence {
 
   private led(pressed: Pressed, press: Press, outcome: Outcome | Refused): void {
     const isDone = outcome.type === 'done';
+    if (isDone && press.type === 'make' && pressed.type === 'keeps') this.board.made(press.name);
     if (isDone && this.name === null && press.type === 'make')
       this.begun.became({ wants: press.wants, called: press.name });
     // Ended meanwhile and made whole again: the line says so, and she has to be here to read it.

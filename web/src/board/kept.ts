@@ -81,9 +81,25 @@ export const isNewer = (row: Mark, mark: Mark) =>
 
 const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
 
+/** Of the feed that has no name yet. Not under `draft/`: whatever stands there without a number is a New
+ * post. */
+export const sentenceKey = (swarm: string, name: string) => keyOf(swarm, name, 'sentence');
+
 const MARKS_MAX = 2_000;
 
 const isMark = object<Mark>({ item: isCount, posted_at: isCount });
+
+/** When she last looked at a feed of hers, in ms by the clock here. `made`: never since she made it in
+ * this browser. Null: this browser does not know. */
+type Looked = number | 'made' | null;
+export type Opened = Mark & { looked: Looked };
+const isLooked = (value: unknown): value is Looked =>
+  value === null || value === 'made' || isCount(value);
+const isOpened = object<Opened>({ item: isCount, posted_at: isCount, looked: isLooked });
+const wholeOpened = (opened: Fields): Fields => ({
+  ...opened,
+  looked: isLooked(opened.looked) ? opened.looked : null,
+});
 const isRemark = wordOf<Remark>({
   photo_may_tell: true,
   film_may_tell: true,
@@ -338,12 +354,12 @@ export class Kept {
 
   /** The newest row when the list was last opened, for the inbox the reader's own last word when
    * this browser began with it. Null if it never was. */
-  lastOpened(source: Source): Mark | null {
-    return read(this.openedKey(source), isMark);
+  lastOpened(source: Source): Opened | null {
+    return read(this.openedKey(source), isOpened, wholeOpened);
   }
 
-  keepOpened(source: Source, newest: Mark): void {
-    this.write(this.openedKey(source), markOf(newest));
+  keepOpened(source: Source, newest: Mark, looked = this.lastOpened(source)?.looked): void {
+    this.write(this.openedKey(source), { ...markOf(newest), ...(looked && { looked }) });
   }
 
   /** Also when another tab has written some. */
@@ -438,10 +454,10 @@ function wholeLetter(letter: Fields): Fields {
 
 const textIn = (kept: string | null) => parse(kept, isText, wholeText);
 
-export const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
+const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
   parse(localStorage.getItem(key), check, whole);
 
-function parse<T>(
+export function parse<T>(
   text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,
