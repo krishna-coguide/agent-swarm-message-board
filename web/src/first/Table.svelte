@@ -11,7 +11,7 @@
   import { SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
-  import { onlyFirst } from '../parts/double';
+  import { keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
@@ -537,7 +537,7 @@
   };
 </script>
 
-<div class="table">
+<div class="table" {@attach keepWriting}>
   <form
     data-drop
     class={{
