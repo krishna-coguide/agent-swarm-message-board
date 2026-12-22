@@ -10,6 +10,7 @@ mod pull;
 mod rank;
 mod read;
 mod rooms;
+mod search;
 mod socket;
 mod store;
 mod text;
@@ -59,10 +60,14 @@ pub async fn run(
     let page = web.as_deref().map(read_pages).transpose()?;
     let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
-    // Stays open to the end: closing any descriptor on it would end Turso's own lock on it.
+    // Both stay open to the end, also after the last connection: the backup reads the log, a search
+    // the database, and closing any handle on a file would end Turso's own lock on it.
     let log = File::open(store::with_suffix(&file.database, "-wal"))
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
+    let database_file = File::open(&file.database)
+        .map_err(|error| format!("cannot read {}: {error}", file.database.display()))?;
+    let database_file = Arc::new(database_file);
     let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
     let rooms: Rooms = file.keys.iter().map(open).collect();
     let mut boards = HashMap::new();
@@ -85,6 +90,7 @@ pub async fn run(
     let (sockets, opened) = mpsc::channel(QUEUE);
     let context = Context {
         database: database.clone(),
+        database_file: database_file.clone(),
         run,
         rooms,
         writes: writes.clone(),
