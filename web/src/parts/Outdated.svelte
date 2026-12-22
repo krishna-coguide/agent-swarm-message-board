@@ -17,7 +17,12 @@
   <b>Qualm was updated.</b>
   <span>{hasUnkept ? 'Copy what you wrote before you reload.' : kept}</span>
 </span>
-<button type="button" onclick={() => location.reload()}>
+<!-- If the press closed the empty line she stands in, the button would move away under it. -->
+<button
+  type="button"
+  onmousedown={(event) => event.preventDefault()}
+  onclick={() => location.reload()}
+>
   <Icon name="again" size={15} />Reload
 </button>
 
