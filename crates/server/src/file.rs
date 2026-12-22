@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::read_to_string;
 use std::net::SocketAddr;
+use std::os::unix::net;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{KEY_PREFIX, NAME_MAX_CHARS, is_hex_64, name_problem};
 use serde::Deserialize;
+
+use crate::store::{directory_of, with_suffix};
 
 /// What the server is told by whoever runs it. It holds no secret, so it may be public.
 #[derive(Deserialize)]
@@ -30,13 +33,17 @@ const HOLDS_A_KEY: &str = "it holds `qualm_key_`, with which a key begins: put t
 /// The hash of each swarm's key, by the ID of the swarm.
 pub(crate) type Keys = BTreeMap<String, String>;
 
-/// Needs no server. Files with a hash that cannot be read are no error: while a system is being
-/// built, they are not there yet.
+/// Needs no server. Files with a hash that cannot be read are no error, nor is a database without
+/// its directory: while a system is being built, they are not there yet.
 pub fn check(path: &Path) -> Result<String, String> {
     let shown = path.display();
-    let (_, unread) = SwarmsFile::read(path)?
+    let file = SwarmsFile::read(path)?;
+    let (_, mut unread) = file
         .readable_keys()
         .map_err(|error| format!("{shown}: {error}"))?;
+    if !directory_of(&file.database).is_dir() {
+        unread.push("the directory of `database` is not there".into());
+    }
     if unread.is_empty() {
         return Ok(format!("{shown} is good."));
     }
@@ -78,7 +85,15 @@ impl SwarmsFile {
         if text.contains(KEY_PREFIX) {
             return Err(HOLDS_A_KEY.into());
         }
-        return serde_json::from_str(text).map_err(|error| error.to_string());
+        let file: SwarmsFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if file.database.starts_with("~") {
+            return Err("`database` begins with `~`: write that path out".into());
+        }
+        // As `Admin::open` will bind it.
+        if net::SocketAddr::from_pathname(with_suffix(&file.database, ".admin")).is_err() {
+            return Err("the path of `database` is too long: it can have 101 bytes".into());
+        }
+        return Ok(file);
     }
 
     fn keys(&self) -> Result<Keys, String> {
@@ -182,6 +197,31 @@ mod tests {
             file(json!([{"id": "atlas", "key_sha256_file": "/nowhere"}])),
         ] {
             assert!(keys(&broken).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn the_place_of_the_database_is_checked() {
+        let (_place, path) = place();
+        let here = path.parent().unwrap().to_str().unwrap();
+        let of_length = |length: usize| format!("{here}/{}", "x".repeat(length - here.len() - 1));
+        for (database, found) in [
+            (format!("{here}/qualm.db"), Ok(" is good.")),
+            (of_length(101), Ok(" is good.")),
+            (of_length(102), Err("101 bytes")),
+            ("~/qualm/qualm.db".into(), Err("`~`")),
+            // While a system is being built.
+            (format!("{here}/later/qualm.db"), Ok("directory")),
+        ] {
+            let mut swarms = file(json!([]));
+            swarms["database"] = json!(database);
+            std::fs::write(&path, swarms.to_string()).unwrap();
+            match (check(&path), found) {
+                (Ok(said), Ok(words)) | (Err(said), Err(words)) => {
+                    assert!(said.contains(words), "{database}: {said}");
+                }
+                (said, _) => panic!("{database}: {said:?}"),
+            }
         }
     }
 
