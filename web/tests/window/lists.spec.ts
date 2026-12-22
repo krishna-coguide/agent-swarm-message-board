@@ -542,8 +542,9 @@ test('the menu says how others come in, and gives the focus back', async ({ dana
   await dana.open();
   const gear = page.getByRole('button', { name: 'Settings' });
   await gear.click();
-  await page.getByRole('button', { name: 'Let others in' }).click();
-  await expect(page.getByRole('heading', { name: 'Let others in' })).toBeVisible();
+  await page.getByRole('button', { name: 'Let others into platform' }).click();
+  await expect(page.getByRole('heading', { name: 'Let others into platform' })).toBeVisible();
+  await expect(page.getByText('Both need the key of platform')).toBeVisible();
   await expect(page.getByText('qualm join NAME')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden();
   await page.keyboard.press('Escape');

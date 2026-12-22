@@ -41,7 +41,12 @@
   {view}
   {go}
   swarms={[{ name: 'platform', news: 0 }]}
-  signOut={async () => false}
+  signOut={{
+    swarms: ['platform'],
+    isSeveral: false,
+    stake: () => 'nothing',
+    out: async () => false,
+  }}
   isBare={isRoom}
   invite={isRoom ? invite : undefined}
 >
