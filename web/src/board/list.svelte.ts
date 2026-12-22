@@ -118,12 +118,12 @@ export class LiveList implements List, Live {
 
   private use(): () => void {
     this.users += 1;
-    this.shared.live.add(this);
+    this.shared.lists.add(this);
     this.keeper.connected();
     return () => {
       this.users -= 1;
       if (this.users > 0) return;
-      this.shared.live.delete(this);
+      this.shared.lists.delete(this);
       this.unused.abort();
       this.unused = new AbortController();
     };

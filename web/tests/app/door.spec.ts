@@ -111,6 +111,35 @@ test('the browser does not keep the cookie: the page says so, and the password s
   await expect(qualm(page)).toHaveText('Is that you, dana?');
 });
 
+test('another program on this host has set a cookie of its own: nobody goes in as somebody else', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  page.on('request', (request) => {
+    if (request.method() === 'POST') server.cookie = welcome('moss');
+  });
+  server.answers = [welcome('dana')];
+  await join(page, 'dana');
+  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
+  await expect(page.getByRole('button', { name: 'Go in' })).toHaveCount(0);
+
+  // The same when the server refuses both, and at signing in.
+  await page.evaluate(() => (document.cookie = 'qualm=foreign; path=/'));
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.reload();
+  server.cookie = refused({ code: 'bad_credential' });
+  page.removeAllListeners('request');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await nameField(page).fill('dana');
+  await passwordField(page).fill(`qualm_agent_${'5f'.repeat(32)}`);
+  server.answers = [welcome('dana')];
+  await passwordField(page).press('Enter');
+  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
 test('somebody else is signed in here: nothing is sent before the answer, and nobody signed out', async ({
   page,
   server,

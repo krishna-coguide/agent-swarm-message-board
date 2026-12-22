@@ -1,5 +1,4 @@
-import { remember } from '../remembered';
-import type { Refusal } from '../wire';
+import { remember, swarms } from '../remembered';
 import type { Session } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection } from './connection';
@@ -7,7 +6,7 @@ import { Connection } from './connection';
 /** One swarm in this page, whoever is signed in to it. */
 export class LiveSession implements Session {
   board = $state.raw<LiveBoard | null>(null);
-  refusal = $state.raw<Refusal | 'unexpected' | null>(null);
+  refusal = $state.raw<Session['refusal']>(null);
   private connection: Connection | undefined;
 
   constructor(private readonly swarm: string) {
@@ -24,6 +23,14 @@ export class LiveSession implements Session {
     this.refusal = null;
     const connection = new Connection(socketOf(this.swarm), {
       welcomed: (name) => {
+        const known = swarms().find(({ swarm }) => swarm === this.swarm);
+        if (known && known.name !== name) {
+          // Another program on this host can set a cookie. A name that signed in here, in this tab
+          // or another, was remembered before, so this is nobody's wish: no word goes out under it.
+          connection.close();
+          this.refusal = 'foreign';
+          return;
+        }
         remember({ swarm: this.swarm, name });
         if (this.board?.me !== name) {
           this.board?.close();

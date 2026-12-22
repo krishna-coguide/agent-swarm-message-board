@@ -6,8 +6,9 @@ export type Session = {
   readonly board: Board | null;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */
   readonly offlineSince: number | null;
-  /** Why the server let nobody in. `unexpected`: it said something this page cannot read. */
-  readonly refusal: Refusal | 'unexpected' | null;
+  /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
+   * it welcomed another name than the one this browser remembers. */
+  readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
 };
 
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the

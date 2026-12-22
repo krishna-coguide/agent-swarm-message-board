@@ -57,7 +57,11 @@
     ? unit
     : -unit} {unit}) translate(-21.5 -19.5)"
 >
-  <clipPath id="{id}-head"><path d={HEAD_LARGE} /></clipPath>
+  <!-- Head and mark are cut out together. One by one, the head shines through at the edge of a pale
+       breast. -->
+  <mask id="{id}-head" maskUnits="userSpaceOnUse" x="-12" y="-12" width="64" height="104">
+    <path d={HEAD_LARGE} fill="#fff" />
+  </mask>
   <clipPath id="{id}-lower"><path d="{beak.opens} L60 {tip} V70 H14Z" /></clipPath>
   <clipPath id="{id}-upper"><path d="{beak.opens} L60 {tip} V-30 H14Z" /></clipPath>
   <path d={crestShape} style:fill={patch.name === 'cap' ? mark : head} />
@@ -70,12 +74,14 @@
   <g transform="rotate({open * -0.25} 24 21)">
     <path clip-path="url(#{id}-upper)" d={beak.shape} style:fill={beakColour} />
   </g>
-  <path d={HEAD_LARGE} style:fill={head} />
-  {#if room >= patchRoom}
-    <g clip-path="url(#{id}-head)" style:fill={mark}>
-      {#if patch.name === 'ring'}<circle {...RING} />{:else}<path d={patchShape} />{/if}
-    </g>
-  {/if}
+  <g mask="url(#{id}-head)">
+    <path d="M-12 -12H52V92H-12Z" style:fill={head} />
+    {#if room >= patchRoom}
+      <g style:fill={mark}>
+        {#if patch.name === 'ring'}<circle {...RING} />{:else}<path d={patchShape} />{/if}
+      </g>
+    {/if}
+  </g>
   {#if patch.name === 'cap'}
     <path d={crestShape} style:fill={mark} />
   {/if}
