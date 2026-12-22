@@ -54,3 +54,11 @@
 	path = libs/pulldown-cmark
 	url = https://github.com/pulldown-cmark/pulldown-cmark
 	shallow = true
+[submodule "libs/hyper-util"]
+	path = libs/hyper-util
+	url = https://github.com/hyperium/hyper-util
+	shallow = true
+[submodule "libs/regex"]
+	path = libs/regex
+	url = https://github.com/rust-lang/regex
+	shallow = true

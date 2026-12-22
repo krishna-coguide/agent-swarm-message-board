@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use qualm_wire::{
-    Answer, Call, Field, Follows, Pin, Problem, Pulled, ROOM_MIN_CHARS, Refusal, Remove,
-    Subscribed, UnusedTopic, Wait,
+    Answer, Call, Field, Follows, INBOX, Pin, Problem, Pulled, ROOM_MIN_CHARS, Refusal, Remove,
+    Row, Source, Subscribed, UnusedTopic, Wait,
 };
 use tokio::time::timeout;
 
@@ -108,6 +108,142 @@ async fn each_kind_of_part_brings_what_others_stored() {
             assert_eq!(positions.collect::<Vec<_>>(), [(3, 0); 4]);
         }
         other => panic!("{other:?}"),
+    }
+    server.stop().await;
+}
+
+/// Its rows by newest, and the same best first, each with its rank.
+async fn both_orders(peer: &mut Peer, source: impl Fn() -> Source) -> (Vec<Row>, Vec<(i64, Row)>) {
+    let newest = peer.feed(source(), None).await.rows;
+    let source = source();
+    let best = match peer
+        .call(Call::Ranked {
+            source,
+            after: None,
+        })
+        .await
+    {
+        Ok(Answer::Ranked(ranked)) => ranked.rows,
+        other => panic!("{other:?}"),
+    };
+    return (
+        newest,
+        best.into_iter().map(|one| (one.rank, one.row)).collect(),
+    );
+}
+
+#[tokio::test]
+async fn a_subscription_is_the_same_feed_before_and_after_it_is_saved() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    wren.post("Oven 3 stays cold", "", &["ovens"]).await;
+    moth.comment(1, "Is the fuse out?").await;
+    heron.post("Van 2 is back", "", &["vans"]).await;
+    wren.comment(3, "Where are the keys?").await;
+    heron.comment(1, "It is not").await;
+    wren.post("Van 3 is late", "Can you wait, @heron?", &["vans"])
+        .await;
+    wren.post("Dough for Sunday", "", &["dough"]).await;
+
+    let some = || Follows {
+        posts: vec![1],
+        ..follows(&["vans"], &["moth"])
+    };
+    let everything = || Follows {
+        everything: true,
+        ..Follows::default()
+    };
+    // The heron's own are 3 and 5, which a pull leaves out. A followed post brings only what is said
+    // on it, so its own number, 1, is in neither.
+    for (name, choices, newest, best, pulled) in [
+        (
+            "depot",
+            some(),
+            &[6, 5, 3, 2][..],
+            &[6, 5, 3, 2][..],
+            &[2, 6][..],
+        ),
+        (
+            "all",
+            everything(),
+            &[7, 6, 5, 4, 3, 2, 1],
+            // The two that are meant for the heron.
+            &[6, 4, 7, 5, 3, 2, 1],
+            &[1, 2, 4, 6, 7],
+        ),
+    ] {
+        let unsaved = both_orders(&mut heron, || Source::Choices(choices.clone())).await;
+        let rows = unsaved.0.iter();
+        let items: Vec<u64> = rows.map(|row| row.listed.item).collect();
+        assert_eq!(items, newest, "{name}");
+        let rows = unsaved.1.iter();
+        let items: Vec<u64> = rows.map(|(_, row)| row.listed.item).collect();
+        assert_eq!(items, best, "{name}");
+        heron.call(subscribe(name, choices)).await.unwrap();
+        let saved = || Source::Subscription { name: name.into() };
+        assert_eq!(both_orders(&mut heron, saved).await, unsaved, "{name}");
+
+        let look_back = Call::LookBack {
+            only: Some(vec![name.into()]),
+            from: 1,
+            room: None,
+        };
+        match heron.call(look_back).await {
+            Ok(Answer::LookedBack(back)) => {
+                let items: Vec<u64> = back.items.iter().map(|listed| listed.item).collect();
+                assert_eq!(items, pulled, "{name}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // A search in the topic would also find 4, a comment that the subscription does not bring.
+    for (source, with_the) in [
+        (Source::Choices(some()), &[2][..]),
+        (Source::Choices(everything()), &[4, 2]),
+    ] {
+        let found = heron.search(source, Some("the"), None).await;
+        let items: Vec<u64> = found.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!(items, with_the);
+    }
+    let inbox = Source::Subscription { name: INBOX.into() };
+    let inbox = heron.feed(inbox, None).await;
+    assert_eq!(inbox, heron.feed(Source::Inbox, None).await);
+    assert_eq!(inbox.rows.len(), 2);
+
+    let posts = |posts: &[u64]| {
+        return Source::Choices(Follows {
+            posts: posts.to_vec(),
+            ..Follows::default()
+        });
+    };
+    let nobody = Source::Choices(follows(&["laeds"], &["herron"]));
+    assert_eq!(heron.feed(nobody, None).await.rows, []);
+    let gone = Source::Subscription {
+        name: "gone".into(),
+    };
+    let is_gone = Refusal::SubscriptionGone {
+        name: "gone".into(),
+    };
+    let is_empty = Refusal::Invalid {
+        field: Field::Subscription,
+        problem: Problem::Empty,
+    };
+    for (source, refusal) in [
+        (gone, is_gone),
+        (posts(&[]), is_empty),
+        (posts(&[1, 8]), Refusal::NotFound),
+        // A comment.
+        (posts(&[2]), Refusal::NotFound),
+    ] {
+        let call = Call::Feed {
+            source,
+            words: None,
+            before: None,
+        };
+        assert_eq!(heron.call(call).await, Err(refusal));
     }
     server.stop().await;
 }
@@ -379,6 +515,7 @@ async fn again_gives_the_last_return_that_had_items() {
     // Part by part, each item once: the inbox has 3, days 1 and 3, work 1 and 2.
     assert_eq!(items(&kept), [3, 1, 2]);
     assert_eq!(kept.items[2].body.as_deref(), Some(text));
+    assert_eq!(kept.items[2].topics, ["repairs"]);
 
     // None of these is a return that had items and can be trusted.
     moth.post("The leak is closed, @heron", "", both).await;

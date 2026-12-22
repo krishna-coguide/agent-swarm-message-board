@@ -1,3 +1,5 @@
+use std::mem::take;
+
 use qualm_client::Address;
 use qualm_wire::{Discussion, INBOX, Item, Row, Subscription, Subscriptions, Topic, Topics};
 use serde::Serialize;
@@ -217,9 +219,9 @@ impl Newest {
             (None, Some(_)) => vec![format!("qualm topics{flag}")],
             (None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
-        let item = |row: Row| NewestItem {
+        let item = |mut row: Row| NewestItem {
+            topics: take(&mut row.listed.topics),
             line: Line::new(row.listed),
-            topics: row.topics,
             comments: row.comments,
             last: row.last,
         };
@@ -635,12 +637,13 @@ mod tests {
                 },
                 opening: Some("Since Monday.".into()),
                 body: None,
+                topics: vec!["refunds".into(), "payments".into()],
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
             },
-            topics: vec!["refunds".into(), "payments".into()],
             on_author: None,
+            to_author: None,
             comments: (id % 3) as u32,
             last_item: 0,
             last: 0,
@@ -662,7 +665,7 @@ mod tests {
         let feed = qualm_wire::Feed {
             rows,
             next,
-            mine: None,
+            talks_with: None,
         };
         return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
     }
@@ -757,6 +760,7 @@ mod tests {
             follows: Follows::default(),
             position: 0,
             unread,
+            held: 0,
         };
         let waits = |subscriptions, again| {
             let all = Subscriptions {

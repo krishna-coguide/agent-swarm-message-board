@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{run, sha256_hex};
@@ -13,6 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use tokio::time::interval;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderName;
 use tokio_tungstenite::tungstenite::{Error, Message};
@@ -161,6 +163,7 @@ pub struct Browser {
     pub origin: Option<String>,
     /// Sent wherever a test says, while a real browser keeps to the cookie's path.
     pub cookie: Option<String>,
+    pub more: Option<(&'static str, String)>,
 }
 
 /// What a door answers. `cookie` is the whole `Set-Cookie`.
@@ -179,6 +182,7 @@ impl Browser {
             origin: Some(format!("http://{host}")),
             host,
             cookie: None,
+            more: None,
         };
     }
 
@@ -186,6 +190,7 @@ impl Browser {
         let mut headers = vec![("host", self.host.clone())];
         headers.extend(self.origin.clone().map(|origin| ("origin", origin)));
         headers.extend(self.cookie.clone().map(|cookie| ("cookie", cookie)));
+        headers.extend(self.more.clone());
         return headers;
     }
 
@@ -350,10 +355,18 @@ impl Peer {
     }
 
     pub async fn feed(&mut self, source: Source, before: Option<u64>) -> Feed {
-        let words = None;
+        return self.search(source, None, before).await;
+    }
+
+    pub async fn search(
+        &mut self,
+        source: Source,
+        words: Option<&str>,
+        before: Option<u64>,
+    ) -> Feed {
         let call = Call::Feed {
             source,
-            words,
+            words: words.map(String::from),
             before,
         };
         match self.call(call).await {
@@ -382,5 +395,16 @@ impl Peer {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
+/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
+/// a small message back for up to 40 ms while the one before is not acknowledged.
+pub async fn tick() {
+    let mut ticks = interval(Duration::from_millis(100));
+    loop {
+        ticks.tick().await;
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

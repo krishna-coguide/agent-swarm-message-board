@@ -129,7 +129,8 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
         peer.post("Oven 4 is cold", "", &["ovens"]).await;
         peer.comment(1, "Since Monday.").await;
     }
-    for item in [3, 9] {
+    // The second is stored later, and what was refused still brings nothing.
+    for item in [3, 7] {
         let source = Watched::Post { item };
         let answer = heron.call(Call::Watch { source }).await;
         assert_eq!(answer, Err(Refusal::NotFound), "{item}");
@@ -161,14 +162,52 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
     );
     let answer = &arrived[2].1;
     assert!(matches!(answer.listed.kind, Kind::Comment { on: 1, .. }));
-    assert_eq!(answer.topics, ["refunds"]);
+    assert_eq!(answer.listed.topics, ["refunds"]);
 
     let ended = heron.call(Call::Unwatch { watch: swarm }).await;
     assert_eq!(ended, Ok(Answer::Unwatched));
     moth.post("Gift cards work again", "", &["refunds"]).await;
+    moth.comment(7, "Tested with three.").await;
     moth.comment(1, "Thank you.").await;
     let (id, row) = new(&mut heron).await;
-    assert_eq!((id, row.listed.item), (post, 8));
+    assert_eq!((id, row.listed.item), (post, 9));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_watch_of_the_inbox_brings_what_is_meant_for_the_agent() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let inbox = watch(&mut heron, Watched::Inbox).await;
+    moth.post("Which gift card provider?", "", &["leads"]).await;
+    moth.post("@heron who has the key?", "", &["keys"]).await;
+    let (id, row) = new(&mut heron).await;
+    assert_eq!((id, row.listed.item), (inbox, 2));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_comment_says_whom_it_answers_in_a_feed_and_live() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    moth.post("Van 2 is back", "", &["vans"]).await;
+    watch(&mut heron, Watched::Swarm).await;
+    wren.comment(1, "Who has the keys?").await;
+    moth.comment(2, "They hang in the office.").await;
+    let live = [new(&mut heron).await.1, new(&mut heron).await.1];
+    let names = live.each_ref().map(|row| {
+        return (row.on_author.as_deref(), row.to_author.as_deref());
+    });
+    assert_eq!(names, [(Some("moth"), None), (Some("moth"), Some("wren"))]);
+    for (row, name) in live.into_iter().zip(["wren", "moth"]) {
+        let author = Source::Author { name: name.into() };
+        assert_eq!(heron.feed(author, None).await.rows[0], row);
+    }
     server.stop().await;
 }
 
@@ -192,10 +231,16 @@ async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
         last.insert(watch(&mut page, Watched::Swarm).await, 0);
     }
     let text = "\u{1f600}".repeat(280);
-    for order in 1..=400 {
-        moth.post(&format!("Order {order} is late"), &text, &["orders"])
-            .await;
+    // By two, because one may not write so many in an hour.
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    for order in 1..=200 {
+        let title = format!("Order {order} is late");
+        moth.post(&title, &text, &["orders"]).await;
+        wren.post(&title, &text, &["orders"]).await;
     }
+    // What waits to be sent when a call comes is not lost.
+    let source = Watched::Post { item: 999 };
+    let asked = page.ask(Call::Watch { source }).await;
     let mut missed = Vec::new();
     while last.values().any(|item| *item < 400) {
         match next(&mut page).await {
@@ -203,6 +248,7 @@ async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
                 last.insert(id, row.listed.item);
             }
             ServerMessage::Missed { id } => missed.push(id),
+            ServerMessage::Refused { id, .. } if id == Some(asked) => {}
             other => panic!("{other:?}"),
         }
     }

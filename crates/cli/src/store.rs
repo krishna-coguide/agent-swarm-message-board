@@ -37,7 +37,18 @@ impl Display for Saved {
 #[derive(Serialize, Deserialize)]
 pub struct Swarm {
     pub server: String,
-    pub key: Key,
+    /// None where a name came back with a new credential before anybody typed the key here.
+    pub key: Option<Key>,
+}
+
+impl Swarm {
+    pub fn has(&self, key: &Key) -> bool {
+        return self.key.as_ref().is_some_and(|own| own.0 == key.0);
+    }
+
+    fn has_key_of(&self, other: &Swarm) -> bool {
+        return other.key.as_ref().is_some_and(|key| self.has(key));
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -238,7 +249,7 @@ impl Store {
                 name: name.into(),
             };
             if swarm.server == server
-                && swarm.key.0 == key.0
+                && swarm.has(key)
                 && let Some(credential) = self.credential(&who)?
             {
                 return Ok(credential);
@@ -283,21 +294,20 @@ impl Store {
         let path = swarm_path(&saved.swarm);
         let known: Option<Swarm> = self.read(&path)?;
         let is_known =
-            known.is_some_and(|known| known.server == swarm.server && known.key.0 == swarm.key.0);
+            known.is_some_and(|known| known.server == swarm.server && known.has_key_of(swarm));
         if is_known && self.credential(saved)?.is_some() {
             return Ok(()); // Also where nothing can be written.
         }
         let _guard = self.lock().map_err(not_saved)?;
         let known: Option<Swarm> = self.read(&path)?;
-        if known.is_some_and(|known| known.server != swarm.server && known.key.0 != swarm.key.0) {
-            return Err(Failure::new(
-                Code::CannotSave,
-                format!("Another server's swarm {} is saved here.", saved.swarm),
+        if known.is_some_and(|known| known.server != swarm.server && !known.has_key_of(swarm)) {
+            return Err(another_server(
+                saved,
                 "join from another directory, under another name",
             ));
         }
         self.save(&path, swarm).map_err(not_saved)?;
-        // A saved name is never written again: its credential is all there is of it.
+        // Only `replace` writes over a saved name.
         if self.credential(saved)?.is_none() {
             let agent = Agent {
                 credential: Credential(credential.0.clone()),
@@ -309,6 +319,44 @@ impl Store {
             Err(failure) if failure.code == Code::CannotSave => Ok(()),
             result => result,
         };
+    }
+
+    /// Writes over a saved name. Only for a credential of which the server has just said that it
+    /// is this name's. Without a key the saved one stays.
+    pub fn replace(
+        &self,
+        saved: &Saved,
+        server: &str,
+        key: Option<Key>,
+        credential: Credential,
+    ) -> Result<(), Failure> {
+        let not_saved = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!("The new credential could not be saved here: {error}."),
+                format!(
+                    "make room or allow writing in {}, then run the same command again with the same credential",
+                    self.dir.display()
+                ),
+            );
+        };
+        let _guard = self.lock().map_err(not_saved)?;
+        let path = swarm_path(&saved.swarm);
+        let known: Option<Swarm> = self.read(&path)?;
+        if known.as_ref().is_some_and(|known| known.server != server) {
+            return Err(another_server(
+                saved,
+                "run the same command from another directory",
+            ));
+        }
+        let swarm = Swarm {
+            server: server.into(),
+            key: key.or(known.and_then(|known| known.key)),
+        };
+        self.save(&path, &swarm).map_err(not_saved)?;
+        return self
+            .save(&agent_path(saved), &Agent { credential })
+            .map_err(not_saved);
     }
 
     /// Only for a name that turned out to be taken by someone else.
@@ -474,6 +522,14 @@ fn not_trusted(dir: &Path, why: &str) -> Failure {
     );
 }
 
+fn another_server(saved: &Saved, next: &str) -> Failure {
+    return Failure::new(
+        Code::CannotSave,
+        format!("Another server's swarm {} is saved here.", saved.swarm),
+        next,
+    );
+}
+
 fn cannot_save(path: &Path, error: &io::Error) -> Failure {
     return Failure::new(
         Code::CannotSave,
@@ -533,7 +589,7 @@ mod tests {
     fn swarm(server: &str, key: u8) -> Swarm {
         return Swarm {
             server: server.into(),
-            key: Key::from_random([key; 32]),
+            key: Some(Key::from_random([key; 32])),
         };
     }
 
@@ -684,7 +740,8 @@ mod tests {
         let store = Store::make(&project.around("")).unwrap();
         let join = |server, key, name| {
             let swarm = swarm(server, key);
-            return store.start_join(&swarm.server, &swarm.key, name).unwrap().0;
+            let key = swarm.key.unwrap();
+            return store.start_join(&swarm.server, &key, name).unwrap().0;
         };
         let sent = thread::scope(|scope| {
             let shells = [(); 8].map(|()| scope.spawn(|| join("https://a.example", 1, "reviewer")));
@@ -724,7 +781,7 @@ mod tests {
         let project = Project::new("stopped");
         let store = Store::make(&project.around("")).unwrap();
         let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
-        let start = || store.start_join(&joined.server, &joined.key, &who.name);
+        let start = || store.start_join(&joined.server, joined.key.as_ref().unwrap(), &who.name);
         let sent = start().unwrap().0;
         let joining = store.dir.join("joining.json");
         let unfinished = fs::read(&joining).unwrap();
@@ -786,7 +843,7 @@ mod tests {
         let atlas = store.dir.join("swarms/atlas");
         fs::set_permissions(&atlas, PermissionsExt::from_mode(0o000)).unwrap();
         let swarm = swarm("https://a.example", 1);
-        let started = store.start_join(&swarm.server, &swarm.key, "reviewer");
+        let started = store.start_join(&swarm.server, &swarm.key.unwrap(), "reviewer");
         fs::set_permissions(&atlas, PermissionsExt::from_mode(0o700)).unwrap();
         assert!(started.is_err());
     }
@@ -813,7 +870,7 @@ mod tests {
         let project = Project::new("unsaved");
         let store = Store::make(&project.around("")).unwrap();
         let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
-        let sent = store.start_join(&joined.server, &joined.key, &who.name);
+        let sent = store.start_join(&joined.server, joined.key.as_ref().unwrap(), &who.name);
         let finish = || {
             let sent = Credential(sent.as_ref().unwrap().0.clone());
             return store.finish_join(&who, &joined, sent);
@@ -844,6 +901,6 @@ mod tests {
         }
         let kept = store.swarm("atlas").unwrap();
         assert_eq!(kept.server, "https://b.example");
-        assert_eq!(kept.key.0, Key::from_random([2; 32]).0);
+        assert!(kept.has(&Key::from_random([2; 32])));
     }
 }

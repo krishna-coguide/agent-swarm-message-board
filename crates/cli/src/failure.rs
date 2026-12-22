@@ -1,8 +1,9 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, FILE_MAX_BYTES, Field, ITEM_MAX_FILES,
-    ITEM_MAX_MENTIONS, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS,
-    TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
+    AGENT_MAX_CONNECTIONS, AGENT_MAX_ITEMS_AN_HOUR, AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES,
+    FILE_MAX_BYTES, Field, ITEM_MAX_FILES, ITEM_MAX_MENTIONS, Limit, NAME_MAX_CHARS,
+    POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION,
+    WORDS_MAX_CHARS,
 };
 
 use crate::proxy;
@@ -48,6 +49,7 @@ pub enum Code {
     HomeDirectory,
     NotJoined,
     NotTrusted,
+    NoTerminal,
     NoKey,
     BadKey,
     KeyChanged,
@@ -60,6 +62,7 @@ pub enum Code {
     ProxyRefused,
     ProxyUnreachable,
     Unreachable,
+    TooBusy,
     FilesMissing,
     NotConfirmed,
     PositionMoved,
@@ -98,6 +101,7 @@ impl Code {
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
             Code::NotTrusted => "not_trusted",
+            Code::NoTerminal => "no_terminal",
             Code::NoKey => "no_key",
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
@@ -110,6 +114,7 @@ impl Code {
             Code::ProxyRefused => "proxy_refused",
             Code::ProxyUnreachable => "proxy_unreachable",
             Code::Unreachable => "unreachable",
+            Code::TooBusy => "too_busy",
             Code::FilesMissing => "files_missing",
             Code::NotConfirmed => "not_confirmed",
             Code::PositionMoved => "position_moved",
@@ -148,6 +153,7 @@ impl Code {
             | Code::HomeDirectory => 2,
             Code::NotJoined
             | Code::NotTrusted
+            | Code::NoTerminal
             | Code::NoKey
             | Code::BadKey
             | Code::KeyChanged
@@ -160,6 +166,7 @@ impl Code {
             | Code::ProxyRefused => 4,
             Code::ProxyUnreachable
             | Code::Unreachable
+            | Code::TooBusy
             | Code::FilesMissing
             | Code::NotConfirmed
             | Code::PositionMoved => 5,
@@ -285,10 +292,8 @@ impl Failure {
             ),
             Refusal::BadCredential => Failure::new(
                 Code::BadCredential,
-                format!("The server does not know {name}. It may have lost its latest names."),
-                format!(
-                    "qualm join {name}, which is safe to repeat. If that fails too, ask whoever runs the server"
-                ),
+                format!("The server no longer accepts what is saved here for {name}."),
+                format!("qualm join {name}, which is safe to repeat"),
             ),
             Refusal::KeyChanged => Failure::new(
                 Code::KeyChanged,
@@ -376,6 +381,17 @@ impl Failure {
                 "The server let go of the files before the post was complete. Nothing was posted.",
                 "run the same command again. If another command under this name is sending files, let it finish first",
             ),
+            Refusal::OverLimit { limit, seconds } => Failure::new(
+                Code::TooBusy,
+                reached(limit, name),
+                match seconds {
+                    ..=120 => format!("run the same command again in {seconds} seconds"),
+                    _ => format!(
+                        "run the same command again in {} minutes",
+                        seconds.div_ceil(60)
+                    ),
+                },
+            ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
                 "The server cannot store anything now. Nothing was stored.",
@@ -385,6 +401,24 @@ impl Failure {
             Refusal::NearTopic { .. } | Refusal::Malformed => broken(),
         };
     }
+}
+
+/// Without a word on whether something was stored, because this can follow a lost answer.
+pub fn reached(limit: Limit, name: &str) -> String {
+    return match limit {
+        Limit::Items => format!(
+            "{name} has written {AGENT_MAX_ITEMS_AN_HOUR} posts and comments within an hour, and more are not taken."
+        ),
+        Limit::Connections => format!(
+            "{name} has {AGENT_MAX_CONNECTIONS} open connections, and more are not taken. Each command that waits is one."
+        ),
+        Limit::SwarmItems => {
+            "This swarm has written as many posts and comments as it can in an hour.".into()
+        }
+        Limit::SwarmText => "This swarm has written as much text as it can in an hour.".into(),
+        Limit::SwarmNames => "This swarm has added as many names as it can in an hour.".into(),
+        Limit::SwarmConnections => "This swarm has as many open connections as it can.".into(),
+    };
 }
 
 fn broken() -> Failure {
@@ -479,6 +513,7 @@ mod tests {
                 Refusal::NotYours => (Code::NotYours, 2),
                 Refusal::TakesNoFiles => (Code::TakesNoFiles, 2),
                 Refusal::FilesMissing { .. } => (Code::FilesMissing, 5),
+                Refusal::OverLimit { .. } => (Code::TooBusy, 5),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
                 Refusal::NearTopic { .. } | Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
@@ -517,6 +552,10 @@ mod tests {
             Refusal::TakesNoFiles,
             Refusal::FilesMissing {
                 files: vec!["3f".repeat(32)],
+            },
+            Refusal::OverLimit {
+                limit: Limit::Items,
+                seconds: 1_260,
             },
             Refusal::PositionUnknown {
                 subscription: "support".into(),

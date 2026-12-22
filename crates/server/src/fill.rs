@@ -106,14 +106,17 @@ impl Filling {
     }
 }
 
-/// Puts the item with its body in place of its line if that still fits, and returns the room left.
-pub fn add_body(line: &mut Listed, whole: Listed, room: u32) -> u32 {
+/// Puts the body and the topics into the item's line if both still fit, and returns the room left.
+pub fn add_body(line: &mut Listed, body: String, topics: Vec<String>, room: u32) -> u32 {
     let free = room + chars(line);
-    let size = chars(&whole);
+    let before = line.body.replace(body);
+    line.topics = topics;
+    let size = chars(line);
     if size > free {
+        line.body = before;
+        line.topics.clear();
         return room;
     }
-    *line = whole;
     return free - size;
 }
 
@@ -149,6 +152,7 @@ mod tests {
             },
             opening: None,
             body: Some(body.into()),
+            topics: vec!["orders".into()],
             files: 0,
             rating: None,
             votes: Votes::default(),
@@ -158,6 +162,7 @@ mod tests {
     fn line(whole: Listed) -> Listed {
         return Listed {
             body: whole.body.filter(String::is_empty),
+            topics: Vec::new(),
             ..whole
         };
     }
@@ -185,7 +190,8 @@ mod tests {
         }
         let (parts, mut items, mut room) = filling.finish();
         for line in &mut items {
-            room = add_body(line, whole(line.item), room);
+            let whole = whole(line.item);
+            room = add_body(line, whole.body.unwrap(), whole.topics, room);
         }
         return (parts, items);
     }
@@ -252,26 +258,28 @@ mod tests {
                 assert!(items.len() == PULLED_MAX_ITEMS || longer >= room);
             }
             for listed in &items {
-                let body = whole(listed.item).body;
-                match listed.body {
-                    Some(_) => assert_eq!(listed.body, body),
-                    None => assert!(used + json_chars(&body) - "null".len() >= room),
+                let whole = whole(listed.item);
+                if listed.topics.is_empty() {
+                    assert_eq!(*listed, line(whole.clone()));
+                    assert!(used + json_chars(&whole) - json_chars(listed) >= room);
+                } else {
+                    assert_eq!(*listed, whole);
                 }
             }
         }
     }
 
-    /// Every line here is 190 characters long with its comma.
+    /// Every line here is 202 characters long with its comma.
     #[test]
     fn no_part_crowds_out_another() {
         let mentions = || part("inbox", 1_000..1_500);
         let orders = || part("orders", 1_500..2_500);
         let leads = || part("leads", 2_500..2_502);
         for (parts, room, listed) in [
-            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [18, 18]),
+            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [17, 17]),
             ([mentions(), orders()], ROOM_MAX_CHARS, [100, 100]),
             ([mentions(), leads()], ROOM_MAX_CHARS, [198, 2]),
-            ([orders(), leads()], ROOM_DEFAULT_CHARS, [34, 2]),
+            ([orders(), leads()], ROOM_DEFAULT_CHARS, [32, 2]),
         ] {
             let (parts, items) = answer(&parts, room, |item| post(item, "Order has left", ""));
             let counts: Vec<usize> = parts.iter().map(|part| part.items.len()).collect();

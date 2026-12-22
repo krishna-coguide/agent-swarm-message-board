@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +10,9 @@ use tracing::{error, info, warn};
 use turso::Database;
 
 use crate::file::{Keys, Swarms};
+use crate::files::directory;
 use crate::store::board;
+use crate::votes::Standing;
 use crate::writer::{News, Write};
 
 /// News that a wait may fall behind by before it has to look for itself.
@@ -24,16 +26,24 @@ pub type Rooms = HashMap<String, Arc<Room>>;
 pub struct Room {
     pub key_sha256: String,
     pub news: broadcast::Sender<News>,
+    /// What the votes said when they were last worked out.
+    pub standing: watch::Sender<Arc<Standing>>,
     /// Cancelled once nobody who came in with this key may be there any more.
     pub closed: CancellationToken,
+    /// Where the files of its posts are, each under its hash.
+    pub files: PathBuf,
+    pub takes_files: bool,
 }
 
 impl Room {
-    pub fn new(key_sha256: &str) -> Room {
+    pub fn new(swarm: &str, key_sha256: &str, served: &Swarms) -> Room {
         return Room {
             key_sha256: key_sha256.into(),
             news: broadcast::channel(NEWS_KEPT).0,
+            standing: watch::Sender::default(),
             closed: CancellationToken::new(),
+            files: directory(&served.database).join(swarm),
+            takes_files: served.files_gib.is_some(),
         };
     }
 }
@@ -87,18 +97,21 @@ pub async fn follow_file(
             }
         };
         info!("the swarms file is good and has been read again");
-        if (new.listen, &new.database) != (started.listen, &started.database) {
-            warn!("another `listen` or `database` counts only after a restart");
+        let fixed = |file: &Swarms| (file.listen, file.database.clone(), file.files_gib);
+        if fixed(new) != fixed(started) {
+            warn!("another `listen`, `database` or `files_gib` counts only after a restart");
         }
 
         let mut open = Rooms::clone(&rooms.borrow());
-        let (mut closed, mut without_board) = (Vec::new(), Vec::new());
+        let (mut closed, mut opened, mut without_board) = (Vec::new(), Vec::new(), Vec::new());
         for (swarm, change) in changes(&keys, &new.keys) {
             info!(swarm, ?change, "a swarm has changed");
             closed.extend(open.remove(&swarm));
             match new.keys.get(&swarm) {
                 Some(key) if with_board.contains(&swarm) => {
-                    open.insert(swarm, Room::new(key).into());
+                    let room = Arc::new(Room::new(&swarm, key, started));
+                    open.insert(swarm.clone(), room.clone());
+                    opened.push(Write::Room { swarm, room });
                 }
                 Some(key) => without_board.push((swarm, key)),
                 None => {}
@@ -109,18 +122,27 @@ pub async fn follow_file(
         for room in closed {
             room.closed.cancel();
         }
+        for write in opened {
+            if writes.send(write).await.is_err() {
+                return;
+            }
+        }
         // Afterwards, because a large one takes seconds, and closing has to be immediate.
         for (swarm, key) in without_board {
-            let board = match board(&database, &swarm).await {
+            let room = Arc::new(Room::new(&swarm, key, started));
+            let board = match board(&database, &swarm, &room).await {
                 Ok(board) => board,
                 Err(error) => {
-                    error!(swarm, %error, "its board cannot be loaded, so this swarm stays closed");
+                    error!(
+                        swarm, %error,
+                        "its board cannot be loaded, so this swarm stays closed until a restart"
+                    );
                     continue;
                 }
             };
             let write = Write::Board {
                 swarm: swarm.clone(),
-                board,
+                board: Box::new(board),
             };
             // Before the room is open, so that the writer has it before anybody's first call.
             if writes.send(write).await.is_err() {
@@ -128,7 +150,7 @@ pub async fn follow_file(
             }
             with_board.insert(swarm.clone());
             rooms.send_modify(|open| {
-                Arc::make_mut(open).insert(swarm, Room::new(key).into());
+                Arc::make_mut(open).insert(swarm, room);
             });
         }
         keys = new.keys.clone();
@@ -136,8 +158,19 @@ pub async fn follow_file(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    /// Of `atlas`, without room for files.
+    pub fn room(key_sha256: &str) -> Room {
+        let served = Swarms {
+            listen: ([127, 0, 0, 1], 0).into(),
+            database: "/nowhere/qualm.db".into(),
+            files_gib: None,
+            keys: Keys::new(),
+        };
+        return Room::new("atlas", key_sha256, &served);
+    }
 
     #[test]
     fn only_swarms_that_changed_are_touched() {

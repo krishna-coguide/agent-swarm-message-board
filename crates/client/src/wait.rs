@@ -1,17 +1,18 @@
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, Pin, Pulled, Subscription, Wait};
+use qualm_wire::{Answer, Call, Pin, Pulled, Refusal, Subscription, Wait};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::connection::Connection;
 use crate::{Cause, Client, Error, Link, PAUSE_MAX, Reading, pause};
 
 impl Client {
-    /// Waits until something is unread, through any number of lost connections. Only a refusal by
-    /// the server or a proxy, a broken protocol or a certificate that this machine does not accept
-    /// ends it with an error. After `limit` it returns whatever a last pull finds, which can be
-    /// nothing. If the connection is lost at that moment, `link` does not hear `Back`, even when
-    /// the last pull succeeds.
+    /// Waits until something is unread, through any number of lost connections, and through
+    /// `over_limit`: after a short drop of the network the dead ones still count for a while. Only
+    /// another refusal by the server or a proxy, a broken protocol or a certificate that this
+    /// machine does not accept ends it with an error. After `limit` it returns whatever a last pull
+    /// finds, which can be nothing. If the connection is lost at that moment, `link` does not hear
+    /// `Back`, even when the last pull succeeds.
     ///
     /// With `collect` it goes on for that long once something is unread, and returns all of it
     /// together. Only what names the agent or answers an item of its own ends that early.
@@ -71,16 +72,22 @@ impl Client {
                 }
                 Err(error) => Err(error),
             };
-            let cause = match result {
+            let (why, at_least) = match result {
                 // Mostly only a person can mend a certificate, and nobody tells one who sleeps.
-                Err(Error::Unreachable(cause)) if cause != Cause::Certificate => cause,
+                Err(Error::Unreachable(cause)) if cause != Cause::Certificate => {
+                    (Link::Lost(cause), 0)
+                }
+                Err(Error::Refused(Refusal::OverLimit { limit, seconds })) => {
+                    (Link::Busy(limit), seconds)
+                }
                 _ => return result,
             };
             if !lost {
                 lost = true;
-                link(Link::Lost(cause));
+                link(why);
             }
-            sleep(pause(failures)).await;
+            // The random part comes on top, or all who heard the same number come back together.
+            sleep(Duration::from_secs(at_least.into()) + pause(failures)).await;
             failures += 1;
         }
     }
