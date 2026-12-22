@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // What a post can be drawn as. A post cannot do what these types cannot say.
 
 // `drawn` stands on the page instead, if something in the text would turn the reading.

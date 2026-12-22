@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { mount, unmount } from 'svelte';
 import { prefersReducedMotion } from 'svelte/motion';
 import { OWN } from '../parts/intoWords';

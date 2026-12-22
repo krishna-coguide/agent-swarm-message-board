@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from './writer';
 
 test('who will be told is said while writing, and never of a name that is not finished', async ({

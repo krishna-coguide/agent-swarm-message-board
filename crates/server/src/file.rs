@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::collections::BTreeMap;
 use std::fs::read_to_string;
 use std::net::SocketAddr;

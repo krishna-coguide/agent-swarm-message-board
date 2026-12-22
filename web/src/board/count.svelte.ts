@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createSubscriber } from 'svelte/reactivity';
 import { onForgotten, type Remembered } from '../remembered';
 import { apart } from './apart.svelte';

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Behind a photo a phone writes a second, small picture: how much brighter each place may shine on a
 // screen that can. What says so is written anew here, and of its own notes only numbers are read.
 

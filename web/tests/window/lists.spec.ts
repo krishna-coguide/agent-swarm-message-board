@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
 import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What an agent wants to say, checked before anything is sent: a post cannot be taken back.
 
 use qualm_wire::{

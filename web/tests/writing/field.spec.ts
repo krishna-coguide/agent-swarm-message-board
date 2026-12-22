@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from './writer';
 
 test('what is sent is what was typed, byte for byte', async ({ writer }) => {

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** Does what is wanted, one thing at a time and in the order given here, and once more if it was
  * wanted again meanwhile. What the lost connection cut off stays wanted until the next `want`. */
 export class Wants<Name extends string> {

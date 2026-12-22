@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** How long a moving picture runs once, in milliseconds, from the times its frames say. Null if it says
  * none, or in a way that is not read here. */
 export function lengthOf(file: DataView): number | null {

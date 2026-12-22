@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { canTurn, MAX_EVEN } from './bounds';
 import { unturned } from './hidden';
 import type { Block, Inline } from './tree';

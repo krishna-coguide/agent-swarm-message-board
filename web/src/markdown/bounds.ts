@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Drawing cannot be stopped, so what is drawn is bounded. No honest post meets the first three.
 
 // 64 KB hold at most 32,768 cells. More are made up by marked, which fills short rows.
