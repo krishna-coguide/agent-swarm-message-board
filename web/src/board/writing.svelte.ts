@@ -113,6 +113,8 @@ export type Post = {
   readonly draft: (on: Mark | null) => LiveDraft;
   readonly uploads: (on: Mark | null) => Uploads;
   readonly uplink: Uplink;
+  /** They are in the swarm, in a text that is stored. */
+  readonly sentAgain: (files: readonly DraftFile[]) => void;
   /** Of a text that is stored or thrown away. */
   readonly forgetFiles: (sent: LiveSent) => void;
 };
@@ -207,6 +209,7 @@ export class LiveSent implements Sent {
     }
     if (state.type !== 'stored') return this.post.kept.keepLetter(this.letter);
     this.post.kept.dropLetter(this.letter);
+    this.post.sentAgain(this.call.files);
     this.post.forgetFiles(this);
     this.isArriving = true;
     this.post.arrived(state.answer, this.on, () => {

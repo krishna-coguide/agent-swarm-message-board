@@ -86,6 +86,7 @@ export class LiveBoard implements Board {
       draft: (on) => this.draftAt(on),
       uploads: (on) => this.uploadsAt(on),
       uplink,
+      sentAgain: (files) => this.takings.sentAgain(files),
       forgetFiles: (sent) => {
         // The same text may be on its way once more, with another topic.
         const others = this.sents

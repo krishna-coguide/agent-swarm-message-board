@@ -1,6 +1,7 @@
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+const MARCH = numberOf('Can we promise the export');
 const HALF = 'Half a line, and th';
 
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
@@ -696,4 +697,85 @@ test('"Go to the newest" goes there, and so does the keyboard', async ({ dana })
   await expect(newest).toBeInViewport({ ratio: 1 });
   await expect(newest).toBeFocused();
   await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
+
+test('the files of a reply that is not posted yet are not those of the post above it', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await dana.open();
+  await page.evaluate((item) => {
+    const { board } = window;
+    const mine = board.items.find((known) => known.item === item);
+    if (!mine) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 320, height: 200, moves: false } as const;
+    const plot = { name: 'plot.png', file: 'a1', size: 9_000, kind };
+    const report = { name: 'report.md', size: 400, kind: { type: 'markdown' } } as const;
+    mine.files = [plot, { ...report, file: 'b2' }].map((file) => ({ ...file, state: 'there' }));
+    board.fate = 'silence';
+    const files = [plot, { ...report, file: 'c3' }].map((file) => ({ ...file, remarks: [] }));
+    board.send({ type: 'comment', to: item, body: 'The same plot.', files }, item);
+  }, MARCH);
+  await dana.goTo(MARCH);
+  const takeBack = { name: /^Take back/ };
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  const report = reply.getByRole('link', { name: /report\.md/ });
+  await expect(report).toHaveAttribute('href', /files\/c3$/);
+  await expect(reply.getByRole('button', takeBack)).toHaveCount(0);
+  await expect(dana.post.getByRole('button', takeBack)).toHaveCount(2);
+});
+
+test('once the last of two is taken back, nothing says any more that the swarm still has it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const { items } = window.board;
+    const mine = items.find((known) => known.item === item);
+    const below = items.find(({ kind }) => kind.type === 'comment' && kind.on === item);
+    if (!mine || !below) throw new Error('It is not in data.json.');
+    below.author = mine.author;
+    const kind = { type: 'other' } as const;
+    mine.files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, state: 'there' }];
+    below.files = mine.files;
+  }, MARCH);
+  // Even a server that takes no files any more takes them back.
+  await page.evaluate(() => (window.board.takesFiles = false));
+  await dana.goTo(MARCH);
+  const offers = dana.post.getByRole('button', { name: 'Take back names.csv' });
+  await expect(offers).toHaveCount(2);
+  const takeBack = async () => {
+    await offers.first().click();
+    await dana.post.getByRole('button', { name: 'Take back', exact: true }).click();
+  };
+  await takeBack();
+  const twice = dana.post.getByText('the same file was sent a second time');
+  await expect(twice).toBeVisible();
+  await takeBack();
+  await expect(dana.post.getByText('platform no longer has it.')).toHaveCount(2);
+  await expect(twice).toHaveCount(0);
+});
+
+test('a reply refused because its file is gone does not offer the file', async ({ dana, page }) => {
+  await dana.open(`?item=${MARCH}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const kind = { type: 'other' } as const;
+    const files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, remarks: [] }];
+    board.fate = { code: 'files_missing', files: ['a1'] };
+    const sent = board.send({ type: 'comment', to: item, body: 'All of them.', files }, item);
+    // The server had let it go before the reply came.
+    for (const { upload } of sent.uploads.list) upload.stage = 'gone';
+  }, MARCH);
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(reply).toContainText('names.csv is no longer here.');
+  await expect(reply).toContainText('names.csv, 9 KB, no longer kept');
+  await expect(reply.getByRole('link')).toHaveCount(0);
 });
