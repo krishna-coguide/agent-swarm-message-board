@@ -364,14 +364,16 @@
 
   /** The last comment stands above the field. */
   function goToEnd(): void {
-    const comments = scroll?.querySelector('.comments');
-    if (!scroll || !comments) return;
-    // It grows once more when its text is drawn.
-    const watcher = new ResizeObserver(() => {
-      scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
-      if (!comments.querySelector('.markdown:empty')) watcher.disconnect();
-    });
+    const comments = scroll?.querySelector<HTMLElement>('.comments');
+    if (!comments) return;
+    const toEnd = () => scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
+    // The last text may grow below the edge, and of that nobody tells the watcher.
+    onceDrawn(comments, () => {
+      watcher.disconnect();
+      toEnd();
+    });
   }
 
   /** She has asked for the newest, and they are not there yet. */
