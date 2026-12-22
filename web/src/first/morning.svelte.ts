@@ -25,20 +25,33 @@ export class Morning {
     return post ? this.#board.thread(post) : null;
   });
 
-  /** As it came to the table, the post first. Empty until somebody has said something. */
-  readonly said = $derived.by((): Item[] => {
+  readonly #letIn = $derived.by((): Item[] => {
     const post = this.#thread?.post;
     if (!post || post === 'gone') return [];
-    const all = [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
-    // What waited while she wrote is older than what she wrote, and comes after it all the same.
+    return [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
+  });
+
+  /** The last one that was asked to the table. */
+  #heard = $state(0);
+
+  /** As it came to the table, the post first. Empty until somebody has said something. */
+  readonly said = $derived.by((): Item[] => {
+    const all = this.#letIn;
+    // What waited while she wrote is older than what she wrote, and comes after it all the same. The
+    // board lets it in together with hers, and here it waits until it is heard.
     const known = this.#order.flatMap((item) => all.find((said) => said.item === item) ?? []);
-    const said = [...known, ...all.filter((item) => !known.includes(item))];
+    const isHeard = ({ item, author }: Item) =>
+      !known.length || author === this.#board.me || item <= this.#heard;
+    const said = [...known, ...all.filter((item) => !known.includes(item) && isHeard(item))];
     this.#order = said.map(({ item }) => item);
     return said;
   });
 
   /** What others have answered and is not on the table yet. */
-  readonly waiting = $derived.by((): readonly Item[] => this.#thread?.waiting ?? []);
+  readonly waiting = $derived.by((): readonly Item[] => [
+    ...this.#letIn.filter((item) => !this.said.includes(item)),
+    ...(this.#thread?.waiting ?? []),
+  ]);
 
   /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
   isSeen = $state(false);
@@ -169,6 +182,7 @@ export class Morning {
   hear(): void {
     const next = this.waiting.at(-1);
     if (!next) return;
+    this.#heard = next.item;
     this.#thread?.letIn();
     if (this.on !== null && this.draft.body) this.draft.to = next.item;
   }
