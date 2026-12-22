@@ -1,6 +1,7 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Row, Source } from '../wire';
 import type { List } from './board';
+import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
 import { isNewer } from './kept';
 import { type AskPage, ListKeeper, type Rows } from './list';
@@ -8,7 +9,7 @@ import type { Mark, Named } from './named';
 import type { Live, Shared } from './shared';
 
 /** Rows in one answer. */
-const PAGE = 50;
+const PAGE = LIMITS.feed_max_rows;
 
 class LiveRows implements Rows<Held> {
   shown = $state.raw<Held[] | 'gone' | null>(null);

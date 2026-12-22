@@ -1,6 +1,7 @@
 import type { Refusal } from '../wire';
 import type { Draft, Sent } from './board';
 import type { Calls } from './calls';
+import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
 import type { Kept, Text } from './kept';
 import type { Mark } from './named';
@@ -108,7 +109,7 @@ export class LiveSent implements Sent {
     private post: Post,
   ) {
     const { calls, kept, newest } = post;
-    this.delivery = new Delivery(letter, calls, newest, (state) => this.hear(state));
+    this.delivery = new Delivery(letter, calls, LIMITS, newest, (state) => this.hear(state));
     kept.keepLetter(letter);
     void this.delivery.start();
   }

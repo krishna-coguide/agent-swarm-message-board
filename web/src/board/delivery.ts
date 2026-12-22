@@ -1,17 +1,12 @@
 import type { Answers, Item, Refusal } from '../wire';
 import type { Refused, Sent } from './board';
 import type { Calls } from './calls';
+import type { LIMITS } from './contract';
 import type { Mark } from './named';
 
 const MINUTE_MS = 60_000;
 /** Only so long after Send the page tries by itself. */
 const BY_ITSELF_MS = 5 * MINUTE_MS;
-/** The server takes the same text for the same item for ten minutes. One less, because a call can
- * be slow to arrive. */
-const SAME_ITEM_MS = 9 * MINUTE_MS;
-
-/** The smallest `room` the server takes: only the item itself is of interest. */
-const ROOM_MIN_CHARS = 1_700;
 
 /** What is kept of a text on its way, so that a crash does not lose it. */
 export type Letter = {
@@ -37,14 +32,20 @@ type State = Exclude<Sent['state'], { type: 'waiting' }>;
 export class Delivery {
   private control = new AbortController();
   private refusal: Refusal | null = null;
+  /** How long the server takes the same text for the same item. One minute less, because a call
+   * can be slow to arrive. */
+  private readonly sameItemMs: number;
 
   constructor(
     readonly letter: Letter,
     private readonly calls: Pick<Calls, 'ask'>,
+    private readonly limits: Pick<typeof LIMITS, 'same_item_within_seconds' | 'room_min_chars'>,
     private readonly newest: () => number,
     /** Also when the letter has changed, so keep it each time. */
     private readonly changed: (state: State) => void,
-  ) {}
+  ) {
+    this.sameItemMs = limits.same_item_within_seconds * 1_000 - MINUTE_MS;
+  }
 
   /** For a text just written, and for one that an earlier page has left behind. */
   async start(): Promise<void> {
@@ -56,7 +57,7 @@ export class Delivery {
   /** A person has asked for it, however late it is. */
   async retry(): Promise<void> {
     this.changed({ type: 'sending' });
-    if (Date.now() > this.letter.at + SAME_ITEM_MS) {
+    if (Date.now() > this.letter.at + this.sameItemMs) {
       const found = await this.find();
       if (found === 'lost') {
         this.changed({ type: 'unconfirmed', refusal: null });
@@ -71,7 +72,7 @@ export class Delivery {
       this.letter.after = this.newest();
       this.changed({ type: 'sending' });
     }
-    await this.bring(this.letter.at + SAME_ITEM_MS);
+    await this.bring(this.letter.at + this.sameItemMs);
   }
 
   /** The server let nobody in. That says nothing about a try before it. */
@@ -112,7 +113,8 @@ export class Delivery {
         const answer = await this.calls.ask({
           type: 'read',
           item: listed.item,
-          room: ROOM_MIN_CHARS,
+          // Only the item itself is of interest.
+          room: this.limits.room_min_chars,
         });
         if (answer === 'lost' || answer.type === 'refused') return 'lost';
         if (this.became(answer.item)) return answer.item;

@@ -1,4 +1,5 @@
-import { isServerMessage, VERSION, type ServerMessage } from '../board/checks';
+import { isServerMessage, type ServerMessage } from '../board/checks';
+import { VERSION } from '../board/contract';
 import type { Refusal } from '../wire';
 
 const PATIENCE_MS = 10_000;

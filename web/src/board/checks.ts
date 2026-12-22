@@ -18,9 +18,6 @@ import type {
   Votes,
 } from '../wire';
 
-/** Page and server must have the same number. Any change to the messages raises it. */
-export const VERSION = 3;
-
 /** What the server sends. The answer is still unchecked: only its call says what it must be. */
 export type ServerMessage =
   | { type: 'welcome'; swarm: string; name: string }

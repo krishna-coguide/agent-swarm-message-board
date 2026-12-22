@@ -1,6 +1,8 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 
-const HELLO = { type: 'hello', version: 3, sign_in: { type: 'cookie' } };
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
+
+const HELLO = { type: 'hello', version: examples.version, sign_in: { type: 'cookie' } };
 const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana' };
 
 /** The server's end. Each connection is one more line. */

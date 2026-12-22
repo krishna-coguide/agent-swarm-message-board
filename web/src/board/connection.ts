@@ -1,10 +1,10 @@
 import type { Refusal } from '../wire';
-import { type AnyCall, isServerMessage, type ServerMessage, VERSION } from './checks';
+import { type AnyCall, isServerMessage, type ServerMessage } from './checks';
+import { LIMITS, VERSION } from './contract';
 
-/** The server gives a sign of life every 20 seconds. */
-const SILENCE_MAX_MS = 45_000;
+const SILENCE_MAX_MS = LIMITS.silence_max_seconds * 1_000;
 /** From the first knock to the welcome. */
-const OPENING_MAX_MS = 10_000;
+const OPENING_MAX_MS = LIMITS.opening_max_seconds * 1_000;
 const LOOK_EVERY_MS = 5_000;
 const PAUSE_MAX_MS = 30_000;
 

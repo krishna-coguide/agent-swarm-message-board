@@ -5,6 +5,7 @@ import { Calls } from '../../src/board/calls';
 import type { AnyCall } from '../../src/board/checks';
 import { Delivery } from '../../src/board/delivery';
 import type { Item } from '../../src/wire';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
 const MINUTE = 60;
 const START = 1_797_902_000;
@@ -102,6 +103,7 @@ function send(server: Server) {
   const delivery = new Delivery(
     { ...letter, id: 'a', by: 'dana', at: Date.now(), after: server.items.length, refusal: null },
     server.calls,
+    examples.limits,
     () => server.items.length,
     (state) => states.push(state),
   );
@@ -179,7 +181,9 @@ test('a text the server refused is not sent again, also not by a later page', as
   };
   const states: Sent['state'][] = [];
   const newest = () => server.items.length;
-  const delivery = new Delivery(letter, server.calls, newest, (state) => states.push(state));
+  const delivery = new Delivery(letter, server.calls, examples.limits, newest, (state) =>
+    states.push(state),
+  );
   server.connect();
   await delivery.start();
   expect(states).toEqual([{ type: 'refused', refusal: { code: 'cannot_store' } }]);

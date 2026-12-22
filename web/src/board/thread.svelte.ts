@@ -1,6 +1,7 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Item, Row } from '../wire';
 import type { Gap, Thread } from './board';
+import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
 import type { Live, Shared } from './shared';
 import { type Discussion, type Hole, isHole, type Read, type Room, ThreadKeeper } from './thread';
@@ -9,9 +10,8 @@ import { type Discussion, type Hole, isHole, type Read, type Room, ThreadKeeper 
 const ROOMS: Record<Room, number> = {
   // More at once would hold up a browser that draws them.
   some: 40_000,
-  // The bounds of what the server takes.
-  most: 128_000,
-  least: 1_700,
+  most: LIMITS.room_max_chars,
+  least: LIMITS.room_min_chars,
 };
 
 class LiveDiscussion implements Discussion<Held> {
