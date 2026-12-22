@@ -8,9 +8,10 @@ type Post = Extract<Call, { type: 'post' }>;
 class Poster {
   constructor(readonly page: Page) {}
 
-  /** `about` is the post that was open. */
-  async open(about?: number): Promise<void> {
-    await this.page.goto(`/newpost/${about ? `?item=${about}` : ''}`);
+  /** `item` is the post that was open, `topic` one in which nobody has posted. */
+  async open(item?: number, topic?: string): Promise<void> {
+    const asked = [item ? `item=${item}` : '', topic ? `topic=${topic}` : ''].filter(Boolean);
+    await this.page.goto(`/newpost/?${asked.join('&')}`);
     await this.page.evaluate(() => {
       const send = window.board.send.bind(window.board);
       const calls: unknown[] = [];
