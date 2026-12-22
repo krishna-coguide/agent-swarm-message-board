@@ -1,0 +1,109 @@
+import { expect, type Page, test as base } from '@playwright/test';
+import { Server } from '../board/server';
+
+const test = base.extend<{ server: Server }>({
+  server: async ({ page, context }, use) => {
+    const problems: string[] = [];
+    context.on('weberror', (error) => problems.push(error.error().message));
+    const server = new Server();
+    server.store('heron', null, 'Refunds fail');
+    for (let night = 1; night <= 20; night += 1) server.store('heron', null, `Night ${night}`);
+    await server.open(page);
+    await use(server);
+    expect(problems).toEqual([]);
+  },
+});
+
+const title = (page: Page) =>
+  page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
+const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+
+async function askToSignOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText('dana needs a password to return.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+}
+
+test('the key changes while somebody writes: after the door all of it is there again', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await reply(page).fill('Since noon, and');
+  const rows = page.locator('.rows');
+  await rows.evaluate((box) => box.scrollTo(0, 300));
+  server.refusal = { code: 'key_changed' };
+  await server.cut();
+  await expect(page.getByRole('heading', { name: 'The door has a new key.' })).toBeVisible();
+  await expect(page).toHaveTitle('The door has a new key');
+  // The keys of the window rest.
+  await page.locator('body').press('k');
+
+  await page.route('**/s/atlas/return', (route) => {
+    server.refusal = null;
+    return route.fulfill({ json: { type: 'welcome', swarm: 'atlas', name: 'dana' } });
+  });
+  await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Go in' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(reply(page)).toHaveValue('Since noon, and');
+  await expect(page).toHaveTitle('Qualm');
+  expect(await rows.evaluate((box) => box.scrollTop)).toBe(300);
+  expect(new URL(page.url()).search).toBe('?item=1');
+});
+
+test('signing out in one tab ends the other one too, and nothing is left', async ({
+  page,
+  server,
+  context,
+}) => {
+  const other = await context.newPage();
+  await server.open(other);
+  for (const tab of [page, other]) {
+    await tab.goto('/s/atlas/?item=1');
+    await expect(title(tab)).toHaveText('Refunds fail');
+  }
+  await reply(other).fill('For nobody else');
+  await context.route('**/s/atlas/sign-out', (route) => route.fulfill({ status: 204 }));
+  await askToSignOut(page);
+  for (const tab of [page, other]) {
+    await expect(tab).toHaveURL(/\/enter$/);
+    await expect(title(tab)).toHaveCount(0);
+  }
+  expect(await other.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.route('**/s/atlas/sign-out', (route) => route.abort());
+  await askToSignOut(page);
+  await expect(page.getByText('dana is still signed in.')).toBeVisible();
+  await expect(title(page)).toHaveText('Refunds fail');
+  expect(server.items).toHaveLength(21);
+});
+
+test('a page older than the server offers to load again, and keeps what was written', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Half a line');
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  await expect(page.getByText('Qualm was updated.')).toBeVisible();
+  await expect(reply(page)).toHaveValue('Half a line');
+  server.refusal = null;
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(reply(page)).toHaveValue('Half a line');
+});
+
+test('without a cookie the door stands there at once', async ({ page, server }) => {
+  server.refusal = { code: 'bad_credential' };
+  await page.goto('/s/atlas/?item=1');
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+});

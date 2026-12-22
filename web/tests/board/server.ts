@@ -139,6 +139,10 @@ export class Server {
         item.votes = { up: count('up'), down: count('down'), mine: call.vote };
         return { type: 'voted', ...item.votes };
       }
+      case 'ranked': {
+        const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
+        return { type: 'ranked', rows, next: null };
+      }
       case 'subscriptions':
         return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
       case 'topics':
