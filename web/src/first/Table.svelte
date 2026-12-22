@@ -48,7 +48,12 @@
     const refusal = sent?.state.type === 'refused' ? sent.state.refusal : null;
     return refusal?.code === 'near_topic' ? refusal.near : null;
   });
-  const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft));
+  /** She has chosen a topic herself, or taken it away. */
+  let hasChosen = $state(false);
+  /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
+   * under New post too. */
+  const given = $derived(isPost && !sent && !now && !hasChosen && line.trim() ? 'hello' : '');
+  const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft) || given);
   const label = $derived.by(() => {
     if (!isPost && addressee) return `Reply to ${addressee}`;
     return `${invitation.name ?? ''}${invitation.words}`;
@@ -116,7 +121,8 @@
     if (!line.trim()) field?.focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
-      const [topics, new_topics] = [[...draft.topics], [...draft.new_topics]];
+      const topics = topicOf(draft) ? [...draft.topics] : [given];
+      const new_topics = [...draft.new_topics];
       board.send(
         { type: 'post', title: draft.title.trim(), body: '', topics, new_topics, files: [] },
         null,
@@ -146,7 +152,10 @@
     }
   }
 
-  const topicOnly = namesOnly((name) => (draft.topics = name ? [name] : []));
+  const topicOnly = namesOnly((name) => {
+    hasChosen = true;
+    draft.topics = name ? [name] : [];
+  });
 
   const follow: Attachment<HTMLTextAreaElement> = (area) => {
     area.focus({ preventScroll: true });

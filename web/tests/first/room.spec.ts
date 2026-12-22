@@ -109,6 +109,23 @@ test('a post stays a post when somebody else is faster', async ({ dana, page }) 
   ]);
 });
 
+test('the first hello needs no topic of her own', async ({ dana, page }) => {
+  await dana.open();
+  const topic = page.getByRole('textbox', { name: 'Topic' });
+  await page.keyboard.type('H');
+  await expect(topic).toHaveValue('hello');
+  await topic.fill('');
+  await expect(topic).toHaveValue('');
+
+  await page.reload();
+  await page.keyboard.type('H');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByText('Say more')).toBeVisible();
+  expect(await page.evaluate(() => window.board.items.map(({ topics }) => topics))).toEqual([
+    ['hello'],
+  ]);
+});
+
 test('a question she has not seen yet still counts in her inbox', async ({ dana, page }) => {
   await dana.open();
   await page.keyboard.type('Good morning');
