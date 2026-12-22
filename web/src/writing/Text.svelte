@@ -52,9 +52,8 @@
     /** It is on its way, or may be. */
     isLocked?: boolean;
     isOffline: boolean;
-    /** What is written already goes beside the first picture, and what is asked there. */
+    /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
-    asksWords?: string;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -78,7 +77,6 @@
     isLocked = false,
     isOffline,
     isSaidBeside = false,
-    asksWords = 'What does it show?',
     isOfferOutside,
     ontouch,
     onsend,
@@ -176,8 +174,8 @@
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
-  let last = 0;
-  /** The field one writes in, or was writing in. */
+  let last = Infinity;
+  /** The field one writes in, or was writing in. The last one at first. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
     if (active >= 0) last = active;
@@ -396,7 +394,7 @@
   /** From one field into the next. Inside a field all keys are the browser's own. */
   function step(key: string, isShift: boolean): boolean {
     const [part, area] = [parts[current()], areas()[current()]];
-    if (!part || !area || parts.length === 1) return false;
+    if (!part || area !== document.activeElement || parts.length === 1) return false;
     const { selectionStart: start, selectionEnd: end } = area;
     const { index, isWords, text: own } = part;
     if (across && !isShift) {
@@ -709,7 +707,7 @@
               text={part.text}
               looks={looksOf(part)}
               label="What {file.name} shows"
-              placeholder={asksWords}
+              placeholder="What does it show?"
               note={null}
               people={() => []}
               find={null}
@@ -740,7 +738,8 @@
       {#if part}
         <div
           class={{
-            empty: !own && pieces.files.length > 0,
+            // The note needs the whole of the line it stands in.
+            empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
             held: held === index,
             between: file?.words === null && pieces.files[index]?.words === null,
           }}

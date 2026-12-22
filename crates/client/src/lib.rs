@@ -266,6 +266,16 @@ impl Client {
         };
     }
 
+    /// Both credentials work until somebody signs in with this one, as `who` does. Save it before,
+    /// beside the old one, and drop the old one only when that sign-in has gone through.
+    pub async fn swap(&mut self, new: &Credential) -> Result<(), Error> {
+        let credential_sha256 = sha256(new.0.as_bytes());
+        return match self.call(Call::Swap { credential_sha256 }).await? {
+            Answer::Swapped => Ok(()),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
     /// Best first. `next` in the answer is the `after` that goes on. A page can repeat or miss an
     /// item while votes move.
     pub async fn ranked(&mut self, source: Source, after: Option<Place>) -> Result<Ranked, Error> {

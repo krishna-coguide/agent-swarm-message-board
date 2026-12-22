@@ -24,7 +24,7 @@ export type Space = {
   /** How much of the height the table leaves. */
   free: number;
   isPhone: boolean;
-  /** What a sentence on more than one line takes of that. */
+  /** What a sentence on more than one line, or a picture below it, takes of that. */
   more: number;
   /** What the keyboard covers below the room. */
   covered: number;
@@ -219,8 +219,8 @@ function above(name: string, index: number, space: Space): Place {
 }
 
 /** The first two on the phone, one above the other. */
-function onPhone(name: string, index: number, { width, free }: Space): Place {
-  const seen = (free - GAP) / 2;
+function onPhone(name: string, index: number, { width, free, more }: Space): Place {
+  const seen = (free - more - GAP) / 2;
   const reach = reachOf(name);
   const unit = Math.min((width - 40) / (reach + 10.8), seen / 26.5);
   const toEye = width - 20 - reach * unit - napeOf(name) * unit;

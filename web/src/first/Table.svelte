@@ -291,7 +291,7 @@
           </p>
         {:else if now}
           <Said
-            swarm={board.swarm}
+            {board}
             {now}
             {before}
             {addressee}
@@ -372,7 +372,7 @@
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent && refusal}
               {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
-              {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+              {reasonOf(refusal, board.swarm, sent)}
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -776,6 +776,10 @@
       &:has(:global(.before)) {
         padding-bottom: 35px;
       }
+
+      &:has(:global(figure)) {
+        padding-bottom: 16px;
+      }
     }
 
     .line {
@@ -967,6 +971,10 @@
       .said,
       .said:has(:global(.before)) {
         padding-bottom: 16px;
+      }
+
+      .said:has(:global(figure)) {
+        padding-bottom: 14px;
       }
 
       .write {

@@ -4,7 +4,7 @@
   import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
-  import { addressOf, sizeOf } from '../files/shown';
+  import { addressOf, endingOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
 
@@ -19,7 +19,7 @@
 
   type Props = {
     file: FileLine;
-    upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'remarks'>;
+    upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
     swarm: string;
     /** It lies in what is selected. */
@@ -48,7 +48,17 @@
   const isOnItsWay = $derived(status === 'waiting' || status === 'sending');
   const isIn = $derived(isOnItsWay || status === 'there');
   const isPicture = $derived(file.words !== null);
-  const size = $derived(isOnItsWay ? sentOf(upload.sent, upload.size) : sizeOf(upload.size));
+  const size = $derived.by(() => {
+    if (isOnItsWay) return sentOf(upload.sent, upload.size);
+    // Beside the limit, or it would read "25 MB is too large. At most 25 MB."
+    if (status === 'too_large')
+      return `${(Math.ceil((upload.size / 1024 ** 2) * 10) / 10).toFixed(1)} MB`;
+    return sizeOf(upload.size);
+  });
+  /** What it is is said by its ending, so a long name is cut off before it. */
+  const ending = $derived(endingOf(file.name));
+  /** Its shape is known before it is drawn. */
+  const shape = $derived(upload.kind?.type === 'picture' ? upload.kind : null);
 
   /** Both in the unit of the whole: 7 of 18 MB. */
   function sentOf(sent: number, size: number): string {
@@ -90,7 +100,9 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }}>{file.name}</span>
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
+    <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
+  </span>
 {/snippet}
 
 {#snippet actions()}
@@ -120,18 +132,20 @@
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
-    <div class="picture">
-      {#if upload.source}
-        <canvas {@attach draw(upload.source)}></canvas>
-      {:else if upload.hash && isIn}
-        <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
-      {/if}
-      {@render way()}
-    </div>
+    {#if upload.source || (upload.hash && isIn)}
+      <div class="picture" style:--wide={shape?.width} style:--high={shape?.height}>
+        {#if upload.source}
+          <canvas {@attach draw(upload.source)}></canvas>
+        {:else if upload.hash}
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
+        {/if}
+        {@render way()}
+      </div>
+    {/if}
     <div class="beside">
       {@render words()}
       <p>
-        <span>{@render facts()}, {size}</span>
+        <span class="facts">{@render facts()}<span class="size">, {size}</span></span>
         {@render actions()}
       </p>
       {@render remarks()}
@@ -194,10 +208,10 @@
       justify-content: var(--file-facts, space-between);
     }
 
-    p > span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .facts {
+      display: flex;
+      min-width: 0;
+      white-space: pre;
     }
 
     /* The words at its upper edge, the small line at its lower one. */
@@ -254,14 +268,24 @@
     white-space: nowrap;
 
     .name {
-      overflow: hidden;
       color: var(--text-1);
       font-weight: 500;
-      text-overflow: ellipsis;
     }
 
     .dim {
       color: var(--text-3);
+    }
+  }
+
+  /* It gives way, and never the size. */
+  .name {
+    display: flex;
+    min-width: 0;
+    white-space: pre;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   }
 
@@ -277,8 +301,13 @@
     margin-left: auto;
   }
 
+  /* It belongs to its own row: 6 below that one, 18 above the next. */
   .remarks:not(:empty) {
-    margin: -8px 0 14px;
+    margin: calc(6px - var(--file-below, 14px)) 0 14px;
+
+    &:has(+ :global(.between)) {
+      margin-bottom: var(--remarks-below, 26px);
+    }
   }
 
   .way {

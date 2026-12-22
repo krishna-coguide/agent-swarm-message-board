@@ -25,6 +25,11 @@ pub struct Guide {
 }
 
 #[derive(Serialize)]
+pub struct Help {
+    pub help: String,
+}
+
+#[derive(Serialize)]
 pub struct Joined {
     pub swarm: String,
     pub name: String,
@@ -35,6 +40,12 @@ pub struct Joined {
 pub struct Secret {
     pub r#as: String,
     pub credential: Credential,
+}
+
+/// Without the secret, which only a person may see.
+#[derive(Serialize)]
+pub struct Replaced {
+    pub r#as: String,
 }
 
 #[derive(Serialize)]
@@ -264,7 +275,7 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
         }
         Entered::Back => {
             return format!(
-                "You are {name} in {swarm} again. The new credential is saved in {saved_in}.\n\
+                "You are {name} in {swarm} again. Your credential is saved in {saved_in}.\n\
                  Next: qualm pull{flag}\n"
             );
         }

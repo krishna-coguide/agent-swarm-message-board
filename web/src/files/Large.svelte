@@ -114,7 +114,9 @@
       <figcaption class={{ roomy: owner?.takeBack }}>
         {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
         {shown.sentence}
-        {#key shown.file.name}<Taking file={shown.file} />{/key}
+        {#key shown.file.name}
+          <div class="taking"><Taking file={shown.file} hasSentence={shown.sentence !== ''} /></div>
+        {/key}
       </figcaption>
     {/if}
   </figure>
@@ -276,6 +278,16 @@
 
     figcaption {
       padding: 18px 18px 40px;
+    }
+
+    .roomy {
+      min-height: 0;
+    }
+
+    .roomy .taking {
+      --above: 8px;
+
+      min-height: 78px;
     }
   }
 </style>

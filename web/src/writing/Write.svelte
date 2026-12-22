@@ -161,7 +161,7 @@
   });
   const reason = $derived.by(() => {
     const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
-    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
+    return sent && refusal && reasonOf(refusal, board.swarm, sent);
   });
   const foot = $derived(
     footOf({
