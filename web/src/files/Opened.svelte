@@ -60,7 +60,13 @@
 
 <article bind:this={scroll}>
   <a class="up" href={back}><Icon name="back" /><span>{opened.title}</span></a>
-  <h1 tabindex="-1" {@attach takeFocus}>{title === null || isTooMuch ? file.name : title}</h1>
+  <h1 tabindex="-1" {@attach takeFocus}>
+    {#if title === undefined && !isTooMuch}
+      <span class="late">{file.name}</span>
+    {:else}
+      {isTooMuch ? file.name : (title ?? file.name)}
+    {/if}
+  </h1>
   <div class="by">
     <Somebody {swarm} name={owner.author} isBird>
       <Bird name={owner.author} size={40} grey={owner.rating?.badly} />
@@ -72,7 +78,7 @@
     <a class="save" href={address} download={file.name}><Icon name="save" size={17} />Save</a>
   </div>
   {#await text}
-    <div class="bars"><i></i><i></i><i></i></div>
+    <div class="bars late"><i></i><i></i><i></i></div>
   {:then text}
     {#if text === null || isTooMuch}
       {@render instead('This file cannot be shown here.')}
@@ -197,10 +203,14 @@
     }
   }
 
-  /* As a post that is on its way. A quick answer comes first. */
+  /* A quick answer comes first. */
+  .late {
+    animation: 0.15s 0.3s both show;
+  }
+
+  /* As a post that is on its way. */
   .bars {
     padding-top: 3px;
-    animation: 0.15s 0.3s both show;
 
     i {
       display: block;
