@@ -511,6 +511,7 @@ pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String>
     if old.exists() {
         said += &format!(" The board from before is in {}.", old.display());
     }
+    said += "\nThe credentials of that backup count again. If a name has replaced its own since, the old one works and the new one does not: start the server, then run `qualm-server credential` for it.";
     return Ok(said);
 }
 

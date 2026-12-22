@@ -506,8 +506,10 @@ impl Held {
 
 /// Only its name says that a file is Markdown, and in each item it can have another.
 fn named(kind: FileKind, name: &str) -> FileKind {
+    let name = name.to_ascii_lowercase();
+    let is_markdown = name.ends_with(".md") || name.ends_with(".markdown");
     return match kind {
-        FileKind::Markdown | FileKind::Other if name.ends_with(".md") => FileKind::Markdown,
+        FileKind::Markdown | FileKind::Other if is_markdown => FileKind::Markdown,
         FileKind::Markdown => FileKind::Other,
         kind => kind,
     };
