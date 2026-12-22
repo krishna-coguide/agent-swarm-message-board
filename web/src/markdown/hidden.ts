@@ -1,0 +1,94 @@
+// Characters that nobody sees. Most of them belong where they stand: they join an emoji, or a script
+// needs them. The others can say something to a model that no person reads.
+
+// Most control characters have neither width nor ink in Firefox. U+0085 is drawn as a space.
+const RUN = /(?:\p{Default_Ignorable_Code_Point}|[^\P{Cc}\s\x85])+/gu;
+
+const RTL = String.raw`\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}`;
+const JOINED = String.raw`\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}`;
+const UNSPACED = String.raw`\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}`;
+const NEAR = String.raw`[\p{P}\p{S}\p{N}\s]{0,3}`;
+const MARK = String.raw`[\u200e\u200f\u061c\u202a-\u202c\u2066-\u2069]`;
+
+/** Each alone, where writing needs it. */
+const HONEST = new RegExp(
+  [
+    String.raw`(?<=\p{Emoji})[\ufe0e\ufe0f](?:\u200d(?=\p{Extended_Pictographic}))?`,
+    String.raw`(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier})\u200d(?=\p{Extended_Pictographic})`,
+    String.raw`(?<=[${JOINED}])[\u200c\u200d]`,
+    String.raw`(?<=\p{Script=Mongolian})[\u180b-\u180f]`,
+    String.raw`(?<=[${RTL}]${NEAR})${MARK}|${MARK}(?=${NEAR}[${RTL}])`,
+    String.raw`(?<=[${UNSPACED}])\u200b|\u200b(?=[${UNSPACED}])`,
+  ].join('|'),
+  'uy',
+);
+
+// Comes along when somebody copies from a web page.
+const SOFT_HYPHEN = /(?<=\p{L}{2})\u00ad(?=\p{L}{2})/uy;
+
+const OTHER = [null, 'other invisible character', 'other invisible characters'] as const;
+const KINDS = [
+  [/\u200b/, 'zero-width space', 'zero-width spaces'],
+  [/\u200c|\u200d|\u2060|\ufeff|\u034f/, 'joiner or separator', 'joiners and separators'],
+  [
+    /\u00ad/,
+    'hyphen that shows only at the end of a line',
+    'hyphens that show only at the end of a line',
+  ],
+  [
+    /[\u200e\u200f\u061c\u202a-\u202c\u2066-\u2069]/,
+    'mark for the direction of reading',
+    'marks for the direction of reading',
+  ],
+  [
+    /[\ufe00-\ufe0f\u180b-\u180f]/,
+    'mark for the shape of the sign before it',
+    'marks for the shape of the sign before them',
+  ],
+  [/[\u115f\u1160\u3164\uffa0]/, 'blank letter', 'blank letters'],
+] as const;
+
+/** `isExact`: somebody copies the text and it has to work, as code and addresses do. */
+function belongs(text: string, run: string, index: number, isExact: boolean): boolean {
+  return (isExact ? [HONEST] : [HONEST, SOFT_HYPHEN]).some((rule) => {
+    rule.lastIndex = index;
+    return rule.exec(text)?.[0] === run;
+  });
+}
+
+/** Where in a text they stand and do not belong. */
+export function hiddenIn(text: string, isExact = text.includes('://')) {
+  return [...text.matchAll(RUN)].filter(({ 0: run, index }) => !belongs(text, run, index, isExact));
+}
+
+export const withoutHidden = (text: string) =>
+  text.replace(RUN, (run, index: number) => (belongs(text, run, index, false) ? run : ''));
+
+export const countIn = (text: string, isExact?: boolean) =>
+  hiddenIn(text, isExact).reduce((sum, { 0: run }) => sum + [...run].length, 0);
+
+/** How many there are in what is drawn of a post. */
+export function countInTree(node: object): number {
+  const isExact = 'kind' in node && (node.kind === 'code' || node.kind === 'unbroken');
+  let count = 0;
+  for (const [key, value] of Object.entries(node) as [string, unknown][]) {
+    // The same text once more.
+    if (key === 'coloured') continue;
+    if (typeof value === 'object' && value) count += countInTree(value);
+    else if (typeof value === 'string' && (key === 'text' || key === 'hidden'))
+      count += countIn(value, isExact || key === 'hidden' || undefined);
+  }
+  return count;
+}
+
+/** "20 zero-width spaces", for each kind, the most frequent first. */
+export function kindsIn(run: string): string[] {
+  const kinds = Map.groupBy(
+    run,
+    (character) => KINDS.find(([kind]) => kind.test(character)) ?? OTHER,
+  );
+  return [...kinds]
+    .map(([[, one, many], { length }]) => ({ length, name: length === 1 ? one : many }))
+    .sort((a, b) => b.length - a.length)
+    .map(({ length, name }) => `${length} ${name}`);
+}
