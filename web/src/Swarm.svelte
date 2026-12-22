@@ -6,21 +6,33 @@
   import { forget, onForgotten, swarms } from './remembered';
   import { addressOf, type Go, goTo, type View } from './router';
   import { signOutOf } from './signOut';
+  import { silentBoard } from './silent';
   import Updated from './Updated.svelte';
   import Window from './window/Window.svelte';
+
+  // A quick answer comes first, so that nothing flickers.
+  const QUICK_MS = 250;
 
   let { swarm, view }: { swarm: string; view: View } = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const session = untrack(() => new LiveSession(swarm));
+  // Without a name it will be the door that comes.
+  const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
   const { board, refusal } = $derived(session);
+  let isSlow = $state(false);
+  const shown = $derived(
+    board ?? (isSlow && expected && !refusal ? silentBoard(swarm, expected) : null),
+  );
 
   let isFileGone = $state(false);
-  const isOld = $derived(isFileGone || refusal === 'unexpected' || refusal?.code === 'version');
-  /** Why the door is shut. A page that is too old could not open it. */
-  const shutOut = $derived(
-    refusal === 'unexpected' || refusal?.code === 'version' ? null : refusal,
+  const isTooOld = $derived(
+    refusal === 'unexpected' ||
+      (refusal !== null && refusal !== 'foreign' && refusal.code === 'version'),
   );
+  /** Why the door is shut. A page that is too old could not open it. */
+  const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
+  const isStill = $derived(!board || shutOut !== null);
 
   const known = $derived.by(() => {
     // Whoever is let in is remembered.
@@ -54,6 +66,7 @@
   }
 
   onMount(() => {
+    const timer = setTimeout(() => (isSlow = true), QUICK_MS);
     // After an update the server no longer has the files this page would still load.
     const missed = () => (isFileGone = true);
     window.addEventListener('vite:preloadError', missed);
@@ -61,6 +74,7 @@
     return () => {
       window.removeEventListener('vite:preloadError', missed);
       end();
+      clearTimeout(timer);
       session.close();
     };
   });
@@ -68,18 +82,18 @@
 
 <svelte:window onbeforeunload={askBeforeLeaving} />
 
-{#if board}
-  {#key board}
+{#if shown}
+  {#key shown}
     <!-- Behind the door all of it stays as it was: the place in each list, what is being written. -->
-    <div class={{ behind: shutOut }} inert={shutOut !== null}>
-      <Frame {board} {view} {go} swarms={known} {signOut} isBehind={shutOut !== null}>
-        {#snippet children(room)}<Window {board} {view} {go} {room} />{/snippet}
+    <div class={{ behind: shutOut }} inert={isStill}>
+      <Frame board={shown} {view} {go} swarms={known} {signOut} isBehind={isStill}>
+        {#snippet children(room)}<Window board={shown} {view} {go} {room} />{/snippet}
       </Frame>
     </div>
   {/key}
 {/if}
 {#if shutOut}<Door {swarm} refusal={shutOut} enter={() => session.connect()} />{/if}
-{#if isOld}<Updated />{/if}
+{#if isTooOld || isFileGone}<Updated />{/if}
 
 <style>
   .behind {

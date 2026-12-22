@@ -11,13 +11,13 @@
 <style>
   p {
     position: fixed;
-    top: 16px;
-    right: 16px;
+    top: 6px;
+    right: 14px;
     z-index: 4;
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 6px 6px 6px 16px;
+    padding: 3px 3px 3px 14px;
     border-radius: 12px;
     background: var(--field);
     box-shadow:
@@ -29,7 +29,7 @@
   }
 
   button {
-    height: 32px;
+    height: 30px;
     padding: 0 12px;
     border-radius: 8px;
     background: var(--on);

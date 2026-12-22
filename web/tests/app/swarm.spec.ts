@@ -107,3 +107,28 @@ test('without a cookie the door stands there at once', async ({ page, server }) 
   await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
   await expect(title(page)).toHaveCount(0);
 });
+
+test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  server.onHello = () => answered;
+  await page.reload();
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+  answer();
+  await expect(title(page)).toHaveText('Night 20');
+});
+
+test('another name in this browser than the one remembered opens no window', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.name = 'moss';
+  await page.reload();
+  await expect(page.getByText('You are not signed in as dana.')).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+});

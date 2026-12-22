@@ -1,0 +1,37 @@
+import type { Board, List, Thread } from './board/board';
+
+const LIST: List = {
+  rows: null,
+  waiting: 0,
+  hasMore: false,
+  letIn: () => {},
+  more: () => {},
+  news: 0,
+  isNew: () => false,
+  opened: () => {},
+};
+const THREAD: Thread = { post: null, parts: [], waiting: 0, letIn: () => {} };
+
+/** The board before the server's first word, so that the window can stand there already. Nobody can
+ * do anything with it. */
+export const silentBoard = (swarm: string, me: string): Board => ({
+  swarm,
+  me,
+  offlineSince: null,
+  topics: null,
+  busy: null,
+  following: null,
+  unsettled: [],
+  list: () => LIST,
+  thread: () => THREAD,
+  row: () => undefined,
+  isRead: () => true,
+  markRead: () => {},
+  ask: () => new Promise(() => {}),
+  draft: () => {
+    throw new Error('nothing is open yet');
+  },
+  send: () => {
+    throw new Error('nothing is open yet');
+  },
+});
