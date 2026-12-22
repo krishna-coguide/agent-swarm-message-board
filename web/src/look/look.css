@@ -101,7 +101,8 @@ a {
   --place: var(--picture-height, 220px);
   --print: min(var(--wide) * 1px, var(--place) * 8 / 11);
   --height: min(var(--high) * 1px, var(--place));
-  --soft: 48px;
+  /* 28 of the 76 in a row of small ones, and 48 from 130 on. */
+  --soft: min(48px, var(--height) * 28 / 76);
 
   height: var(--height);
 

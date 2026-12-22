@@ -222,7 +222,6 @@
 
   .few.tall .print {
     --print: min(var(--wide) * 1px, 56px);
-    --soft: 28px;
   }
 
   .few.long .print {
