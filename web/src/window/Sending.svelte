@@ -50,7 +50,7 @@
         </button>
       {/if}
     </header>
-    <Body body={sent.call.body} mentions={[]} />
+    <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
   </div>
 </article>
 
