@@ -36,6 +36,9 @@ export function reasonOf(refusal: Refusal): string {
     case 'name_taken':
     case 'subscription_gone':
     case 'position_unknown':
+    case 'not_yours':
+    case 'files_missing':
+    case 'takes_no_files':
     case 'malformed':
       return 'Something went wrong here, and it was not you. Your text is kept.';
   }

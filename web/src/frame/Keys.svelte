@@ -26,11 +26,12 @@
   ];
 
   // Whatever has one of these keys says so with `data-key`. `up` is how far the key reaches into
-  // it from its lower edge, in px, and `word` is for when it is out of sight.
+  // it from its lower edge, in px, and `word` is for when it is out of sight. `isAtEdge` leaves
+  // room for what stands close below.
   const PLACES = [
     { key: 'c', up: 4, word: 'New post' },
     { key: 'n', up: 4, word: 'New ones' },
-    { key: '/', up: 7, word: 'Search' },
+    { key: '/', up: 17, word: 'Search', isAtEdge: true },
     { key: 'u', up: 7, word: 'Agree' },
     { key: 'd', up: 7, word: 'Disagree' },
     { key: 'Enter', up: 2, word: 'Read the rest' },
@@ -66,12 +67,16 @@
       else rest.push({ key, word });
     };
 
-    for (const { key, up, word } of PLACES) {
+    for (const { key, up, word, isAtEdge } of PLACES) {
       const element = find(`[data-key="${key}"]:not(:disabled)`);
       if (!element) continue;
       const { left, width, bottom } = element.getBoundingClientRect();
       if (!width) continue;
-      hang(element, key, word, { x: left + width / 2, y: bottom - up, isMiddle: true });
+      hang(element, key, word, {
+        x: left + (isAtEdge ? width : width / 2),
+        y: bottom - up,
+        isMiddle: true,
+      });
     }
 
     const rows = [...document.querySelectorAll<HTMLElement>('a[data-item]')];

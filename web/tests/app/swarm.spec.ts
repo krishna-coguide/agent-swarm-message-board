@@ -14,6 +14,8 @@ const test = base.extend<{ server: Server }>({
   },
 });
 
+const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: true };
+
 const title = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
@@ -43,7 +45,7 @@ test('the key changes while somebody writes: after the door all of it is there a
 
   await page.route('**/s/atlas/return', (route) => {
     server.refusal = null;
-    return route.fulfill({ json: { type: 'welcome', swarm: 'atlas', name: 'dana' } });
+    return route.fulfill({ json: WELCOME });
   });
   await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
   await page.getByRole('button', { name: 'Go in' }).click();
@@ -158,7 +160,7 @@ test('the very first one goes in, and what she types at once stands on the line'
   await page.route('**/index.html', (route) => route.fulfill({ body: '' }));
   await page.route('**/s/atlas/join', (route) => {
     server.refusal = null;
-    return route.fulfill({ json: { type: 'welcome', swarm: 'atlas', name: 'dana' } });
+    return route.fulfill({ json: WELCOME });
   });
   await page.goto('/s/atlas/enter');
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');

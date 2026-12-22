@@ -3,7 +3,7 @@ import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
 const HELLO = { type: 'hello', version: examples.version, sign_in: { type: 'cookie' } };
-const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana' };
+const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: true };
 
 /** The server's end. Each connection is one more line. */
 class Server {

@@ -9,7 +9,7 @@
   let { title, post, count, onclick }: Props = $props();
 </script>
 
-<button type="button" {onclick} disabled={!post}>
+<button type="button" data-key="Enter" {onclick} disabled={!post}>
   {#if post}<Bird name={post.author} size={36} grey={post.rating?.badly} />{:else}<i></i>{/if}
   <span class="words">
     <b>{title}</b>

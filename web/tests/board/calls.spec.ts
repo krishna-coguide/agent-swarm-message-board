@@ -8,6 +8,7 @@ const post = (title: string) => ({
   body: '',
   topics: ['release'],
   new_topics: [],
+  files: [],
 });
 const vote = (vote: 'up' | 'none') => ({ type: 'vote' as const, item: 52, vote });
 const read = (item: number) => ({ type: 'read' as const, item, room: null });

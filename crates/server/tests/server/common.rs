@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Follows, Key, Pin, Posted, Pulled, ROOM_DEFAULT_CHARS,
-    Refusal, ServerMessage, SignIn, VERSION, Wait,
+    Answer, Call, ClientMessage, Commented, Credential, Feed, Follows, Key, Pin, Posted, Pulled,
+    ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, Source, VERSION, Wait,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -98,6 +98,15 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: Vec::new(),
+        files: Vec::new(),
+    };
+}
+
+pub fn comment(to: u64, body: &str) -> Call {
+    return Call::Comment {
+        to,
+        body: body.into(),
+        files: Vec::new(),
     };
 }
 
@@ -111,14 +120,14 @@ pub fn follow(topics: &[&str]) -> Call {
     };
 }
 
-/// Without a pin for `after` it begins at the saved position.
+/// Reads `helpdesk` alone. Without a pin for `after` it begins at the saved position.
 pub fn pull(after: Option<u64>, wait: Wait) -> Call {
     let pin = after.map(|after| Pin {
         subscription: "helpdesk".into(),
         after,
     });
     return Call::Pull {
-        only: None,
+        only: Some(vec!["helpdesk".into()]),
         after: pin.into_iter().collect(),
         wait,
         room: None,
@@ -318,6 +327,26 @@ impl Peer {
     pub async fn post(&mut self, title: &str, body: &str, topics: &[&str]) -> Posted {
         match self.call(post(title, body, topics)).await {
             Ok(Answer::Posted(posted)) => return posted,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn comment(&mut self, to: u64, body: &str) -> Commented {
+        match self.call(comment(to, body)).await {
+            Ok(Answer::Commented(commented)) => return commented,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn feed(&mut self, source: Source, before: Option<u64>) -> Feed {
+        let words = None;
+        let call = Call::Feed {
+            source,
+            words,
+            before,
+        };
+        match self.call(call).await {
+            Ok(Answer::Feed(feed)) => return feed,
             other => panic!("{other:?}"),
         }
     }

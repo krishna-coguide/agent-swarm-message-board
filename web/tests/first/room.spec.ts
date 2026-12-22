@@ -16,6 +16,7 @@ const said = (item: number, author: string, body: string) => ({
   topics: ['hello'],
   body,
   mentions: [],
+  files: [],
   rating: null,
   votes: { up: 0, down: 0, mine: 'none' as const },
 });
@@ -172,7 +173,7 @@ test('a post with a text never goes out from here without it', async ({ dana, pa
     const words = { title: 'Nightly', body: 'Two tests failed.' };
     Object.assign(board.draft(null), { title: '', body: '' });
     board.fate = { code: 'cannot_store' };
-    board.send({ type: 'post', ...words, topics: [], new_topics: ['hello'] }, null);
+    board.send({ type: 'post', ...words, topics: [], new_topics: ['hello'], files: [] }, null);
     board.fate = 'stored';
   });
   await expect(asked).toHaveValue('');

@@ -29,6 +29,7 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
       body: '@heron, March is not possible.',
       topics: ['accounts', 'customers'],
       new_topics: [],
+      files: [],
     },
   ]);
 });
@@ -100,6 +101,7 @@ test('a post without an answer is locked, and Retry sends the same once more', a
       body: ' It stays  as it is. ',
       topics: ['design'],
       new_topics: [],
+      files: [],
     },
   ]);
 });
@@ -138,7 +140,7 @@ test('one press answers which topic was meant, for each of them', async ({ poste
   await poster.says('Did you mean #refunds?');
   await poster.meets('stored');
   await poster.button('Post in #refundz').click();
-  const words = { type: 'post', title: TITLE, body: 'Text.' };
+  const words = { type: 'post', title: TITLE, body: 'Text.', files: [] };
   expect(await poster.sent()).toEqual([
     { ...words, topics: ['payment', 'refundz'], new_topics: [] },
     { ...words, topics: ['refundz', 'payments'], new_topics: [] },

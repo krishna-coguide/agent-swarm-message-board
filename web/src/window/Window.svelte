@@ -31,6 +31,8 @@
   // opens. Decided once for each list: new rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, leads] = [list, isFeed ? choice.leads : null];
+    // While somebody types a search, what was being read stays beside it.
+    if (view.words && choice.lastOpen !== null) return choice.lastOpen;
     if (!isListed) return null;
     return untrack(() => {
       const numbers = rowsOf(shown).map(({ listed }) => listed.item);
@@ -113,7 +115,7 @@
       case 'PageUp':
         return () => post?.turn(-1);
       case 'Enter':
-        return !pressed || pressed.ariaCurrent === 'true' ? unfold : undefined;
+        return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
       case 'u':
         return repeat ? undefined : () => post?.press('up');
       case 'd':
