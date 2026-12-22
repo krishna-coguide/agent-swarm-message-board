@@ -25,6 +25,8 @@ test('what belongs where it stands is not counted, everything else is', () => {
     ['a blank letter', 'dana\u3164', 1],
     ['a mark of direction in English', 'user\u200ename', 1],
     ['a mark that Unicode calls Arabic', 'Pay \u2067 \u061c100 - 1\u2069 \u061c euros', 4],
+    ['a mark after a Hebrew vowel', '\u05d0\u05ea\u05b8\u200f!', 0],
+    ['a mark after an Arabic vowel and a full stop', '\u0643\u064f.\u200f', 0],
     ['control characters', 'pay\u0001\u007fment', 2],
     ['a tab and a line end', 'pay\tment\r\n', 0],
   ] as const) {

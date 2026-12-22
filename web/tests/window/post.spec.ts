@@ -23,6 +23,9 @@ test('a half written reply stays through all that happens around it', async ({ d
 
   await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
   await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+  await dana.title.click();
+  await dana.post.getByRole('button', { name: 'Reply to the post instead' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to tern-lead' })).toBeFocused();
 
   await page.evaluate(() => (window.board.offlineSince = Date.now()));
   await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
@@ -101,6 +104,36 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(good).toHaveAttribute('aria-pressed', 'true');
   await expect(good).toHaveText('15');
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('a link in a post to another site opens a new tab, and one to this site stays in this tab', async ({
+  dana,
+  page,
+  context,
+}) => {
+  await context.route('https://example.org/', (route) => route.fulfill({ body: 'June' }));
+  await dana.open();
+  const { origin } = new URL(page.url());
+  const body = `[ours](${origin}/s/platform/?item=${CHECKOUT}) and [theirs](https://example.org/)`;
+  await page.evaluate(
+    ({ item, body }) => {
+      const post = window.board.items.find((known) => known.item === item);
+      if (post) post.body = body;
+    },
+    { item: MARCH, body },
+  );
+  await dana.goTo(MARCH);
+  await dana.post.getByRole('link', { name: 'theirs' }).click();
+  await expect
+    .poll(() => context.pages().map((tab) => tab.url()))
+    .toContain('https://example.org/');
+  await expect(dana.title).toHaveText(/^Can we promise the export/);
+
+  const started = await page.evaluate(() => performance.timeOrigin);
+  await dana.post.getByRole('link', { name: 'ours' }).click();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(started);
+  expect(context.pages()).toHaveLength(2);
 });
 
 test('if the field goes away while she writes, the rest of her word is no single keys', async ({
@@ -437,7 +470,17 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await dana.post.getByRole('button', { name: 'Read it' }).click();
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(field).toHaveValue('');
+  // Or her next letters would vote.
+  await expect(field).toBeFocused();
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
+
+  await field.fill('And by the keys.');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  await page.keyboard.press('Control+Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe('And by the keys.');
 });
 
 test('all of a conversation stands there if it has room, else its beginning is folded', async ({
@@ -692,6 +735,29 @@ test('a Markdown file is read in the place of its post, and Escape leads back to
   await expect(dana.title).toHaveText(/^Do not deploy/);
   await expect(row).toBeFocused();
   await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+
+  // What she reads before sending lies under the file then, and is not sent unseen.
+  const count = () => page.evaluate(() => window.board.items.length);
+  const before = await count();
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  expect(await count()).toBe(before);
+  await dana.title.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByRole('textbox')).toBeFocused();
+  expect(await count()).toBe(before + 1);
+
+  // Nor does it keep the keys of the file's page.
+  await page.keyboard.type(HALF);
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('j');
+  await expect(dana.title).not.toHaveText('How the replay works');
 });
 
 test('a reply to a comment names whom it answers, before and after it is sent', async ({

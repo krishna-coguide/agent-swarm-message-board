@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { unturned } from '../markdown/hidden';
   import type { File } from '../wire';
   import { getOwner } from './shown';
 
@@ -51,7 +52,7 @@
   }
 </script>
 
-{#snippet name()}{#if isNamed}<span class="name">{file.name}</span>{/if}{/snippet}
+{#snippet name()}{#if isNamed}<span class="name">{unturned(file.name)}</span>{/if}{/snippet}
 
 {#if taking}
   <div

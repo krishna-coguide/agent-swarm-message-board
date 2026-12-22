@@ -42,6 +42,7 @@
       class={{ beside: around.isOpened && !inline.hidden }}
       href={inline.address}
       title={inline.address}
+      target={inline.address.startsWith(`${location.origin}/`) ? undefined : '_blank'}
       rel="noopener noreferrer"
     >
       {#if inline.isLong && !around.isOpened}

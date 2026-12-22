@@ -2,6 +2,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
+  import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
@@ -112,7 +113,7 @@
       if (answer.type !== 'read') return;
       const { author, kind } = answer.item;
       const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
-      if (!left.signal.aborted) last = { item, author, words };
+      if (!left.signal.aborted) last = { item, author, words: unturned(words) };
     };
     // Nothing stands there then.
     read(lastItem).catch(() => {});

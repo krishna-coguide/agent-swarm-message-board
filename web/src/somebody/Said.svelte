@@ -98,7 +98,7 @@
     </h2>
   {/if}
   <div class="under">
-    <Under {row} {isLarge}>
+    <Under {row} {isLarge} {round}>
       {#if up || down}
         <span class="votes">
           <span class="spoken">{sides}</span>
@@ -159,6 +159,8 @@
     line-height: 20px;
     text-wrap: balance;
     overflow-wrap: anywhere;
+    /* Marks piled on a letter would be painted over what stands below. */
+    clip-path: inset(-4px);
   }
 
   .comment {
@@ -187,7 +189,6 @@
   .votes {
     display: flex;
     align-items: center;
-    margin-left: auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
@@ -215,6 +216,23 @@
     display: inline;
   }
 
+  /* Both sides stand in the place of the words and the number, which keep their room. */
+  .held .under:has(:global(.most)):not(:has(.sole)) {
+    :global(.most),
+    .balance {
+      visibility: hidden;
+    }
+
+    .balance {
+      display: flex;
+    }
+
+    .both {
+      position: absolute;
+      right: 0;
+    }
+  }
+
   .large {
     padding: 14px 0 22px;
 
@@ -238,6 +256,7 @@
     line-height: 24px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+    clip-path: inset(-4px);
   }
 
   :global([data-width='phone']) {
