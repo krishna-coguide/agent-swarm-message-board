@@ -260,6 +260,26 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(page).toHaveTitle('Qualm');
 });
 
+test('what a place opens by itself is read once she does something with it', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  // What was there before her first visit is not new to her.
+  server.store('heron', null, '@dana look').topics = ['customers'];
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.goto('/s/atlas/topic/customers');
+  await expect(page.getByRole('region', { name: 'Open post' }).getByText('look')).toHaveCount(2);
+  // Escape takes it along, and that is not reading either.
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/atlas\/\?item=\d+$/);
+  await expect(title(page)).toHaveText('@dana look');
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.keyboard.press('Space');
+  await expect(page).toHaveTitle('Qualm');
+});
+
 test('in a new browser new is what came to her after her own last word', async ({
   page,
   server,
@@ -439,4 +459,21 @@ test('on a quiet morning no topic begins to move by itself', async ({ page, serv
   await expect(moving).toHaveCount(0);
   await page.getByRole('button', { name: /1 new/ }).click();
   await expect(moving).toBeVisible();
+});
+
+test('an Inbox that nobody has ever written to says who she is, until somebody does', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/inbox');
+  const heading = page.getByRole('heading', { name: 'You are @dana' });
+  await expect(heading).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await expect(heading).toBeVisible();
+  server.store('heron', null, '@dana the first');
+  await expect(title(page)).toHaveText('@dana the first');
+  await expect(heading).toHaveCount(0);
 });

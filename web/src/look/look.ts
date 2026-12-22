@@ -3,6 +3,12 @@ const KEY = 'look';
 
 export type Look = 'light' | 'dark' | null;
 
+export const LOOKS: { look: Look; name: string }[] = [
+  { look: null, name: 'System' },
+  { look: 'light', name: 'Light' },
+  { look: 'dark', name: 'Dark' },
+];
+
 /** Null follows the system. */
 export function chosenLook(): Look {
   const kept = localStorage.getItem(KEY);

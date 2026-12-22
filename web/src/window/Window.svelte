@@ -92,6 +92,7 @@
   closed={addressOf(board.swarm, { ...view, item: null })}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
+  isUnasked={view.item === null}
   {isInbox}
   newPost={newPostIn(board.swarm, open, emptyTopicIn(board, view))}
   {letIn}

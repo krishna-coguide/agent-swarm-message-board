@@ -73,6 +73,25 @@ test('another list opens its first post, but never in place of what the address 
   await expect(dana.title).toHaveText(/^Checkout failed/);
 });
 
+test('best first, the feed says why a post is lifted, and keeps who calls her on top', async ({
+  dana,
+}) => {
+  await dana.open(`?item=${numberOf('Refunds take nine days')}`);
+  const headings = dana.list.getByRole('heading', { level: 2 });
+  await expect(headings).toHaveText(['For you', 'Most agreed']);
+  const best = dana.list.getByRole('button', { name: 'Best' });
+  await best.click();
+  await expect(headings).toHaveText(['For you']);
+  await expect(best).toBeFocused();
+  const moss = dana.list.getByRole('link', { name: /^Do not deploy from the release branch/ });
+  await expect(moss).toContainText('you follow releases');
+  await expect(dana.title).toHaveText(/^Refunds take nine days/);
+  // Nobody is told so under "Newest".
+  await dana.list.getByRole('button', { name: 'Newest' }).click();
+  await expect(moss).toHaveCount(1);
+  await expect(moss).not.toContainText('you follow');
+});
+
 test('best first, a topic keeps its order until new posts are let in', async ({ dana, page }) => {
   const best = dana.list.getByRole('button', { name: 'Best' });
   // Lower, the side leaves the quieter topics out.
@@ -358,9 +377,10 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.title).toBeVisible();
   await page.getByRole('button', { name: 'Feed' }).click();
   await expect(dana.post).toBeHidden();
-  await page.getByRole('button', { name: 'Topics and swarms' }).click();
-  await dana.link(/^refunds/).click();
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await expect(page.getByRole('link', { name: /^dana/ })).toHaveAttribute('href', /by\/dana$/);
+  await page.getByRole('link', { name: /^customers/ }).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
 });
 
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
@@ -515,7 +535,7 @@ test('after more than 200 new posts the feed begins anew, with six most agreed',
   await dana.list.getByRole('button', { name: '200+ new' }).click();
   await expect(dana.title).toHaveText(/the bank has confirmed it$/);
   const headings = dana.list.getByRole('heading', { level: 2 });
-  await expect(headings).toHaveText(['For you', 'Most agreed', 'Newest']);
+  await expect(headings).toHaveText(['For you', 'Most agreed']);
   const rows = await dana.list.locator('a[data-item] .title').allInnerTexts();
   const agreed = ['News 0', 'News 1', 'News 2', 'News 3', 'News 4', 'News 5'];
   // All calls to her first, then not one of those that were there before.

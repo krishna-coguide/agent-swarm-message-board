@@ -1,21 +1,23 @@
 import { untrack } from 'svelte';
 import type { Board } from '../board/board';
-import type { Place, Source } from '../wire';
+import type { Follows, Place, Row, Source } from '../wire';
 
-/** The posts of a topic, the best first, in the order of the server. Asked for when the topic is
- * opened and when new posts are let in, never by itself: nothing may move under the hand of
- * somebody who reads. */
-export class Best {
+/** The posts of the feed or of a topic, the best first, in the order of the server. Asked for when
+ * the list is opened and when new posts are let in, never by itself: nothing may move under the hand
+ * of somebody who reads. */
+export class Best<From extends Source = Source> {
   readonly #board: Board;
-  readonly source: Extract<Source, { type: 'topic' }>;
+  readonly source: From;
   isChosen = $state(false);
   /** The server gives no order. */
   isRefused = $state(false);
   #ranked = $state.raw<number[] | null>(null);
+  /** What she follows in any subscription, also one made in a terminal: the server lifts it. */
+  #follows = $state.raw<Follows[]>([]);
   /** Where the next page begins. */
   next = $state.raw<Place | null>(null);
 
-  constructor(board: Board, source: Best['source']) {
+  constructor(board: Board, source: From) {
     this.#board = board;
     this.source = source;
     // What the board looks at while it asks must not make this anew.
@@ -31,12 +33,26 @@ export class Best {
     return this.#ranked.filter((item) => item <= newest);
   }
 
+  /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
+  reasonFor({ listed, topics }: Row): { topic: string } | 'author' | null {
+    const topic = topics.find((name) => this.#follows.some((held) => held.topics.includes(name)));
+    if (topic) return { topic };
+    return this.#follows.some(({ authors }) => authors.includes(listed.author)) ? 'author' : null;
+  }
+
   async again(): Promise<void> {
+    if (this.source.type === 'swarm') void this.#learn();
     const answer = await this.#board.ask({ type: 'ranked', source: this.source, after: null });
     this.isRefused = answer.type !== 'ranked';
     if (answer.type !== 'ranked') return;
     this.#ranked = answer.rows.map(({ row }) => row.listed.item);
     this.next = answer.next;
+  }
+
+  async #learn(): Promise<void> {
+    const answer = await this.#board.ask({ type: 'subscriptions' });
+    if (answer.type !== 'subscriptions') return;
+    this.#follows = answer.subscriptions.map(({ follows }) => follows);
   }
 
   async more(): Promise<void> {

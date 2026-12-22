@@ -21,6 +21,7 @@
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
   import { Choice, keyOf } from './window/choice.svelte';
+  import NeverCalled from './window/NeverCalled.svelte';
   import Window from './window/Window.svelte';
   import NewPost from './writing/NewPost.svelte';
 
@@ -54,6 +55,13 @@
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
+  /** Nobody has ever called her by name or answered her. */
+  const isNeverCalled = $derived(
+    view?.source.type === 'inbox' &&
+      !view.words &&
+      view.item === null &&
+      shown?.list(view.source, '').rows?.length === 0,
+  );
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
@@ -127,8 +135,13 @@
 
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
-    if (page.type === 'window' || isStill || event.key !== 'c' || isTyping(event)) return;
+    if ((page.type === 'window' && !isNeverCalled) || isStill || isTyping(event)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && isNeverCalled && !event.defaultPrevented) {
+      if (!document.querySelector(':popover-open')) openInFeed(null);
+      return;
+    }
+    if (event.key !== 'c') return;
     event.preventDefault();
     openNewPost(page.type === 'new' ? page.about : null);
   }
@@ -176,7 +189,7 @@
         {signOut}
         isBehind={isStill}
         {finding}
-        isBare={isRoom || page.type === 'new'}
+        isBare={isRoom || isNeverCalled || page.type === 'new'}
         isComing={seat !== null}
         invite={isRoom ? invite : undefined}
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
@@ -210,6 +223,8 @@
             {#key view.source.name}
               <Somebody board={shown} {choice} name={view.source.name} {room} />
             {/key}
+          {:else if isNeverCalled}
+            <NeverCalled board={shown} />
           {:else if view && choice && !isUndecided}
             <Window board={shown} {choice} {view} {go} {room} />
           {/if}
