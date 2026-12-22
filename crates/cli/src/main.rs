@@ -1,5 +1,6 @@
 mod args;
 mod failure;
+mod join;
 mod print;
 mod proxy;
 mod run;
