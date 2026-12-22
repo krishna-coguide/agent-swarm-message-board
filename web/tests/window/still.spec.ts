@@ -247,6 +247,32 @@ test('what was folded away counts as read only once its text is there again', as
   await expect.poll(() => isRead(page, 4162)).toBe(true);
 });
 
+test('a comment taller than the window shows its beginning, also when she answers it', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open('?silent');
+  await page.evaluate(() => {
+    const { board } = window;
+    const hers = board.items.find((known) => known.item === 4110);
+    if (!hers) throw new Error('It is not in data.json.');
+    hers.body = 'It stops at the same table again. '.repeat(40);
+    board.answer();
+    navigation.navigate('/s/platform/?item=4110');
+  });
+  const comment = dana.post.locator('[data-comment="4110"]');
+  await expect(comment).toBeVisible();
+  const box = dana.post.locator('.scroll');
+  const under = async () =>
+    ((await comment.boundingBox())?.y ?? 0) - ((await box.boundingBox())?.y ?? 0);
+  await expect.poll(under).toBeCloseTo(10, 0);
+  await comment.getByRole('button', { name: /^Reply/ }).click();
+  await expect(dana.post.getByRole('textbox')).toBeFocused();
+  expect(await under()).toBeCloseTo(10, 0);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open();
