@@ -142,6 +142,18 @@ export const SAYS = {
     'Hello. Have a seat.',
   ],
   isThatYou: (name: string) => [`Is that you, ${name}?`, 'Is that you?'],
+  newOne: (name: string) => [
+    `I made you a new one, ${name}.`,
+    `I made you\na new one, ${name}.`,
+    'I made you a new one.',
+    'I made you\na new one.',
+  ],
+  dontKeep: (name: string) => [
+    `Don't keep this one, ${name}.`,
+    `Don't keep\nthis one, ${name}.`,
+    "Don't keep this one.",
+    "Don't keep\nthis one.",
+  ],
   noAnswer: () => ['I have no answer yet.', 'I have\nno answer yet.'],
   madeForYou: (name: string) => [
     `I made this for you alone, ${name}.`,

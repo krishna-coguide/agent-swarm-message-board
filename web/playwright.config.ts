@@ -52,7 +52,8 @@ export default defineConfig({
       name: 'app',
       testMatch: 'app/*.spec.ts',
       use: {
-        ...CHROMIUM,
+        // One of these tests starts WebKit by itself, and that refuses the argument above.
+        ...devices['Desktop Chrome'],
         baseURL: `http://127.0.0.1:${process.env.QUALM_APP_PORT}`,
       },
     },

@@ -112,7 +112,7 @@
     display: flex;
     flex-wrap: wrap;
     /* Below a long site: the room for a finger does not reach into its last line. */
-    row-gap: 9px;
+    gap: 9px 12px;
     margin-top: 4px;
     color: var(--text-3);
     font-size: 13px;
@@ -130,14 +130,14 @@
   [role='status'] {
     color: var(--text-2);
 
-    &:not(:empty) {
-      margin-left: 12px;
+    /* Else it has a gap of its own. */
+    &:empty {
+      position: absolute;
     }
   }
 
   button {
     position: relative;
-    margin-left: 12px;
     color: var(--text-1);
     font-weight: 500;
 

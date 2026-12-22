@@ -94,7 +94,7 @@
       <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
       {#if isAnswer}
         <span class="to">
-          <Icon name="reply" size={14} />
+          <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
           <span class="whom" data-whole>
             {#if answers}
               <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
@@ -196,21 +196,28 @@
     text-overflow: ellipsis;
   }
 
-  /* Whom he answers gives way first, down to the arrow. */
+  /* Whom he answers gives way first, and then the arrow. */
   .to {
-    position: relative;
     display: flex;
     flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
-    min-width: 14px;
+    min-width: 0;
     color: var(--text-2);
+
+    /* Nor does the gap beside it stay. */
+    &:has(> .arrow:global([hidden])) {
+      display: contents;
+    }
   }
 
+  .arrow,
   .whom {
     overflow: hidden;
     min-width: 0;
+  }
 
+  .whom {
     &:not([hidden]) + .spoken {
       display: none;
     }

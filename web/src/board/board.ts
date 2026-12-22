@@ -75,7 +75,7 @@ export type Board = {
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
    * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
-  ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused>;

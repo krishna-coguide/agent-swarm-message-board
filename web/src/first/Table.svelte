@@ -14,10 +14,12 @@
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
-  import { lettersFor } from './letters';
+  import { type Laid, laidIn, shortened } from './laid';
+  import { edgeOf, lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
   import Said from './Said.svelte';
   import WithFiles from './WithFiles.svelte';
+  import type { Item, Listed } from '../wire';
 
   type Props = {
     board: Board;
@@ -25,6 +27,12 @@
     /** Of the room. */
     width: number;
     isPhone: boolean;
+    /** Where the part of the table ends that is his who speaks, if there is room beside it. */
+    side: number | null;
+    /** The birds make room for what lies below his sentence. */
+    isGiving: boolean;
+    /** Around what everybody looks at. */
+    lie: Attachment<HTMLElement>;
     /** Leads to New post, with what is begun there. */
     onnewpost?: () => void;
     /** The height of what was said. */
@@ -37,6 +45,9 @@
     morning,
     width,
     isPhone,
+    side,
+    isGiving,
+    lie,
     onnewpost,
     above = $bindable(),
     below = $bindable(),
@@ -74,6 +85,14 @@
     return () => clearTimeout(timer);
   });
   const seen = $derived(isSeated ? standing : now);
+  /** What he says, and what lies there. Beside the large seat there is room for less. */
+  const layOut = (item: Item | Listed): { laid: Laid; side: number | null } => {
+    const laid = side === null ? laidIn(item) : shortened(laidIn(item));
+    const isLying = holds === null && (laid.files.length > 0 || laid.text !== '');
+    return { laid, side: isLying ? side : null };
+  };
+  /** Sentence and line go to the left for it, once the one before has sat down. */
+  const mine = $derived(seen ? layOut(seen).side : null);
   const answered = $derived.by(() => {
     const at = said.findIndex(({ item }) => item === seen?.item);
     return said.slice(0, at < 0 ? undefined : at + 1).findLast(({ author }) => author !== board.me);
@@ -348,7 +367,9 @@
 <div class="table">
   <form
     data-drop
-    class={{ reply: !isPost, held: isHeld, wordy: isWordy, holds: holds !== null }}
+    class={{ reply: !isPost, held: isHeld, wordy: isWordy, holds: holds !== null, left: mine }}
+    style:--table-air="{edgeOf(width)}px"
+    style:width={mine && `${mine}px`}
     style:margin-bottom="{spare}px"
     onsubmit={send}
     onpaste={(event) => takeFiles(event, event.clipboardData)}
@@ -377,6 +398,9 @@
           <Said
             {board}
             {now}
+            {...layOut(now)}
+            {isGiving}
+            {lie}
             {before}
             {addressee}
             waiting={morning.waiting.at(-1)?.author ?? null}
@@ -593,6 +617,14 @@
     max-width: 640px;
     margin: 0 auto;
     padding: 25px 26px 22px 32px;
+  }
+
+  /* He sits at the left, and what he has laid there lies beside it. */
+  .left {
+    max-width: none;
+    margin: 0;
+    padding-right: 0;
+    padding-left: var(--table-air);
   }
 
   /* When somebody answers, the head of the table goes up and its foot stays. What she writes has its
@@ -880,8 +912,12 @@
         padding-bottom: 35px;
       }
 
-      &:has(:global(figure)) {
-        padding-bottom: 16px;
+      &:has(:global(.lies)) {
+        padding-bottom: 17px;
+      }
+
+      &:has(:global(.aside)) {
+        padding-bottom: 0;
       }
     }
 
@@ -1106,7 +1142,7 @@
         padding-bottom: 16px;
       }
 
-      .said:has(:global(figure)) {
+      .said:has(:global(.lies)) {
         padding-bottom: 14px;
       }
 

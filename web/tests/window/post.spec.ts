@@ -288,6 +288,31 @@ test('in a tight head the answered name goes as a whole, and is still read aloud
   await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
 });
 
+test('where the author has no room beside the arrow, the arrow goes too', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${numberOf('The nightly backup')}`);
+  await page.evaluate(() => {
+    for (const item of window.board.items)
+      if (item.kind.type === 'comment') item.votes = { up: 214, down: 3, mine: 'none' };
+  });
+  const head = dana.post.getByRole('article', { name: 'Comment by kestrel-db' }).nth(1);
+  const look = () =>
+    head.locator('header').evaluate((line) => {
+      const name = line.querySelector('b');
+      const age = line.querySelector('time')?.getBoundingClientRect().left ?? 0;
+      return {
+        isWhole: name !== null && name.scrollWidth <= name.clientWidth,
+        hasArrow: line.querySelector('.arrow')?.checkVisibility(),
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: Math.round(age - (name?.getBoundingClientRect().right ?? 0)),
+      };
+    });
+  await expect.poll(look).toEqual({ isWhole: true, hasArrow: false, isWhomSpoken: true, gap: 8 });
+});
+
 test('"Read the rest" stands 12 below the numbers where it has no room beside them', async ({
   dana,
   page,

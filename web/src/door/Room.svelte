@@ -200,6 +200,7 @@
     empty,
     empties: scene.empties,
     high: isHigh,
+    short: scene.isShort,
   }}
   bind:clientWidth={width}
   bind:clientHeight={height}
@@ -717,6 +718,10 @@
   .narrow {
     height: clamp(334px, 100svh - 406px, 396px);
     border-radius: 0;
+  }
+
+  .narrow.short {
+    height: clamp(334px, 100svh - 486px, 396px);
   }
 
   .narrow .scene {

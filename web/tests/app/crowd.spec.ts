@@ -83,3 +83,41 @@ test('files wait while ten are open, and go on when one closes', async ({ page }
   await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled();
   await expect(page.getByText('atlas is open')).toHaveCount(0);
 });
+
+test('her password is another one and ten are open: a tab that waited finds its place, not the door', async ({
+  page,
+}) => {
+  const server = await open(page);
+  await page.goto('/s/atlas/');
+  await page.getByRole('link', { name: /Refunds fail/ }).click();
+  const title = page.getByRole('heading', { name: 'Refunds fail' });
+  await expect(title).toBeVisible();
+  server.turnOut({ code: 'bad_credential' });
+  server.refusal = TEN;
+  await expect(door(page)).toBeVisible();
+  await expect(title).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  server.refusal = null;
+  await page.clock.runFor(5_000);
+  await expect.poll(() => server.visitors).toBe(1);
+  await page.clock.runFor(1_000);
+  await expect(title).toBeVisible();
+});
+
+test('ten are open and her password was not saved: she is asked once there is room', async ({
+  page,
+}) => {
+  const server = await open(page);
+  await page.addInitScript(() => localStorage.setItem('of/atlas/dana/unsaved', ''));
+  server.refusal = TEN;
+  await page.goto('/s/atlas/');
+  await expect(door(page)).toBeVisible();
+  server.refusal = null;
+  await page.clock.runFor(5_000);
+  await expect.poll(() => server.visitors).toBe(1);
+  await page.clock.runFor(1_000);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Did you save your password?');
+  await page.getByRole('button', { name: 'It is saved, go in' }).click();
+  await page.clock.runFor(1_000);
+  await expect(feed(page)).toBeVisible();
+});

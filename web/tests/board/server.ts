@@ -19,6 +19,17 @@ type Message = { type: string; id: number; call: AnyCall };
 /** The numbers of its `watch` calls. */
 type Line = { route: WebSocketRoute; swarm?: number; inbox?: number };
 
+/** What a page of the same browser does that has a new password. Two can do it at once. */
+export async function changePassword(page: Page, swarm: string) {
+  const change = await page.evaluateHandle((swarm) => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    const address = `ws://${location.host}/s/${swarm}/socket`;
+    void navigator.locks.request(address, { mode: 'shared' }, () => promise);
+    return { end: () => resolve(null) };
+  }, swarm);
+  return { end: () => change.evaluate(({ end }) => end()) };
+}
+
 /** A server in small behind the socket of the page: what it stores, it keeps. */
 export class Server {
   readonly items: Item[] = [];

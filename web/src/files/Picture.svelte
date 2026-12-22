@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import type { File } from '../wire';
@@ -23,6 +23,8 @@
     motion: Motion | null;
     /** Where she pressed a very wide one, from 0 to 1. */
     onlarge: (at?: number) => void;
+    /** What else stands at the end of its small line. */
+    extras?: Snippet | undefined;
   };
   let {
     file,
@@ -34,6 +36,7 @@
     waits = false,
     motion,
     onlarge,
+    extras,
   }: Props = $props();
 
   const SMALL_PX = 76;
@@ -140,6 +143,7 @@
             </button>
           {/if}
         {/if}
+        {@render extras?.()}
       </Taking>
     </figcaption>
   {/if}

@@ -10,6 +10,7 @@ const connection = new Connection(`ws://${location.host}/s/atlas/socket`, {
     return message.type !== 'answer';
   },
   lost: () => said.push('lost'),
+  sentAway: () => said.push('sent away'),
   shutOut: (refusal) => said.push(typeof refusal === 'string' ? refusal : refusal.code),
 });
 Object.assign(window, { said, connection });
