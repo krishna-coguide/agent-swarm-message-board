@@ -204,7 +204,7 @@ test('a topic is followed at its name, and only the row she came by is lit', asy
   page,
 }) => {
   await dana.open();
-  const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current]');
+  const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current="page"]');
   await dana.link(/^payments/).click();
   const follow = page.getByRole('button', { name: 'Follow payments' });
   await expect(follow).toHaveText('Follow');
