@@ -629,11 +629,11 @@
 
   /** The empty line she was in when the mouse went down, so that nothing moves away under a press. A
    * finger brings the mouse too, and only with that the focus goes. */
-  let held = $state<number | null>(null);
+  let held = $state.raw<Part | null>(null);
+  const isHeld = (part: Part) => held !== null && isIn(held, part);
 
   function hold(): void {
-    const part = parts[areas().findIndex((area) => area === document.activeElement)];
-    held = part && !part.isWords ? part.index : null;
+    held = parts[areas().findIndex((area) => area === document.activeElement)] ?? null;
   }
 
   // The click comes after it.
@@ -736,21 +736,23 @@
         {#snippet words()}
           {const part = $derived(partOf(index - 1, true))}
           {#if part}
-            <Field
-              text={part.text}
-              looks={looksOf(part)}
-              label="What {file.name} shows"
-              placeholder="What does it show?"
-              isPale={note !== null}
-              note={null}
-              people={() => []}
-              find={null}
-              known={() => false}
-              {isLocked}
-              onwrite={(words) => typed(part, words)}
-              ontake={() => {}}
-              {onsend}
-            />
+            <div class={{ unsaid: !part.text, held: isHeld(part) }}>
+              <Field
+                text={part.text}
+                looks={looksOf(part)}
+                label="What {file.name} shows"
+                placeholder="What does it show?"
+                isPale={note !== null}
+                note={null}
+                people={() => []}
+                find={null}
+                known={() => false}
+                {isLocked}
+                onwrite={(words) => typed(part, words)}
+                ontake={() => {}}
+                {onsend}
+              />
+            </div>
           {/if}
         {/snippet}
         {const listed = $derived(uploads.list.find(({ upload }) => upload.name === file.name))}
@@ -774,7 +776,7 @@
           class={{
             // The note needs the whole of the line it stands in.
             empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
-            held: held === index,
+            held: isHeld(part),
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
@@ -867,6 +869,12 @@
   .empty.between:not(:focus-within, .held) {
     height: 6px;
     margin-block: -14px -12px;
+  }
+
+  /* Nobody asks what a picture shows that is not there, until she goes there. */
+  :global(figure:not(:has(.picture))) .unsaid:not(:focus-within, .held) {
+    height: var(--unsaid, 0);
+    overflow: hidden;
   }
 
   .across :global {
