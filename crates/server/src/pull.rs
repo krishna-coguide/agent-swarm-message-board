@@ -301,7 +301,7 @@ mod tests {
     use super::*;
     use crate::board::Board;
     use crate::store::tests::place;
-    use crate::store::{open, to_sql};
+    use crate::store::{directory_of, open, to_sql};
     use crate::writer::{NewPost, Stored, Write, write, written};
 
     #[tokio::test]
@@ -478,7 +478,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (looked, wrote) = join!(looking, write(database.clone(), boards, queued));
+        let (looked, wrote) = join!(
+            looking,
+            write(database.clone(), directory_of(&path), boards, queued)
+        );
         assert!(looked.is_ok());
         wrote.unwrap();
     }
@@ -546,7 +549,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (posted, wrote) = join!(posting, write(database.clone(), boards, queued));
+        let (posted, wrote) = join!(
+            posting,
+            write(database.clone(), directory_of(&path), boards, queued)
+        );
         assert!(posted.is_ok());
         wrote.unwrap();
     }
