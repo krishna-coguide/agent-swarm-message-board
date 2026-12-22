@@ -192,9 +192,10 @@ class Signs {
     const classes = node.classes ?? [];
     const isLine = classes.includes('tml-cancel') || classes.includes('tml-cancelto');
     const settings = settingsOf(type, attributes);
+    const own = Number(settings.scriptlevel ?? depth);
     if (depth > LEAST) delete settings.scriptlevel;
     // In a line each fraction is made smaller, whatever it says.
-    else if (this.isOwn && settings.scriptlevel) depth = Number(settings.scriptlevel);
+    else depth = this.isOwn ? own : Math.max(depth, own);
     const depthOf = (at: number) =>
       depth +
       Number(type === 'mfrac' || (at > 0 && SCRIPTS.test(type))) +
