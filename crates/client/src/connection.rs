@@ -195,7 +195,7 @@ fn cause(error: &SocketError) -> Cause {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::Arc;
@@ -254,7 +254,7 @@ mod tests {
     }
 
     /// The certificate and its key are public and for this test only. Nothing trusts them.
-    fn with_an_unknown_certificate() -> String {
+    pub fn with_an_unknown_certificate() -> String {
         let certificate = &include_bytes!("testdata/test-only-certificate.der")[..];
         let key = &include_bytes!("testdata/test-only-private-key.der")[..];
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
