@@ -23,14 +23,14 @@ function lettersToShow(source: string): string[] {
 
 const lettersOf = (text: string) => text.match(/[\p{L}\p{N}]/gu) ?? [];
 
-type Shown = { id?: string; body: string; mentions?: string[] };
+type Shown = Partial<PagePost> & Pick<PagePost, 'body'>;
 
 /** The bare page with posts on it. */
 class Board {
   constructor(readonly page: Page) {}
 
   async show(...posts: Shown[]): Promise<void> {
-    const next = posts.map(({ id = 'post', body, mentions = [] }) => ({ id, body, mentions }));
+    const next = posts.map((post) => ({ id: 'post', mentions: [], ...post }));
     await this.page.evaluate((next) => window.showPosts(next), next);
   }
 
