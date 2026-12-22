@@ -225,7 +225,6 @@
       onfiles={addFiles}
       {isOffline}
       isSaidBeside
-      asksWords="{whom}: what does it show?"
       label={whom}
       placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
       note={left}
@@ -436,6 +435,7 @@
     --picture-height: 180px;
     --file-above: 0px;
     --file-below: 8px;
+    --remarks-below: 18px;
     --file-facts: flex-start;
 
     position: relative;

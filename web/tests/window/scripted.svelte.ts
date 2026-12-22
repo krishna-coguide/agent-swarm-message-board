@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
 import { wordsOf } from '../../src/markdown/plain';
 import { Post } from '../../src/markdown/post';
@@ -264,7 +265,7 @@ export class ScriptedBoard implements Board {
   }
 
   uploads(on: number | null): Uploads {
-    return (this.#uploads[String(on)] ??= new Uploads(this.uplink, this.draft(on)));
+    return (this.#uploads[String(on)] ??= apart(() => new Uploads(this.uplink, this.draft(on))));
   }
 
   row(item: number): Row | undefined {

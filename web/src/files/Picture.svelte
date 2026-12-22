@@ -84,7 +84,7 @@
   {#if !isSmall || isLost}
     <figcaption>
       <p {id} class={{ unsaid: !sentence }}>{sentence || file.name}</p>
-      <Taking {file} isOffered={!motion?.running}>
+      <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
         {#if isLost}
           <span role="status">This picture did not load.</span>
           <button type="button" aria-describedby={id} onclick={ask}> Try again </button>

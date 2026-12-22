@@ -372,7 +372,7 @@
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent && refusal}
               {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
-              {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+              {reasonOf(refusal, board.swarm, sent)}
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
