@@ -1,57 +1,80 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod admin;
 mod board;
 mod calls;
 mod file;
 mod fill;
 mod pull;
+#[cfg(test)]
+mod rank;
+mod read;
+mod rooms;
 mod search;
 mod socket;
 mod store;
 mod text;
+mod votes;
+mod web;
 mod writer;
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::middleware::map_response;
 use axum::routing::any;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
-use tracing::error;
+use tracing::{error, info};
 
-pub use file::SwarmsFile;
-use socket::{Context, Room, dispatch, upgrade};
-use writer::write;
+use admin::Admin;
+pub use admin::{backup, restore, status};
+use file::Swarms;
+pub use file::{SwarmsFile, check};
+use rooms::{Room, Rooms, follow_file};
+use socket::{Context, dispatch, upgrade};
+use web::{doors, pages, read_pages, with_rules};
+use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
 const QUEUE: usize = 64;
-/// News that a wait may fall behind by before it has to look for itself.
-const NEWS_KEPT: usize = 256;
 
-/// Serves until `stop` is cancelled. Sends its address to `ready` once it takes connections. An
-/// error says why it stopped by itself.
+/// Serves the swarms file at `path`, whatever it becomes, until `stop` is cancelled. Sends its
+/// address to `ready` once it takes connections. An error says why it stopped by itself. `web` holds
+/// the built files of the page.
 pub async fn run(
-    file: SwarmsFile,
+    path: PathBuf,
+    web: Option<PathBuf>,
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let file = Swarms::load(&path)?;
+    let page = web.as_deref().map(read_pages).transpose()?;
+    let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
-    // Kept here to the end, because the writer still works when the last connection is gone.
+    // Both stay open to the end, also after the last connection: the backup reads the log, a search
+    // the database, and closing any handle on a file would end Turso's own lock on it.
+    let log = File::open(store::with_suffix(&file.database, "-wal"))
+        .map_err(|error| format!("cannot read the log of the database: {error}"))?;
+    let log = Arc::new(log);
     let database_file = File::open(&file.database)
-        .map(Arc::new)
         .map_err(|error| format!("cannot read {}: {error}", file.database.display()))?;
+    let database_file = Arc::new(database_file);
+    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
+    let rooms: Rooms = file.keys.iter().map(open).collect();
     let mut boards = HashMap::new();
-    for swarm in &file.swarms {
-        let board = store::board(&database, &swarm.id)
+    for (swarm, room) in &rooms {
+        let board = store::board(&database, swarm, room)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
-        boards.insert(swarm.id.clone(), board);
+        boards.insert(swarm.clone(), board);
     }
     let listener = TcpListener::bind(file.listen)
         .await
@@ -61,34 +84,27 @@ pub async fn run(
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
     let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
-    let rooms: HashMap<String, Room> = file
-        .swarms
-        .into_iter()
-        .map(|swarm| {
-            let (news, _) = broadcast::channel(NEWS_KEPT);
-            let room = Room {
-                key_sha256: swarm.key_sha256,
-                news,
-            };
-            return (swarm.id, room);
-        })
-        .collect();
+    let (open, rooms) = watch::channel(Arc::new(rooms));
     let (writes, queued) = mpsc::channel(QUEUE);
     let (sockets, opened) = mpsc::channel(QUEUE);
     let context = Context {
         database: database.clone(),
         database_file: database_file.clone(),
         run,
-        rooms: Arc::new(rooms),
-        writes,
+        rooms,
+        writes: writes.clone(),
     };
     let router = Router::new()
         .route("/socket", any(upgrade))
-        .with_state(sockets);
+        .with_state(sockets.clone())
+        .merge(doors(context.clone(), sockets))
+        .merge(page.map_or_else(Router::new, pages))
+        .layer(map_response(with_rules));
 
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
     }
+    let asked = context.clone();
     // Dropped when `stop` is cancelled, not joined: a request that never ends would hold it open.
     let accept = async {
         select! {
@@ -99,13 +115,33 @@ pub async fn run(
             }
         }
     };
-    // Ends after the connections, because each of them holds a sender.
+    // Ends after the connections, so that what they wrote is answered. It has to be told, because a
+    // request that never ends holds a sender.
+    let connections = async {
+        dispatch(opened, context, stop.clone()).await;
+        if writes.send(Write::End).await.is_err() {
+            info!("the writer has ended already");
+        }
+    };
+    let follow = follow_file(&path, &file, open, database.clone(), &writes);
     let write = async {
-        let result = write(database, boards, queued).await;
+        let result = write(
+            database,
+            store::directory_of(&file.database),
+            boards,
+            queued,
+        )
+        .await;
         stop.cancel();
         return result;
     };
-    let (accepted, (), written) = join!(accept, dispatch(opened, context, stop.clone()), write);
+    let (accepted, (), written, (), _) = join!(
+        accept,
+        connections,
+        write,
+        admin.serve(&log, asked, &stop),
+        stop.run_until_cancelled(follow),
+    );
     return written.and(accepted);
 }
 

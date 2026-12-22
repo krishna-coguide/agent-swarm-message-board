@@ -1,17 +1,23 @@
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_server::{run, sha256_hex};
 use qualm_wire::{
     Answer, Call, ClientMessage, Commented, Credential, Feed, Follows, Key, Pin, Posted, Pulled,
     ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, Source, VERSION, Wait,
 };
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio_tungstenite::tungstenite::Message;
+use tokio::time::interval;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderName;
+use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{WebSocketStream, client_async};
 use tokio_util::sync::CancellationToken;
 
@@ -23,6 +29,11 @@ impl Place {
         let path = std::env::temp_dir().join(format!("qualm-{:08x}", getrandom::u32().unwrap()));
         std::fs::create_dir(&path).unwrap();
         return Place(path);
+    }
+
+    /// Where `Server::start` and `process::serve` put their file.
+    pub fn path(&self) -> PathBuf {
+        return self.0.join("swarms.json");
     }
 
     /// Two swarms, `atlas` and `sales`, opened by `key(1)` and `key(2)`.
@@ -51,11 +62,14 @@ pub struct Server {
 }
 
 impl Server {
+    /// Puts the file beside its database, as `Place::path` says.
     pub async fn start(file: &str) -> Server {
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let file = SwarmsFile::parse(file).unwrap();
-        let running = tokio::spawn(run(file, stop.clone(), ready));
+        let read: Value = serde_json::from_str(file).unwrap();
+        let path = Path::new(read["database"].as_str().unwrap()).with_file_name("swarms.json");
+        std::fs::write(&path, file).unwrap();
+        let running = tokio::spawn(run(path, None, stop.clone(), ready));
         let Ok(address) = address.await else {
             panic!("{:?}", running.await);
         };
@@ -94,6 +108,7 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: Vec::new(),
+        files: Vec::new(),
     };
 }
 
@@ -101,6 +116,7 @@ pub fn comment(to: u64, body: &str) -> Call {
     return Call::Comment {
         to,
         body: body.into(),
+        files: Vec::new(),
     };
 }
 
@@ -139,6 +155,93 @@ pub fn items(pulled: &Pulled) -> Vec<u64> {
     return pulled.items.iter().map(|listed| listed.item).collect();
 }
 
+/// What a browser adds to each request by itself. No page can change it.
+#[derive(Clone)]
+pub struct Browser {
+    pub address: SocketAddr,
+    pub host: String,
+    pub origin: Option<String>,
+    /// Sent wherever a test says, while a real browser keeps to the cookie's path.
+    pub cookie: Option<String>,
+}
+
+/// What a door answers. `cookie` is the whole `Set-Cookie`.
+pub struct Reply {
+    pub status: u16,
+    pub cookie: Option<String>,
+    pub said: Option<ServerMessage>,
+}
+
+impl Browser {
+    /// Shows the board's own page.
+    pub fn new(address: SocketAddr) -> Browser {
+        let host = format!("localhost:{}", address.port());
+        return Browser {
+            address,
+            origin: Some(format!("http://{host}")),
+            host,
+            cookie: None,
+        };
+    }
+
+    fn headers(&self) -> Vec<(&'static str, String)> {
+        let mut headers = vec![("host", self.host.clone())];
+        headers.extend(self.origin.clone().map(|origin| ("origin", origin)));
+        headers.extend(self.cookie.clone().map(|cookie| ("cookie", cookie)));
+        return headers;
+    }
+
+    /// The head and the body of the answer.
+    pub async fn request(&self, method: &str, path: &str, body: &str) -> (String, String) {
+        let length = body.len();
+        let mut request = format!(
+            "{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {length}\r\n"
+        );
+        for (name, value) in self.headers() {
+            request += &format!("{name}: {value}\r\n");
+        }
+        let mut stream = TcpStream::connect(self.address).await.unwrap();
+        let request = format!("{request}\r\n{body}");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        return (head.into(), body.into());
+    }
+
+    pub async fn post(&self, path: &str, body: &impl Serialize) -> Reply {
+        let body = serde_json::to_string(body).unwrap();
+        let (head, body) = self.request("POST", path, &body).await;
+        let cookies: Vec<&str> = head
+            .lines()
+            .filter_map(|line| line.strip_prefix("set-cookie: "))
+            .collect();
+        assert!(cookies.len() <= 1, "{cookies:?}");
+        return Reply {
+            status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+            cookie: cookies.first().copied().map(String::from),
+            said: serde_json::from_str(&body).ok(),
+        };
+    }
+
+    /// Opens a swarm's socket, or gives the status that refused it.
+    pub async fn open(&self, path: &str) -> Result<Peer, u16> {
+        let mut request = format!("ws://{}{path}", self.address)
+            .into_client_request()
+            .unwrap();
+        for (name, value) in self.headers() {
+            let name = HeaderName::from_static(name);
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        return match client_async(request, stream).await {
+            Ok((socket, _)) => Ok(Peer { socket, id: 0 }),
+            Err(Error::Http(refused)) => Err(refused.status().as_u16()),
+            Err(other) => panic!("{other}"),
+        };
+    }
+}
+
 /// A bare socket that says exactly what a test tells it to.
 pub struct Peer {
     socket: WebSocketStream<TcpStream>,
@@ -147,7 +250,10 @@ pub struct Peer {
 
 impl Peer {
     pub async fn connect(address: SocketAddr) -> Peer {
-        let stream = TcpStream::connect(address).await.unwrap();
+        return Peer::over(address, TcpStream::connect(address).await.unwrap()).await;
+    }
+
+    pub async fn over(address: SocketAddr, stream: TcpStream) -> Peer {
         let (socket, _) = client_async(format!("ws://{address}/socket"), stream)
             .await
             .unwrap();
@@ -155,13 +261,16 @@ impl Peer {
     }
 
     pub async fn sign_in(address: SocketAddr, sign_in: SignIn) -> Result<Peer, Refusal> {
-        let mut peer = Peer::connect(address).await;
+        return Peer::connect(address).await.hello(sign_in).await;
+    }
+
+    pub async fn hello(mut self, sign_in: SignIn) -> Result<Peer, Refusal> {
         let version = VERSION;
-        peer.send(&ClientMessage::Hello { version, sign_in }).await;
-        return match peer.receive().await {
-            Some(ServerMessage::Welcome { .. }) => Ok(peer),
+        self.send(&ClientMessage::Hello { version, sign_in }).await;
+        return match self.receive().await {
+            Some(ServerMessage::Welcome { .. }) => Ok(self),
             Some(ServerMessage::Refused { id: None, refusal }) => {
-                assert_eq!(peer.receive().await, None, "a refused hello closes");
+                assert_eq!(self.receive().await, None, "a refused hello closes");
                 Err(refusal)
             }
             other => panic!("{other:?}"),
@@ -283,5 +392,16 @@ impl Peer {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
+/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
+/// a small message back for up to 40 ms while the one before is not acknowledged.
+pub async fn tick() {
+    let mut ticks = interval(Duration::from_millis(100));
+    loop {
+        ticks.tick().await;
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

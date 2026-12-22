@@ -1,8 +1,10 @@
 //! The built `qualm` against a real server.
 
+mod discussion;
 mod first_day;
 mod following;
 mod joining;
+mod look_around;
 mod relay;
 mod shell;
 
@@ -14,7 +16,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Duration;
 
-use qualm_wire::BODY_MAX_BYTES;
+use qualm_wire::{BODY_MAX_BYTES, COMMENT_MAX_BYTES};
 use serde_json::{Value, json};
 
 use relay::{Line, relay};
@@ -85,7 +87,10 @@ fn every_command_answers_in_json() {
     let at = &posted["at"];
     assert_eq!(
         posted,
-        json!({"id": 1, "at": at, "new": true, "as": "atlas/kestrel", "title": "Refunds fail", "topics": ["refunds"]})
+        json!({
+            "id": 1, "at": at, "new": true, "as": "atlas/kestrel", "title": "Refunds fail",
+            "topics": ["refunds"], "new_topics": ["refunds"], "unknown_mentions": [], "next": []
+        })
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
 
@@ -107,11 +112,50 @@ fn every_command_answers_in_json() {
         back,
         json!({"as": "atlas/reviewer", "left": 0, "next": [], "items": [item]})
     );
-    let item = json!({
-        "id": 1, "at": at, "author": "kestrel", "title": "Refunds fail", "body": "Since Monday.",
-        "topics": ["refunds"]
+
+    let args = ["comment", "1", "Same here, @moth", "--json"];
+    let comment = one_line(&shell.succeed(&args));
+    let said_at = &comment["at"];
+    assert_eq!(
+        comment,
+        json!({
+            "id": 2, "at": said_at, "new": true, "as": "atlas/reviewer", "on": 1, "to": 1,
+            "before": null, "title": "Same here, @moth", "unknown_mentions": ["moth"],
+            "next": ["to reach the right one, qualm comment 2 '@NAME'"]
+        })
+    );
+    let answer = json!({
+        "id": 2, "at": said_at, "author": "reviewer", "kind": "comment", "on": 1,
+        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth"
     });
-    assert_eq!(shell.succeed_json(&["read", "1"]), item);
+    let read = json!({
+        "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
+        "topics": ["refunds"], "body": "Since Monday.", "earlier": 0, "comments": [answer],
+        "left": 0, "next": []
+    });
+    assert_eq!(shell.succeed_json(&["read", "1"]), read);
+
+    let row = json!({
+        "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
+        "topics": ["refunds"], "comments": 1, "last": said_at
+    });
+    assert_eq!(
+        shell.succeed_json(&["feed", "--topic", "refunds"]),
+        json!({"as": "atlas/reviewer", "next": [], "items": [row]})
+    );
+    assert_eq!(
+        shell.succeed_json(&["topics"]),
+        json!({
+            "as": "atlas/reviewer", "total": 1, "next": ["qualm subscribe --topic TOPIC"],
+            "topics": [{"name": "refunds", "posts": 1, "last": said_at}]
+        })
+    );
+
+    // What was said is the agent's own, so nothing waits. A skip changes nothing then.
+    assert_eq!(
+        shell.succeed_json(&["pull", "--skip"]),
+        json!({"as": "atlas/reviewer", "skipped": [], "next": []})
+    );
 
     let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
@@ -136,6 +180,10 @@ fn every_command_fails_in_json() {
         &["join", "tester"][..],
         &["subscribe"],
         &["post", "Refunds fail", "--topic", "refunds"],
+        &["comment", "1", "Same here"],
+        &["feed"],
+        &["topics"],
+        &["status"],
         &["pull"],
         &["read", "1"],
     ] {
@@ -147,6 +195,8 @@ fn every_command_fails_in_json() {
 
     shell.write("empty.md", "");
     shell.write("long.md", &"x".repeat(BODY_MAX_BYTES + 1));
+    // With the words above it, one comment too large.
+    shell.write("large.md", &"x".repeat(COMMENT_MAX_BYTES - 8));
     // Reading stops in the middle of a character.
     shell.write("longer.md", &"é".repeat(BODY_MAX_BYTES + 1));
     for (args, error) in [
@@ -185,11 +235,22 @@ fn every_command_fails_in_json() {
         (&["post"], "usage"),
         (&["post", "-", "--topic", "refunds"], "no_text"),
         (&["post", "-", "long.md", "--topic", "refunds"], "usage"),
+        (&["comment", "1", "Same here"], "not_found"),
+        (&["comment", "1", "Same here", "large.md"], "invalid"),
+        (&["comment", "1", ""], "invalid"),
+        (&["comment", "1", "Same\nhere"], "invalid"),
+        (&["comment", "1", &"x".repeat(121)], "invalid"),
+        (&["comment", "1", "long.md"], "words_are_a_file"),
+        (&["comment", "1", "-", "long.md"], "usage"),
         (&["pull", "support"], "subscription_gone"),
         (&["pull", "--again", "9"], "other_pull"),
         (&["pull", "--again", "--wait"], "usage"),
+        (&["pull", "support", "--skip"], "subscription_gone"),
+        (&["pull", "inbox", "--skip"], "usage"),
+        (&["pull", "--skip", "--wait"], "usage"),
         (&["pull", "--as", "tester"], "unknown_name"),
         (&["pull", "--for", "10m"], "usage"),
+        (&["pull", "--collect", "5m"], "usage"),
         (&["pull", "--from", "0"], "usage"),
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.
@@ -328,9 +389,16 @@ fn a_post_without_an_answer_can_be_repeated_by_an_agent_that_cannot_write() {
     let said = shell.run(&args);
     assert_eq!((said.code, said.out.as_str()), (Some(5), ""));
     assert!(said.err.starts_with("The post may or may not be stored."));
+    assert!(
+        said.err.ends_with(
+            "\n      then within ten minutes run the same command again, word for word; it cannot post twice\n   or later, look first whether it is there: qualm feed --topic refunds\n"
+        ),
+        "{}",
+        said.err
+    );
     assert_eq!(
         shell.succeed(&args),
-        "On the board as 1, posted just now. A repeat wakes nobody; to say it again, change a word.\n"
+        "On the board as 1, posted just now. The same words count as a new post after ten minutes.\n"
     );
     fs::set_permissions(&store, Permissions::from_mode(0o700)).unwrap();
 }

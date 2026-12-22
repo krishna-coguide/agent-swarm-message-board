@@ -1,24 +1,43 @@
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use qualm_server::{SwarmsFile, run, sha256_hex};
-use qualm_wire::Key;
+use qualm_server::{SwarmsFile, backup, check, restore, run, sha256_hex, status};
+use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX, Key};
+use rustix::fs::Mode;
+use rustix::process::umask;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
-const USAGE: &str = "qualm-server key         make a swarm's key and print it with its hash
-qualm-server serve FILE  serve the swarms in FILE";
+const USAGE: &str =
+    "qualm-server key                     make a swarm's key and print it with its hash
+qualm-server check FILE              say whether FILE can be served, and what is wrong with it
+qualm-server serve FILE [--web DIR]  serve the swarms in FILE, and the web page built in DIR
+qualm-server status FILE             say how many use each swarm and how much it holds
+qualm-server backup FILE TARGET      copy the board of the running server to TARGET
+qualm-server restore FILE BACKUP     put a copy in the place of the board, with no server running";
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Before any file is made: they hold every text and the hash of every secret.
+    umask(Mode::RWXG | Mode::RWXO);
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let is_secret = |text: &&str| text.contains(KEY_PREFIX) || text.contains(CREDENTIAL_PREFIX);
     let result = match arguments[..] {
+        _ if arguments.iter().any(is_secret) => {
+            Err("a key or a credential does not belong in a command".into())
+        }
         ["key"] => key(),
-        ["serve", path] => serve(path).await,
+        ["check", path] => look_at(path),
+        ["serve", path] => serve(path, None).await,
+        ["serve", path, "--web", web] => serve(path, Some(web.into())).await,
+        ["status", path] => tell(path),
+        ["backup", path, target] => copy(path, target).await,
+        ["restore", path, backup] => put_back(path, backup).await,
         _ => Err(USAGE.into()),
     };
     if let Err(error) = result {
@@ -28,24 +47,49 @@ async fn main() -> ExitCode {
     return ExitCode::SUCCESS;
 }
 
+async fn copy(path: &str, target: &str) -> Result<(), String> {
+    backup(&SwarmsFile::read(Path::new(path))?, Path::new(target)).await?;
+    return say(&format!("{target} is a whole copy of the board."));
+}
+
+fn tell(path: &str) -> Result<(), String> {
+    return say(&status(&SwarmsFile::read(Path::new(path))?)?);
+}
+
+async fn put_back(path: &str, backup: &str) -> Result<(), String> {
+    return say(&restore(&SwarmsFile::read(Path::new(path))?, Path::new(backup)).await?);
+}
+
+/// Only after the work is done, so an error here is none of the work.
+fn say(text: &str) -> Result<(), String> {
+    return writeln!(io::stdout(), "{text}")
+        .map_err(|error| format!("it is done, but this cannot be printed: {error}"));
+}
+
 fn key() -> Result<(), String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| format!("no random numbers: {error}"))?;
     let key = Key::from_random(bytes);
-    return writeln!(io::stdout(), "{}\n{}", key.0, sha256_hex(&key.0))
-        .map_err(|error| format!("cannot print the key: {error}"));
+    writeln!(io::stdout(), "{}\n{}", key.0, sha256_hex(&key.0))
+        .map_err(|error| format!("cannot print the key: {error}"))?;
+    // Not among the two lines that a script reads.
+    eprintln!(
+        "Whoever has this key can join under any number of names. Give it only to people you trust."
+    );
+    return Ok(());
 }
 
-async fn serve(path: &str) -> Result<(), String> {
+fn look_at(path: &str) -> Result<(), String> {
+    return say(&check(Path::new(path))?);
+}
+
+async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
         .with_max_level(Level::INFO)
         .with_writer(io::stderr)
         .with_ansi(false)
         .init();
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
-    let file = SwarmsFile::parse(&text).map_err(|error| format!("{path}: {error}"))?;
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(failed)?;
@@ -53,7 +97,7 @@ async fn serve(path: &str) -> Result<(), String> {
     let stop = CancellationToken::new();
     let (ready, listening) = oneshot::channel();
     let serving = async {
-        let result = run(file, stop.clone(), ready).await;
+        let result = run(path.into(), web, stop.clone(), ready).await;
         stop.cancel();
         return result;
     };

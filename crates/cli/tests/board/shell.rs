@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread::panicking;
 
-use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_server::{run, sha256_hex};
 use qualm_wire::Key;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -56,10 +56,11 @@ impl Board {
                 {"id": "sales", "key_sha256": sha256_hex(&sales_key())},
             ],
         });
-        let file = SwarmsFile::parse(&file.to_string()).unwrap();
+        let path = self.dir.join("swarms.json");
+        fs::write(&path, file.to_string()).unwrap();
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let running = self.runtime.spawn(run(file, stop.clone(), ready));
+        let running = self.runtime.spawn(run(path, None, stop.clone(), ready));
         self.address = self.runtime.block_on(address).unwrap();
         self.running = Some((stop, running));
     }

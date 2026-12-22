@@ -1,23 +1,32 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Seek};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, NAMES_MAX, Part, Refusal,
+    Source, Votes,
+};
+use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
-use tracing::error;
+use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
-use crate::board::Board;
+use crate::board::{Board, Within};
+use crate::rooms::Room;
 use crate::socket::Member;
 use crate::text::opening;
+use crate::votes::{Cast, Standing, from_value};
 
-const SCHEMA_VERSION: i64 = 2;
+/// The version that `FIRST_TABLES` makes, and the oldest that is carried over.
+const FIRST_VERSION: usize = 2;
+/// Not changed any more, because boards and backups made from it are in use. A change is a step.
+///
 /// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
 /// for unique by itself, and then reads a whole swarm to find one item. Whoever raises Turso looks
 /// at `EXPLAIN QUERY PLAN` for the statements that read one item, one topic and one post.
-const SCHEMA: &str = "
+const FIRST_TABLES: &str = "
 CREATE TABLE agents (id INTEGER PRIMARY KEY, swarm TEXT NOT NULL, name TEXT NOT NULL,
   credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL,
   last_return TEXT, -- the last confirmed parts that had items, as JSON
@@ -47,6 +56,29 @@ CREATE TABLE subscription_parts (agent INTEGER NOT NULL, name TEXT NOT NULL, kin
   value TEXT NOT NULL, UNIQUE (agent, name, kind, value)) STRICT;
 PRAGMA user_version = 2;
 ";
+/// Each leads from one version to the next, the first from `FIRST_VERSION`. None is changed or taken
+/// out, or an older board or backup could not be opened any more. `agents.last_return` holds what
+/// `Part` in `wire` looks like, so a change there needs a step as well.
+const STEPS: [&str; 1] = ["
+-- An agent's vote on an item.
+CREATE TABLE votes (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER NOT NULL,
+  value INTEGER NOT NULL, -- 1, -1, or 0 for one that was taken back
+  turn INTEGER NOT NULL, -- counts all votes and changes in a swarm, because a clock can be set back
+  first_turn INTEGER NOT NULL, -- the turn of the first vote, which no change moves
+  UNIQUE (swarm, number, agent)) STRICT;
+-- A file that came with an item. Whether its bytes are still there stands in no column: the
+-- directory of files says it.
+CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
+  place INTEGER NOT NULL, -- among the files of its item, from 1
+  sha256 TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER NOT NULL, -- bytes
+  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
+  moves INTEGER, -- 1 or 0, NULL unless it is a picture
+  taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
+  UNIQUE (swarm, number, place)) STRICT;
+CREATE INDEX files_by_sha256 ON files (swarm, sha256, number);
+"];
 
 /// Why a call has no answer of its own kind.
 pub enum Fault {
@@ -157,17 +189,27 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
     // The log may be new, and Turso never syncs the directory that names it.
-    let directory = path.parent().filter(|parent| *parent != Path::new(""));
-    File::open(directory.unwrap_or(Path::new(".")))
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| format!("cannot sync the directory of {shown}: {error}"))?;
-    return match pragma(&connection, "PRAGMA user_version").await {
-        Ok(SCHEMA_VERSION) => Ok(database),
-        Ok(_) => Err(format!(
-            "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
-             as it is. Give \"database\" another path to start a new board."
-        )),
-        Err(error) => Err(format!("cannot read {shown}: {error}")),
+    sync_directory(path)?;
+    let version = first_number(&connection, "PRAGMA user_version")
+        .await
+        .map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let done =
+        steps_done(version).map_err(|error| format!("{shown} {error}. It was left as it is."))?;
+    if done < STEPS.len() {
+        carry_over(&connection, done)
+            .await
+            .map_err(|error| format!("cannot carry {shown} over to this version: {error}"))?;
+    }
+    return Ok(database);
+}
+
+/// How many of the steps a file of this version has behind it, or why it is not for this program.
+fn steps_done(version: i64) -> Result<usize, String> {
+    let version = usize::try_from(version).unwrap_or(0);
+    return match version.checked_sub(FIRST_VERSION) {
+        Some(done) if done <= STEPS.len() => Ok(done),
+        Some(_) => Err("was made by a newer QUALM: update this one first".into()),
+        None => Err("was made by another version of QUALM, and this one cannot read it".into()),
     };
 }
 
@@ -184,6 +226,68 @@ pub async fn read_ahead(file: &File) -> io::Result<()> {
     return Ok(());
 }
 
+/// All steps in one transaction: whatever interrupts it, the file is still one for the program that
+/// made it, and the next start begins again.
+async fn carry_over(connection: &Connection, done: usize) -> Result<(), String> {
+    let version = FIRST_VERSION + STEPS.len();
+    let steps = STEPS[done..].concat();
+    // Without a temporary file, as for every write.
+    let sql = format!(
+        "PRAGMA temp_store = MEMORY; BEGIN IMMEDIATE; {steps} PRAGMA user_version = {version}; COMMIT;"
+    );
+    let carried = connection.execute_batch(sql).await;
+    carried.map_err(|error| error.to_string())?;
+    info!(version, "the database has the tables of this version");
+    return Ok(());
+}
+
+/// Finds out whether a database that nobody uses is whole and of a version that `open` takes. All of
+/// it is in the file itself then, and nothing in its log. It keeps its version.
+pub async fn check(path: &Path) -> Result<(), String> {
+    let (_, connection) = connect_to(path).await?;
+    let version = first_number(&connection, "PRAGMA user_version").await?;
+    steps_done(version).map_err(|error| format!("it {error}"))?;
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+        return Err("its log could not be written back".into());
+    }
+    let sql = "PRAGMA integrity_check";
+    let found = one(&connection, sql, (), |row| row.get::<String>(0)).await;
+    return match found {
+        Ok(Some(found)) if found == "ok" => Ok(()),
+        _ => Err("a check found damage in it".into()),
+    };
+}
+
+/// The database as it is at one moment, until `held` is dropped. A copy of the database that is
+/// made meanwhile and this log are together one whole board, whatever others store.
+///
+/// It rests on Turso 0.8.4, `core/storage/wal.rs`. Whoever raises Turso makes sure that, while
+/// somebody reads,
+/// - a checkpoint writes nothing into the database that is not in the log up to where the reader
+///   stands (`determine_max_safe_checkpoint_frame`),
+/// - none runs if the reader stands on the database alone (`acquire_checkpoint_guard`),
+/// - the log is neither begun anew nor cut off (`begin_restart`, `try_restart_log_for_write`).
+pub struct Moment {
+    pub held: Connection,
+    pub log: Vec<u8>,
+}
+
+/// Only for the writer, between two writes: Turso can begin the log anew in memory and change the
+/// file with the next commit. Read across that, it is a piece of an old one, and beside the newer
+/// database it takes away posts, sometimes without any damage that a check could find.
+pub async fn moment(database: &Database, mut log: &File) -> Result<Moment, String> {
+    let held = database.connect().map_err(|error| error.to_string())?;
+    let begun = held.execute("BEGIN", ()).await;
+    begun.map_err(|error| error.to_string())?;
+    // Turso holds nothing before the first read.
+    first_number(&held, "SELECT count(*) FROM sqlite_schema").await?;
+    let mut bytes = Vec::new();
+    log.rewind()
+        .and_then(|()| log.read_to_end(&mut bytes))
+        .map_err(|error| format!("cannot read the log: {error}"))?;
+    return Ok(Moment { held, log: bytes });
+}
+
 async fn create(path: &Path) -> Result<(), String> {
     let new = with_suffix(path, ".new");
     let new_log = with_suffix(path, ".new-wal");
@@ -191,10 +295,10 @@ async fn create(path: &Path) -> Result<(), String> {
     remove(&new_log)?;
     let (_, connection) = connect_to(&new).await?;
     connection
-        .execute_batch(SCHEMA)
+        .execute_batch(FIRST_TABLES)
         .await
         .map_err(|error| error.to_string())?;
-    if pragma(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
         return Err("its log could not be written back".into());
     }
     drop(connection);
@@ -222,8 +326,8 @@ async fn connect_to(path: &Path) -> Result<(Database, Connection), String> {
     return Ok((database, connection));
 }
 
-/// The first number that a `PRAGMA` returns.
-async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
+/// The first number that a statement returns.
+async fn first_number(connection: &Connection, sql: &str) -> Result<i64, String> {
     let number = async {
         let mut statement = connection.prepare(sql).await?;
         return statement.query_row(()).await?.get(0);
@@ -231,14 +335,34 @@ async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
     return number.await.map_err(|error: Error| error.to_string());
 }
 
-fn remove(path: &Path) -> Result<(), String> {
+pub fn remove(path: &Path) -> Result<(), String> {
     return match fs::remove_file(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
         _ => Ok(()),
     };
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub fn directory_of(path: &Path) -> &Path {
+    let directory = path.parent().filter(|parent| *parent != Path::new(""));
+    return directory.unwrap_or(Path::new("."));
+}
+
+pub const MIB: u64 = 1024 * 1024;
+
+/// Bytes that the disk of a directory still takes from others than root.
+pub fn free(directory: &Path) -> io::Result<u64> {
+    let disk = rustix::fs::statvfs(directory)?;
+    return Ok(disk.f_bavail.saturating_mul(disk.f_frsize));
+}
+
+/// Puts the names in the directory of `path` on disk.
+pub fn sync_directory(path: &Path) -> Result<(), String> {
+    return File::open(directory_of(path))
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| format!("cannot sync the directory of {}: {error}", path.display()));
+}
+
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     return PathBuf::from(name);
@@ -344,17 +468,30 @@ pub async fn agent_named(
     return one(connection, sql, (swarm, name), |row| row.get(0)).await;
 }
 
-/// What a swarm's board knew when the server stopped.
-pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
+/// The first names that begin with `start`. A whole name stands before all longer ones.
+pub async fn names(
+    connection: &Connection,
+    swarm: &str,
+    start: &str,
+) -> Result<Vec<String>, Fault> {
+    // Every character that a name can have stands before `~`.
+    let sql = "SELECT name FROM agents WHERE swarm = ?1 AND name >= ?2 AND name < ?2 || '~'
+        ORDER BY name LIMIT ?3";
+    let most = i64::try_from(NAMES_MAX).expect("it is small");
+    return all(connection, sql, (swarm, start, most), |row| row.get(0)).await;
+}
+
+/// What a swarm's board knew when the server stopped, and what its votes say.
+pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Board, String> {
     let rows = async {
         let connection = connect(database)?;
         let agents = all(
             &connection,
-            "SELECT id, name FROM agents WHERE swarm = ?1",
+            "SELECT id, name, key_sha256 FROM agents WHERE swarm = ?1",
             (swarm,),
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );
-        let agents: Vec<(i64, String)> = agents.await?;
+        let agents: Vec<(i64, String, String)> = agents.await?;
         let topics = all(
             &connection,
             "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
@@ -371,14 +508,25 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
                 return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
             },
         );
-        return Ok::<_, Fault>((agents, topics, items.await?));
+        let items = items.await?;
+        let votes = all(
+            &connection,
+            "SELECT number, agent, value, turn, first_turn FROM votes WHERE swarm = ?1",
+            (swarm,),
+            |row| {
+                let value: i32 = row.get(2)?;
+                let turns = (number(row, 3)?, number(row, 4)?);
+                return Ok((number(row, 0)?, row.get(1)?, from_value(value), turns));
+            },
+        );
+        return Ok::<_, Fault>((agents, topics, items, votes.await?));
     };
-    let Ok((agents, topics, items)) = rows.await else {
+    let Ok((agents, topics, items, votes)) = rows.await else {
         return Err(format!("the items of swarm {swarm} cannot be read"));
     };
-    let mut board = Board::default();
-    for (agent, name) in agents {
-        board.add_agent(agent, name);
+    let mut board = Board::new(room);
+    for (agent, name, key_sha256) in agents {
+        board.add_agent(agent, name, key_sha256);
     }
     let mut topics = topics.into_iter().peekable();
     for (item, agent, posted_at, post) in items {
@@ -396,7 +544,43 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
         }
         board.add_post(item, agent, posted_at, &names);
     }
+    for (item, voter, vote, (turn, first_turn)) in votes {
+        let author = board.author(item);
+        let author = author.ok_or_else(|| format!("item {item} of swarm {swarm} is missing"))?;
+        let cast = Cast {
+            voter,
+            author,
+            item,
+            vote,
+            first_turn,
+        };
+        board.add_vote(turn, cast);
+    }
+    board.work_out_votes();
     return Ok(board);
+}
+
+/// What a source stands for now. An author whom nobody here is called has no feed, or a mistyped name
+/// would look like a silent agent.
+pub async fn within(
+    connection: &Connection,
+    member: &Member,
+    source: Source,
+) -> Result<Within, Fault> {
+    return Ok(match source {
+        Source::Swarm => Within::Swarm,
+        Source::Topic { name } => Within::Topic(name),
+        Source::Author { name } => {
+            let author = agent_named(connection, &member.swarm, &name).await?;
+            Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
+        }
+        Source::Inbox => {
+            // ponytail: all of them, 26 ms for 100,000. Read a page's worth if that comes up.
+            let sql = "SELECT number FROM addressed WHERE agent = ?1";
+            let addressed = all(connection, sql, (member.agent,), |row| number(row, 0));
+            Within::Inbox(addressed.await?.into_iter().collect())
+        }
+    });
 }
 
 /// The swarm's last item, or 0.
@@ -404,6 +588,29 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
     let newest = one(connection, sql, (swarm,), |row| number(row, 0)).await?;
     return Ok(newest.unwrap_or(0));
+}
+
+/// How much a swarm holds.
+#[derive(Serialize, Deserialize)]
+pub struct Size {
+    pub names: u64,
+    pub last_item: u64,
+    /// Bytes of all titles and bodies.
+    pub text: u64,
+}
+
+pub async fn size(database: &Database, swarm: &str) -> Result<Size, Fault> {
+    let connection = connect(database)?;
+    let names = "SELECT count(*) FROM agents WHERE swarm = ?1";
+    let names = one(&connection, names, (swarm,), |row| number(row, 0)).await?;
+    // Not `sum`, which would hold a thread until it has read them all.
+    let texts = "SELECT octet_length(title) + octet_length(body) FROM items WHERE swarm = ?1";
+    let texts = all(&connection, texts, (swarm,), |row| number(row, 0)).await?;
+    return Ok(Size {
+        names: names.unwrap_or(0),
+        last_item: newest(&connection, swarm).await?,
+        text: texts.iter().sum(),
+    });
 }
 
 /// The inbox first, then the others by name.
@@ -519,36 +726,86 @@ pub async fn unread(
     return Ok(numbers);
 }
 
-/// An item for a list. A body of more than `longest` characters stays in the database. It is
-/// measured twice, because `length` ends at the first NUL. A character has at most 4 bytes.
+/// An item for a list, without its body unless that is empty.
 pub async fn listed(
     connection: &Connection,
-    swarm: &str,
+    member: &Member,
+    standing: &Standing,
     item: u64,
-    longest: u32,
 ) -> Result<Option<Listed>, Fault> {
-    return one(
+    let found = one(
         connection,
-        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at,
-           CASE WHEN i.post IS NOT NULL THEN i.body END,
-           CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.agent,
+           CASE WHEN i.post IS NOT NULL THEN i.body END, CASE WHEN i.body = '' THEN '' END
          FROM items AS i JOIN agents AS a ON a.id = i.agent
            LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
          WHERE i.swarm = ?1 AND i.number = ?2",
-        (swarm, to_sql(item), i64::from(longest)),
+        (member.swarm.as_str(), to_sql(item)),
         |row| {
-            let comment: Option<String> = row.get(6)?;
-            return Ok(Listed {
+            let comment: Option<String> = row.get(7)?;
+            let listed = Listed {
                 item,
                 author: row.get(4)?,
                 posted_at: number(row, 5)?,
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
-                body: row.get(7)?,
-            });
+                body: row.get(8)?,
+                files: 0,
+                rating: None,
+                votes: Votes::default(),
+            };
+            return Ok((listed, row.get(6)?));
         },
     )
-    .await;
+    .await?;
+    let Some((mut listed, author)) = found else {
+        return Ok(None);
+    };
+    listed.rating = standing.rating(author);
+    listed.votes = votes(connection, member, item).await?;
+    return Ok(Some(listed));
+}
+
+/// An item's body. One of more than `longest` characters stays in the database. It is measured
+/// twice, because `length` ends at the first NUL. A character has at most 4 bytes.
+pub async fn body(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    longest: u32,
+) -> Result<Option<String>, Fault> {
+    let sql = "SELECT body FROM items WHERE swarm = ?1 AND number = ?2
+               AND length(body) <= ?3 AND octet_length(body) <= 4 * ?3";
+    let params = (swarm, to_sql(item), i64::from(longest));
+    return one(connection, sql, params, |row| row.get(0)).await;
+}
+
+/// The votes on an item, by those who hold the present key, and this member's own. One read for
+/// each item: with `IN`, Turso reads every vote of the swarm.
+pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
+    let counted = one(
+        connection,
+        "SELECT count(CASE WHEN v.value = 1 THEN 1 END), count(CASE WHEN v.value = -1 THEN 1 END),
+           sum(CASE WHEN v.agent = ?4 THEN v.value ELSE 0 END)
+         FROM votes AS v JOIN agents AS a ON a.id = v.agent
+         WHERE v.swarm = ?1 AND v.number = ?2 AND a.key_sha256 = ?3",
+        (
+            member.swarm.as_str(),
+            to_sql(item),
+            member.room.key_sha256.as_str(),
+            member.agent,
+        ),
+        |row| {
+            // NULL if nobody has voted.
+            let mine: Option<i32> = row.get(2)?;
+            return Ok(Votes {
+                up: row.get(0)?,
+                down: row.get(1)?,
+                mine: from_value(mine.unwrap_or(0)),
+            });
+        },
+    );
+    return Ok(counted.await?.unwrap_or_default());
 }
 
 /// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
@@ -561,6 +818,17 @@ fn kind(row: &Row) -> turso::Result<Kind> {
             to: number(row, 2)?,
         },
     });
+}
+
+/// The numbers of a post's comments.
+pub async fn comments_on(
+    connection: &Connection,
+    swarm: &str,
+    post: u64,
+) -> Result<BTreeSet<u64>, Fault> {
+    let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2";
+    let numbers = all(connection, sql, (swarm, to_sql(post)), |row| number(row, 0));
+    return Ok(BTreeSet::from_iter(numbers.await?));
 }
 
 /// The post that an item stands on, which on a post is None, and the item's author.
@@ -576,16 +844,34 @@ pub async fn place_and_author(
     .await;
 }
 
-pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
+/// The name of whoever wrote an item.
+pub async fn author_of(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<String>, Fault> {
+    let sql = "SELECT a.name FROM items AS i JOIN agents AS a ON a.id = i.agent
+               WHERE i.swarm = ?1 AND i.number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| row.get(0)).await;
+}
+
+pub async fn item(
+    connection: &Connection,
+    member: &Member,
+    standing: &Standing,
+    item: u64,
+) -> Result<Option<Item>, Fault> {
+    let swarm = member.swarm.as_str();
     let found = one(
         connection,
-        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body,
+           i.agent
          FROM items AS i JOIN agents AS a ON a.id = i.agent
            LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
          WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
-            return Ok(Item {
+            let found = Item {
                 item,
                 author: row.get(4)?,
                 posted_at: number(row, 5)?,
@@ -593,13 +879,19 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 topics: Vec::new(),
                 mentions: mentions(row, 6)?,
                 body: row.get(7)?,
-            });
+                files: Vec::new(),
+                rating: None,
+                votes: Votes::default(),
+            };
+            return Ok((found, row.get(8)?));
         },
     )
     .await?;
-    let Some(mut found) = found else {
+    let Some((mut found, author)) = found else {
         return Ok(None);
     };
+    found.rating = standing.rating(author);
+    found.votes = votes(connection, member, item).await?;
     let post = match &found.kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
@@ -683,7 +975,7 @@ pub mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let read = board(&database, "atlas").await.unwrap();
+        let read = board(&database, "atlas", &Room::new("key")).await.unwrap();
         assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
         let topics = read.topics(7_000).topics.into_iter();
         let topics: Vec<(String, u64, Vec<String>)> = topics
@@ -701,7 +993,10 @@ pub mod tests {
 
         let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
         connection.execute(lost, ()).await.unwrap();
-        let error = board(&database, "atlas").await.err().unwrap();
+        let error = board(&database, "atlas", &Room::new("key"))
+            .await
+            .err()
+            .unwrap();
         assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
@@ -714,16 +1009,16 @@ pub mod tests {
         let scan = "INSERT INTO items
             VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Scan of the lease', ?2)";
         let short = "\0é".to_owned();
-        for (item, body, expected) in [
+        for (item, text, expected) in [
             (1, short.clone(), Some(short)),
             (2, format!("\0{}", "x".repeat(65_535)), None),
         ] {
-            let params = (to_sql(item), body);
+            let params = (to_sql(item), text);
             connection.execute(scan, params).await.unwrap();
-            let Ok(Some(listed)) = listed(&connection, "atlas", item, 7_000).await else {
-                panic!("item {item} is not there");
+            let Ok(found) = body(&connection, "atlas", item, 7_000).await else {
+                panic!("the database failed");
             };
-            assert_eq!(listed.body, expected);
+            assert_eq!(found, expected);
         }
     }
 
@@ -765,9 +1060,15 @@ pub mod tests {
             on_title: "Paper jam".into(),
             to: 2,
         };
-        // Neither body fits.
+        let heron = Member {
+            agent: 1,
+            swarm: "atlas".into(),
+            name: "heron".into(),
+            room: Room::new("key").into(),
+        };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
-            let Ok(Some(listed)) = listed(&connection, "atlas", item, 5).await else {
+            let Ok(Some(listed)) = listed(&connection, &heron, &Standing::default(), item).await
+            else {
                 panic!("item {item} is not there");
             };
             assert_eq!((listed.kind, listed.opening.as_deref()), (kind, opening));
@@ -785,9 +1086,41 @@ pub mod tests {
         }
     }
 
+    /// Before its commit is whole, a transaction is only in the log. So any kill leaves a log that
+    /// ends somewhere.
+    #[tokio::test]
+    async fn steps_that_were_cut_off_begin_again() {
+        let (_place, path) = place();
+        let log = with_suffix(&path, "-wal");
+        let version = async || {
+            let (_database, connection) = connect_to(&path).await.unwrap();
+            let version = first_number(&connection, "PRAGMA user_version").await;
+            return usize::try_from(version.unwrap()).unwrap();
+        };
+        create(&path).await.unwrap();
+        check(&path).await.unwrap();
+        assert_eq!(version().await, FIRST_VERSION);
+        let database = fs::read(&path).unwrap();
+        drop(open(&path).await.unwrap());
+        let whole = fs::read(&log).unwrap();
+        let ours = FIRST_VERSION + STEPS.len();
+        for (end, expected) in [
+            (whole.len() / 2, FIRST_VERSION),
+            (whole.len() - 1, FIRST_VERSION),
+            (whole.len(), ours),
+        ] {
+            fs::write(&path, &database).unwrap();
+            fs::write(&log, &whole[..end]).unwrap();
+            assert_eq!(version().await, expected, "{end}");
+            drop(open(&path).await.unwrap());
+            assert_eq!(version().await, ours, "{end}");
+        }
+    }
+
     #[tokio::test]
     async fn a_file_of_another_version_is_refused_and_left_alone() {
-        for version in [1, 3] {
+        let newer = FIRST_VERSION + STEPS.len() + 1;
+        for (version, expected) in [(1, "another version of QUALM"), (newer, "a newer QUALM")] {
             let (_place, path) = place();
             let (database, connection) = connect_to(&path).await.unwrap();
             let sql = format!("CREATE TABLE items (title TEXT); PRAGMA user_version = {version}");
@@ -796,7 +1129,9 @@ pub mod tests {
             let files = [path.clone(), with_suffix(&path, "-wal")];
             let before = files.each_ref().map(|file| fs::read(file).unwrap());
             let error = open(&path).await.err().unwrap();
-            assert!(error.contains("another version of QUALM"), "{error}");
+            assert!(error.contains(expected), "{error}");
+            let error = check(&path).await.unwrap_err();
+            assert!(error.contains(expected), "{error}");
             assert_eq!(files.each_ref().map(|file| fs::read(file).unwrap()), before);
         }
     }

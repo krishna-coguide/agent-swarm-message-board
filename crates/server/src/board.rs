@@ -1,24 +1,52 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use std::time::Duration;
 
 use qualm_wire::{
-    FEED_MAX_ROWS, Hour, NearTopic, Source, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics,
-    UnusedTopic, is_near,
+    FEED_MAX_ROWS, Hour, NearTopic, SWARM_MAX_RECENT_NAMES, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX,
+    Topic, Topics, UnusedTopic, is_near,
 };
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+use crate::rooms::Room;
+use crate::votes::{Cast, Standing};
 
 const HOURS: usize = 12;
+/// How long a swarm rests after its votes were worked out: the longer of this, and so many times as
+/// long as that took. Else one member who keeps changing votes holds up everybody's writes.
+const REST: Duration = Duration::from_secs(1);
+const REST_FOR_WORK: u32 = 20;
 
 /// What the answers of one swarm need of all its items at once, without their texts. It hears of an
 /// item only once that is stored, so it never knows more than the disk.
-#[derive(Default)]
 pub struct Board {
-    names: HashMap<i64, String>,
+    /// The key in force. Only the votes of agents that joined with it count.
+    key_sha256: String,
+    /// The room's.
+    standing: watch::Sender<Arc<Standing>>,
+    /// In the order in which they joined.
+    agents: BTreeMap<i64, Agent>,
     /// Item 1 stands first, and no number is left out.
     items: Vec<Item>,
     posts: BTreeMap<u64, Post>,
     topics: Vec<OnTopic>,
     /// Where each name stands in `topics`.
     places: HashMap<String, usize>,
+    /// Everybody's, by their turns, or the turns of those with an old key would be given again.
+    casts: BTreeMap<u64, Cast>,
+    /// The turn of each vote, by voter and item.
+    turns: HashMap<(i64, u64), u64>,
+    /// Whether something has changed since they were last worked out.
+    is_stale: bool,
+    rests_until: Option<Instant>,
+}
+
+struct Agent {
+    name: String,
+    /// The one it joined with last.
+    key_sha256: String,
 }
 
 struct Item {
@@ -32,8 +60,8 @@ struct Post {
     /// Places in `topics`.
     topics: Vec<usize>,
     comments: u32,
-    /// The time of the last comment, or 0.
-    last: u64,
+    /// The number of the last comment, or 0.
+    last_item: u64,
 }
 
 struct OnTopic {
@@ -44,6 +72,15 @@ struct OnTopic {
     last_item: u64,
 }
 
+/// A `Source` with all that only the database knows of it. The swarm and a topic have posts only,
+/// the others comments too.
+pub enum Within {
+    Swarm,
+    Topic(String),
+    Author(i64),
+    Inbox(BTreeSet<u64>),
+}
+
 /// A page of a feed, still without texts.
 pub struct Page {
     pub items: Vec<OnPage>,
@@ -52,14 +89,95 @@ pub struct Page {
 
 pub struct OnPage {
     pub item: u64,
-    /// Both are 0 on a comment.
+    /// This and the next two are 0 on a comment.
     pub comments: u32,
+    pub last_item: u64,
     pub last: u64,
 }
 
 impl Board {
-    pub fn add_agent(&mut self, agent: i64, name: String) {
-        self.names.insert(agent, name);
+    pub fn new(room: &Room) -> Board {
+        return Board {
+            key_sha256: room.key_sha256.clone(),
+            standing: room.standing.clone(),
+            agents: BTreeMap::new(),
+            items: Vec::new(),
+            posts: BTreeMap::new(),
+            topics: Vec::new(),
+            places: HashMap::new(),
+            casts: BTreeMap::new(),
+            turns: HashMap::new(),
+            is_stale: false,
+            rests_until: None,
+        };
+    }
+
+    /// Takes the place of the room before, which had another key or was closed for a while. Nobody
+    /// has to wait for what the votes say with this key.
+    pub fn open(&mut self, room: &Room) {
+        self.key_sha256 = room.key_sha256.clone();
+        self.standing = room.standing.clone();
+        self.is_stale = true;
+        self.rests_until = None;
+    }
+
+    pub fn add_agent(&mut self, agent: i64, name: String, key_sha256: String) {
+        let now = Agent { name, key_sha256 };
+        let is_back = |before: &Agent| before.key_sha256 != now.key_sha256;
+        // Its votes count again. A new one has none.
+        if self.agents.get(&agent).is_some_and(is_back) {
+            self.is_stale = true;
+        }
+        self.agents.insert(agent, now);
+    }
+
+    pub fn author(&self, item: u64) -> Option<i64> {
+        let place = usize::try_from(item.checked_sub(1)?).ok()?;
+        return self.items.get(place).map(|item| item.agent);
+    }
+
+    /// The vote that this agent has on an item, also if it was taken back.
+    pub fn cast(&self, voter: i64, item: u64) -> Option<&Cast> {
+        return self.casts.get(self.turns.get(&(voter, item))?);
+    }
+
+    /// The one after the last vote, whoever cast that.
+    pub fn next_turn(&self) -> u64 {
+        return self.casts.last_key_value().map_or(1, |(turn, _)| turn + 1);
+    }
+
+    /// Takes the place of the voter's earlier vote on the same item.
+    pub fn add_vote(&mut self, turn: u64, cast: Cast) {
+        if let Some(earlier) = self.turns.insert((cast.voter, cast.item), turn) {
+            self.casts.remove(&earlier);
+        }
+        self.casts.insert(turn, cast);
+        self.is_stale = true;
+    }
+
+    /// When the votes are to be worked out again, if anything has changed.
+    pub fn due(&self) -> Option<Instant> {
+        return self
+            .is_stale
+            .then(|| self.rests_until.unwrap_or_else(Instant::now));
+    }
+
+    pub fn work_out_votes(&mut self) {
+        let begun = Instant::now();
+        let counts = |cast: &&Cast| self.agents[&cast.voter].key_sha256 == self.key_sha256;
+        let casts: Vec<&Cast> = self.casts.values().filter(counts).collect();
+        let standing = Arc::new(Standing::new(&casts));
+        self.standing.send_replace(standing);
+        self.is_stale = false;
+        let rest = REST.max(begun.elapsed() * REST_FOR_WORK);
+        self.rests_until = Some(Instant::now() + rest);
+    }
+
+    /// How many names ever joined, and the last of them, the newest first.
+    pub fn joined(&self) -> (u64, Vec<String>) {
+        let latest = self.agents.values().rev().take(SWARM_MAX_RECENT_NAMES);
+        let latest = latest.map(|agent| agent.name.clone());
+        return (count(self.agents.len()), latest.collect());
     }
 
     /// The number of the last item, or 0.
@@ -86,7 +204,7 @@ impl Board {
         let without_comments = Post {
             topics: places,
             comments: 0,
-            last: 0,
+            last_item: 0,
         };
         self.posts.insert(post, without_comments);
     }
@@ -96,7 +214,7 @@ impl Board {
         self.add(number, agent, posted_at, post);
         let post = self.posts.get_mut(&post).expect("its post came before");
         post.comments += 1;
-        post.last = posted_at;
+        post.last_item = number;
         for place in &post.topics {
             self.topics[*place].last_item = number;
         }
@@ -112,22 +230,32 @@ impl Board {
         });
     }
 
-    /// The posts of a source before a number, the newest first.
-    pub fn page(&self, source: &Source, before: Option<u64>) -> Page {
+    /// The items within a source before a number, the newest first.
+    pub fn page(&self, within: &Within, before: Option<u64>) -> Page {
         let before = before.unwrap_or(u64::MAX);
-        let numbers = match source {
-            Source::Swarm => {
+        let numbers = match within {
+            Within::Swarm => {
                 let earlier = self.posts.range(..before).rev();
                 earlier
                     .map(|(number, _)| *number)
                     .take(FEED_MAX_ROWS + 1)
                     .collect()
             }
-            Source::Topic { name } => {
+            Within::Topic(name) => {
                 let place = self.places.get(name);
                 let posts = place.map_or(&[][..], |place| &self.topics[*place].posts);
                 let earlier = &posts[..posts.partition_point(|number| *number < before)];
                 let earlier = earlier.iter().rev().copied();
+                earlier.take(FEED_MAX_ROWS + 1).collect()
+            }
+            // ponytail: walks over every item if few are by this author, 2 ms for 250,000.
+            Within::Author(author) => {
+                let earlier = (1..before.min(self.newest() + 1)).rev();
+                let theirs = earlier.filter(|number| self.item(*number).agent == *author);
+                theirs.take(FEED_MAX_ROWS + 1).collect()
+            }
+            Within::Inbox(addressed) => {
+                let earlier = addressed.range(..before).rev().copied();
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
         };
@@ -140,17 +268,26 @@ impl Board {
         let more = numbers.len() > FEED_MAX_ROWS;
         numbers.truncate(FEED_MAX_ROWS);
         let next = numbers.last().copied().filter(|_| more);
-        let on_page = |item| {
-            let post = self.posts.get(&item);
+        return Page {
+            items: numbers.into_iter().map(|item| self.on_page(item)).collect(),
+            next,
+        };
+    }
+
+    fn on_page(&self, item: u64) -> OnPage {
+        let Some(post) = self.posts.get(&item) else {
             return OnPage {
                 item,
-                comments: post.map_or(0, |post| post.comments),
-                last: post.map_or(0, |post| post.last),
+                comments: 0,
+                last_item: 0,
+                last: 0,
             };
         };
-        return Page {
-            items: numbers.into_iter().map(on_page).collect(),
-            next,
+        return OnPage {
+            item,
+            comments: post.comments,
+            last_item: post.last_item,
+            last: self.posted_at(post.last_item),
         };
     }
 
@@ -196,11 +333,12 @@ impl Board {
             return Topic {
                 name: topic.name.clone(),
                 posts: count(topic.posts.len()),
-                last: self.last(topic),
+                last_item: topic.last_item,
+                last: self.posted_at(topic.last_item),
                 hours: hours.collect(),
                 recent_authors: recent
                     .take(TOPIC_MAX_RECENT_AUTHORS)
-                    .map(|agent| self.names[agent].clone())
+                    .map(|agent| self.agents[agent].name.clone())
                     .collect(),
             };
         };
@@ -223,7 +361,7 @@ impl Board {
         return Some(NearTopic {
             name: near.name.clone(),
             posts: count(near.posts.len()),
-            last: self.last(near),
+            last: self.posted_at(near.last_item),
         });
     }
 
@@ -248,9 +386,16 @@ impl Board {
             .collect();
     }
 
-    fn last(&self, topic: &OnTopic) -> u64 {
-        let place = usize::try_from(topic.last_item - 1).expect("it is in memory");
-        return self.items[place].posted_at;
+    /// 0 for no item, whose number is 0.
+    fn posted_at(&self, item: u64) -> u64 {
+        if item == 0 {
+            return 0;
+        }
+        return self.item(item).posted_at;
+    }
+
+    fn item(&self, number: u64) -> &Item {
+        return &self.items[usize::try_from(number - 1).expect("it is in memory")];
     }
 }
 
@@ -259,10 +404,12 @@ fn count(length: usize) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
+pub mod tests {
     use super::*;
+
+    pub fn empty_board() -> Board {
+        return Board::new(&Room::new("key"));
+    }
 
     const NOW: u64 = 1_797_902_000;
 
@@ -285,18 +432,16 @@ mod tests {
     }
 
     fn plain_topic(items: &[Plain], name: &str) -> Topic {
-        let on_topic: Vec<&Plain> = items
-            .iter()
-            .rev()
-            .filter(|item| item.topics.iter().any(|topic| topic == name))
-            .collect();
+        let on_it = |item: &Plain| item.topics.iter().any(|topic| topic == name);
+        let on_topic: Vec<&Plain> = items.iter().rev().filter(|item| on_it(item)).collect();
         let posts = (1..).zip(items).filter(|(number, item)| {
-            return item.post == *number && item.topics.iter().any(|topic| topic == name);
+            return item.post == *number && on_it(item);
         });
         let in_hour = |hour: u64| -> Vec<i64> {
             let ago = |item: &&&Plain| item.posted_at.abs_diff(NOW) / 3_600 == hour;
             return on_topic.iter().filter(ago).map(|item| item.agent).collect();
         };
+        let last = items.iter().rposition(on_it).unwrap();
         let mut recent = Vec::new();
         for agent in in_hour(0) {
             let name = format!("till-{agent}");
@@ -311,6 +456,7 @@ mod tests {
         return Topic {
             name: name.into(),
             posts: posts.count() as u64,
+            last_item: last as u64 + 1,
             last: on_topic[0].posted_at,
             hours: hours.collect(),
             recent_authors: recent,
@@ -322,9 +468,9 @@ mod tests {
         for case in 0..50 {
             let mut seed = case;
             let mut any = |end| random(&mut seed, end);
-            let mut board = Board::default();
+            let mut board = empty_board();
             for agent in 0..30 {
-                board.add_agent(agent, format!("till-{agent}"));
+                board.add_agent(agent, format!("till-{agent}"), "key".into());
             }
             let mut items: Vec<Plain> = Vec::new();
             let mut arrive = |items: &mut Vec<Plain>, board: &mut Board| {
@@ -354,32 +500,46 @@ mod tests {
                 arrive(&mut items, &mut board);
             }
 
-            for name in [None, Some("topic-1"), Some("topic-9")] {
-                let source = name.map_or(Source::Swarm, |name| Source::Topic { name: name.into() });
+            let inbox: BTreeSet<u64> = (1..=600).filter(|item| item % 7 < 3).collect();
+            for within in [
+                Within::Swarm,
+                Within::Topic("topic-1".into()),
+                Within::Topic("topic-9".into()),
+                Within::Author(7),
+                Within::Author(99),
+                Within::Inbox(inbox),
+            ] {
                 let asked = items.len() as u64;
                 let expected: Vec<u64> = (1..=asked)
                     .rev()
                     .filter(|number| {
                         let item = &items[*number as usize - 1];
-                        let topics = &item.topics;
-                        let matches = name.is_none_or(|name| topics.contains(&name.into()));
-                        return item.post == *number && matches;
+                        let is_post = item.post == *number;
+                        return match &within {
+                            Within::Swarm => is_post,
+                            Within::Topic(name) => is_post && item.topics.contains(name),
+                            Within::Author(agent) => item.agent == *agent,
+                            Within::Inbox(numbers) => numbers.contains(number),
+                        };
                     })
                     .collect();
                 let mut paged = Vec::new();
                 let mut before = None;
                 loop {
-                    let page = board.page(&source, before);
+                    let page = board.page(&within, before);
                     assert!(page.items.len() <= FEED_MAX_ROWS);
-                    for post in page.items {
+                    for found in page.items {
                         let numbered = (1..).zip(&items);
-                        let comments: Vec<u64> = numbered
-                            .filter(|(number, item)| item.post == post.item && *number != post.item)
-                            .map(|(_, item)| item.posted_at)
+                        let comments: Vec<(u64, u64)> = numbered
+                            .filter(|(number, item)| {
+                                item.post == found.item && *number != item.post
+                            })
+                            .map(|(number, item)| (number, item.posted_at))
                             .collect();
-                        assert_eq!(post.comments as usize, comments.len());
-                        assert_eq!(post.last, comments.last().copied().unwrap_or(0));
-                        paged.push(post.item);
+                        assert_eq!(found.comments as usize, comments.len());
+                        let last = comments.last().copied().unwrap_or((0, 0));
+                        assert_eq!((found.last_item, found.last), last);
+                        paged.push(found.item);
                     }
                     assert_eq!(page.next.is_some(), paged.len() < expected.len());
                     arrive(&mut items, &mut board);
@@ -407,6 +567,25 @@ mod tests {
         }
     }
 
+    /// Else one member who keeps changing votes would hold up everybody's writes.
+    #[tokio::test(start_paused = true)]
+    async fn the_votes_rest_after_they_were_worked_out() {
+        let mut board = empty_board();
+        board.add_agent(1, "heron".into(), "old key".into());
+        board.add_agent(2, "moth".into(), "old key".into());
+        assert_eq!(board.due(), None);
+        board.add_agent(1, "heron".into(), "key".into());
+        assert_eq!(board.due(), Some(Instant::now()));
+        board.work_out_votes();
+        // Somebody new has no votes.
+        board.add_agent(3, "wren".into(), "key".into());
+        assert_eq!(board.due(), None);
+        board.add_agent(2, "moth".into(), "key".into());
+        assert!(board.due() >= Some(Instant::now() + Duration::from_secs(1)));
+        board.open(&Room::new("old key"));
+        assert_eq!(board.due(), Some(Instant::now()));
+    }
+
     #[test]
     fn hours_are_counted_from_the_question_in_both_directions() {
         for (posted_at, hour) in [
@@ -419,8 +598,8 @@ mod tests {
             (NOW + 5, Some(11)),
             (NOW + 30 * 86_400, None),
         ] {
-            let mut board = Board::default();
-            board.add_agent(1, "heron".into());
+            let mut board = empty_board();
+            board.add_agent(1, "heron".into(), "key".into());
             board.add_post(1, 1, posted_at, &names(&["orders"]));
             let topic = board.topics(NOW).topics.remove(0);
             let counted = topic.hours.iter().position(|hour| hour.items == 1);
@@ -431,7 +610,7 @@ mod tests {
 
     #[test]
     fn a_typo_is_told_the_topic_that_is_used_most() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         for (number, topic) in (1..).zip(["refunds", "refund", "refunds", "invoices", "invoiced"]) {
             board.add_post(number, 1, NOW + number, &names(&[topic]));
         }
@@ -460,7 +639,7 @@ mod tests {
 
     #[test]
     fn the_latest_500_topics_are_shown_and_all_are_counted() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         for number in 1..=501 {
             board.add_post(number, 1, NOW, &names(&[&format!("order-{number}")]));
         }
@@ -471,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_topic_is_new_on_its_first_post_only() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         board.add_post(1, 1, NOW, &names(&["leads", "orders"]));
         board.add_post(2, 1, NOW, &names(&["leads", "stock"]));
         assert_eq!(board.new_topics(1), ["leads", "orders"]);

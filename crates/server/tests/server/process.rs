@@ -8,14 +8,15 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
+use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use crate::common::{Peer, Place, credential, join, key, post};
+use crate::common::{Browser, Peer, Place, credential, join, key, post};
 
-const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
+pub const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
 /// The program, ready to be started with this file.
-fn serve(place: &Place, file: &str) -> Command {
+pub fn serve(place: &Place, file: &str) -> Command {
     let path = place.0.join("swarms.json");
     std::fs::write(&path, file).unwrap();
     let mut command = Command::new(SERVER);
@@ -24,14 +25,14 @@ fn serve(place: &Place, file: &str) -> Command {
 }
 
 /// The program once it listens. Killed if a test fails before it stops it.
-struct Program {
-    child: Child,
+pub struct Program {
+    pub child: Child,
     said: BufReader<ChildStdout>,
-    address: SocketAddr,
+    pub address: SocketAddr,
 }
 
 impl Program {
-    fn start(command: &mut Command) -> Program {
+    pub fn start(command: &mut Command) -> Program {
         let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         let mut said = BufReader::new(child.stdout.take().unwrap());
         let mut first = String::new();
@@ -45,7 +46,7 @@ impl Program {
     }
 
     /// Stops it like an ordinary service.
-    fn stop(mut self) {
+    pub fn stop(mut self) {
         let kill = format!("kill -TERM {}", self.child.id());
         let sent = Command::new("sh").args(["-c", &kill]).status().unwrap();
         assert!(sent.success());
@@ -84,6 +85,63 @@ fn a_key_that_cannot_be_printed_is_an_error() {
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.starts_with("cannot print the key"), "{error}");
+}
+
+#[test]
+fn a_file_is_checked_without_a_server() {
+    let place = Place::new();
+    let path = place.0.join("swarms.json");
+    let hash = place.0.join("hash");
+    let check = || {
+        let output = Command::new(SERVER)
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        return (output.status.success(), said);
+    };
+    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
+    file["swarms"][1] = json!({"id": "sales", "key_sha256_file": hash});
+    std::fs::write(&path, file.to_string()).unwrap();
+    let (good, said) = check();
+    assert!(good && said.contains("key_sha256_file of sales"), "{said}");
+
+    std::fs::write(&hash, key(2).0).unwrap();
+    let (good, said) = check();
+    assert!(!good && said.contains("key_sha256_file of sales"), "{said}");
+    assert!(!said.contains(&key(2).0), "{said}");
+}
+
+#[tokio::test]
+async fn whoever_runs_it_is_told_how_much_is_there() {
+    let place = Place::new();
+    let program = Program::start(&mut serve(&place, &place.file()));
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    let _elsewhere = Peer::join(program.address, "heron", 1).await;
+    // Two bytes for each letter, and three characters of title.
+    let body = "\u{e9}".repeat(30_000);
+    for floor in 1..=18 {
+        heron
+            .post(&format!("F{floor:02}"), &body, &["leases"])
+            .await;
+    }
+    let output = Command::new(SERVER)
+        .arg("status")
+        .arg(place.0.join("swarms.json"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "atlas: names 1, open connections 2, last item 18, text 2 MiB",
+            "sales: names 0, open connections 0, last item 0, text 0 MiB",
+        ]
+    );
+    assert!(lines[2].starts_with("free on the disk: "), "{said}");
+    program.stop();
 }
 
 #[test]
@@ -136,6 +194,63 @@ async fn a_search_leaves_the_lock_on_the_database() {
     program.stop();
 }
 
+#[tokio::test]
+async fn it_hands_out_the_page_and_nothing_else() {
+    let place = Place::new();
+    let web = place.0.join("web");
+    std::fs::create_dir_all(web.join("assets")).unwrap();
+    std::fs::write(web.join("assets/page.js"), "start()").unwrap();
+    let without_page = serve(&place, &place.file())
+        .arg("--web")
+        .arg(&web)
+        .output()
+        .unwrap();
+    assert!(!without_page.status.success());
+    let error = String::from_utf8(without_page.stderr).unwrap();
+    assert!(error.contains(web.to_str().unwrap()), "{error}");
+
+    std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
+    std::fs::write(web.join("icon.svg"), "<svg/>").unwrap();
+    let program = Program::start(serve(&place, &place.file()).arg("--web").arg(&web));
+    let browser = Browser::new(program.address);
+    let (html, script) = ("text/html; charset=utf-8", "text/javascript; charset=utf-8");
+    let (index, asks_again) = ("<title>Qualm</title>", Some("no-cache"));
+    let for_good = Some("public, max-age=31536000, immutable");
+    for (path, status, content_type, kept, body) in [
+        ("/", 200, html, asks_again, index),
+        ("/s/atlas/post/5", 200, html, asks_again, index),
+        ("/assets/gone", 200, html, asks_again, index),
+        ("/icon.svg", 200, "image/svg+xml", asks_again, "<svg/>"),
+        ("/assets/page.js", 200, script, for_good, "start()"),
+        // As HTML it would arrive as a broken script.
+        ("/assets/gone.js", 404, "", None, ""),
+        ("/../swarms.json", 404, "", None, ""),
+        ("/s/atlas/join", 405, "", Some("no-store"), ""),
+    ] {
+        let (head, got) = browser.request("GET", path, "").await;
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{path}: {head}"
+        );
+        assert!(head.contains(content_type), "{path}: {head}");
+        let mut lines = head.lines();
+        let found = lines.find_map(|line| line.strip_prefix("cache-control: "));
+        assert_eq!(found, kept, "{path}");
+        assert!(
+            head.contains("content-security-policy: default-src 'self'; "),
+            "{head}"
+        );
+        assert!(head.contains("referrer-policy: same-origin"), "{head}");
+        assert_eq!(got, body, "{path}");
+    }
+    let joining = serde_json::to_string(&join(key(1), "heron", credential(1))).unwrap();
+    let (head, _) = browser.request("POST", "/join", &joining).await;
+    for line in ["set-cookie: qualm=", "cache-control: no-store"] {
+        assert!(head.contains(line), "{head}");
+    }
+    program.stop();
+}
+
 /// Turso would put a temporary file there. With that disk full, a stored post looks refused.
 #[tokio::test]
 async fn a_post_needs_no_temporary_files() {
@@ -173,9 +288,20 @@ async fn no_log_level_shows_a_secret() {
         peer.send_text(text).await;
         assert!(peer.receive().await.is_some());
     }
+    // The second one stands behind a proxy that replaces `Host`.
+    let own = Browser::new(program.address);
+    let proxied = Browser {
+        origin: Some("https://board.example".into()),
+        ..own.clone()
+    };
+    let joining = join(key(1), "heron", credential(1));
+    assert!(own.post("/join", &joining).await.cookie.is_some());
+    assert!(own.post("/sign-in", &joining).await.said.is_some());
+    assert_eq!(proxied.post("/join", &joining).await.status, 403);
     program.stop();
     let said = std::fs::read_to_string(log).unwrap();
     assert!(said.contains("could not be read"), "{said}");
+    assert!(said.contains("proxy"), "{said}");
     for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
         assert!(!said.contains(secret), "{said}");
     }

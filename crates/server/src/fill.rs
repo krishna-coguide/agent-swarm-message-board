@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use qualm_wire::{INBOX, Listed, PULLED_MAX_ITEMS, Part};
+use serde::Serialize;
 
 /// Works out what fits into an answer. It asks for one line at a time, so that the caller reads
 /// hardly more than it sends.
@@ -105,14 +106,15 @@ impl Filling {
     }
 }
 
-/// Puts the item with its body in place of its line if that still fits, and returns the room left.
-pub fn add_body(line: &mut Listed, whole: Listed, room: u32) -> u32 {
+/// Puts the body into the item's line if that still fits, and returns the room left.
+pub fn add_body(line: &mut Listed, body: String, room: u32) -> u32 {
     let free = room + chars(line);
-    let size = chars(&whole);
+    let before = line.body.replace(body);
+    let size = chars(line);
     if size > free {
+        line.body = before;
         return room;
     }
-    *line = whole;
     return free - size;
 }
 
@@ -122,7 +124,7 @@ pub fn room_left(lines: &[Listed], room: u32) -> u32 {
     return room.saturating_sub(2 + used);
 }
 
-fn chars(value: &Listed) -> u32 {
+pub fn chars(value: &impl Serialize) -> u32 {
     let json = serde_json::to_string(value).expect("wire types are always JSON");
     return u32::try_from(json.chars().count()).expect("an item is shorter");
 }
@@ -131,9 +133,8 @@ fn chars(value: &Listed) -> u32 {
 mod tests {
     use qualm_wire::{
         COMMENT_OPENING_MAX_CHARS, Kind, NAME_MAX_CHARS, ROOM_DEFAULT_CHARS, ROOM_MAX_CHARS,
-        ROOM_MIN_CHARS, TITLE_MAX_CHARS,
+        ROOM_MIN_CHARS, Rating, TITLE_MAX_CHARS, Vote, Votes,
     };
-    use serde::Serialize;
 
     use super::*;
 
@@ -149,6 +150,9 @@ mod tests {
             },
             opening: None,
             body: Some(body.into()),
+            files: 0,
+            rating: None,
+            votes: Votes::default(),
         };
     }
 
@@ -182,7 +186,7 @@ mod tests {
         }
         let (parts, mut items, mut room) = filling.finish();
         for line in &mut items {
-            room = add_body(line, whole(line.item), room);
+            room = add_body(line, whole(line.item).body.unwrap(), room);
         }
         return (parts, items);
     }
@@ -258,17 +262,17 @@ mod tests {
         }
     }
 
-    /// Every line here is 126 characters long with its comma.
+    /// Every line here is 190 characters long with its comma.
     #[test]
     fn no_part_crowds_out_another() {
         let mentions = || part("inbox", 1_000..1_500);
         let orders = || part("orders", 1_500..2_500);
         let leads = || part("leads", 2_500..2_502);
         for (parts, room, listed) in [
-            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [27, 28]),
+            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [18, 18]),
             ([mentions(), orders()], ROOM_MAX_CHARS, [100, 100]),
             ([mentions(), leads()], ROOM_MAX_CHARS, [198, 2]),
-            ([orders(), leads()], ROOM_DEFAULT_CHARS, [53, 2]),
+            ([orders(), leads()], ROOM_DEFAULT_CHARS, [34, 2]),
         ] {
             let (parts, items) = answer(&parts, room, |item| post(item, "Order has left", ""));
             let counts: Vec<usize> = parts.iter().map(|part| part.items.len()).collect();
@@ -309,6 +313,17 @@ mod tests {
                 to: item,
             },
             opening: Some(quotes(COMMENT_OPENING_MAX_CHARS)),
+            files: 10,
+            rating: Some(Rating {
+                good: u32::MAX,
+                bad: u32::MAX,
+                badly: false,
+            }),
+            votes: Votes {
+                up: u32::MAX,
+                down: u32::MAX,
+                mine: Vote::Down,
+            },
             ..post(item, "", "")
         };
         let first = (1 << 53) - 1_000;

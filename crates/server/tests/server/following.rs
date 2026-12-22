@@ -238,8 +238,12 @@ async fn a_wait_hears_of_subscriptions_that_come_and_go() {
 }
 
 async fn comment(peer: &mut Peer, to: u64, body: &str) -> u64 {
-    let body = body.into();
-    match peer.call(Call::Comment { to, body }).await {
+    let call = Call::Comment {
+        to,
+        body: body.into(),
+        files: Vec::new(),
+    };
+    match peer.call(call).await {
         Ok(Answer::Commented(commented)) => return commented.item,
         other => panic!("{other:?}"),
     }
@@ -335,6 +339,8 @@ async fn a_direct_wait_ends_with_what_is_meant_for_the_agent() {
         room: None,
     };
     let wait = heron.ask(work).await;
+    // By its end the wait has looked, and hears of one more that it leaves out.
+    moth.post("@heron found it", "", &["keys"]).await;
     let both = moth.post("@heron the lift again", "", &["repairs"]).await;
     let ended = pulled(&mut heron, wait).await.unwrap();
     assert_eq!(items(&ended), [both.item]);
@@ -360,7 +366,8 @@ async fn again_gives_the_last_return_that_had_items() {
 
     let both = &["repairs", "shifts"];
     moth.post("The night shift found a leak", "", both).await;
-    moth.post("Lift 3 runs again", "", &["repairs"]).await;
+    let text = "The belt was replaced.";
+    moth.post("Lift 3 runs again", text, &["repairs"]).await;
     moth.post("@heron can you take Friday?", "", &["shifts"])
         .await;
     let id = heron.ask(pull(Wait::No)).await;
@@ -371,21 +378,23 @@ async fn again_gives_the_last_return_that_had_items() {
     assert_eq!(kept.parts, first.parts);
     // Part by part, each item once: the inbox has 3, days 1 and 3, work 1 and 2.
     assert_eq!(items(&kept), [3, 1, 2]);
-    assert!(kept.items.iter().all(|listed| listed.body.is_some()));
+    assert_eq!(kept.items[2].body.as_deref(), Some(text));
 
     // None of these is a return that had items and can be trusted.
-    moth.post("The leak is closed", "", both).await;
+    moth.post("The leak is closed, @heron", "", both).await;
     let id = heron.ask(pull(Wait::No)).await;
     let second = pulled(&mut heron, id).await.unwrap();
     let mut elsewhere = second.parts.clone();
     elsewhere.retain(|part| part.subscription == "work");
     elsewhere[0].subscription = "gone".into();
     let mut skipped = second.parts.clone();
+    skipped.retain(|part| part.subscription != "inbox");
     skipped.iter_mut().for_each(|part| part.items.clear());
     let run = second.run;
     for (run, parts, accepted) in [
         (run ^ 1, second.parts.clone(), false),
         (run ^ 1, first.parts, false),
+        (run ^ 1, elsewhere.clone(), true),
         (run, elsewhere, true),
         (run, skipped, true),
     ] {
@@ -393,6 +402,11 @@ async fn again_gives_the_last_return_that_had_items() {
         assert_eq!(confirmed.is_ok(), accepted);
         assert_eq!(again(&mut heron).await, kept);
     }
+    // Whoever skips the feeds has not skipped a mention among them.
+    let id = heron.ask(pull(Wait::No)).await;
+    let rest = pulled(&mut heron, id).await.unwrap();
+    let expected = [("inbox", 4, &[4][..]), ("days", 4, &[]), ("work", 4, &[])];
+    assert_eq!(parts(&rest), expected);
 
     // It is a client that says what it was given.
     let mut parts = second.parts;

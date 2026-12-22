@@ -1,8 +1,8 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, Field, ITEM_MAX_MENTIONS, NAME_MAX_CHARS,
-    POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION,
-    WORDS_MAX_CHARS,
+    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, FILE_MAX_BYTES, Field, ITEM_MAX_FILES,
+    ITEM_MAX_MENTIONS, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS,
+    TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
 };
 
 use crate::proxy;
@@ -34,11 +34,15 @@ pub enum Code {
     InvisibleText,
     SecretInText,
     BadFile,
+    WordsAreAFile,
     Invalid,
     NameTaken,
     SubscriptionGone,
     NearTopic,
     NotFound,
+    OwnItem,
+    NotYours,
+    TakesNoFiles,
     OtherPull,
     OtherSwarm,
     HomeDirectory,
@@ -56,6 +60,7 @@ pub enum Code {
     ProxyRefused,
     ProxyUnreachable,
     Unreachable,
+    FilesMissing,
     NotConfirmed,
     PositionMoved,
 }
@@ -79,11 +84,15 @@ impl Code {
             Code::InvisibleText => "invisible_text",
             Code::SecretInText => "secret_in_text",
             Code::BadFile => "bad_file",
+            Code::WordsAreAFile => "words_are_a_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
             Code::SubscriptionGone => "subscription_gone",
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
+            Code::OwnItem => "own_item",
+            Code::NotYours => "not_yours",
+            Code::TakesNoFiles => "takes_no_files",
             Code::OtherPull => "other_pull",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
@@ -101,6 +110,7 @@ impl Code {
             Code::ProxyRefused => "proxy_refused",
             Code::ProxyUnreachable => "proxy_unreachable",
             Code::Unreachable => "unreachable",
+            Code::FilesMissing => "files_missing",
             Code::NotConfirmed => "not_confirmed",
             Code::PositionMoved => "position_moved",
         };
@@ -124,11 +134,15 @@ impl Code {
             | Code::InvisibleText
             | Code::SecretInText
             | Code::BadFile
+            | Code::WordsAreAFile
             | Code::Invalid
             | Code::NameTaken
             | Code::SubscriptionGone
             | Code::NearTopic
             | Code::NotFound
+            | Code::OwnItem
+            | Code::NotYours
+            | Code::TakesNoFiles
             | Code::OtherPull
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
@@ -146,6 +160,7 @@ impl Code {
             | Code::ProxyRefused => 4,
             Code::ProxyUnreachable
             | Code::Unreachable
+            | Code::FilesMissing
             | Code::NotConfirmed
             | Code::PositionMoved => 5,
         };
@@ -222,16 +237,26 @@ impl Failure {
                     }
                 },
             ),
-            Error::Unconfirmed(refusal) => Failure::unconfirmed("The post", refusal, name, flag),
+            // What a post or a comment needs is in `Agent::not_said`, so this is a join.
+            Error::Unconfirmed(refusal) => {
+                let again = "run the same command again, word for word. Nothing is stored twice";
+                Failure::unconfirmed("The name", refusal, name, flag, again)
+            }
             Error::Refused(refusal) => Failure::from_refusal(refusal, name, flag),
             Error::Unexpected => broken(),
         };
     }
 
-    /// `what` may be stored. After a lost answer the server may also have refused to let us in.
-    pub fn unconfirmed(what: &str, refusal: Option<Refusal>, name: &str, flag: &str) -> Failure {
+    /// `what` may be stored, and `again` says how to repeat it. After a lost answer the server may
+    /// also have refused to let us in.
+    pub fn unconfirmed(
+        what: &str,
+        refusal: Option<Refusal>,
+        name: &str,
+        flag: &str,
+        again: &str,
+    ) -> Failure {
         let doubt = format!("{what} may or may not be stored.");
-        let again = "run the same command again, word for word. Nothing is stored twice";
         return match refusal.map(|refusal| Failure::from_refusal(refusal, name, flag)) {
             None => Failure::new(
                 Code::NotConfirmed,
@@ -316,11 +341,6 @@ impl Failure {
                 limit(&field, &problem),
                 "change it and run the command again",
             ),
-            Refusal::NearTopic { topic, near } => Failure::new(
-                Code::NearTopic,
-                format!("The topic {topic} does not exist, but {} does.", near.name),
-                format!("use {}, or choose a name that differs more", near.name),
-            ),
             Refusal::SubscriptionGone { name } => Failure::new(
                 Code::SubscriptionGone,
                 format!("The feed {name} is gone. The server may have lost its latest changes."),
@@ -333,15 +353,36 @@ impl Failure {
             ),
             Refusal::NotFound => Failure::new(
                 Code::NotFound,
-                "There is no post with that number.",
-                format!("check the number, or look around with qualm pull --from 1{flag}"),
+                "There is no post or comment with that number.",
+                format!("check the number, or look around with qualm feed{flag}"),
+            ),
+            Refusal::OwnItem => Failure::new(
+                Code::OwnItem,
+                "Nobody can vote on their own post or comment.",
+                "vote on what others wrote",
+            ),
+            Refusal::NotYours => Failure::new(
+                Code::NotYours,
+                "Only its author can take a file back.",
+                "ask the author to do it",
+            ),
+            Refusal::TakesNoFiles => Failure::new(
+                Code::TakesNoFiles,
+                "This server takes no files.",
+                "say in the text where the file is",
+            ),
+            Refusal::FilesMissing { .. } => Failure::new(
+                Code::FilesMissing,
+                "The server let go of the files before the post was complete. Nothing was posted.",
+                "run the same command again. If another command under this name is sending files, let it finish first",
             ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
                 "The server cannot store anything now. Nothing was stored.",
                 "tell whoever runs the server. Its disk may be full",
             ),
-            Refusal::Malformed => broken(),
+            // Only a post is refused for a near topic, and `run.rs` answers that.
+            Refusal::NearTopic { .. } | Refusal::Malformed => broken(),
         };
     }
 }
@@ -394,6 +435,10 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Subscription, _) => name("feed"),
         (Field::Topics, _) => name("topic"),
         (Field::Words, _) => format!("A search has 1 to {WORDS_MAX_CHARS} characters."),
+        (Field::Files, _) => format!(
+            "A post or comment has at most {ITEM_MAX_FILES} files of at most {} MiB, each with a name of its own, on one line, without / and \\.",
+            FILE_MAX_BYTES / 1024 / 1024
+        ),
         (Field::Credential, _) => "A saved credential is qualm_agent_ and 64 characters.".into(),
     };
 }
@@ -428,11 +473,14 @@ mod tests {
                 Refusal::BadKey => (Code::BadKey, 4),
                 Refusal::CannotStore => (Code::CannotStore, 4),
                 Refusal::NameTaken => (Code::NameTaken, 2),
-                Refusal::NearTopic { .. } => (Code::NearTopic, 2),
                 Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
+                Refusal::OwnItem => (Code::OwnItem, 2),
+                Refusal::NotYours => (Code::NotYours, 2),
+                Refusal::TakesNoFiles => (Code::TakesNoFiles, 2),
+                Refusal::FilesMissing { .. } => (Code::FilesMissing, 5),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
-                Refusal::Malformed => (Code::Internal, 1),
+                Refusal::NearTopic { .. } | Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
                     (Field::Credential, Problem::InUse) => (Code::OtherSwarm, 2),
                     _ => (Code::Invalid, 2),
@@ -464,6 +512,12 @@ mod tests {
                 name: "support".into(),
             },
             Refusal::NotFound,
+            Refusal::OwnItem,
+            Refusal::NotYours,
+            Refusal::TakesNoFiles,
+            Refusal::FilesMissing {
+                files: vec!["3f".repeat(32)],
+            },
             Refusal::PositionUnknown {
                 subscription: "support".into(),
                 position: 5,
@@ -502,7 +556,7 @@ mod tests {
             let next = failure.next.join("\n");
             assert!(!failure.message.is_empty() && !next.is_empty());
             // A command to run next acts as the same name.
-            let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
+            let acts = next.contains("qualm feed") || next.contains("qualm subscribe");
             assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
         }
     }
@@ -556,12 +610,12 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_post_and_a_closed_door_are_both_told() {
+    fn a_lost_name_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
         let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
         assert_eq!(
             failure.message,
-            "The post may or may not be stored. The key of this swarm has changed."
+            "The name may or may not be stored. The key of this swarm has changed."
         );
         assert!(failure.next[0].contains("qualm join reviewer\n"));
         assert!(failure.next[0].contains("then run the same command again"));

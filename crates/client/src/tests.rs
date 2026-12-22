@@ -1,9 +1,10 @@
+use std::future::pending;
 use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
     BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, Part, ROOM_MAX_CHARS, Row,
-    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription, Votes,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
@@ -100,6 +101,7 @@ fn welcome() -> ServerMessage {
     return ServerMessage::Welcome {
         swarm: "atlas".into(),
         name: "reviewer".into(),
+        takes_files: false,
     };
 }
 
@@ -141,6 +143,9 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        files: 0,
+        rating: None,
+        votes: Votes::default(),
     };
 }
 
@@ -242,6 +247,9 @@ fn exchanges() -> Vec<(Call, Answer)> {
         topics: vec!["refunds".into()],
         body,
         mentions: Vec::new(),
+        files: Vec::new(),
+        rating: None,
+        votes: Votes::default(),
     };
     let discussion = Discussion {
         // Each of these takes six characters of JSON.
@@ -265,6 +273,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 body: "Since Monday.".into(),
                 topics: vec!["refunds".into()],
                 new_topics: vec!["gift-cards".into()],
+                files: Vec::new(),
             },
             Answer::Posted(posted(12)),
         ),
@@ -272,6 +281,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Call::Comment {
                 to: 52,
                 body: "Gift cards too.".into(),
+                files: Vec::new(),
             },
             Answer::Commented(Commented {
                 item: 57,
@@ -346,10 +356,14 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 rows: vec![Row {
                     listed: listed(48),
                     topics: vec!["refunds".into()],
+                    on_author: None,
+                    to_author: None,
                     comments: 0,
+                    last_item: 0,
                     last: 0,
                 }],
                 next: Some(48),
+                mine: None,
             }),
         ),
         (
@@ -1059,6 +1073,41 @@ async fn a_refusal_without_an_id_is_for_the_call_in_hand() {
         line.say(ServerMessage::Refused { id: None, refusal }).await;
     });
     assert_eq!(result, Err(Error::Refused(Refusal::Malformed)));
+}
+
+/// As when the swarm gets a new key while this client is connected.
+#[tokio::test(start_paused = true)]
+async fn after_any_other_refusal_without_an_id_the_next_hello_decides() {
+    let peer = Peer::new().await;
+    let shut = |refusal| ServerMessage::Refused { id: None, refusal };
+    let mut client = peer.client();
+    let result = select! {
+        result = post(&mut client) => result,
+        () = async {
+            let mut line = peer.welcome().await;
+            line.hear_call().await;
+            line.say(shut(Refusal::SwarmClosed)).await;
+            let mut line = peer.accept().await;
+            line.hear().await;
+            line.say(shut(Refusal::KeyChanged)).await;
+            pending().await
+        } => unreachable!(),
+    };
+    assert_eq!(result, Err(Error::Unconfirmed(Some(Refusal::KeyChanged))));
+
+    // Another shell has joined with the new key already.
+    let result = select! {
+        result = wait(&mut client, None) => result,
+        () = async {
+            let mut line = peer.welcome().await;
+            line.answer(at(40)).await;
+            line.hear_call().await;
+            line.say(shut(Refusal::KeyChanged)).await;
+            peer.welcome().await.answer(pulled(40, &[52])).await;
+            pending().await
+        } => unreachable!(),
+    };
+    assert_eq!(result, Ok(pull_of(40, &[52])));
 }
 
 #[tokio::test(start_paused = true)]
