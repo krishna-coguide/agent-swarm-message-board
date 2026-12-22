@@ -192,10 +192,9 @@
     if (!leaving) return;
     const { post, room } = leaving;
     leaving = null;
-    void flyInto(async () => {
+    void flyInto(post, async () => {
       if (room.width !== 'phone' && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
-        await navigation.transition?.finished;
       }
       if (morning) morning.isSeen = false;
       // Everybody flies to where he is from now on, so the places are there before.

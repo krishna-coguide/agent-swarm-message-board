@@ -1,178 +1,163 @@
 <script lang="ts" module>
+  import type { Old } from './cover';
   import type { Pose } from './pose';
+  import type { Tile, Traveller } from './ways';
 
-  export type Box = { x: number; y: number; width: number; height: number };
-
-  export type Traveller = {
+  export type Seated = {
     name: string;
     from: Pose;
-    /** `head`: the author, at his post. `face`: a small face elsewhere. Without a place he goes with
-     * the wall. */
-    to: { as: 'head' | 'face'; pose: Pose } | null;
+    /** Where he looks, in units of the grid. */
+    look: [number, number];
   };
 
-  /** Until everybody is there, in ms. */
-  export const PASSAGE_MS = 1400;
+  export type Scene = {
+    /** Each with his way home, the author first, or without one: he goes with the wall. */
+    birds: (Seated & { home: Pick<Traveller, 'home' | 'to' | 'isLarge'> | null })[];
+    /** Those at the left. They stay away until all are home, so nobody flies over one. */
+    faces: Tile[];
+    room: Tile;
+    list: Tile;
+    /** Of the side only what is not the same in the window: `seen` is that piece. */
+    side: Old & { seen: Tile };
+    table: Old;
+    field: Tile;
+    /** At its place in the window, if she has just read it on the table. */
+    title: Old | null;
+  };
 </script>
 
 <script lang="ts">
-  import { cubicInOut, linear } from 'svelte/easing';
-  import { Tween } from 'svelte/motion';
-  import { birdOf } from '../bird/bird';
-  import LargeBird from '../bird/LargeBird.svelte';
+  import Cover from './Cover.svelte';
+  import { at } from './cover';
+  import Flying from './Flying.svelte';
+  import { eased, evenly, mix, tileAt, waysOf } from './ways';
 
-  type Props = {
-    travellers: Traveller[];
-    /** The table, and what becomes of it: the field for the reply, or on the phone the list. */
-    table: { from: Box; to: Box; isList: boolean };
-    /** The open post, which opens from where the table was. */
-    post: Box | null;
-  };
-  let { travellers, table, post }: Props = $props();
+  let { scene, onend }: { scene: Scene; onend: () => void } = $props();
 
-  const passed = new Tween(0, { duration: PASSAGE_MS, easing: linear });
-  void passed.set(PASSAGE_MS);
+  const others = $derived(scene.birds.filter(({ home }) => !home));
+  // Reckoned once, before anybody moves.
+  const travellers = $derived.by(() => {
+    const all = scene.birds.flatMap(({ home, ...bird }) => (home ? [{ ...bird, ...home }] : []));
+    const ways = waysOf(all, scene.title?.tile ?? null);
+    return all.flatMap((traveller, index) => {
+      const way = ways[index];
+      return way ? [{ ...traveller, way }] : [];
+    });
+  });
 
-  /** From 0 to 1, beginning at `start` and taking `takes`, in ms. */
-  const step = (start: number, takes: number) =>
-    cubicInOut(Math.min(1, Math.max(0, (passed.current - start) / takes)));
-  const mix = (from: number, to: number, by: number) => from + (to - from) * by;
+  const within = (tile: Tile, piece: Tile): Tile => ({
+    ...tile,
+    x: tile.x - piece.x,
+    y: tile.y - piece.y,
+  });
 
-  const field = $derived.by(() => {
-    const { from, to, isList } = table;
-    const by = isList ? step(100, 1100) : step(0, 1000);
-    // Its foot stays on the floor until it is nearly there.
-    const bottom = mix(from.y + from.height, to.y + to.height, isList ? by : step(500, 500));
+  function fieldAt(ms: number): Tile & { by: number } {
+    const by = eased(ms, 0, 320);
+    const [from, to] = [scene.table.tile, scene.field];
     const y = mix(from.y, to.y, by);
     return {
       x: mix(from.x, to.x, by),
       y,
       width: mix(from.width, to.width, by),
-      height: bottom - y,
+      height: mix(from.y + from.height, to.y + to.height, by) - y,
       by,
     };
-  });
-
-  type Drawn = Pose & { radius: number; look: [number, number]; ground: string; isRaised: boolean };
-
-  /** The tile gets square first and then small, and the eye keeps its place in it. */
-  function shrinking({ name, from }: Traveller, to: Pose, isAuthor: boolean): Drawn {
-    const start = isAuthor ? 300 : 80;
-    const by = step(start, 1080);
-    const width = from.width * (to.width / from.width) ** by;
-    const height = width * (from.height / from.width) ** (1 - cubicInOut(Math.min(1, by * 2.4)));
-    let [x, y] = [mix(from.x, to.x, by), mix(from.y, to.y, by)];
-    if (isAuthor && post) {
-      // First down at the right, and then in from the side under the title.
-      const [down, across] = [Math.min(1, by * 1.7), cubicInOut(Math.max(0, (by - 0.45) / 0.55))];
-      x = mix(from.x, to.x + (1 - by) * (table.from.x - post.x), across);
-      y = mix(from.y, to.y + (1 - by) * (table.from.y - post.y) + (1 - across) * 20, down);
-    }
-    const inTile = (key: 'eyeX' | 'eyeY', edge: 'x' | 'y', side: 'width' | 'height') =>
-      mix((from[key] - from[edge]) / from[side], (to[key] - to[edge]) / to[side], by);
-    const own = 100 * step(450, 600);
-    return {
-      x,
-      y,
-      width,
-      height,
-      unit: width * mix(from.unit / from.width, to.unit / to.width, by),
-      eyeX: x + width * inTile('eyeX', 'x', 'width'),
-      eyeY: y + height * inTile('eyeY', 'y', 'height'),
-      facing: by < 0.8 ? from.facing : to.facing,
-      radius: 12 * (to.width / 4 / 12) ** by,
-      look: [mix(isAuthor ? 0.1 : 0.45, 0, by), 0],
-      ground: `color-mix(in oklab, ${birdOf(name).colours.ground} ${own}%, var(--sheet))`,
-      isRaised: passed.current < 750,
-    };
   }
-
-  function drawn(traveller: Traveller): Drawn {
-    const { from, to } = traveller;
-    if (to) return shrinking(traveller, to.pose, to.as === 'head');
-    return { ...from, radius: 12, look: [0.45, 0], ground: 'var(--sheet)', isRaised: true };
-  }
-
-  /** Whoever has no place goes with the wall, or the table covers him on its way to the list. */
-  const goneBy = $derived(table.isList ? Number(field.by < 1) : 1 - step(0, 400));
-
-  const birds = $derived(
-    travellers.map((traveller) => ({
-      name: traveller.name,
-      as: traveller.to?.as,
-      bird: drawn(traveller),
-    })),
-  );
 </script>
 
-<!-- A picture of the way from the room into the window. All of it stands in words in the window. -->
-<div class="passage" aria-hidden="true">
-  {#each birds as { name, as, bird } (name)}
-    <svg
-      class={{ flies: passed.current > 500 && as }}
-      width={bird.width}
-      height={Math.max(0, bird.height)}
-      style:left="{bird.x}px"
-      style:top="{bird.y}px"
-      style:border-radius="{bird.radius}px"
-      style:background={bird.ground}
-      style:opacity={as ? 1 : goneBy}
-    >
-      <LargeBird
-        {name}
-        unit={bird.unit}
-        x={bird.eyeX - bird.x}
-        y={bird.eyeY - bird.y}
-        facing={bird.facing}
-        look={bird.look}
-        raised={bird.isRaised ? 1 : 0}
-      />
-    </svg>
-  {/each}
-  <!-- As the list it has arrived earlier, and the words come up on it. -->
-  {#if !table.isList || field.by < 1}
+<Cover {onend}>
+  {#snippet children(ms)}
+    {const field = $derived(fieldAt(ms))}
+    {#each scene.faces as face (face)}<i {@attach at(face)}></i>{/each}
+    <div class="room" style:--wall="{100 * evenly(ms, 0, 80)}%" {@attach at(scene.room)}></div>
+    <div class="list" style:opacity={eased(ms, 100, 280)} {@attach at(scene.list)}></div>
+    <div class="side" style:opacity={1 - evenly(ms, 80, 170)} {@attach at(scene.side.seen)}></div>
+    <div class="piece" {@attach at(scene.side.seen)}>
+      <div
+        style:opacity={1 - evenly(ms, 0, 80)}
+        {@attach at(within(scene.side.tile, scene.side.seen), scene.side.copy)}
+      ></div>
+    </div>
+    <div class="birds" style:z-index={ms > 80 ? 1 : null}>
+      {#each others as { name, from, look } (name)}
+        <div style:opacity={1 - eased(ms, 0, 100)}><Flying {name} {from} {look} /></div>
+      {/each}
+      <!-- Whoever has written is drawn last, and she before him: who crosses goes behind them. -->
+      {#each travellers.toReversed() as { name, look, way, ...traveller } (name)}
+        {const { shrunk, ...tile } = $derived(tileAt(traveller, way, ms))}
+        <Flying {name} from={traveller.from} {look} way={{ to: traveller.to, tile, shrunk, ms }} />
+      {/each}
+    </div>
     <div
-      class={{ table: true, whole: table.isList }}
+      class="field"
       style:left="{field.x}px"
       style:top="{field.y}px"
       style:width="{field.width}px"
       style:height="{field.height}px"
       style:--by="{100 * field.by}%"
-      style:border-radius={table.isList
-        ? `${30 * (1 - field.by)}px ${30 * (1 - field.by)}px 0 0`
-        : `${mix(36, 12, field.by)}px ${mix(36, 12, field.by)}px ${12 * step(500, 500)}px ${12 * step(500, 500)}px`}
+      style:--head="{mix(36, 12, field.by)}px"
+      style:--foot="{12 * field.by}px"
     ></div>
-  {/if}
-</div>
+    <div
+      class="words"
+      style:opacity={1 - eased(ms, 0, 100)}
+      {@attach at(scene.table.tile, scene.table.copy)}
+    ></div>
+    {#if scene.title}
+      <div
+        class="title"
+        style:opacity={eased(ms, 110, 250)}
+        {@attach at(scene.title.tile, scene.title.copy)}
+      ></div>
+    {/if}
+  {/snippet}
+</Cover>
 
 <style>
-  .passage {
-    position: fixed;
-    inset: 0;
-    z-index: 2;
-    overflow: hidden;
-    pointer-events: none;
-  }
-
-  svg,
-  .table {
+  i,
+  div {
     position: absolute;
+  }
+
+  i,
+  .side {
+    background: var(--ground);
+  }
+
+  /* The wall closes the gaps between them, and round it lies the page: the fine line of the sheet
+     comes with the words. */
+  .room {
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--sheet) var(--wall), var(--ground));
+    box-shadow: 0 0 0 8px var(--ground);
+  }
+
+  .list {
+    border-radius: 12px 0 0 12px;
+    background: var(--list);
+  }
+
+  .piece {
     overflow: hidden;
   }
 
-  /* In front of those behind it, and behind those who fly once they have left their places. */
-  .table {
-    z-index: 1;
+  .birds {
+    inset: 0;
+  }
+
+  .field {
+    border-radius: var(--head) var(--head) var(--foot) var(--foot);
     background: color-mix(in srgb, var(--field) var(--by), var(--ground));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-strong) var(--by), transparent);
-
-    &.whole {
-      background: color-mix(in srgb, var(--list) var(--by), var(--ground));
-      box-shadow: none;
-    }
   }
 
-  .flies {
+  /* Its rounded foot in the page belongs to the table. */
+  .words > :global(::before),
+  .words > :global(::after) {
+    display: none;
+  }
+
+  .title {
     z-index: 2;
   }
 </style>

@@ -50,7 +50,7 @@
   }
 
   function leave(post: number, moving: Moving): void {
-    void flyInto(async () => {
+    void flyInto(post, async () => {
       morning.isSeen = false;
       moving.showPrepared();
       // On the phone the room becomes the list.

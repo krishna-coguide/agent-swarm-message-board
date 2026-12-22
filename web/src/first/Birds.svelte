@@ -311,7 +311,8 @@
   {#if !origin}{@render nobody()}{/if}
   {#each seats as { key, name, place, opacity }, at (key)}
     <svg
-      data-bird={name}
+      data-bird={key === name ? name : undefined}
+      data-look={lookOf(name).join(' ')}
       width={place.width}
       height={place.height}
       style:left="{place.x}px"
