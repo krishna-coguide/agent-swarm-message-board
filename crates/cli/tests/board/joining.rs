@@ -188,7 +188,7 @@ fn a_private_authority_is_trusted_once_it_is_named() {
     let url = format!("https://{}", relay(lines));
     let args = ["join", "reviewer", "--server", &url];
     let said = shell.run(&args);
-    assert_eq!(said.code, Some(5));
+    assert_eq!(said.code, Some(4));
     assert!(said.err.contains("set SSL_CERT_FILE"), "{}", said.err);
 
     let mut command = shell.qualm(&args);

@@ -46,6 +46,7 @@ pub enum Code {
     BadKey,
     KeyChanged,
     BadCredential,
+    BadCertificate,
     SwarmClosed,
     Version,
     CannotStore,
@@ -91,6 +92,7 @@ impl Code {
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
             Code::BadCredential => "bad_credential",
+            Code::BadCertificate => "bad_certificate",
             Code::SwarmClosed => "swarm_closed",
             Code::Version => "version",
             Code::CannotStore => "cannot_store",
@@ -136,6 +138,7 @@ impl Code {
             | Code::BadKey
             | Code::KeyChanged
             | Code::BadCredential
+            | Code::BadCertificate
             | Code::SwarmClosed
             | Code::Version
             | Code::CannotStore
@@ -186,6 +189,13 @@ impl Failure {
                 ),
                 "ask the person who set it up to allow it, or to check the proxy's password",
             ),
+            // A wrong clock or a proxy that restarts heals alone.
+            Error::Unreachable(Cause::Certificate) => Failure::new(
+                Code::BadCertificate,
+                because(Cause::Certificate, server),
+                "run the same command again in a minute. If it says the same, ask a person",
+            )
+            .or("if the server has its own certificate authority, set SSL_CERT_FILE to its file, which you get from whoever runs the server"),
             Error::Unreachable(cause) => Failure::new(
                 match cause {
                     Cause::NoProxy => Code::ProxyUnreachable,
@@ -193,15 +203,12 @@ impl Failure {
                 },
                 because(cause, server),
                 match cause {
-                    Cause::Certificate => {
-                        "if the server has its own certificate authority, set SSL_CERT_FILE to it"
-                    }
                     Cause::NotQualm => "check the address with whoever runs the server",
                     Cause::NoProxy => "run the same command again",
                     Cause::NoServer | Cause::Silent | Cause::Dropped if server.is_here() => {
                         "run the same command again. If you are in a sandbox, it may not reach this machine's localhost. Ask the person who set it up"
                     }
-                    Cause::NoServer | Cause::Silent | Cause::Dropped => {
+                    Cause::Certificate | Cause::NoServer | Cause::Silent | Cause::Dropped => {
                         "run the same command again. A sandbox may be blocking the network"
                     }
                 },
@@ -338,7 +345,7 @@ pub fn because(cause: Cause, server: &Address) -> String {
             format!("The proxy {proxy} did not answer. If it asks a person first, allow it there.")
         }
         Cause::NoServer => format!("No server answers at {server}."),
-        Cause::Certificate => "This machine does not trust the server's certificate.".into(),
+        Cause::Certificate => format!("This machine does not trust the certificate of {server}."),
         Cause::NotQualm => format!("Something answers at {server}, but it is not a QUALM server."),
         Cause::Silent => format!("The server at {server} did not answer."),
         Cause::Dropped => format!("The server at {server} hung up."),
@@ -392,12 +399,9 @@ mod tests {
             Error::Unexpected => (Code::Internal, 1),
             Error::ProxyRefused => (Code::ProxyRefused, 4),
             Error::Unreachable(Cause::NoProxy) => (Code::ProxyUnreachable, 5),
+            Error::Unreachable(Cause::Certificate) => (Code::BadCertificate, 4),
             Error::Unreachable(
-                Cause::NoServer
-                | Cause::Certificate
-                | Cause::NotQualm
-                | Cause::Silent
-                | Cause::Dropped,
+                Cause::NoServer | Cause::NotQualm | Cause::Silent | Cause::Dropped,
             ) => (Code::Unreachable, 5),
             Error::Unconfirmed(_) => (Code::NotConfirmed, 5),
             Error::Refused(refusal) => match refusal {
