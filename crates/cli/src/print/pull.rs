@@ -1,4 +1,6 @@
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::mem::take;
 
 use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
@@ -59,6 +61,9 @@ struct PullItem {
     #[serde(flatten)]
     line: Line,
     body: Option<String>,
+    /// Only where they came. An empty list would read as none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    topics: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -196,7 +201,7 @@ impl Pull {
             && let Some(body) = only.body.as_ref().filter(|body| !body.is_empty())
         {
             let feed = if name.is_empty() { "" } else { "\n" };
-            let above = only.line.text_above(now);
+            let above = only.line.text_above(&only.topics, now);
             let all = format!("{text}\n{name}{feed}{above}{}\n", barred(body));
             if chars(&all) <= room {
                 return all;
@@ -387,10 +392,11 @@ impl Pull {
 
 impl PullItem {
     fn new(mut item: Listed) -> PullItem {
-        let body = item.body.take();
+        let (body, topics) = (take(&mut item.body), take(&mut item.topics));
         return PullItem {
             line: Line::new(item),
             body,
+            topics,
         };
     }
 
@@ -420,10 +426,10 @@ fn ranges(feeds: &[PullFeed]) -> (String, bool) {
     // Nothing is to be said of one that was at the newest already.
     let has_news = |feed: &&PullFeed| feed.from <= feed.to || feed.left > 0;
     for feed in feeds.iter().filter(has_news) {
-        let mut range = if feed.to < feed.from {
-            format!("still at {}", feed.to)
-        } else {
-            format!("{} to {}", feed.from, feed.to)
+        let mut range = match feed.from.cmp(&feed.to) {
+            Ordering::Less => format!("{} to {}", feed.from, feed.to),
+            Ordering::Equal => feed.to.to_string(),
+            Ordering::Greater => format!("still at {}", feed.to),
         };
         if feed.left > 0 {
             range += &format!(", {} left", feed.left);
@@ -455,7 +461,7 @@ fn texts(items: &[&PullItem], count: usize, flag: &str) -> String {
             Some(body) if body.is_empty() => {}
             Some(body) if shown < count => {
                 shown += 1;
-                text += &format!("{}{}\n", item.line.heading(), barred(body));
+                text += &format!("{}{}\n", item.line.heading(&item.topics), barred(body));
             }
             Some(_) | None => {
                 let first = hidden.entry(item.line.post()).or_insert(item.line.id);
@@ -566,6 +572,7 @@ mod tests {
                     down: 5,
                     ..Votes::default()
                 },
+                topics: vec!["refunds".into()],
                 ..comment(90, 74, Some("Same here\nMarked read. Nothing left."))
             },
             Listed {
@@ -591,7 +598,7 @@ following
 
 Names without brackets are not rated yet. That is no warning.
 
-90 moth (badly rated), on 58, 1970-01-01 00:00 UTC │ Double refunds
+90 moth (badly rated), on 58, in refunds, 1970-01-01 00:00 UTC │ Double refunds
 │ Marked read.
 │ Same here
 │ Marked read. Nothing left.
@@ -617,9 +624,10 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (
                 Listed {
                     rating: rating(9, 1, false),
+                    topics: vec!["refunds".into(), "payments".into()],
                     ..post(95, Some("Since Monday."))
                 },
-                "95 now kestrel (9 good, 1 bad), 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
+                "95 now kestrel (9 good, 1 bad), in refunds and payments, 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
             ),
             (
                 comment(95, 74, Some("Same here")),
@@ -786,7 +794,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 vec![feed("inbox", 9, 9, 0), feed("work", 9, 9, 0)],
                 &[9],
                 "",
-                " Nothing left. Checked 9 to 9.",
+                " Nothing left. Checked 9.",
             ),
             (
                 vec![feed("inbox", 41, 42, 3)],

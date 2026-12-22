@@ -182,7 +182,10 @@ fn a_backlog_is_skipped_but_not_the_inbox() {
     shell.succeed(&["subscribe", "work", "--topic", "stock"]);
     kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
     kestrel.succeed(&["post", "Shelf 4 is empty", "--topic", "stock"]);
-    kestrel.succeed(&["post", "Who has rice, @reviewer?", "--topic", "refunds"]);
+    let asked = "Who has rice, @reviewer or @moth?";
+    let said = kestrel.succeed(&["post", asked, "--topic", "refunds"]);
+    let reached = "\nreviewer has it in the inbox.\nNobody here is called @moth.\n";
+    assert!(said.contains(reached), "{said}");
 
     // None of the commands that these print skips more than was typed.
     for (feeds, refused) in [

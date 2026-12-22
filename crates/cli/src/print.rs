@@ -38,6 +38,7 @@ pub struct Post {
     title: String,
     topics: Vec<String>,
     new_topics: Vec<String>,
+    told: Vec<String>,
     unknown_mentions: Vec<String>,
     next: Vec<String>,
 }
@@ -54,6 +55,7 @@ pub struct Comment {
     before: Option<u64>,
     /// The first line.
     title: String,
+    told: Vec<String>,
     unknown_mentions: Vec<String>,
     next: Vec<String>,
 }
@@ -218,13 +220,14 @@ impl Post {
             title,
             topics,
             new_topics: posted.new_topics,
+            told: posted.told,
             next: correction(posted.item, &posted.unknown_mentions, flag),
             unknown_mentions: posted.unknown_mentions,
         };
     }
 
     pub fn text(&self, has_text: bool, now: u64) -> String {
-        let missed = missed(&self.unknown_mentions, &self.next);
+        let missed = reached(&self.told) + &missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
@@ -255,6 +258,7 @@ impl Comment {
             to,
             before: commented.before.filter(|before| *before != to),
             title,
+            told: commented.told,
             next: correction(commented.item, &commented.unknown_mentions, flag),
             unknown_mentions: commented.unknown_mentions,
         };
@@ -269,7 +273,8 @@ impl Comment {
             ),
             None => String::new(),
         };
-        let rest = before + &missed(&self.unknown_mentions, &self.next);
+        let missed = missed(&self.unknown_mentions, &self.next);
+        let rest = reached(&self.told) + &before + &missed;
         if !self.new {
             return repeated("comment", *id, self.at, now) + &rest;
         }
@@ -295,6 +300,15 @@ fn repeated(what: &str, id: u64, at: u64, now: u64) -> String {
     return format!(
         "On the board as {id}, posted {ago}. The same words count as a new {what} after ten minutes.\n"
     );
+}
+
+/// Whom the text names and reached.
+fn reached(told: &[String]) -> String {
+    return match told {
+        [] => String::new(),
+        [one] => format!("{one} has it in the inbox.\n"),
+        several => format!("{} have it in the inbox.\n", all_of(several)),
+    };
 }
 
 /// Whom the text did not reach.
@@ -397,12 +411,12 @@ impl Line {
 
     /// The same above a text, so that a single message needs no list. The text of a comment does
     /// not say what it is about.
-    fn text_above(&self, now: u64) -> String {
+    fn text_above(&self, topics: &[String], now: u64) -> String {
         let title = match &self.what {
             What::Post => &self.title,
             What::Comment { on_title, .. } => on_title,
         };
-        return self.line(now, &format!(", {}", moment(self.at)), title);
+        return self.line(now, &self.written(topics), title);
     }
 
     /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
@@ -433,13 +447,22 @@ impl Line {
         return format!("{author}{place} {}", barred(&self.title));
     }
 
+    /// Where and when. Without topics they were left out: every post has one.
+    fn written(&self, topics: &[String]) -> String {
+        let at = moment(self.at);
+        return match topics {
+            [] => format!(", {at}"),
+            topics => format!(", in {}, {at}", all_of(topics)),
+        };
+    }
+
     /// Stands above the text, below a list.
-    fn heading(&self) -> String {
-        let (author, at) = (self.number_and_author(), moment(self.at));
+    fn heading(&self, topics: &[String]) -> String {
+        let (author, written) = (self.number_and_author(), self.written(topics));
         return match &self.what {
-            What::Post => format!("{author}, {at}\n"),
+            What::Post => format!("{author}{written}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{author}, on {on}, {at} {}", barred(on_title))
+                format!("{author}, on {on}{written} {}", barred(on_title))
             }
         };
     }
@@ -733,7 +756,7 @@ mod tests {
             posted_at: 0,
             new,
             new_topics: Vec::new(),
-            told: Vec::new(),
+            told: vec!["oven".into()],
             unknown_mentions: vec!["kestrl".into(), "mothh".into()],
         };
         let post = |new| {
@@ -746,7 +769,7 @@ mod tests {
                 " --as reviewer",
             );
         };
-        let missed = "Nobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
+        let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
             post(true).text(false, 0),
             format!(
@@ -763,6 +786,7 @@ mod tests {
 
     #[test]
     fn a_comment_names_its_place_and_what_came_just_before() {
+        let told = "kestrel and oven have it in the inbox.\n";
         for (to, before, place, line) in [
             (58, None, "on 58", ""),
             (74, None, "on 58, to 74,", ""),
@@ -782,16 +806,16 @@ mod tests {
                     posted_at: 0,
                     new,
                     before,
-                    told: Vec::new(),
+                    told: vec!["kestrel".into(), "oven".into()],
                     unknown_mentions: Vec::new(),
                 };
                 return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);
             };
             assert_eq!(
                 text(true),
-                format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{line}")
+                format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{told}{line}")
             );
-            assert_eq!(text(false), repeated("comment", 91, 0, 0) + line);
+            assert_eq!(text(false), repeated("comment", 91, 0, 0) + told + line);
         }
     }
 
