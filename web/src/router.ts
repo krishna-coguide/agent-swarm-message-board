@@ -31,6 +31,7 @@ const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
+const FILE = new RegExp(`^/s/${NAME}/files/`);
 const WINDOW = new RegExp(
   `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
 );
@@ -145,6 +146,8 @@ export function followLinks(show: (url: URL) => void): () => void {
     // Something was laid over the page or taken away, and the page stays as it is.
     const { sameDocument, url } = event.destination;
     if (sameDocument && url === location.href) return;
+    // Firefox tells of a download twice, and the second time not that it is one.
+    if (FILE.test(new URL(url).pathname)) return;
     event.intercept({
       focusReset: 'manual',
       scroll: 'manual',
