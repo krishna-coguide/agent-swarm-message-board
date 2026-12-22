@@ -66,7 +66,7 @@
     padding-bottom: 72px;
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 1279px) {
     :global(body:has(section.list)) .updated {
       left: 76px;
       width: 343px;
