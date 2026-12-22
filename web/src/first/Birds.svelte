@@ -11,8 +11,8 @@
   type Props = {
     names: string[];
     space: Space;
-    /** Whose sentence stands on the table. */
-    speaker: string | null;
+    /** Who has spoken, one after the other. The sentence of the last one stands on the table. */
+    speakers: string[];
     /** Who looks down at the line. */
     writer: string | null;
     syllablesOf: (name: string) => number;
@@ -20,7 +20,9 @@
     /** Her small tile in the hall of the door while the room grows out of it, and how far it has. */
     origin: { tile: Seat; at: number } | null;
   };
-  let { names, space, speaker, writer, syllablesOf, isAsleep, origin }: Props = $props();
+  let { names, space, speakers, writer, syllablesOf, isAsleep, origin }: Props = $props();
+
+  const speaker = $derived(speakers.at(-1) ?? null);
 
   type Sitting = { name: string; place: Place };
   type Stage = { space: Space; seats: Sitting[] };
@@ -33,13 +35,16 @@
 
   const stage = Tween.of<Stage>(
     () => {
-      const places = placesOf(names, space, speaker);
+      const places = placesOf(names, space, speakers);
       return { space, seats: names.map((name, at) => ({ name, place: places[at] as Place })) };
     },
     {
-      // Only people move. When the window changes its size everything just stands in its place.
+      // Only who comes moves the others. When the window changes its size, or somebody else speaks,
+      // everything just stands in its place.
       duration: (from, to) =>
-        prefersReducedMotion.current || !isSameSize(from.space, to.space)
+        prefersReducedMotion.current ||
+        !isSameSize(from.space, to.space) ||
+        from.seats.length === to.seats.length
           ? 0
           : to.seats.length > 2
             ? MOVE_MS
@@ -50,7 +55,7 @@
   );
   // It stays until the second one covers it.
   const expected = $derived(
-    names.length < 3 ? placesOf([names[0] ?? EXPECTED, EXPECTED], space, null)[1] : undefined,
+    names.length < 3 ? placesOf([names[0] ?? EXPECTED, EXPECTED], space, [])[1] : undefined,
   );
 
   /** The two of them one above the other, each in a tile. */
@@ -64,7 +69,7 @@
       const by = to.seats.length > 2 ? cubicInOut(at) : cubicOut(at);
       const seats = to.seats.map(({ name, place: end }): Sitting => {
         const known = from.seats.find((seat) => seat.name === name)?.place;
-        const start = known ?? { ...end, ...entranceOf(end, from, to) };
+        const start = known ?? { ...end, ...entranceOf(end, to.space.width, to.seats.length) };
         const mix = (key: Exclude<keyof Place, 'facing'>) =>
           start[key] + (end[key] - start[key]) * by;
         const place = {
@@ -84,15 +89,10 @@
     };
   }
 
-  /** A new row rises from behind the table, and the walls above give way. Into a row one comes from
-   * his side. */
-  function entranceOf(end: Place, from: Stage, { space: { width }, seats }: Stage): Partial<Place> {
-    if (seats.length < 3) return { x: width + 20 };
-    const below = Math.max(...from.seats.map(({ place }) => place.y + place.height)) + GAP;
-    const second = from.seats[1]?.place;
-    // The third shares the half of the second one.
-    if (seats.length === 3 && second?.x) return { x: second.x, width: second.width, y: below };
-    if (end.width === width) return { y: below };
+  /** A new row comes from above. Into a row one comes from his side. */
+  function entranceOf(end: Place, width: number, count: number): Partial<Place> {
+    if (count < 3) return { x: width + 20 };
+    if (end.width === width) return { y: -end.height - GAP };
     return { x: end.x === 0 ? -end.width - GAP : width + GAP };
   }
 
@@ -156,7 +156,7 @@
   });
   const looks = $derived.by(() => {
     const seen = isGreeted && speaker ? speaker : (names.at(-1) ?? '');
-    return looksOf(names, placesOf(names, space, speaker), seen);
+    return looksOf(names, placesOf(names, space, speakers), seen);
   });
 
   /** Two look at each other. More look at whoever speaks. */

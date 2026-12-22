@@ -20,17 +20,18 @@
     post: Item;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
-    /** Offered after a bare `@`: who is here, and then who was in these topics last. */
-    people: string[];
+    /** Offered after a bare `@`. */
+    people: () => string[];
     /** Somebody else than the author has commented on the post. */
     hasOthers: boolean;
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */
     came: number | null;
+    isPhone: boolean;
     /** It is being written, no longer only lying there. */
     ontouch: () => void;
     onsent: (sent: Sent) => void;
   };
-  let { board, post, answers, people, hasOthers, came, ontouch, onsent }: Props = $props();
+  let { board, post, answers, people, hasOthers, came, isPhone, ontouch, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(post.item));
@@ -81,6 +82,20 @@
       filesProblem([...uploads.list, ...uploads.adding], isOffline),
   );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
+
+  let form = $state<HTMLFormElement>();
+  /** The caret is in it. */
+  let isHere = $state(false);
+  /** On a phone her words have the whole width, and what she needs stands below them from the first
+   * moment on, so that nothing moves while she writes. */
+  const isOpen = $derived(isPhone && (isHere || draft.body !== '' || thrownAway !== null));
+  let isScrolled = $state(false);
+
+  /** A button takes the caret away before its press counts, and what stands there without words
+   * would be gone. */
+  function keepCaret(event: MouseEvent): void {
+    if (isPhone) event.preventDefault();
+  }
 
   function addFiles(chosen: File[], at?: number): void {
     touch();
@@ -141,9 +156,23 @@
 </script>
 
 <form
+  bind:this={form}
   data-key="r"
   data-drop
-  class={{ left, high: draft.body !== '' || thrownAway, holds: uploads.list.length > 0 }}
+  class={{
+    left,
+    high: draft.body !== '' || thrownAway,
+    holds: uploads.list.length > 0,
+    open: isOpen,
+  }}
+  onfocusin={({ target }) => {
+    if (target instanceof HTMLTextAreaElement) isHere = true;
+  }}
+  onfocusout={({ relatedTarget }) => {
+    // Choosing a file takes only the window away, and the caret comes back with it.
+    const isIn = (node: EventTarget | null) => node instanceof Node && form?.contains(node);
+    if (!isIn(relatedTarget) && !isIn(document.activeElement)) isHere = false;
+  }}
   onsubmit={(event) => {
     event.preventDefault();
     send();
@@ -157,8 +186,11 @@
   }}
   {@attach !isReading && intoWords(() => field?.focus())}
 >
-  <span class="me"><Bird name={board.me} size={26} /></span>
-  <div class={{ box: true, reading: isReading }}>
+  <span class="me"><Bird name={board.me} size={isPhone ? 28 : 26} /></span>
+  <div
+    class={{ box: true, reading: isReading, scrolled: isScrolled }}
+    onscroll={({ currentTarget }) => (isScrolled = currentTarget.scrollTop > 0)}
+  >
     <Text
       bind:this={field}
       bind:text={draft.body}
@@ -170,6 +202,7 @@
       isSaidBeside
       asksWords="{whom}: what does it show?"
       label={whom}
+      placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
       note={left}
       {people}
       find={names.find}
@@ -184,13 +217,15 @@
     />
   </div>
   {#if draft.to !== null}
+    {#if isOpen}<span class="whom">to {answered}</span>{/if}
     <button
       type="button"
       class="close"
       aria-label="Reply to the post instead"
+      onmousedown={keepCaret}
       onclick={() => (draft.to = null)}
     >
-      <Icon name="close" />
+      <Icon name="close" size={isOpen ? 14 : 16} />
     </button>
   {/if}
   {#if draft.body && !left && !isAsSent}
@@ -199,6 +234,7 @@
       class="see"
       aria-label={isReading ? 'Write' : 'Read it'}
       disabled={uploads.adding.length > 0}
+      onmousedown={keepCaret}
       onclick={() => (isReading ? focus() : (isReading = true))}
     >
       <Icon name={isReading ? 'pen' : 'eye'} size={18} />
@@ -247,7 +283,7 @@
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
-  {:else if draft.body && isOffline}
+  {:else if (draft.body || isOpen) && isOffline}
     <p class="hint">
       {#if board.isOutdated}
         <Outdated hasUnkept={board.hasUnkept} />
@@ -255,7 +291,7 @@
         No connection. What you wrote stays here.
       {/if}
     </p>
-  {:else if draft.body}
+  {:else if draft.body || isOpen}
     <div class="hint">
       <div>
         <p role="status">{@render whoIsTold()}</p>
@@ -497,7 +533,6 @@
       font-size: 16px;
     }
 
-    .close,
     .see,
     .add,
     .send {
@@ -506,34 +541,123 @@
     }
 
     .me {
-      margin-top: 5px;
+      margin-top: 4px;
     }
 
     .how {
       display: none;
     }
+  }
 
-    .hint p {
-      text-wrap: balance;
+  .open {
+    gap: 0 10px;
+    padding: 10px 10px 9px 12px;
+
+    &,
+    &:focus-within {
+      box-shadow:
+        inset 0 0 0 1px var(--edge-strong),
+        0 -14px 22px 6px var(--sheet);
     }
 
-    .holds {
-      --file-gap: 16px;
-      --picture-width: 120px;
-      --picture-height: 96px;
+    .me {
+      margin-top: 0;
+    }
 
-      /* In a row of their own, so that nobody hits the arrow instead of "Take out". */
-      .box ~ button {
-        margin-block: 0;
+    .box {
+      flex: none;
+      width: calc(100% - 32px);
+      max-height: 146px;
+      padding-block: 2px 0;
+      line-height: 24px;
+    }
+
+    .box:not(.reading) {
+      --text-body: var(--text-1);
+    }
+
+    .scrolled {
+      mask-image: linear-gradient(transparent, #000 20px);
+    }
+
+    .box ~ button {
+      margin-block: 6px 0;
+    }
+
+    /* The first of those at the right. */
+    .whom + .close + *,
+    .box + :not(.whom) {
+      margin-left: auto;
+    }
+
+    .whom {
+      margin: 6px -8px 0 38px;
+      color: var(--text-2);
+      font-size: 14px;
+      line-height: 36px;
+    }
+
+    .close {
+      width: 24px;
+      height: 36px;
+    }
+
+    /* To a thumb each is 44. */
+    button {
+      position: relative;
+
+      &::after {
+        position: absolute;
+        inset: -4px;
+        content: '';
+      }
+    }
+
+    /* Everything said here has the same height, so that the signs above it stay where they are. */
+    .hint,
+    .foot {
+      min-height: 36px;
+      margin: 7px 0 0 38px;
+      padding: 0;
+      font-size: 13px;
+    }
+
+    .add {
+      color: var(--text-2);
+    }
+
+    .foot {
+      display: block;
+    }
+
+    .hint {
+      align-items: flex-start;
+
+      div :global(b) {
+        color: var(--text-2);
       }
 
-      .box :global(:is(figure p, .parts > :last-child)) {
-        margin-right: 0;
+      p {
+        display: inline;
       }
+    }
+  }
 
-      .hint {
-        margin-top: -4px;
-      }
+  .open.holds {
+    --file-gap: 16px;
+    --picture-width: 120px;
+    --picture-height: 96px;
+
+    .box {
+      max-height: 372px;
+    }
+
+    .hint {
+      min-height: 54px;
+    }
+
+    .box :global(:is(figure p, .parts > :last-child)) {
+      margin-right: 0;
     }
   }
 </style>

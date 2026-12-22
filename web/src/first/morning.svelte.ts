@@ -114,16 +114,13 @@ export class Morning {
     return greetings.includes(shown) ? '' : shown;
   }
 
-  /** At most ten, in their places. */
+  /** At most ten, in their places. The large seat is hers, also if somebody else was faster. */
   readonly birds = $derived.by((): string[] => {
     const speakers = [...this.said, ...(this.end ? [this.end] : [])].map(({ author }) => author);
-    // As long as her line is a post she keeps her place, also if somebody else was faster.
-    const author = this.on && this.#board.row(this.on)?.listed.author;
-    const first = author || this.#board.me;
     const { names = 0, recent_names: latest = [] } = this.#board.busy ?? {};
     const joined = latest.toReversed();
     const inOrder = names <= MOST_BIRDS ? [...joined, ...speakers] : [...speakers, ...latest];
-    return once([first, ...inOrder]).slice(0, MOST_BIRDS);
+    return once([this.#board.me, ...inOrder]).slice(0, MOST_BIRDS);
   });
 
   constructor(board: Board) {

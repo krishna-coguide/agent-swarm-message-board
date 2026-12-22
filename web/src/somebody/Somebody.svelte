@@ -12,6 +12,7 @@
   import { Heard } from './heard.svelte';
   import Said from './Said.svelte';
   import Way from './Way.svelte';
+  import { wayBack } from './way';
 
   type Props = {
     board: Board;
@@ -31,6 +32,8 @@
   const isPhone = $derived(room.width === 'phone');
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
+
+  const way = untrack(() => wayBack(board.swarm, name));
 
   let round = $state(0);
   const isKnown = $derived(isLoaded && room.moving.answer !== null);
@@ -129,11 +132,11 @@
     next?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** First it lets go of a sentence, then it leads to the feed. */
+  /** First it lets go of a sentence, then it leads to where she came from. */
   function goBack(): void {
     if (document.querySelector(':popover-open')) return;
     if (rows.every(({ listed }) => listed.item !== held)) {
-      goTo(addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: null }), 'push');
+      way.go();
       return;
     }
     words?.querySelector<HTMLElement>(':focus')?.blur();
@@ -172,7 +175,7 @@
 <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
   {#if isPhone}
     <Way
-      {board}
+      {way}
       {name}
       isBadly={rows[0]?.listed.rating?.badly ?? false}
       isNamed={!isNameSeen}

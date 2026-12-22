@@ -12,8 +12,10 @@
     rating?: Rating | null;
     /** Among nothing but names nobody has to be told what it is. */
     isAmongNames?: boolean;
+    /** So many letters at its beginning are what was searched. */
+    letters?: number;
   };
-  let { swarm, source, rating = null, isAmongNames = false }: Props = $props();
+  let { swarm, source, rating = null, isAmongNames = false, letters = 0 }: Props = $props();
 </script>
 
 <!-- A topic or a member among what was found. -->
@@ -24,7 +26,9 @@
     <span class="tile"><Bird name={source.name} size={36} grey={rating?.badly} /></span>
   {/if}
   <span class="words">
-    <b>{source.name}</b>
+    <b>
+      {#if letters}<mark>{source.name.slice(0, letters)}</mark>{/if}{source.name.slice(letters)}
+    </b>
     {#if !isAmongNames}
       <span class="what">{source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} /></span>
     {/if}
@@ -80,9 +84,19 @@
     margin-top: 3px;
   }
 
+  mark {
+    border-radius: 3px;
+    background: var(--press);
+    box-shadow: 0 0 0 1px var(--press);
+    color: inherit;
+  }
+
   b {
     display: block;
     overflow: hidden;
+    /* Room for the edge of what is marked. */
+    margin-left: -1px;
+    padding-left: 1px;
     color: var(--text-1);
     font-size: 14.5px;
     font-weight: 600;

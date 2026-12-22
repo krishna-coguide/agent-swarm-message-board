@@ -22,6 +22,7 @@
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import { linesAt, stepsOf, toComment } from './run';
+  import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import Told from './Told.svelte';
@@ -107,16 +108,14 @@
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
 
-  // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
-  const people = $derived.by(() => {
+  const people = () => {
     const recent = (board.topics?.topics ?? [])
       .filter(({ name }) => topics.includes(name))
       .flatMap(({ recent_authors }) => recent_authors);
     const commented = comments.map(({ author }) => author).reverse();
-    return [...(post ? [post.author] : []), ...commented, ...recent].filter(
-      (name, index, all) => name !== board.me && all.indexOf(name) === index,
-    );
-  });
+    const answered = post && authorOf(board.draft(post.item).to);
+    return likelyNames(board, [answered, post?.author], [...commented, ...recent]);
+  };
   const hasOthers = $derived(
     comments.length < count ||
       comments.some(({ author }) => author !== board.me && author !== post?.author),
@@ -203,6 +202,36 @@
     const top = scrolled + covered - wasCovered;
     if (covered !== wasCovered) scroll?.scrollTo({ top, behavior: 'instant' });
     wasCovered = covered;
+  });
+
+  // What she answers stays whole above the field, also while that grows. If she has scrolled it away,
+  // it stays away.
+  const GAP_PX = 28;
+  const answered = $derived(post ? board.draft(post.item).to : null);
+  $effect(() => {
+    if (answered === null || !scroll) return;
+    const box = scroll;
+    const hidden = () => {
+      const comment = box.querySelector(`[data-comment="${answered}"]`);
+      const { bottom } = box.getBoundingClientRect();
+      return comment ? comment.getBoundingClientRect().bottom + GAP_PX - bottom : 0;
+    };
+    let isWhole = true;
+    let height = box.clientHeight;
+    // She scrolled only if the field has not grown since.
+    const look = () => {
+      if (box.clientHeight === height) isWhole = hidden() <= 1;
+    };
+    const watcher = new ResizeObserver(() => {
+      height = box.clientHeight;
+      if (isWhole && hidden() > 0) box.scrollBy({ top: hidden(), behavior: 'instant' });
+    });
+    watcher.observe(box);
+    box.addEventListener('scroll', look, { passive: true });
+    return () => {
+      watcher.disconnect();
+      box.removeEventListener('scroll', look);
+    };
   });
 
   const authorOf = (item: number | null) =>
@@ -531,6 +560,7 @@
     {hasOthers}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
+    isPhone={isCovering}
     {ontouch}
     onsent={showSent}
   />

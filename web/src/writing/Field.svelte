@@ -16,8 +16,8 @@
     note: string | null;
     /** False if there is no room for the note. */
     isNoteBehind?: boolean;
-    /** Offered after a bare `@`, and before all others. */
-    people: string[];
+    /** Offered after a bare `@`, and before all others. Asked once for each name she begins. */
+    people: () => string[];
     /** Rejects if nobody can say. Null where a name would tell nobody: nothing is offered there. */
     find: ((start: string, signal: AbortSignal) => Promise<string[]>) | null;
     known: (name: string) => boolean;
@@ -90,11 +90,11 @@
     return /(?<![\p{Alphabetic}\p{N}])@([\p{Alphabetic}\p{N}_-]*)$/u.exec(word)?.[1] ?? null;
   });
   const start = $derived(written?.toLowerCase() ?? null);
-  // `people` changes from minute to minute, and Tab must not take another than she has just read.
+  const isNaming = $derived(written !== null);
+  // It changes from minute to minute, and Tab must not take another than she has just read.
+  const near = $derived(isNaming ? untrack(people) : []);
   const offers = $derived(
-    [...untrack(() => people), ...(found?.names ?? [])].filter((name) =>
-      name.startsWith(start ?? ''),
-    ),
+    [...near, ...(found?.names ?? [])].filter((name) => name.startsWith(start ?? '')),
   );
   const offer = $derived(
     written === null || start === refusedOffer || offers.includes(written) ? undefined : offers[0],

@@ -66,7 +66,7 @@
 </script>
 
 {#snippet undrawn()}
-  <p>This post could not be drawn. Here it is as it was written.</p>
+  <p class="undrawn">This post could not be drawn. Here it is as it was written.</p>
   <pre class="source"><Text text={body} /></pre>
   {#if files.length}<Attached files={files.map(({ name }) => ({ name, sentence: '' }))} />{/if}
 {/snippet}

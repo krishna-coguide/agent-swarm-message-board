@@ -122,6 +122,33 @@ test('the keyboard of a phone covers neither the reply nor what stood above it',
   expect(await gap()).toBe(before);
 });
 
+test('on the phone only her words grow, and what she answers stays whole above them', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 508 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const comment = dana.post.locator('[data-comment]', { hasText: 'hides the next' });
+  await comment.getByRole('button', { name: /^Reply/ }).click();
+  const field = dana.post.getByRole('textbox');
+  const signs = async () => {
+    const found = ['Reply to the post instead', 'Add a file', 'Reply'].map((name) =>
+      dana.post.locator('form').getByRole('button', { name, exact: true }).boundingBox(),
+    );
+    return Promise.all(found);
+  };
+  const isWhole = async () => {
+    const [above, below] = [await comment.boundingBox(), await field.boundingBox()];
+    return above && below ? above.y + above.height <= below.y : false;
+  };
+  await expect(field).toBeFocused();
+  await expect.poll(isWhole).toBe(true);
+  const before = await signs();
+  await page.keyboard.type('I can try it on Thursday. '.repeat(6));
+  await expect.poll(isWhole).toBe(true);
+  expect(await signs()).toEqual(before);
+});
+
 /** pip writes a comment on the post that names dana. */
 const arrive = (page: Page, body: string) =>
   page.evaluate((body) => {

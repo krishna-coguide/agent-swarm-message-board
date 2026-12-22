@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
@@ -19,6 +20,8 @@
     draft: string;
     isOpen: boolean;
     isUnread: boolean;
+    /** Another one each time the list is made anew. */
+    round: number;
     /** It stands under "For you" or "Most agreed". */
     isLead: boolean;
     /** Left out where every row has the same one. */
@@ -39,6 +42,7 @@
     draft,
     isOpen,
     isUnread,
+    round,
     isLead,
     hasTopic,
     lift = null,
@@ -79,6 +83,18 @@
     };
   };
 
+  // Read, a title is lighter and can need a line less. Until the list is made anew it keeps the
+  // height it had, or all rows below would jump up.
+  const wasUnread = $derived.by(() => {
+    void round;
+    return untrack(() => isUnread);
+  });
+  const keptTitle = $derived.by(() => {
+    if (!wasUnread || isUnread) return undefined;
+    if (!words) return said;
+    return kind.type === 'post' ? kind.title : opening.map(({ text }) => text).join('');
+  });
+
   const DRAFT_CHARS = 64;
   const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
   const isDraftCut = $derived(draftLine.length > DRAFT_CHARS);
@@ -109,14 +125,16 @@
 >
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
-    <span class="title">
-      {#if words}
-        {@render marked(kind.type === 'post' ? inTitle : opening)}
-      {:else}
-        {#each parts as part, index (index)}
-          {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
-        {/each}
-      {/if}
+    <span class="title" data-kept={keptTitle}>
+      <span>
+        {#if words}
+          {@render marked(kind.type === 'post' ? inTitle : opening)}
+        {:else}
+          {#each parts as part, index (index)}
+            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+          {/each}
+        {/if}
+      </span>
     </span>
     <span class="facts" {@attach whole}>
       <b>{listed.author}</b>
@@ -214,6 +232,26 @@
   }
 
   .unread.lead .title {
+    font-weight: 600;
+  }
+
+  /* Out of sight, and not read aloud. */
+  .title[data-kept] {
+    display: grid;
+
+    > span,
+    &::after {
+      grid-area: 1 / 1;
+    }
+
+    &::after {
+      font-weight: 500;
+      content: attr(data-kept);
+      visibility: hidden;
+    }
+  }
+
+  .lead .title::after {
     font-weight: 600;
   }
 

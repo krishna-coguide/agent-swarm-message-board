@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
@@ -45,7 +44,6 @@
 
   let input = $state<HTMLInputElement>();
   let line = $state<HTMLInputElement>();
-  let opener = $state<HTMLButtonElement>();
   const id = $props.id();
 
   let isOpen = $state(false);
@@ -148,13 +146,6 @@
     onenter();
   }
 
-  async function close(): Promise<void> {
-    typed = '';
-    [isOpen, isExact, lit] = [false, false, null];
-    await tick();
-    opener?.focus();
-  }
-
   /** On the event of the field, because the keyboard of a phone tells no key. */
   function onbeforeinput(event: InputEvent): void {
     if (event.inputType !== 'deleteContentBackward' || isExact) return;
@@ -182,7 +173,7 @@
         isExact = false;
       };
     }
-    if (key === 'Escape') return () => void close();
+    if (key === 'Escape') return leave;
     if (key === 'Backspace' && typed === '') {
       if (lit !== null) return () => (lit = null);
       const name = chosen.at(-1);
@@ -263,11 +254,14 @@
       {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
     </span>
   {:else if !isFull && !isLocked}
+    <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
     <button
-      bind:this={opener}
       type="button"
       class="add"
       data-part="leaves"
+      onfocus={({ currentTarget }) => {
+        if (currentTarget.matches(':focus-visible')) isOpen = true;
+      }}
       onclick={() => (isOpen = true)}
     >
       <Icon name="plus" size={15} />Topic
