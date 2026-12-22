@@ -1,6 +1,7 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
+  import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
   import { canPost, type Foot } from './foot';
 
@@ -14,6 +15,9 @@
     /** There is something to read. */
     hasText: boolean;
     hasFiles: boolean;
+    /** Only loading the page again helps. */
+    isOutdated: boolean;
+    hasUnkept: boolean;
     reading: boolean;
     onread: () => void;
     ontell: (name: string) => void;
@@ -31,6 +35,8 @@
     note,
     hasText,
     hasFiles,
+    isOutdated,
+    hasUnkept,
     reading,
     onread,
     ontell,
@@ -60,7 +66,9 @@
 <footer data-part="leaves">
   <div class="says">
     <p class="first" role="status">
-      {#if foot.says === 'posting' || foot.says === 'told'}
+      {#if isOutdated}
+        <Outdated {hasUnkept} />
+      {:else if foot.says === 'posting' || foot.says === 'told'}
         {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
         {#if told.length > 0}<span>
             {#each AND.formatToParts(told) as { type, value }, index (index)}
@@ -121,16 +129,18 @@
         Bring it back
       </button>
     {/if}
-    <p>
-      {#if foot.says === 'unconfirmed'}
-        {foot.canRetry
-          ? 'Retrying is safe. It will never be there twice.'
-          : 'It goes again by itself. It will never be there twice.'}
-      {:else if !isGone && foot.says !== 'left'}
-        Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
-        {#if hasFiles}<br />Files stay while there is room.{/if}
-      {/if}
-    </p>
+    {#if !isOutdated}
+      <p>
+        {#if foot.says === 'unconfirmed'}
+          {foot.canRetry
+            ? 'Retrying is safe. It will never be there twice.'
+            : 'It goes again by itself. It will never be there twice.'}
+        {:else if !isGone && foot.says !== 'left'}
+          Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
+          {#if hasFiles}<br />Files stay while there is room.{/if}
+        {/if}
+      </p>
+    {/if}
   </div>
   {#if foot.says === 'near'}
     {const { topic, near } = $derived(foot)}
@@ -212,6 +222,15 @@
   button {
     flex: none;
     white-space: nowrap;
+  }
+
+  .first :global(:is(b, button)) {
+    color: var(--text-1);
+    font-weight: 600;
+  }
+
+  .first :global(button) {
+    display: block;
   }
 
   .tell {
