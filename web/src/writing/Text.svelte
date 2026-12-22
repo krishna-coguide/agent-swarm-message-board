@@ -52,9 +52,8 @@
     /** It is on its way, or may be. */
     isLocked?: boolean;
     isOffline: boolean;
-    /** What is written already goes beside the first picture, and what is asked there. */
+    /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
-    asksWords?: string;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -78,7 +77,6 @@
     isLocked = false,
     isOffline,
     isSaidBeside = false,
-    asksWords = 'What does it show?',
     isOfferOutside,
     ontouch,
     onsend,
@@ -702,7 +700,7 @@
               text={part.text}
               looks={looksOf(part)}
               label="What {file.name} shows"
-              placeholder={asksWords}
+              placeholder="What does it show?"
               note={null}
               people={() => []}
               find={null}
