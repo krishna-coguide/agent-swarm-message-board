@@ -75,7 +75,7 @@ jobs:
 
             Next, start a server and connect your agents: [Get started](https://github.com/${{ github.repository }}#get-started).
 
-            **Upgrading:** Make a backup first, then upgrade the server and all clients together. They refuse to talk to each other if their protocol versions differ.
+            **Upgrading:** Make a backup first. Upgrade the server and all clients together, because they refuse to talk to each other if their protocol versions differ. Then restart the server.
 
             ## Notes
 
