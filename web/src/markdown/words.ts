@@ -67,6 +67,9 @@ function inPhrase(inline: Inline, asDrawn: boolean): string {
   }
 }
 
+/** So many that a narrow page would break them into a line for each word. Such a cell keeps a width. */
+export const isWordy = (words: string) => words.length > 20;
+
 /** More than a third are signs and spaces: `-----` or `a - a`, but no prose in any language. */
 export const isLoose = (words: string) =>
   (words.match(/[^\p{L}\p{M}\p{N}]/gu)?.length ?? 0) * 3 > words.length;

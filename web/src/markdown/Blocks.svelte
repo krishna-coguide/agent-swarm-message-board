@@ -10,7 +10,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
-  import { inLine, isLoose } from './words';
+  import { inLine, isLoose, isWordy } from './words';
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
@@ -31,7 +31,11 @@
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
   <tr class={{ roomy: isRoomy(row) }}>
     {#each row as cell (cell)}
-      <svelte:element this={tag} class={{ short: isShort(cell) }} style:text-align={cell.align}>
+      <svelte:element
+        this={tag}
+        class={{ short: isShort(cell), wordy: isWordy(inLine(cell.children)) }}
+        style:text-align={cell.align}
+      >
         <Inlines inlines={cell.children} />
       </svelte:element>
     {/each}

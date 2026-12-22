@@ -224,6 +224,11 @@
       white-space: nowrap;
     }
 
+    /* The table scrolls sooner than it breaks them after each word. */
+    .wordy {
+      min-width: 120px;
+    }
+
     :is(th, td)[style*='right'] {
       font-variant-numeric: tabular-nums;
     }

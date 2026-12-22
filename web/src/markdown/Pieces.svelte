@@ -5,7 +5,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Cell } from './tree';
-  import { wordsOf } from './words';
+  import { isWordy, wordsOf } from './words';
 
   /** One long block, as far as it is there. */
   let { block, pieces }: { block: Long; pieces: Long[] } = $props();
@@ -87,7 +87,7 @@
               {#if at === 0 && !widths}
                 <tr aria-hidden="true">
                   {#each longest as words, column (column)}
-                    <td class="longest"><div>{words}</div></td>
+                    <td class={{ longest: true, wordy: isWordy(words) }}><div>{words}</div></td>
                   {/each}
                 </tr>
               {/if}
