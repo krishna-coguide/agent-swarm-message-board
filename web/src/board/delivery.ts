@@ -50,8 +50,11 @@ export class Delivery {
     private readonly calls: Pick<Calls, 'ask'>,
     private readonly limits: Pick<typeof LIMITS, 'same_item_within_seconds' | 'room_min_chars'>,
     private readonly newest: () => number,
-    /** Sends files once more, by their hashes. False if one of them cannot come. */
-    private readonly bringFiles: (files: readonly string[]) => Promise<boolean>,
+    /** Sends files once more, by their hashes. False if one of them cannot come before `signal`. */
+    private readonly bringFiles: (
+      files: readonly string[],
+      signal: AbortSignal,
+    ) => Promise<boolean>,
     /** Also when the letter has changed, so keep it each time. */
     private readonly changed: (state: State) => void,
   ) {
@@ -101,7 +104,7 @@ export class Delivery {
     clearTimeout(clock);
     if (reply === 'lost') this.changed({ type: 'unconfirmed', refusal: this.refusal });
     else if (reply.type === 'refused') {
-      if (await this.hasBroughtMissing(reply.refusal)) return this.bring(Date.now() + BY_ITSELF_MS);
+      if (await this.hasBroughtMissing(reply.refusal)) return this.start();
       this.letter.refusal = reply.refusal;
       // It is certain that nothing is stored. A time that the refusal names counts from here.
       this.letter.at = Date.now();
@@ -114,9 +117,16 @@ export class Delivery {
   private async hasBroughtMissing(refusal: Refusal): Promise<boolean> {
     if (refusal.code !== 'files_missing' || this.hasBroughtFiles) return false;
     this.hasBroughtFiles = true;
-    if (!(await this.bringFiles(refusal.files).catch(() => false))) return false;
-    // It is certain that nothing is stored, so the time begins anew.
-    this.letter.at = Date.now();
+    // It is certain that nothing is stored, so the time begins anew, for the files and the text
+    // together.
+    const at = Date.now();
+    const over = new AbortController();
+    const clock = setTimeout(() => over.abort(), BY_ITSELF_MS);
+    const areThere = await this.bringFiles(refusal.files, over.signal).catch(() => false);
+    clearTimeout(clock);
+    // No clock rings while a computer sleeps.
+    if (!areThere || Date.now() > at + BY_ITSELF_MS) return false;
+    this.letter.at = at;
     this.letter.after = this.newest();
     this.changed({ type: 'sending' });
     return true;

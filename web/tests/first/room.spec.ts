@@ -316,7 +316,7 @@ test('a post that waits says until when, and only taking it back lets her send a
   await dana.room.getByRole('button', { name: 'Post' }).dblclick();
   await expect(dana.room.getByText('platform is very busy.')).toBeVisible();
   await expect(
-    dana.room.getByText(/^Keep this page open\. It posts after \d\d:\d\d\.$/),
+    dana.room.getByText(/^Keep platform open\. It posts after \d\d:\d\d\.$/),
   ).toBeVisible();
   await expect(dana.room.getByRole('button', { name: /^(Post|Posting|Retry)$/ })).toHaveCount(0);
   await dana.line.press('Control+Enter');
@@ -404,13 +404,22 @@ test('an answer after the wait keeps what was begun elsewhere, below her letters
   expect((await dana.stored()).at(-1)).toMatchObject({ words: both, to: 2 });
 });
 
-for (const width of [1440, 761, 360])
-  test(`from the beginning of a wait to her next letter nothing moves at ${width}`, async ({
+const LONG = 'nightly-restore-watch-eu-west-01';
+for (const [width, swarm, me, isBack] of [
+  [1440, 'platform', 'dana', false],
+  [761, 'platform', 'dana', false],
+  [360, 'platform', 'dana', false],
+  [1440, 'platform', 'dana', true],
+  [1440, LONG, 'dana', true],
+  [900, LONG, 'dana', true],
+  [900, 'platform', LONG, true],
+] as const)
+  test(`from the beginning of a wait ${isBack ? 'she ends ' : ''}to her next letter nothing moves at ${width}, ${me} in ${swarm}`, async ({
     dana,
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
-    await dana.open({ busy: joined(['dana', 'heron']) });
+    await dana.open({ swarm, me, busy: joined([me, 'heron']) });
     await page.evaluate(() => (window.board.fate = 'silence'));
     await dana.line.fill('Good morning, heron');
     await page.keyboard.press('Control+Enter');
@@ -426,12 +435,19 @@ for (const width of [1440, 761, 360])
         }),
       );
     const until = Date.now() + 840_000;
-    await turn({ type: 'queued', limit: 'swarm_items', until, isAgain: false });
-    await expect(dana.room.getByText('platform is very busy.')).toBeVisible();
+    const limit = me === LONG ? 'items' : 'swarm_items';
+    await turn({ type: 'queued', limit, until, isAgain: false });
+    const why = me === LONG ? `${me} has posted 240 times` : `${swarm} is very busy.`;
+    await expect(dana.room.getByText(why)).toBeVisible();
     const before = await places();
-    const refusal = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
-    await turn({ type: 'refused', refusal });
-    await expect(dana.room.getByText('Not posted yet.')).toBeVisible();
+    if (isBack) {
+      await dana.room.getByRole('button', { name: 'Take back' }).click();
+      await expect(dana.line).toBeEditable();
+    } else {
+      const refusal = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+      await turn({ type: 'refused', refusal });
+      await expect(dana.room.getByText('Not posted yet.')).toBeVisible();
+    }
     expect(await places()).toEqual(before);
     await dana.line.press('End');
     await page.keyboard.type('!');
@@ -550,6 +566,28 @@ test('the choice of a topic does not send what is begun under New post', async (
   );
   expect(posts).toEqual([{ kind: { type: 'post', title: 'Good morning' }, topics: ['hello'] }]);
   expect(await page.evaluate(() => window.board.draft(null).title)).toBe('Nightly');
+});
+
+test('a topic that another tab has chosen already sends nothing twice', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(() => {
+    const near = { name: 'hello', posts: 3, last: 1 };
+    window.board.fate = { code: 'near_topic', topic: 'helo', near };
+  });
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('helo');
+  await page.keyboard.press('Control+Enter');
+  const choice = dana.room.getByRole('button', { name: 'Post in #hello' });
+  await expect(choice).toBeVisible();
+  await page.evaluate(() => {
+    const { board } = window;
+    board.fate = 'stored';
+    const [sent] = board.unsettled;
+    if (sent) sent.look = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+  });
+  await choice.click();
+  await expect(choice).toHaveCount(0);
+  expect(await page.evaluate(() => window.board.items.length)).toBe(0);
 });
 
 test('a post with a text never goes out from here without it', async ({ dana, page }) => {
@@ -1184,6 +1222,40 @@ for (const [when, reducedMotion, ms] of [
   });
 }
 
+for (const [how, width, reducedMotion, clickCount] of [
+  ['a press', 1440, 'no-preference', 1],
+  ['a double press', 1440, 'no-preference', 2],
+  ['a press with less motion', 1440, 'reduce', 1],
+  ['a press from the side', 1440, 'no-preference', 1],
+  ['a press on a link', 1024, 'no-preference', 1],
+] as const) {
+  test(`${how} that was meant for the room opens nothing and leaves her the reply`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion });
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+    await dana.open({ items, busy: joined(['dana', 'heron', 'moss']) });
+    await page.clock.runFor(100);
+    const feed = page.getByRole('link', { name: 'Feed' });
+    if (how === 'a press from the side') await feed.focus();
+    const aim = how === 'a press on a link' ? feed : dana.line;
+    const { x, y, height } = (await aim.boundingBox()) as Box;
+    await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
+    while (await dana.room.count()) await page.clock.runFor(10);
+    await page.mouse.click(x + 20, y + height / 2, { clickCount });
+    await page.keyboard.type('but good');
+    const opened = page.getByRole('region', { name: 'Open post' });
+    await expect(opened.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
+    await expect(opened.getByRole('textbox')).toHaveValue('but good');
+    const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+    expect(votes).toEqual(['none', 'none', 'none']);
+  });
+}
+
 test('on the phone a key puts the list in its place at once', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -1366,6 +1438,49 @@ test('what she changes after the wait goes where it was written, also if another
   await page.keyboard.press('Control+Enter');
   await expect.poll(() => answersOf(page)).toEqual([{ on: 1, to: 2, body: 'I am here' }]);
 });
+
+test('a letter in an answer that another tab has posted takes no word from the next one', async ({
+  dana,
+  page,
+}) => {
+  await dana.open({ items: [post(1, 'heron', 'Good morning')], busy: joined(['dana', 'heron']) });
+  await openLate(dana, 'I am here');
+  await page.evaluate(() => {
+    const { board } = window;
+    board.draft(1).body = 'Where is the rota?';
+    const [sent] = board.unsettled;
+    // It is no longer in the browser, and this tab has not heard of it.
+    if (sent) sent.takeBack = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+  });
+  await page.keyboard.type('!');
+  await expect(dana.line).toHaveValue('Where is the rota?');
+});
+
+for (const what of ['title', 'topic'] as const)
+  test(`a letter in the ${what} of a first post that another tab has posted takes no word from the next one`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open();
+    await openLate(dana, 'Good morning');
+    await page.evaluate(() => {
+      const { board } = window;
+      const draft = board.draft(null);
+      const [sent] = board.unsettled;
+      if (sent) sent.takeBack = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+      // This tab hears of it only when it looks.
+      draft.look = () => {
+        Object.assign(draft, { title: 'Nightly', topics: ['hello'], look: () => false });
+        return true;
+      };
+    });
+    const topic = page.getByRole('textbox', { name: 'Topic' });
+    await (what === 'title' ? dana.line : topic).press('!');
+    await expect(dana.line).toHaveValue('Nightly');
+    await expect(topic).toHaveValue('hello');
+    const topics = () => page.evaluate(() => [...window.board.draft(null).topics]);
+    expect(await topics()).toEqual(['hello']);
+  });
 
 test('an answer to the title on the table waits there, and taken back it stays there', async ({
   dana,

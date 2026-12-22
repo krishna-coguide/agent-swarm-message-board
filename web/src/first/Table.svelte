@@ -16,6 +16,7 @@
   import { sleeps } from '../parts/sleeps';
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
+  import { isPost as isPostSent, sendWith } from '../writing/sent';
   import Invite from './Invite.svelte';
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
@@ -125,7 +126,7 @@
     const until = clockOf(sent.state.until);
     return sleeps.current
       ? [why, `Come back after ${until} to post it.`]
-      : [why, `Keep this page open. It posts after ${until}.`];
+      : [why, `Keep ${board.swarm} open. It posts after ${until}.`];
   });
   const isEmpty = $derived(line === '');
   /** So high is the place under her words, also when nothing is said there any more: what she has in
@@ -263,7 +264,11 @@
   // The sides of the table, the gaps, and the button.
   const AROUND_PX = 58 + 32 + 100;
   /** What the longest of the sentences needs that can stand between the topic and the button. */
-  const wordsPx = $derived(unheard ? 150 + 15 * unheard.name.length : 270);
+  const wordsPx = $derived(
+    unheard
+      ? 150 + 15 * unheard.name.length
+      : Math.max(270, 200 + 8 * Math.max(board.swarm.length, board.me.length)),
+  );
   const isTight = $derived(
     isPost && (mine ?? Math.min(width, 640)) - topicWidth < AROUND_PX + wordsPx,
   );
@@ -304,18 +309,16 @@
     else if (isOtherBegun) onnewpost?.();
     else {
       const own = morning.ownOf(next.replaceAll(/\s*\n\s*/g, ' '));
-      regain();
-      draft.title = own;
+      if (regain()) draft.title = own;
     }
   }
 
   function writeAnswer(next: string): void {
     const before = line;
     const letter = sent;
-    regain();
+    if (!regain()) return;
     // What was begun elsewhere meanwhile stands below it now.
-    const isBack = sent !== letter && draft.body.startsWith(before);
-    const rest = isBack ? draft.body.slice(before.length) : '';
+    const rest = sent === letter ? '' : draft.body.slice(before.length);
     begin();
     draft.body = next ? next + rest : rest.trimStart();
     if (rest) void keepCaret();
@@ -332,10 +335,15 @@
     area.setSelectionRange(selectionStart, selectionStart);
   }
 
-  /** With the first change what has waited is a draft again. */
-  function regain(): void {
-    if (!sent || !isLate) return;
+  /** With the first change what has waited is a draft again. False if another tab has posted it or
+   * thrown it away: what stands there now is another text, and is not to be changed. */
+  function regain(): boolean {
+    if (!sent || !isLate) return true;
+    const { call } = sent;
     sent.takeBack();
+    draft.look();
+    const isHers = call.type !== 'post' || draft.title === call.title;
+    return isHers && draft.body.startsWith(call.body);
   }
 
   /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
@@ -410,10 +418,8 @@
 
   /** Nothing was stored, because the topic is nearly like another one. She chooses, and it goes. */
   function sendIn(topics: { topics: string[]; new_topics: string[] }): void {
-    if (sent?.call.type !== 'post') return;
-    const refused = sent;
-    board.send({ ...sent.call, ...topics }, null);
-    refused.throwAway();
+    if (!sent || !isPostSent(sent)) return;
+    sendWith(board, sent, topics);
     focus();
   }
 
@@ -488,8 +494,12 @@
 
   const topicOnly = namesOnly((name) => {
     if (isOtherBegun) return onnewpost?.();
+    if (!regain()) {
+      // It can be the same as before, and then nobody else takes her letter out.
+      if (topicField) topicField.value = topic;
+      return;
+    }
     hasChosen = true;
-    regain();
     Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
   });
 

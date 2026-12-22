@@ -759,4 +759,6 @@ class ScriptedSent implements Sent {
   throwAway(): void {
     this.board.forget(this);
   }
+
+  look(): void {}
 }

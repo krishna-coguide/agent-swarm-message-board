@@ -83,16 +83,24 @@ export class Uplink {
     this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
   }
 
-  /** For a text on its way whose files the server has let go. False if one of them cannot come. */
-  async bring(hashes: readonly string[]): Promise<boolean> {
+  /** For a text on its way whose files the server has let go. False if one of them cannot come, or not
+   * before `signal`: then no more of it goes up. */
+  async bring(hashes: readonly string[], signal: AbortSignal): Promise<boolean> {
     if (!hashes.every((file) => this.source(file))) return false;
-    for (const file of hashes) {
-      const sent = { name: '', size: 0, file, kind: null, remarks: [] };
-      const upload = new Upload('', null, sent, this.source(file));
-      await upload.begin(this, () => {});
-      if (upload.stage !== 'there' || upload.hash !== file) return false;
-    }
-    return true;
+    // Another file can be before them, and take longer.
+    const over = new Promise<false>((resolve) =>
+      signal.addEventListener('abort', () => resolve(false)),
+    );
+    const bringAll = async () => {
+      for (const file of hashes) {
+        const sent = { name: '', size: 0, file, kind: null, remarks: [] };
+        const upload = new Upload('', null, sent, this.source(file));
+        await upload.begin(this, () => {}, undefined, signal);
+        if (upload.stage !== 'there' || upload.hash !== file) return false;
+      }
+      return true;
+    };
+    return Promise.race([bringAll(), over]);
   }
 
   /** One after the other: two at once would only share the way, and both be read into memory. */
@@ -109,11 +117,17 @@ export class Uplink {
     return this.last;
   }
 
-  /** How much of the file the server has now. Null if it refuses. After a lost connection the same
-   * part goes out again: one that does not fit is not written. */
-  async send(file: string, size: number, from: number, bytes: Uint8Array): Promise<number | null> {
+  /** How much of the file the server has now. Null if it refuses, or after `signal`. After a lost
+   * connection the same part goes out again: one that does not fit is not written. */
+  async send(
+    file: string,
+    size: number,
+    from: number,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<number | null> {
     const call = { type: 'send_part', file, size, from, bytes: inBase64(bytes) } as const;
-    const reply = await this.calls.ask(call);
+    const reply = await this.calls.ask(call, { signal }).catch(() => 'lost' as const);
     return reply !== 'lost' && reply.type === 'has' ? reply.has : null;
   }
 
@@ -213,10 +227,16 @@ export class Upload {
     return this.stage === 'empty' || this.stage === 'too_large';
   }
 
-  async begin(uplink: Uplink, changed: () => void, moving?: Moving): Promise<void> {
+  /** `moving` for a file of a draft, `signal` for one that its text on its way needs once more. */
+  async begin(
+    uplink: Uplink,
+    changed: () => void,
+    moving?: Moving,
+    signal?: AbortSignal,
+  ): Promise<void> {
     this.run += 1;
     const { run } = this;
-    const isOver = () => run !== this.run;
+    const isOver = () => run !== this.run || signal?.aborted === true;
     this.stage = 'waiting';
     // Another tab may have its bytes, and be sending them.
     if (!this.source) {
@@ -227,12 +247,12 @@ export class Upload {
     return uplink.run(async () => {
       if (isOver()) return;
       this.stage = 'sending';
-      let stage = await this.bring(uplink, isOver, changed);
+      let stage = await this.bring(uplink, isOver, changed, signal);
       if (stage === 'gone' && !this.source && this.hash && moving && !isOver()) {
         const source = await moving.fetch(this.hash);
         if (isOver()) return;
         this.source = source;
-        if (source) stage = await this.bring(uplink, isOver, changed);
+        if (source) stage = await this.bring(uplink, isOver, changed, signal);
       }
       if (isOver()) return;
       this.stage = stage;
@@ -266,6 +286,7 @@ export class Upload {
     uplink: Uplink,
     isOver: () => boolean,
     changed: () => void,
+    signal?: AbortSignal,
   ): Promise<'there' | 'gone' | 'failed'> {
     // Read each time: ten of them are a quarter of a gigabyte. One that was changed on the disk
     // meanwhile cannot be read any more.
@@ -288,7 +309,7 @@ export class Upload {
     let isAgain = false;
     while (!isOver()) {
       const part = cut?.bytes.subarray(from, from + LIMITS.file_part_max_bytes);
-      const has = await uplink.send(hash, size, from, part ?? new Uint8Array());
+      const has = await uplink.send(hash, size, from, part ?? new Uint8Array(), signal);
       if (has === null) return 'failed';
       this.sent = has;
       if (has === size) return 'there';

@@ -1,5 +1,6 @@
 import { mount, unmount } from 'svelte';
 import { prefersReducedMotion } from 'svelte/motion';
+import { OWN } from '../parts/intoWords';
 import { copyOf, type Old, tileOf } from './cover';
 import Passage, { type Scene, type Seated } from './Passage.svelte';
 import PassageOnPhone, { type Line, type PhoneScene } from './PassageOnPhone.svelte';
@@ -28,6 +29,9 @@ function lineOf(element: HTMLElement): Line {
 }
 
 const HOMES = ['post', 'field', 'side'] as const;
+
+/** So long after the room is out of sight a press can still be meant for it. */
+const AIMED_MS = 1_000;
 
 /** The room as it stood. */
 type Before = {
@@ -63,15 +67,29 @@ export async function flyInto(post: number | null, present: () => Promise<void>)
   const before = lookAround();
 
   await present();
+  /** When the room went out of sight. */
+  let gone = performance.now();
+  const enter = () =>
+    (one('.post form textarea') ?? one('.list h1'))?.focus({ preventScroll: true });
   // What she stood at in the room is gone with it. A word she begins now would be single keys to the
   // window, and vote.
-  if (document.activeElement === document.body) {
-    (one('.post form textarea') ?? one('.list h1'))?.focus({ preventScroll: true });
-    const next = new AbortController();
+  const isLost = document.activeElement === document.body;
+  if (isLost) enter();
+  const next = new AbortController();
+  const press = (event: KeyboardEvent) => {
+    if (!event.repeat) next.abort();
     // A key still held down from the room is no letter.
-    const press = (event: KeyboardEvent) => (event.repeat ? event.preventDefault() : next.abort());
-    window.addEventListener('keydown', press, { capture: true, signal: next.signal });
-  }
+    else if (isLost) event.preventDefault();
+  };
+  window.addEventListener('keydown', press, { capture: true, signal: next.signal });
+  // Where her line stood there may be bare ground now, and with a press on it she means the line.
+  const lead = (event: MouseEvent) => {
+    const isOwn = event.target instanceof Element && event.target.closest(OWN);
+    if (isOwn || performance.now() - gone > AIMED_MS) return;
+    event.preventDefault();
+    enter();
+  };
+  window.addEventListener('mousedown', lead, { capture: true, signal: next.signal });
   const frame = one('.frame');
   if (post === null || prefersReducedMotion.current || !before || !frame) return;
   // With the keyboard of a phone the room goes away under it, and there is nothing to be seen.
@@ -87,9 +105,14 @@ export async function flyInto(post: number | null, present: () => Promise<void>)
   const passage = scene
     ? mount(Passage, { target: frame, props: { scene, onend } })
     : phone && mount(PassageOnPhone, { target: frame, props: { scene: phone, onend } });
-  for (const event of ['keydown', 'pointerdown', 'resize'])
+  gone = Infinity;
+  // Not before the end of a press, or its click would go through to the window.
+  for (const event of ['keydown', 'click', 'pointercancel', 'resize'])
     window.addEventListener(event, onend, { capture: true, signal });
-  signal.addEventListener('abort', () => passage && void unmount(passage));
+  signal.addEventListener('abort', () => {
+    gone = performance.now();
+    if (passage) void unmount(passage);
+  });
 }
 
 /** Null if no post is open: then everything just stands there. */

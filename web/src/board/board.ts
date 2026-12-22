@@ -350,4 +350,7 @@ export type Sent = {
    * that was begun while no swarm was open is on view there, and joins nothing. */
   takeBack(): void;
   throwAway(): void;
+  /** Of a refused one: if another tab has sent it, taken it back or thrown it away and this page has
+   * not heard of it, it leaves now. */
+  look(): void;
 };

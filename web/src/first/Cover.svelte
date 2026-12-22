@@ -24,8 +24,9 @@
   });
 </script>
 
-<!-- The window stands under it, whole and untouched, and hears every key and press: to take this away
-     is all it needs, at any moment. All of it stands in words in the window. -->
+<!-- The window stands under it, whole and untouched, and hears every key: to take this away is all it
+     needs, at any moment. A press on what is drawn over it does not reach it: she cannot see what she
+     would press. All of it stands in words in the window. -->
 <div
   aria-hidden="true"
   style:opacity={1 - cubicInOut(Math.max(0, (passed.current - HOME_MS) / FADE_MS))}

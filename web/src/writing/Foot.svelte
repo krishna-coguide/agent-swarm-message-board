@@ -5,7 +5,6 @@
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
-  import { canGoAgain } from '../parts/refusal';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
 
@@ -82,7 +81,7 @@
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(
     foot.says === 'refused'
-      ? !foot.isOffline && canGoAgain(foot.refusal)
+      ? !foot.isOffline && foot.refusal.code === 'cannot_store'
       : 'canRetry' in foot && foot.canRetry,
   );
 </script>
@@ -174,7 +173,7 @@
         {:else if foot.says === 'queued'}
           {sleeps.current
             ? `Come back after ${clockOf(foot.wait.until)} to post it.`
-            : 'Keep this page open and it posts by itself.'}
+            : `Keep ${swarm} open and it posts by itself.`}
         {:else if foot.says === 'left'}
           {#if foot.missing}
             {#if note}{note}.{/if}

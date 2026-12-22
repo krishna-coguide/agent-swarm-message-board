@@ -64,6 +64,3 @@ export function reasonOf(refusal: Refusal, swarm: string, { by, call }: Refused)
       return 'Something went wrong here, and it was not you. Your text is kept.';
   }
 }
-
-/** Whether the same text can be taken later, as it is. */
-export const canGoAgain = ({ code }: Refusal) => code === 'cannot_store' || code === 'over_limit';

@@ -386,7 +386,7 @@ test('a new post still goes by itself after Close if New post was opened by its 
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
   await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL('/s/atlas/topic/release');
   await page.getByRole('link', { name: 'Feed' }).click();
@@ -435,7 +435,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('combobox').fill('release');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   const row = page.getByRole('link', { name: /Day 21.*Waits until/ });
   await expect(row).toBeVisible();
@@ -495,6 +495,85 @@ test('the row of a new post that waits stays while the page tries it again, and 
   await expect(row).toHaveCount(1);
 });
 
+test('another tab has chosen the topic that was meant: chosen here too, the post does not go out twice', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/new?topic=release');
+  const near = { name: 'releases', posts: 41, last: 1 };
+  server.takesNothing = { code: 'near_topic', topic: 'release', near };
+  const head = page.getByRole('textbox', { name: 'Title' });
+  await head.fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Did you mean #releases?')).toBeVisible();
+  server.takesNothing = null;
+  // This tab has not heard of it.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.includes('/sent/')) localStorage.removeItem(key);
+  });
+  await page.getByRole('button', { name: 'Post in #releases' }).click();
+  await expect(head).toHaveValue('');
+  await expect(head).toBeEditable();
+  expect(server.calls.filter(({ type }) => type === 'post')).toHaveLength(1);
+});
+
+for (const [where, becomes] of [
+  ['Text', 'posted'],
+  ['Title', 'posted'],
+  ['Text', 'a draft again'],
+] as const)
+  test(`a letter in the ${where} of what has waited, ${becomes} in another tab: no word of the next post is lost`, async ({
+    page,
+    server,
+  }) => {
+    await page.goto('/s/atlas/new?topic=release');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    const head = page.getByRole('textbox', { name: 'Title' });
+    const body = page.getByRole('textbox', { name: 'Text' });
+    await head.fill('Day 21');
+    await body.fill('All went well.');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.keyboard.press('c');
+    await expect(head).toHaveValue('');
+    await head.fill('Restores');
+    await body.fill('Nobody has tried one since May.');
+    await page.reload();
+    await expect(page.getByText('Not posted yet.')).toBeVisible();
+    await expect(head).toHaveValue('Day 21');
+    // This tab has not heard of it.
+    await page.evaluate((isDraft) => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.includes('/sent/')) localStorage.removeItem(key);
+        if (!isDraft || !key.endsWith('/draft/new')) continue;
+        const text = JSON.parse(localStorage.getItem(key) ?? '');
+        const below = `All went well.\n\n${text.title}\n\n${text.body}`;
+        const changedAt = text.changedAt + 1;
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...text, title: 'Day 21', body: below, changedAt }),
+        );
+      }
+    }, becomes === 'a draft again');
+    const field = where === 'Title' ? head : body;
+    await field.press('End');
+    await field.press('!');
+    if (becomes === 'posted') {
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+      await field.press('Control+z');
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+    } else {
+      await expect(head).toHaveValue('Day 21');
+      await expect(body).toHaveValue(
+        'All went well.!\n\nRestores\n\nNobody has tried one since May.',
+      );
+    }
+  });
+
 for (const [what, isLate] of [
   ['Take back while it waits', false],
   ['a letter after the wait', true],
@@ -547,7 +626,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.getByRole('combobox').fill('release');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+Enter');
-    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
     const waiting = page.getByRole('link', { name: /Day 21.*Waits until 14:15/ });
     await expect(waiting).toBeVisible();
@@ -861,6 +940,26 @@ test('who speaks in the last moment before the window comes moves nobody at the 
   await page.clock.runFor(1000);
   await expect(page.getByRole('link', { name: /^build, 2 names/ })).toBeVisible();
   expect(asked()).toBe(before + 1);
+});
+
+test('what the picture of the room leaves free can be pressed while everybody goes home', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room).toBeVisible();
+  server.store('moss', null, 'The nightly run is red');
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  while (await room.count()) await page.clock.runFor(10);
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/inbox$/);
 });
 
 /** The room ends while the focus is there. */
@@ -1373,6 +1472,32 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
+});
+
+test('what waits says which swarm has to stay open, and is not posted once she has left it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  support.store('heron', null, 'Night shift');
+  await support.open(page);
+  await page.goto('/s/support/');
+  await expect(page.getByText('Night shift').first()).toBeVisible();
+  for (const one of [server, support])
+    one.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep atlas open and yours posts by itself.')).toBeVisible();
+
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await page.getByRole('link', { name: /^Night shift/ }).click();
+  await reply(page).fill('On my way');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep support open and yours posts by itself.')).toBeVisible();
+  await lists.getByRole('link', { name: 'atlas', exact: true }).click();
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
 });
 
 test('in a new swarm the first post brings the moving topics, but not under her hand', async ({

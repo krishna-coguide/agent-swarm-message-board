@@ -311,7 +311,7 @@ export class LiveSent implements Sent, InQueue {
       this.post.calls,
       LIMITS,
       this.post.newest,
-      (files) => this.post.uplink.bring(files),
+      (files, signal) => this.post.uplink.bring(files, signal),
       (state) => this.hear(state),
     );
   }

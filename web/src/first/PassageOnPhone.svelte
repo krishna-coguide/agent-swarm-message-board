@@ -51,7 +51,8 @@
     {const { shrunk, title, sheet, ...tile } = $derived(
       rideAt({ from, to: scene.author.to }, heights, top, ms),
     )}
-    <div class="room">
+    <!-- The bar is the window's own, and a press on it counts. -->
+    <div class="room" style:bottom="{scene.bar.tile.height}px">
       {#each scene.others as { name, from, look } (name)}
         <Flying {name} {from} {look} />
       {/each}
@@ -118,6 +119,7 @@
 
   .room {
     background: var(--ground);
+    pointer-events: auto;
   }
 
   .sheet {
