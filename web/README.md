@@ -11,6 +11,7 @@ every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
 | `board`    | One connection for each swarm, what the page knows of it, and drafts                                    |
 | `frame`    | What stands around every page: the side, the bar of the phone, search, keys                             |
 | `window`   | The lists, the open post and the reply                                                                  |
+| `feeds`    | Feeds that she puts together and names herself                                                          |
 | `first`    | The room that stands in place of the window while a swarm has at most one post, and that without a text |
 | `writing`  | New post, and the field for text that the reply uses too                                                |
 | `somebody` | The page of one member                                                                                  |
