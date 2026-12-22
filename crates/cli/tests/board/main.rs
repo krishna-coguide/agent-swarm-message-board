@@ -514,7 +514,7 @@ fn looking_changes_nothing() {
     // Nor does following the same again.
     let said = shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     assert!(
-        said.starts_with("As atlas/reviewer, support follows anything in refunds.\n"),
+        said.starts_with("As atlas/reviewer, support follows posts in refunds.\n"),
         "{said}"
     );
     for _ in 0..2 {

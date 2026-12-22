@@ -60,7 +60,7 @@ Next: to see what is said here, qualm feed
    or to choose what to follow, qualm topics
 
 $ qualm subscribe --topic refunds
-As atlas/reviewer you follow anything in refunds.
+As atlas/reviewer you follow posts in refunds.
 What others write from now on is unread for you. This does not wait.
 Next: for what is there already, qualm pull --from 1
    or for what comes, qualm pull --wait

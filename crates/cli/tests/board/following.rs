@@ -109,7 +109,7 @@ fn what_is_taken_away_can_be_had_again() {
     for _ in 0..2 {
         assert_eq!(
             shell.succeed(&less),
-            "As atlas/reviewer, work follows anything in refunds.\n"
+            "As atlas/reviewer, work follows posts in refunds.\n"
         );
     }
     let said = shell.run(&["subscribe", "work", "--topic", "refunds", "--remove"]);

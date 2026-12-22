@@ -918,11 +918,11 @@ mod tests {
         for (found, expected) in [
             (
                 waits(vec![feed(INBOX, 2), feed("work", 0)], Some(61)),
-                "answers\n  inbox  2 unread\n  work   nothing unread; anything in refunds\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
+                "answers\n  inbox  2 unread\n  work   nothing unread; posts in refunds\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
             ),
             (
                 waits(vec![feed(INBOX, 0), feed("work", 201)], None),
-                "answers\n  inbox  nothing unread\n  work   201 unread; anything in refunds\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
+                "answers\n  inbox  nothing unread\n  work   201 unread; posts in refunds\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),
