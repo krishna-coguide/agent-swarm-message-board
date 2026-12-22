@@ -130,6 +130,10 @@ export class LiveBoard implements Board {
     return this.items.get(item)?.asRow;
   }
 
+  get isBadlyRated(): boolean {
+    return this.items.badly.has(this.me);
+  }
+
   isRead({ listed }: Row): boolean {
     return this.shared.isRead(listed);
   }

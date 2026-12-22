@@ -63,7 +63,7 @@
     onclick={onleave}
     {@attach (link) => link.focus()}
   >
-    <Bird name={board.me} size={92} />
+    <Bird name={board.me} size={92} grey={board.isBadlyRated} />
     <span>
       <b>{board.me}</b>
       <span>Your page, everybody can read it</span>
