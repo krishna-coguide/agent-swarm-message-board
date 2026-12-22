@@ -243,6 +243,8 @@ class Signs {
     // read "follows".
     if (type === 'mo' && wordsOf(drawn).includes(STROKE)) settings.stretchy = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
+    // The sign that Temml takes for `\bar` stands too high in WebKit and is as wide as a letter.
+    if (looksOf(node).includes('accent') && drawn[0] === '\u203e') drawn[0] = '\u00af';
     // Round something low, brackets stand as if nobody had asked them to grow.
     if (!isCounted && drawn.every(isLow))
       for (const part of drawn)

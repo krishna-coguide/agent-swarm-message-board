@@ -248,6 +248,20 @@ test('brackets stand in the middle of what is in them', async ({ board, page }) 
   for (const { height } of others.slice(0, 2)) expect(height).toBeCloseTo(plain?.height ?? 0, 0);
 });
 
+test('an exponent stands at its bracket, whatever is above the letter in it', async ({
+  board,
+  page,
+}) => {
+  const ways = ['(x)^2', '(\\bar x)^2', '(\\hat x)^2', '(\\dot x)^2'];
+  await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
+  await expect(page.locator('math')).toHaveCount(ways.length);
+  await page.evaluate(() => document.fonts.ready);
+  const [plain = 0, ...others] = await page
+    .locator('math mn')
+    .evaluateAll((all) => all.map((two) => two.getBoundingClientRect().top));
+  for (const top of others) expect(plain - top).toBeLessThan(5);
+});
+
 test('what does not follow is struck through', async ({ board, page }) => {
   const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
   await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));
