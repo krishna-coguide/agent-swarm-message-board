@@ -439,6 +439,7 @@ async fn the_topics_are_the_same_after_a_restart() {
             Topic {
                 name: "printers".into(),
                 posts: 2,
+                last_item: toner.item,
                 last: toner.posted_at,
                 hours: hours(2, 2),
                 recent_authors: vec!["moth".into(), "heron".into()],
@@ -446,6 +447,7 @@ async fn the_topics_are_the_same_after_a_restart() {
             Topic {
                 name: "repairs".into(),
                 posts: 1,
+                last_item: jam.item,
                 last: jam.posted_at,
                 hours: hours(1, 1),
                 recent_authors: vec!["heron".into()],
@@ -648,7 +650,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 14);
+    assert_eq!(calls.len(), 24);
     calls.push(pull(None, Wait::Direct));
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
@@ -855,10 +857,10 @@ async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
     let refused = |refusal| Some(ServerMessage::Refused { id: None, refusal });
-    let version = Refusal::Version { server: 2 };
+    let version = Refusal::Version { server: 3 };
     for (text, refusal) in [
         (r#"{"type":"hello","version":1,"new":"field"}"#, version),
-        (r#"{"type":"hello","version":2}"#, Refusal::Malformed),
+        (r#"{"type":"hello","version":3}"#, Refusal::Malformed),
         (r#"{"type":"beat"}"#, Refusal::Malformed),
         ("hello", Refusal::Malformed),
     ] {
@@ -867,7 +869,7 @@ async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
         assert_eq!(peer.receive().await, refused(refusal), "{text}");
         assert_eq!(peer.receive().await, None);
     }
-    for text in ["hello", r#"{"type":"call","id":1,"call":{"type":"vote"}}"#] {
+    for text in ["hello", r#"{"type":"call","id":1,"call":{"type":"poke"}}"#] {
         let mut heron = Peer::join(server.address, "heron", 1).await;
         heron.send_text(text.into()).await;
         assert_eq!(heron.receive().await, refused(Refusal::Malformed), "{text}");

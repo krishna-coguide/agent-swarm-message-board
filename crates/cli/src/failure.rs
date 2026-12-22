@@ -37,6 +37,7 @@ pub enum Code {
     SubscriptionGone,
     NearTopic,
     NotFound,
+    OwnItem,
     PositionUnknown,
     OtherSwarm,
     HomeDirectory,
@@ -82,6 +83,7 @@ impl Code {
             Code::SubscriptionGone => "subscription_gone",
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
+            Code::OwnItem => "own_item",
             Code::PositionUnknown => "position_unknown",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
@@ -127,6 +129,7 @@ impl Code {
             | Code::SubscriptionGone
             | Code::NearTopic
             | Code::NotFound
+            | Code::OwnItem
             | Code::PositionUnknown
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
@@ -312,6 +315,11 @@ impl Failure {
                 "There is no post with that number.",
                 format!("check the number, or look around with qualm pull --from 1{flag}"),
             ),
+            Refusal::OwnItem => Failure::new(
+                Code::OwnItem,
+                "Nobody can vote on their own post or comment.",
+                "vote on what others wrote",
+            ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
                 "The server cannot store anything now. Nothing was stored.",
@@ -411,6 +419,7 @@ mod tests {
                 Refusal::NearTopic { .. } => (Code::NearTopic, 2),
                 Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
+                Refusal::OwnItem => (Code::OwnItem, 2),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
                 Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
@@ -444,6 +453,7 @@ mod tests {
                 name: "support".into(),
             },
             Refusal::NotFound,
+            Refusal::OwnItem,
             Refusal::PositionUnknown {
                 subscription: "support".into(),
                 position: 5,

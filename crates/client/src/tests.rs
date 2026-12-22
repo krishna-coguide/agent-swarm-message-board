@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
     BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, Part, ROOM_MAX_CHARS, Row,
-    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription, Votes,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
@@ -141,6 +141,8 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        rating: None,
+        votes: Votes::default(),
     };
 }
 
@@ -242,6 +244,8 @@ fn exchanges() -> Vec<(Call, Answer)> {
         topics: vec!["refunds".into()],
         body,
         mentions: Vec::new(),
+        rating: None,
+        votes: Votes::default(),
     };
     let discussion = Discussion {
         // Each of these takes six characters of JSON.

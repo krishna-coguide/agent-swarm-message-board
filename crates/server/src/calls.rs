@@ -107,6 +107,10 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::Again
         | Call::LookBack { .. }
         | Call::Feed { .. }
+        | Call::Ranked { .. }
+        | Call::Vote { .. }
+        | Call::Swarm
+        | Call::Names { .. }
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };

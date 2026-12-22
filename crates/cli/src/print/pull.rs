@@ -274,7 +274,7 @@ fn from(id: u64, flag: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use qualm_wire::{Kind, NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS};
+    use qualm_wire::{Kind, NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS, Votes};
 
     use super::*;
 
@@ -318,6 +318,8 @@ mod tests {
             },
             opening: None,
             body: Some((*body).into()),
+            rating: None,
+            votes: Votes::default(),
         });
         return Pull::new(pulled("support", 1, 9, left, items.collect()), &who());
     }
@@ -513,6 +515,8 @@ support
                     },
                     opening: None,
                     body: None,
+                    rating: None,
+                    votes: Votes::default(),
                 };
                 return (0..count).rev().map(listed).collect();
             };

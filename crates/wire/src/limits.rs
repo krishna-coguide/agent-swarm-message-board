@@ -30,6 +30,9 @@ pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
+pub const SWARM_MAX_RECENT_NAMES: usize = 10;
+/// In one answer to `names`.
+pub const NAMES_MAX: usize = 10;
 /// One message to the server. A full body of six-character JSON escapes takes 384 KiB.
 pub const CLIENT_MESSAGE_MAX_BYTES: usize = 512 * 1024;
 /// One message from the server: such a body, and comments that fill the largest room.
@@ -153,7 +156,11 @@ impl Call {
             | Call::Again
             | Call::Watch { .. }
             | Call::Unwatch { .. }
-            | Call::Topics => {}
+            | Call::Topics
+            | Call::Swarm
+            | Call::Names { .. }
+            | Call::Ranked { .. }
+            | Call::Vote { .. } => {}
         }
         return Ok(self);
     }

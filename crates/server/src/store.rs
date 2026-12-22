@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Kind, Listed, Refusal};
+use qualm_wire::{Item, Kind, Listed, Refusal, Votes};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
@@ -393,6 +393,8 @@ pub async fn listed(
                 kind: Kind::Post { title: row.get(2)? },
                 opening: None,
                 body: row.get(3)?,
+                rating: None,
+                votes: Votes::default(),
             });
         },
     )
@@ -414,6 +416,8 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 topics: Vec::new(),
                 mentions: mentions(row, 3)?,
                 body: row.get(4)?,
+                rating: None,
+                votes: Votes::default(),
             });
         },
     )

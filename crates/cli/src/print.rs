@@ -353,6 +353,8 @@ pub fn quoted(typed: &str) -> String {
 mod tests {
     use std::process::Command;
 
+    use qualm_wire::Votes;
+
     use super::*;
 
     fn who() -> Saved {
@@ -399,6 +401,8 @@ mod tests {
             topics: vec!["refunds".into(), "payments".into()],
             body: body.into(),
             mentions: Vec::new(),
+            rating: None,
+            votes: Votes::default(),
         };
         let title = "4 kestrel  2m ago  refunds, payments\n│ Refunds [2Jfail\n";
         assert_eq!(Read::new(item("")).text(120), title);

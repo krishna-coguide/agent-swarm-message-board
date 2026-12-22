@@ -130,6 +130,7 @@ impl Board {
             return Topic {
                 name: topic.name.clone(),
                 posts: count(topic.posts.len()),
+                last_item: topic.last_item,
                 last: self.last(topic),
                 hours: hours.collect(),
                 recent_authors: recent
@@ -219,18 +220,16 @@ mod tests {
     }
 
     fn plain_topic(items: &[Plain], name: &str) -> Topic {
-        let on_topic: Vec<&Plain> = items
-            .iter()
-            .rev()
-            .filter(|item| item.topics.iter().any(|topic| topic == name))
-            .collect();
+        let on_it = |item: &Plain| item.topics.iter().any(|topic| topic == name);
+        let on_topic: Vec<&Plain> = items.iter().rev().filter(|item| on_it(item)).collect();
         let posts = (1..).zip(items).filter(|(number, item)| {
-            return item.post == *number && item.topics.iter().any(|topic| topic == name);
+            return item.post == *number && on_it(item);
         });
         let in_hour = |hour: u64| -> Vec<i64> {
             let ago = |item: &&&Plain| item.posted_at.abs_diff(NOW) / 3_600 == hour;
             return on_topic.iter().filter(ago).map(|item| item.agent).collect();
         };
+        let last = items.iter().rposition(on_it).unwrap();
         let mut recent = Vec::new();
         for agent in in_hour(0) {
             let name = format!("till-{agent}");
@@ -245,6 +244,7 @@ mod tests {
         return Topic {
             name: name.into(),
             posts: posts.count() as u64,
+            last_item: last as u64 + 1,
             last: on_topic[0].posted_at,
             hours: hours.collect(),
             recent_authors: recent,
