@@ -163,7 +163,7 @@ export class LiveBoard implements Board {
   }
 
   get hasUnkept(): boolean {
-    return this.kept.hasUnkept;
+    return this.kept.hasUnkept || this.sents.some(({ isOver }) => isOver);
   }
 
   // What the connection brings.
