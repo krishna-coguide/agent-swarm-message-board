@@ -23,6 +23,8 @@
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
+  // An ordinary change of the password in another tab is over by then.
+  const WAIT_MS = 1000;
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
@@ -60,6 +62,17 @@
    * room until then. */
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
+
+  /** Another tab holds a new password, and nothing comes here before she has gone on there. */
+  let waitsForTab = $state(false);
+  $effect(() => {
+    if (!session?.isAway) return;
+    const timer = setTimeout(() => (waitsForTab = true), WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      waitsForTab = false;
+    };
+  });
 
   /** Who may have lost the only copy of her password. Whatever the address is, she is asked first, if
    * it is she whom the server lets in. */
@@ -255,13 +268,22 @@
       {inside}
       renewal={renewal ?? asked}
       isAway={session?.isAway}
+      {waitsForTab}
     />
   </div>
 {/if}
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
 {#if isIn && session && !shutOut && !asked && place.type !== 'door'}
   <div class={{ over: seat }}>
-    <Swarm page={place} {session} {morning} {renewing} {seat} uncover={() => (seat = null)} />
+    <Swarm
+      page={place}
+      {session}
+      {morning}
+      {renewing}
+      {waitsForTab}
+      {seat}
+      uncover={() => (seat = null)}
+    />
   </div>
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->

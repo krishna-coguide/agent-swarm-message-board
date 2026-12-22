@@ -5,6 +5,7 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
@@ -36,6 +37,8 @@
     renewal?: Renewed | null;
     /** The line to the swarm was refused, because the password is another one now. */
     isAway?: boolean;
+    /** It has waited a while for another tab that holds a new password. */
+    waitsForTab?: boolean;
   };
   let {
     swarm,
@@ -49,6 +52,7 @@
     inside,
     renewal = null,
     isAway = false,
+    waitsForTab = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
@@ -425,6 +429,8 @@
               {#if hasNewer}
                 If you saved the newer one, keep it. Making another one ends it.
               {/if}
+            {:else if waitsForTab}
+              <Elsewhere />
             {/if}
           </p>
           <button type="button" class="main" disabled={!isIn} onclick={() => visit.goBack()}>

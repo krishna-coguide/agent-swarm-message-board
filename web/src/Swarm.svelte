@@ -43,20 +43,20 @@
 
   // A quick answer comes first, so that nothing flickers.
   const QUICK_MS = 250;
-  // An ordinary change of the password in another tab is over by then.
-  const LATE_MS = 1000;
 
   type Props = {
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
     session: LiveSession;
     morning: Morning | null;
     renewing: Renewing;
+    /** Another tab holds a new password. */
+    waitsForTab: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, renewing, seat, uncover }: Props = $props();
+  let { page, session, morning, renewing, waitsForTab, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -64,15 +64,6 @@
   const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
   const { board, refusal } = $derived(session);
   let isSlow = $state(false);
-  let waitsForTab = $state(false);
-  $effect(() => {
-    if (!session.isAway) return;
-    const timer = setTimeout(() => (waitsForTab = true), LATE_MS);
-    return () => {
-      clearTimeout(timer);
-      waitsForTab = false;
-    };
-  });
   const shown = $derived(
     board ??
       (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
@@ -302,11 +293,11 @@
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
       >
         {#snippet children(room)}
-          {#if page.type === 'new' && isStill}
+          {#if page.type === 'new' && isStill && waitsForTab}
+            <div class="held"><p><Elsewhere /></p></div>
+          {:else if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
-            <div class="waiting" role="status" aria-label="Loading">
-              {#if waitsForTab}<p><Elsewhere /></p>{:else}<Offline board={shown} />{/if}
-            </div>
+            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
           {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
@@ -377,6 +368,39 @@
     align-items: center;
     height: 60px;
     padding: 0 24px;
+  }
+
+  .held {
+    container-type: size;
+    height: 100%;
     color: var(--text-3);
+
+    /* Where the title of the new post will stand: see Write.svelte. */
+    p {
+      --bird: 148px;
+      --pad: 50px;
+      --card: min(690px, 100cqw - var(--bird) - 54px);
+
+      margin: calc(max(8px, 50cqh - 164px) + 46px) 0 0
+        calc((100cqw + 22px + var(--bird) - var(--card)) / 2 + var(--pad));
+      line-height: 33px;
+    }
+
+    @container (width < 1020px) {
+      p {
+        --bird: 92px;
+      }
+    }
+
+    @container (width < 836px) {
+      p {
+        --pad: 32px;
+      }
+    }
+
+    :global([data-width='phone']) & p {
+      margin: 0 24px;
+      line-height: 60px;
+    }
   }
 </style>

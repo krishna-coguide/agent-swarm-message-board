@@ -223,7 +223,7 @@
       </button>
     {/if}
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} isSign={room.search.isAtHead} />
+    <NewPostLink swarm={board.swarm} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div

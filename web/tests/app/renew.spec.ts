@@ -297,6 +297,7 @@ test('a newer one is used in another tab, and no answer comes: the first one goe
   await expect(page.getByText('signed in here')).toHaveCount(0);
   for (const name of ['Back to atlas', 'Make a new one'])
     await expect(page.getByRole('button', { name })).toBeDisabled();
+  await expect(page.getByText('A new password is in another tab.')).toBeVisible();
   isLost = false;
   // The newer one was used, so there is none to keep.
   await expect(page.getByText('You are still signed in here.')).toHaveText(
