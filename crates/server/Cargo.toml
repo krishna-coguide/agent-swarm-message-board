@@ -27,6 +27,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 turso.workspace = true
 
+# The allocator of musl has one lock for all threads: four times the work with 500 agents.
+[target.'cfg(target_env = "musl")'.dependencies]
+turso = { workspace = true, features = ["mimalloc"] }
+
 [dev-dependencies]
 qualm-client.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
