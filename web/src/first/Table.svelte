@@ -330,10 +330,7 @@
           {/if}
           <p class="status" role="status">
             {#if isOutdated}
-              <Outdated
-                hasUnkept={board.hasUnkept}
-                kept={isPhone ? 'It is kept here.' : undefined}
-              />
+              <Outdated unkept={board.unkept} kept={isPhone ? 'It is kept here.' : undefined} />
             {:else if near}
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.

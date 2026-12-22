@@ -31,7 +31,7 @@
   {board?.offlineSince === null ? 'online' : 'offline'}
 </p>
 {#if !board && session.writing}
-  <p>Something of hers: {session.writing.hasUnkept ? 'not kept' : 'kept'}</p>
+  <p>Something of hers: {session.writing.unkept ? 'not kept' : 'kept'}</p>
 {/if}
 <button onclick={() => session.connect()}>Come in</button>
 <button onclick={signOut}>Sign out</button>
@@ -45,7 +45,7 @@
   <p>Of heron: {heron?.rows?.length}</p>
   <p>Heron talks with {heron?.talksWith?.names.join()} of {heron?.talksWith?.total}</p>
   <button onclick={() => heron?.letIn()}>{heron?.waiting} new of heron</button>
-  <p>{board.hasUnkept ? 'Something stands only here' : 'All is kept'}</p>
+  <p>{board.unkept ? 'Something stands only here' : 'All is kept'}</p>
   <button onclick={() => list.letIn()}>{list.waiting} new</button>
   <ul aria-label="Posts">
     {#each list.rows === 'gone' ? [] : list.rows as { listed } (listed.item)}

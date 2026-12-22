@@ -41,9 +41,9 @@ export class Uplink {
     private readonly me: string,
   ) {}
 
-  /** Something goes up, and closing the page would lose it. */
-  get isBusy(): boolean {
-    return this.jobs > 0;
+  /** So many files go up or wait their turn, and closing the page would lose them. */
+  get goingUp(): number {
+    return this.jobs;
   }
 
   source(file: string): Blob | null {
