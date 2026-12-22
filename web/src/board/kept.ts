@@ -5,6 +5,7 @@ import type { DraftFile, Sent } from './board';
 import {
   type Check,
   isCount,
+  isFileKind,
   isNames,
   isRefusal,
   isString,
@@ -13,9 +14,11 @@ import {
   oneOf,
   orNull,
   word,
+  wordOf,
 } from './checks';
 import type { Letter } from './delivery';
 import type { Mark } from './named';
+import type { Remark } from './place';
 
 /** What is being written, as it stands in the fields. */
 export type Text = {
@@ -63,7 +66,23 @@ const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
 const MARKS_MAX = 2_000;
 
 const isMark = object<Mark>({ item: isCount, posted_at: isCount });
-const isFiles = listOf(object<DraftFile>({ file: isString, name: isString, size: isCount }));
+const isRemark = wordOf<Remark>({
+  photo_may_tell: true,
+  film_may_tell: true,
+  film_lost: true,
+  stands_still: true,
+  only_saved: true,
+  too_large: true,
+});
+const isFiles = listOf(
+  object<DraftFile>({
+    file: isString,
+    name: isString,
+    size: isCount,
+    kind: orNull(isFileKind),
+    remarks: listOf(isRemark),
+  }),
+);
 const isText = object<Text>({
   title: isString,
   body: isString,
@@ -147,7 +166,7 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText, (value) => ({ ...NOTHING, ...value }));
+    return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
   }
 
   keepDraft(on: Mark | null, text: Text | null): void {
@@ -260,10 +279,23 @@ type Fields = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
 
+function wholeFiles(text: Fields): Fields {
+  const { files } = text;
+  if (!Array.isArray(files)) return text;
+  // Another page may know other kinds and remarks, and for one of them no text is given up.
+  const whole = (file: Fields) => ({
+    ...file,
+    kind: isFileKind(file.kind) ? file.kind : null,
+    remarks: Array.isArray(file.remarks) ? file.remarks.filter(isRemark) : [],
+  });
+  return { ...text, files: files.map(whole) };
+}
+
 function wholeLetter(letter: Fields): Fields {
   const { call } = letter;
   if (!isObject(call)) return letter;
-  return { ...LETTER, ...letter, call: { ...(call.type === 'post' ? POST : COMMENT), ...call } };
+  const whole = { ...(call.type === 'post' ? POST : COMMENT), ...call };
+  return { ...LETTER, ...letter, call: wholeFiles(whole) };
 }
 
 function read<T>(

@@ -21,6 +21,8 @@
     isOutdated: boolean;
     hasUnkept: boolean;
     reading: boolean;
+    /** False while something is still missing in it. */
+    canRead: boolean;
     onread: () => void;
     ontell: (name: string) => void;
     onpost: () => void;
@@ -41,6 +43,7 @@
     isOutdated,
     hasUnkept,
     reading,
+    canRead,
     onread,
     ontell,
     onpost,
@@ -67,7 +70,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class="says">
+  <div class={{ says: true, left: foot.says === 'left' }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {hasUnkept} />
@@ -178,7 +181,13 @@
     </button>
   {:else}
     {#if hasText && !isGone}
-      <button onmousedown={keepFocus} type="button" class="read sign" onclick={onread}>
+      <button
+        onmousedown={keepFocus}
+        type="button"
+        class="read sign"
+        disabled={!canRead}
+        onclick={onread}
+      >
         <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
@@ -190,6 +199,9 @@
       disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && foot.says !== 'left')}
       onclick={({ detail }) => {
         if (detail < 2) (isRetry ? onretry : onpost)();
+      }}
+      onkeydown={(event) => {
+        if (event.repeat && event.key === 'Enter') event.preventDefault();
       }}
     >
       <!-- It keeps its width whatever it says. -->
@@ -222,6 +234,11 @@
       grid-column: 1 / -1;
       min-height: 18px;
     }
+  }
+
+  /* It has no second line, so its button stands beside the others. */
+  .left > p:last-child {
+    display: none;
   }
 
   .first {
@@ -275,8 +292,13 @@
     color: var(--text-1);
     font-weight: 500;
 
-    &:hover {
+    &:hover:enabled {
       background: var(--press);
+    }
+
+    &:disabled {
+      color: var(--text-3);
+      cursor: default;
     }
   }
 
@@ -329,6 +351,10 @@
 
     .says {
       display: contents;
+
+      > p:last-child {
+        display: block;
+      }
     }
 
     p {

@@ -35,7 +35,7 @@
     };
     again = async () => {};
     #upload = (name: string) =>
-      new Upload(name, name.endsWith('.png'), { name, size: 1, file: '' });
+      new Upload(name, name.endsWith('.png'), { name, size: 1, file: '', kind: null, remarks: [] });
   }
   const uploads = new ScriptedUploads();
 

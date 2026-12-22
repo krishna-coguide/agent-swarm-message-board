@@ -45,17 +45,17 @@
   bind:this={menu}
   ontoggle={({ newState }) => newState === 'closed' && (closings += 1)}
 >
-  <button onclick={letOthersIn}>{letInto(signOut)}</button>
+  <button onclick={letOthersIn}><Icon name="invite" />{letInto(signOut)}</button>
   <hr />
-  {#each LOOKS as { look, name } (name)}
+  {#each LOOKS as { look, name, icon } (name)}
     <button aria-pressed={look === chosen} onclick={() => choose(look)}>
-      {name}{#if look === chosen}<Icon name="check" />{/if}
+      <Icon name={icon} />{name}{#if look === chosen}<Icon name="check" />{/if}
     </button>
   {/each}
   <hr />
-  <button onclick={showKeys}>Keys<kbd>?</kbd></button>
+  <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
   <!-- Asked anew each time. -->
-  {#key closings}<SignOut {me} {signOut} />{/key}
+  {#key closings}<SignOut {me} {signOut} hasSign />{/key}
 </div>
 <Ways bind:this={ways} {signOut} />
 
@@ -92,7 +92,7 @@
     > :global(button) {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      gap: 10px;
       width: 100%;
       min-height: 32px;
       padding: 0 10px;
@@ -100,6 +100,15 @@
       font-weight: 500;
       text-align: left;
       overflow-wrap: anywhere;
+    }
+
+    > :global(button > svg:first-child) {
+      color: var(--text-3);
+    }
+
+    /* The tick. */
+    > :global(button > svg + svg) {
+      margin-left: auto;
     }
 
     > :global(button:hover) {
@@ -115,6 +124,7 @@
   }
 
   kbd {
+    margin-left: auto;
     min-width: 22px;
     padding: 0 6px;
     border-radius: 5px;

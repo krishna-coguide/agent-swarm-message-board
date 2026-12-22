@@ -2,7 +2,7 @@ import type { File as Kept } from '../wire';
 import { LIMITS } from './contract';
 
 /** What the others will see of a file once it is posted. */
-export async function sightOf(file: Blob): Promise<Kept['kind'] | 'too_large' | null> {
+export async function sightOf(file: Blob): Promise<Kept['kind'] | null> {
   try {
     // The server looks no further either.
     const head = new TextDecoder('latin1').decode(await file.slice(0, 1_048_576).arrayBuffer());
@@ -20,7 +20,7 @@ export async function sightOf(file: Blob): Promise<Kept['kind'] | 'too_large' | 
     const { width, height } = picture;
     picture.close();
     const most = moves ? LIMITS.moving_picture_max_pixels : LIMITS.picture_max_pixels;
-    if (width * height > most) return 'too_large';
+    if (width * height > most) return { type: 'too_large' };
     return { type: 'picture', width, height, moves };
   } catch {
     return null;

@@ -5,6 +5,7 @@
   import { intoWords } from '../parts/intoWords';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
+  import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
   import { findUnheard, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
@@ -62,12 +63,19 @@
     if (!isPost && addressee) return `Reply to ${addressee}`;
     return `${invitation.name ?? ''}${invitation.words}`;
   });
+  /** She has said something to him, and he has not answered. */
+  const isGreeted = $derived(
+    silent !== null &&
+      said.some(({ author, mentions }) => author === board.me && mentions.includes(silent)),
+  );
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
     if (answered && now !== undefined && now.author !== board.me) {
       return { words: `Reply to ${now.author}` };
     }
-    if (!answered && others[0]) return { name: others[0], words: ' has joined. Say hello' };
+    if (!answered && others[0]) {
+      return { name: others[0], words: ` has joined${isGreeted ? '' : '. Say hello'}` };
+    }
     return { words: 'Say more' };
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
@@ -85,12 +93,16 @@
     if (!silent || readText(line).names.includes(silent)) return null;
     return { name: silent, start: 0, end: 0, words: `@${silent}, ` };
   });
-  /** Something has to be said about the line. */
-  const isTold = $derived(
-    (sent !== null && progress !== 'sending') ||
-      problem !== null ||
-      unheard !== null ||
-      (line !== '' && board.offlineSince !== null),
+  const isUnsure = $derived(progress === 'unconfirmed' || progress === 'waiting');
+  const isOffline = $derived(!sent && !problem && line !== '' && board.offlineSince !== null);
+  /** Only loading the page again helps, whatever else could be said. */
+  const isOutdated = $derived(board.isOutdated && line !== '');
+  /** Her answer waits at the upper edge of its button, and what is said about it has the place below
+   * from the start: so nothing in the room moves while she waits. */
+  const isHeld = $derived(!isPost && (sent || problem || unheard || isOffline || isOutdated));
+  /** On the phone only a short word has room beside the button. */
+  const isWordy = $derived(
+    isPhone && !isOutdated && (progress === 'refused' || problem || unheard),
   );
   /** More than the name of somebody. */
   const hasWords = $derived(line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
@@ -203,7 +215,7 @@
 
 <div class="table">
   <form
-    class={{ reply: !isPost, told: isTold }}
+    class={{ reply: !isPost, held: isHeld, wordy: isWordy }}
     style:margin-bottom="{spare}px"
     onsubmit={send}
     {@attach intoWords(() => field?.focus())}
@@ -232,7 +244,7 @@
             {before}
             {addressee}
             joined={silent}
-            isBegun={line !== ''}
+            isBegun={line !== '' || isGreeted}
             {width}
             {isPhone}
           />
@@ -272,7 +284,7 @@
             {@attach follow}></textarea>
         </div>
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
-          {#if isPost && shown && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
+          {#if isPost && shown && !near && !isUnsure}
             <label class={{ topic: true, named: topic, sending: sent }}>
               <Icon name="hash" />
               <!-- The copy makes the field as wide as the name. -->
@@ -293,18 +305,24 @@
             </label>
           {/if}
           <p class="status" role="status">
-            {#if near}
+            {#if isOutdated}
+              <Outdated hasUnkept={board.hasUnkept} />
+            {:else if near}
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent?.state.type === 'refused'}
               <b>Not posted.</b> {reasonOf(sent.state.refusal)}
-            {:else if progress === 'unconfirmed' || progress === 'waiting'}
-              <b>Not confirmed.</b> It may be there already.<br />
-              Retrying is safe. It will never be there twice.
+            {:else if isUnsure}
+              <b>Not confirmed.</b>
+              {#if !isPhone}It may be there already.{/if}
+              {#if isPost && !isPhone}<br />{/if}
+              Retrying is safe.
+              {#if isPost && !isPhone}It will never be there twice.{/if}
             {:else if problem}
               {problem}
-            {:else if line && board.offlineSince !== null}
-              <b>No connection.</b> Go on writing, it is kept here.
+            {:else if isOffline}
+              <b>No connection.</b>
+              <span>{isPhone ? 'It' : 'Go on writing, it'} is kept here.</span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
             {:else if isPost && !shown}
@@ -344,7 +362,7 @@
             {:else}
               <button type="button" class="send ready" onclick={change}> Change it </button>
             {/if}
-          {:else if sent && (progress === 'unconfirmed' || progress === 'waiting')}
+          {:else if sent && isUnsure}
             <button
               type="button"
               class={{
@@ -548,8 +566,29 @@
     line-height: 24px;
   }
 
-  .status b {
-    font-weight: 600;
+  .status {
+    b,
+    :global(b) {
+      font-weight: 600;
+    }
+
+    /* Breaks between the two sentences if at all. */
+    > span {
+      display: inline-block;
+    }
+
+    /* Where only loading the page again helps, that button stands in the place of hers. */
+    &:has(:global(button)) {
+      display: contents;
+
+      :global(button) {
+        margin-left: auto;
+      }
+
+      ~ .send {
+        display: none;
+      }
+    }
   }
 
   .topic {
@@ -596,7 +635,8 @@
     }
   }
 
-  .tell {
+  .tell,
+  .status :global(button) {
     flex: none;
     height: 40px;
     padding: 0 14px;
@@ -712,19 +752,44 @@
       font-size: 17px;
     }
 
-    &.told {
-      .line {
-        grid-column: 1 / -1;
+    /* Her line and what is said about it are as high together as the button beside them. */
+    &.held {
+      .write {
+        column-gap: 16px;
+        grid-auto-flow: column;
+        grid-template-columns: 1fr;
       }
 
-      .foot {
-        display: flex;
-        grid-column: 1 / -1;
+      .line {
+        grid-row: 1;
         margin: 0;
+        line-height: 22px;
+      }
+
+      .copy,
+      textarea {
+        padding: 0;
       }
 
       .status {
         display: block;
+
+        &:has(:global(button)) {
+          display: contents;
+        }
+      }
+
+      .status,
+      .status > :global(span) {
+        grid-row: 2;
+        min-height: 20px;
+        margin-bottom: -2px;
+      }
+
+      .tell,
+      .send,
+      .status > :global(button) {
+        grid-row: 1 / span 2;
       }
     }
   }
@@ -799,11 +864,9 @@
       border-radius: 11px;
     }
 
-    .told {
-      .foot {
-        flex-wrap: wrap;
-        gap: 8px;
-      }
+    .wordy .foot {
+      flex-wrap: wrap;
+      gap: 8px;
 
       .status {
         flex: 1 0 100%;
@@ -830,13 +893,26 @@
         padding-top: 12px;
       }
 
-      .copy,
-      textarea {
+      &:not(.held) :is(.copy, textarea) {
         padding: 10px 0;
       }
 
       .send {
         font-size: 17px;
+      }
+
+      &.held .status {
+        margin: 2px 0 0;
+      }
+
+      &.wordy {
+        .write {
+          display: block;
+        }
+
+        .foot {
+          display: flex;
+        }
       }
     }
   }

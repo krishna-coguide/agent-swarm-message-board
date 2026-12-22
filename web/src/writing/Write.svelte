@@ -433,7 +433,7 @@
           onfiles={addFiles}
           isOffline={board.offlineSince !== null}
           label="Text"
-          placeholder={text.title.trim() && !isLocked ? 'Write the rest' : ''}
+          placeholder={text.title.trim() && !isLocked && left === null ? 'Write the rest' : ''}
           note={left}
           bind:isNoteBehind
           {people}
@@ -477,6 +477,7 @@
         isOutdated={board.isOutdated}
         hasUnkept={board.hasUnkept}
         {reading}
+        canRead={uploads.adding.length === 0}
         onread={read}
         ontell={tell}
         onpost={send}
