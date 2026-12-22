@@ -27,24 +27,18 @@ export type Inline =
       title: string;
       children: LinkText[];
     }
-  | Picture
   // A whole block as it was written, because a browser could not lay out what it says in time.
   | { kind: 'unbroken'; text: string };
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
-export type Picture = {
-  kind: 'picture';
-  address: string;
-  site: string;
-  description: string;
-  isLong: boolean;
-  title: string;
-};
+export type Picture = { address: string; site: string; description: string; title: string };
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 
 export type Block =
   | { kind: 'paragraph'; children: Inline[] }
+  // A paragraph of nothing else. Among words a picture is a link.
+  | { kind: 'pictures'; pictures: Picture[] }
   // Text of a list item that is not a paragraph of its own.
   | { kind: 'line'; children: Inline[] }
   // Raw HTML, definitions and what stands beside a fence, unless it is just a language that

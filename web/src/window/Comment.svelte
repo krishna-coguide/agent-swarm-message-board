@@ -100,6 +100,9 @@
   }
 
   .said {
+    --picture-width: 260px;
+    --picture-height: 180px;
+
     min-width: 0;
   }
 
