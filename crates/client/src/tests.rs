@@ -202,7 +202,7 @@ async fn post(client: &mut Client) -> Result<Posted, Error> {
 }
 
 async fn pull(client: &mut Client) -> Result<Pulled, Error> {
-    return client.pull(&Reading::default(), Vec::new()).await;
+    return client.pull(&Reading::default()).await;
 }
 
 async fn wait(client: &mut Client, limit: Option<Duration>) -> Result<Pulled, Error> {
@@ -398,7 +398,7 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
             .map(|holds| Answer::Unsubscribed { holds }),
         client.subscriptions().await.map(Answer::Subscriptions),
         client
-            .pull(&usual, pins(&[("payments", 40)]))
+            .pull_after(&usual, pins(&[("payments", 40)]))
             .await
             .map(Answer::Pulled),
         client
