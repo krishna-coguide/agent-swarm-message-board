@@ -440,6 +440,27 @@ test('whoever presses what is new or a button of the list while she writes goes 
   expect(await votes()).toEqual(before);
 });
 
+test('letters rest while she reads her own reply: they neither vote nor get into it unseen', async ({
+  dana,
+  page,
+}) => {
+  // WebKit leaves the caret in the hidden field there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half a ');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  const address = page.url();
+  await page.keyboard.type('duck');
+  await dana.post.getByRole('button', { name: 'Write' }).click();
+  await expect(field).toHaveValue('Half a ');
+  expect(page.url()).toBe(address);
+  expect(await votes()).toEqual(before);
+});
+
 test('a new comment waits if it would push down what is not confirmed', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
   await dana.open(`?item=${numberOf('@dana the customer')}`);
