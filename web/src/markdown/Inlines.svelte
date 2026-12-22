@@ -59,24 +59,6 @@
     white-space: pre-wrap;
   }
 
-  /* Paragraphs of their own: no writing from right to left, and no characters before them that
-     turn it, can part a link from its site or turn the site's name. An isolating element does
-     not hold against 125 of those, nor where a line wraps. */
-  a,
-  .site {
-    display: inline-block !important;
-    max-width: 100% !important;
-  }
-
-  /* Else a bullet or number stands beside the last line of a long link. */
-  a {
-    vertical-align: top;
-  }
-
-  .text {
-    unicode-bidi: isolate !important;
-  }
-
   a:has(+ mark) {
     margin-right: 5px;
   }

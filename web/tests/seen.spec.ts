@@ -31,3 +31,13 @@ test('all that is drawn can be seen', async ({ board }) => {
     await board.expectSeen(name);
   }
 });
+
+test('the name of a file stands beside its own words', async ({ board }) => {
+  const files = ['rota.sh', 'plan.pdf'].map(
+    (name) => ({ file: name, name, size: 9, kind: { type: 'other' }, state: 'there' }) as const,
+  );
+  const body = `${KNISA} [${HABANK}](rota.sh) ${KNISA} [${KNISA}](plan.pdf).`;
+  await board.show({ body, swarm: 'platform', files });
+  await board.expectDrawn();
+  await board.expectSeen();
+});
