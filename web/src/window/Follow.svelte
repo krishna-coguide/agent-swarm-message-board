@@ -132,10 +132,10 @@
       }
     }
 
-    /* As large to the finger as the others. */
+    /* Larger to the finger, but not downwards: there the topics of a post can be pressed. */
     &::after {
       position: absolute;
-      inset: -12px -8px;
+      inset: -12px -12px 0 -10px;
       content: '';
     }
   }

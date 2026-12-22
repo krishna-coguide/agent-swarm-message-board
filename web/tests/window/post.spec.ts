@@ -333,6 +333,17 @@ test('whom the button follows is said in it, or read aloud, and a press does not
   expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
+test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const topic = dana.post.getByRole('link', { name: '#payments' });
+  // By hand, because `click` would name what lies above the link instead of missing it.
+  const box = await topic.boundingBox();
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + 2);
+  await expect(page).toHaveURL(/\/topic\/payments$/);
+  expect(await page.evaluate(() => window.board.following?.authors)).not.toContain('tern-lead');
+});
+
 test('a topic is followed at its name, and only the row she came by is lit', async ({
   dana,
   page,

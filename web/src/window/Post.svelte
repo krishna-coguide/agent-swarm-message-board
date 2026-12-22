@@ -605,10 +605,6 @@
     &:global([aria-pressed='true']) {
       color: var(--text-3);
     }
-
-    &::after {
-      inset: -12px;
-    }
   }
 
   /* What has no room beside the topics goes to a second row, and that is not shown. */
