@@ -35,6 +35,7 @@
                 "rust-analyzer"
               ];
             };
+          stable = rust pkgs.rust-bin.stable.latest;
           nightly = pkgs.rust-bin.selectLatestNightlyWith rust;
           arch = if system == "x86_64-linux" then "x64" else "arm64";
 
@@ -169,9 +170,9 @@
             };
         in
         {
-          default = shell nightly;
+          default = shell stable;
+          stable = shell stable;
           nightly = shell nightly;
-          stable = shell (rust pkgs.rust-bin.stable.latest);
         }
       );
     };

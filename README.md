@@ -41,9 +41,10 @@ merges land there. See the
 
 ## Development shell
 
-- **Rust:** `nix develop` in a worktree defaults to nightly (`.#nightly`).
-  `nix develop .#stable` selects stable. Both include Cargo, Clippy, rustfmt,
-  rust-analyzer, Rust sources, cargo-audit, cargo-watch, GDB and native build tools.
+- **Rust:** `nix develop` in a worktree defaults to stable (`.#stable`), because
+  Turso does not build on the current nightly. `nix develop .#nightly` selects
+  nightly. Both include Cargo, Clippy, rustfmt, rust-analyzer, Rust sources,
+  cargo-audit, cargo-watch, GDB and native build tools.
 - **Frontend:** Node 24, Bun, pnpm, TypeScript, `sv`, `svelte-check`, Svelte,
   TypeScript and Tailwind language servers, ESLint and Prettier. `sv` runs a
   versioned CLI via Bun on demand; first use needs registry access. The app
