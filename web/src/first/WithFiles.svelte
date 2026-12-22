@@ -2,8 +2,10 @@
   import { tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft, Sent } from '../board/board';
+  import { endingOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
   import { readText } from '../writing/marks';
+  import { remarksOn } from '../writing/remarks';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
 
@@ -20,14 +22,33 @@
     isApart: boolean;
     /** Around it. */
     lie: Attachment<HTMLElement>;
+    /** How high the remarks below it are. */
+    warned: number;
     label: string;
     onsend: () => void;
     /** More files, while the line holds some. */
     onfiles: (chosen: File[], at?: number) => void;
   };
-  let { board, on, draft, sent, people, isApart, lie, label, onsend, onfiles }: Props = $props();
+  let {
+    board,
+    on,
+    draft,
+    sent,
+    people,
+    isApart,
+    lie,
+    warned = $bindable(),
+    label,
+    onsend,
+    onfiles,
+  }: Props = $props();
 
   const uploads = $derived(sent?.uploads ?? board.uploads(on));
+  /** Beside the sentence what is to be said about one of them would be hidden with it. */
+  const remarks = $derived(isApart ? remarksOn(uploads.list.map(({ upload }) => upload)) : []);
+  const lying = $derived(
+    splitPieces(sent?.call.body ?? draft.body, uploads.names).files.map(({ name }) => name),
+  );
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
   // Asks for each name once, so that it is drawn as one.
@@ -77,7 +98,8 @@
 
   export async function enclose(chosen: File[], at?: number): Promise<void> {
     const isFirst = uploads.names.length === 0;
-    await field?.enclose(chosen, at);
+    // Side by side one cannot aim, and in front of the first it would take her words out of sight.
+    await field?.enclose(chosen, isApart && !isFirst ? draft.body.length : at);
     // The caret goes to the new one, which waits out of sight.
     if (isApart && !(isFirst && own() === document.activeElement)) goOn();
     // Or she would write the words for another one.
@@ -108,6 +130,11 @@
   };
 </script>
 
+{#snippet name(name: string)}
+  {const ending = $derived(endingOf(name))}
+  <span class="name"><span>{name.slice(0, name.length - ending.length)}</span>{ending}</span>
+{/snippet}
+
 {const more = $derived((sent?.call ?? draft).files.length - 1)}
 <div
   class={{ files: true, apart: isApart, ...(!isApart && isCut) }}
@@ -135,6 +162,21 @@
     {onfiles}
   />
   {#if isApart && more > 0}<p class="more">{more} more</p>{/if}
+  {#if isApart}
+    <div class="remarks" role="status" bind:offsetHeight={warned}>
+      {#each remarks as { words, names } (words)}
+        {const [first = '', second] = $derived(names)}
+        <p>
+          {#if first !== lying[0] || second}
+            {@render name(first)}{#if second && names.length === 2}&nbsp;and&nbsp;{@render name(
+                second,
+              )}{:else if second}&nbsp;and {names.length - 1} more{/if}:
+          {/if}
+          {words}
+        </p>
+      {/each}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -195,7 +237,8 @@
   /* The first one lies there, and the next one once she has taken it out. */
   .apart {
     --picture-width: 240px;
-    --picture-height: 126px;
+    /* More than two lines below it need some of its height: the table keeps its own. */
+    --picture-height: calc(126px - var(--short));
 
     grid-column: 1;
     height: auto;
@@ -225,15 +268,37 @@
 
     .more,
     :global(.beside > p) {
-      top: 169px;
+      top: calc(169px - var(--short));
     }
 
-    :global(:is(.beside > p ~ p, .remarks:not(:empty))) {
+    /* With a document first it stands below what is said of them. */
+    &:has(:global(.parts > .row:not(:is(figure, .row) ~ *))) .more {
+      top: calc(var(--below-hers) + max(36px, var(--warned)) + 6px);
+      margin-left: 0;
+      translate: none;
+    }
+
+    .remarks {
       position: absolute;
-      top: var(--below-hers, 193px);
+      top: var(--below-hers);
       left: var(--hers);
       width: 240px;
-      margin: 0;
+      color: var(--text-1);
+      font-size: 13px;
+      line-height: 18px;
+      overflow-wrap: anywhere;
+    }
+
+    .name {
+      display: inline-flex;
+      max-width: 110px;
+      vertical-align: bottom;
+      white-space: pre;
+
+      > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     }
 
     :global {
@@ -258,7 +323,8 @@
       }
 
       :is(figure, .row) ~ :is(figure, .row),
-      :is(figure, .row) ~ .row + .remarks {
+      .parts > .remarks,
+      .beside > p ~ p {
         display: none;
       }
 

@@ -546,20 +546,64 @@ for (const [count, where] of [
   });
 }
 
-test('what others cannot see is said beside her file, also where hers lies beside his', async ({
+test('a second file dropped in front of the first leaves her line as it is', async ({
   dana,
+  page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await dana.takeFiles();
   const items = [post(1, 'dana', 'Hello'), answer(2, 'heron', 'Red.')];
   await dana.open({ busy: joined(NAMES.slice(0, 4)), items });
-  await dana.line.evaluate((field) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File(['II*'], 'scan.tiff', { type: 'image/tiff' }));
-    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    field.dispatchEvent(paste);
+  await dana.line.fill('Mine.');
+  await dana.paste('mine.png');
+  const words = dana.room.getByRole('textbox', { name: 'What mine.png shows' });
+  await expect(words).toHaveValue('Mine.');
+  await words.evaluate((field) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['a,b'], 'hours.csv'));
+    const { x: clientX, y: clientY } = field.getBoundingClientRect();
+    for (const type of ['dragover', 'drop']) {
+      const at = { clientX, clientY, dataTransfer, bubbles: true, cancelable: true };
+      field.dispatchEvent(new DragEvent(type, at));
+    }
   });
-  await expect(dana.room.getByText("This can't be shown here, only saved.")).toBeVisible();
+  await expect(dana.room.getByText('1 more')).toBeVisible();
+  await page.keyboard.type(' And that.');
+  await expect(words).toHaveValue('Mine. And that.');
+  await dana.room.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(dana.room.getByRole('button', { name: 'Take out' })).toHaveCount(0);
+  await expect.poll(async () => (await dana.stored()).at(-1)?.words).toContain('Mine. And that.');
 });
+
+for (const [first, second] of [
+  ['scan.tiff', null],
+  ['plan.png', 'scan.tiff'],
+] as const) {
+  test(`what is to be said about her ${second ? 'second' : 'only'} file stands there before she sends it`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dana.takeFiles();
+    const items = [post(1, 'dana', 'Hello'), answer(2, 'heron', 'Red.')];
+    await dana.open({ busy: joined(NAMES.slice(0, 4)), items });
+    if (second) await dana.paste(first);
+    await page.locator('textarea:focus').evaluate((field) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(['II*\0'], 'scan.tiff', { type: 'image/tiff' }));
+      const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      field.dispatchEvent(paste);
+    });
+    const name = second ? /scan\.tiff\s*:\s*/.source : '^\\s*';
+    for (const words of [
+      'This photo may say where it was taken.',
+      "This can't be shown here, only saved.",
+    ])
+      await expect(
+        dana.room.getByText(new RegExp(name + words)).filter({ visible: true }),
+      ).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {
   await page.clock.install();

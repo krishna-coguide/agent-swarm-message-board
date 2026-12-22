@@ -167,6 +167,8 @@
     };
   };
   const OTHER = 280;
+  /** The height of what is remarked about her files. */
+  let warned = $state(0);
   const hersAt = $derived.by(() => {
     if (!isApart || side === null || !now) return null;
     const { isLying, isHidden } = layOut(now);
@@ -408,6 +410,7 @@
     }}
     style:--table-air="{edge}px"
     style:--hers={hersAt && `${hersAt}px`}
+    style:--warned="{isApart ? warned : 0}px"
     style:width={mine && `${mine}px`}
     style:margin-bottom="{spare}px"
     onsubmit={send}
@@ -472,6 +475,7 @@
             {sent}
             {isApart}
             lie={lieHers}
+            bind:warned
             people={others}
             {label}
             onsend={() => button?.click()}
@@ -1046,13 +1050,16 @@
 
     /* What she shows lies at the right, and what is said about it below that. */
     &.apart {
+      --short: max(0px, var(--warned) - 44px);
+      --below-hers: calc(193px - var(--short));
+
       .how {
         display: none;
       }
 
       &:not(.held) .status {
         position: absolute;
-        top: var(--below-hers, 193px);
+        top: var(--below-hers);
         left: var(--hers);
         display: block;
         width: 240px;
@@ -1060,13 +1067,14 @@
         line-height: 18px;
       }
 
-      &:has(:global(.parts .row)) {
+      /* The first one is no picture. */
+      &:has(:global(.parts > .row:not(:is(figure, .row) ~ *))) {
         --below-hers: 88px;
       }
 
-      /* A warning about the file has the same place, and goes first. */
-      &:has(:global(:is(.beside > p ~ p, .remarks:not(:empty)))) .keeps,
-      &:not(.held, :has(.keeps)) :global(:is(.beside > p ~ p, .remarks:not(:empty))) {
+      /* A remark about one of them has the same place, and goes first. */
+      &:has(:global(.files > .remarks > p)) .keeps,
+      &:not(.held, :has(.keeps)) :global(.files > .remarks) {
         display: none;
       }
     }
