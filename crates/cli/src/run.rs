@@ -458,17 +458,18 @@ fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
     return Ok((!key.is_empty()).then_some(Key(key)));
 }
 
-/// A shell turns the echo off, and on again also after Ctrl-C.
+/// A shell turns the echo off before it asks, and on again when it ends. After Ctrl-C the
+/// interactive shell around may have done that already, and then this one is not allowed to.
 fn read_hidden() -> io::Result<String> {
-    tell("Key: ");
-    let script = r#"trap 'stty echo' EXIT; trap 'exit 1' INT TERM
-stty -echo; IFS= read -r key; printf %s "$key""#;
+    let script = r#"trap 'stty echo 2>/dev/null' EXIT; trap 'exit 1' INT TERM
+stty -echo || exit 1
+printf 'Key: ' >&2; IFS= read -r key; echo >&2
+printf %s "$key""#;
     let output = Program::new("sh")
         .args(["-c", script])
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         .output()?;
-    tell("\n");
     return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
 }
 
