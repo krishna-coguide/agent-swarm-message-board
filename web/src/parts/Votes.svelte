@@ -6,6 +6,9 @@
     const side: 'up' | 'down' = up < down ? 'down' : 'up';
     return { side, count: Math.abs(up - down), isMine: mine === side };
   }
+
+  /** Said in words of a sentence, never of whoever wrote it. One vote alone is not most. */
+  export const isDisputed = ({ up, down }: Votes) => down > up && down > 1;
 </script>
 
 <script lang="ts">

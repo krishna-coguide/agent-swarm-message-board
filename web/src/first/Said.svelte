@@ -81,15 +81,17 @@
 
   /** The sentence before gives way to it. */
   const isAlone = $derived(isBrief || isLying || side !== null);
-  /** From three on the table keeps its height without the one before, and the sentence its place. */
-  const isLone = $derived(isSeated && !isPhone && !before && !isAlone);
+  /** From three on the table keeps its height without the one before, and the sentence its place. On
+   * the phone the title of another post does. */
+  const isLone = $derived(!before && !isAlone && (isPhone ? 'opening' in now : isSeated));
   const edge = $derived(edgeOf(width));
   const GAP = 24;
   const SHARED = 240;
-  const roomFor = ({ kind }: Item | Listed) => ({
+  const roomFor = (item: Item | Listed) => ({
     width,
     isPhone,
-    isAnswer: kind.type === 'comment',
+    // On the phone neither is as large as the first sentence.
+    isAnswer: item.kind.type === 'comment' || 'opening' in item,
     line: side === null ? undefined : side - edge,
   });
   // Without the marks nobody sees: they would make it look longer.
@@ -159,12 +161,12 @@
     </p>
   {/each}
 </div>
-<div class={{ now: true, lone: isLone, aside: side !== null, only: !laid.sentence }}>
+<div class={{ now: true, lone: isLone && !isPhone, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
     <!-- It goes with its sentence. -->
     {const about = untrack(() => topic)}
     <div in:rise out:sink>
-      <p class="who">
+      <p class={{ who: true, high: isLone && isPhone }}>
         <span class="whose">
           <b>{item.author}</b>{#if about}<span>&nbsp;in <b>#{about}</b></span>{/if}
         </span>
@@ -258,7 +260,7 @@
     font-weight: 650;
   }
 
-  /* Where the topic has no room it goes to a second line, which nobody sees. The name stays whole. */
+  /* Where the topic has no room it goes to a line that nobody sees. The name stays whole. */
   .whose {
     display: flex;
     flex-wrap: wrap;
@@ -387,13 +389,35 @@
       padding-right: 130px;
     }
 
-    /* Beside "Let others in". */
-    .whose:only-child {
-      max-width: calc(100% - 130px);
-    }
-
     .note {
       margin-right: 0;
+    }
+
+    /* Two lines. Whose it is stands in the upper one, beside "Let others in" or what stands there for
+       it, and where it has no room it goes down to the sentence. */
+    .high {
+      flex-flow: row-reverse wrap;
+      gap: 9px 8px;
+      align-content: start;
+      height: 51px;
+
+      .whose {
+        margin-right: auto;
+      }
+
+      /* As wide, or the line would go up and down with it. */
+      .note,
+      &::before {
+        order: -1;
+        min-width: 122px;
+        height: 21px;
+        margin-left: 0;
+        text-align: right;
+      }
+
+      &:not(:has(.note))::before {
+        content: '';
+      }
     }
 
     .words {

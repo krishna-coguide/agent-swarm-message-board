@@ -170,16 +170,16 @@
       post?.use();
   }
 
-  let isKept = false;
+  let wasButton = false;
   /** Whoever presses a button while she writes goes on writing, unless it leads elsewhere by itself.
    * Without the caret her next letters would be keys, and vote. Those of the reply know it better. */
   function keepCaret(event: MouseEvent) {
     const { target, detail } = event;
     const button = target instanceof Element && root?.contains(target) && target.closest('button');
     // The second press of a double one may find something else there.
-    const isPress = button ? !button.form : isKept && detail > 1;
-    isKept = isPress && Boolean(document.activeElement?.matches('textarea'));
-    if (isKept) event.preventDefault();
+    const isPress = button ? !button.form : wasButton && detail > 1;
+    wasButton = isPress || Boolean(button);
+    if (isPress && document.activeElement?.matches('textarea')) event.preventDefault();
   }
 
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */

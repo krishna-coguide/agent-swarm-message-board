@@ -1,4 +1,5 @@
 import type { Board } from '../board/board';
+import { unturned } from '../markdown/hidden';
 import type { File, Item } from '../wire';
 import { isReadable } from './shown';
 
@@ -18,5 +19,5 @@ export function openedAt(board: Board, item: number, at: number): Opened | null 
   if (!owner || !('author' in owner)) return null;
   const file = owner.files[at - 1];
   if (!file || !isReadable(file)) return null;
-  return { owner, file, title: post.kind.type === 'post' ? post.kind.title : '' };
+  return { owner, file, title: post.kind.type === 'post' ? unturned(post.kind.title) : '' };
 }

@@ -11,7 +11,7 @@
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import { ownFiles } from '../parts/files';
-  import { countIn } from '../markdown/hidden';
+  import { countIn, unturned } from '../markdown/hidden';
   import Opened from '../markdown/Opened.svelte';
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
@@ -716,7 +716,7 @@
 
 {#if isLine}
   <Which
-    {title}
+    title={unturned(title)}
     author={post?.author ?? row?.on_author ?? null}
     {post}
     {count}
@@ -734,7 +734,7 @@
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={title} />{/if}
+      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={unturned(title)} />{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}
@@ -1011,6 +1011,8 @@
     letter-spacing: -0.016em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+    /* As the text below it, for marks piled on a letter. */
+    clip-path: inset(-4px);
 
     &:focus-visible {
       outline: 0;
