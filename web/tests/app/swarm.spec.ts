@@ -374,7 +374,8 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   const moving = lists.getByRole('heading', { name: 'Moving' });
   await lists.getByRole('link', { name: 'Feed' }).hover();
   const asked = () => support.calls.filter(({ type }) => type === 'topics').length;
-  await expect.poll(asked).toBeGreaterThan(0);
+  // The board's and the side's own.
+  await expect.poll(asked).toBeGreaterThan(1);
   const before = asked();
   support.store('heron', null, 'Good morning');
   await expect(page.getByText('Good morning').first()).toBeVisible();

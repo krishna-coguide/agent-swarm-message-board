@@ -56,7 +56,8 @@
       return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
     });
   });
-  const open = $derived(view.item ?? (width === 'phone' ? null : first));
+  // Beside an address that leads nowhere she would take it for what was meant.
+  const open = $derived(view.item ?? (width === 'phone' || view.lost ? null : first));
   $effect(() => {
     if (open !== null) choice.lastOpen = open;
   });
@@ -82,6 +83,7 @@
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open }}
+  lost={view.lost}
   closed={addressOf(board.swarm, { ...view, item: null })}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
