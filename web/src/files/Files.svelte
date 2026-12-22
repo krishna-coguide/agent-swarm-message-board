@@ -44,6 +44,7 @@
       width={it.file.kind.width}
       height={it.file.kind.height}
       {isSmall}
+      waits={it.waits}
       motion={motionOf(it)}
       onlarge={() => (large = it)}
     />

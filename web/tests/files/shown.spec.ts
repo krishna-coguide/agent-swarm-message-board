@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import { lengthOf } from '../../src/files/length';
-import { addressOf, type Shown, sizeOf } from '../../src/files/shown';
+import { addressOf, comesByItself, type Shown, sizeOf } from '../../src/files/shown';
 import type { File } from '../../src/wire';
 
 const SENTENCE = 'The payment page after the third try: nowhere that no money was taken.';
@@ -232,6 +232,21 @@ test('how long a moving picture runs is added up from its frames', () => {
   expect(lengthOf(view(hasty))).toBe(200);
   expect(lengthOf(view(PNG))).toBeNull();
   expect(lengthOf(view(GIF.subarray(0, 20)))).toBeNull();
+});
+
+test('what is too much for one post waits for a press', async ({ page, post }) => {
+  const large = { kind: { ...PICTURE, width: 10_000, height: 5_000 } };
+  const files = ['1.png', '2.png', '3.png', '4.png'].map((name) =>
+    shown(name, large, `At ${name}`),
+  );
+  const all = files.map(({ file }) => file);
+  const waiting = files.map((one) => ({ ...one, waits: !comesByItself(all, one.file) }));
+  await post.open(waiting);
+  await expect(page.getByText('At 4.png')).toBeVisible();
+  await expect.poll(() => post.asked.toSorted()).toEqual(['1.png', '2.png', '3.png']);
+  await page.getByRole('button', { name: 'Show picture' }).click();
+  await expect.poll(() => post.asked.length).toBe(4);
+  await expect(page.getByRole('button', { name: 'Show picture' })).toHaveCount(0);
 });
 
 test('a size is said as people say it', () => {

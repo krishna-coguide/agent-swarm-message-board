@@ -7,6 +7,8 @@ export type Shown = {
   address: string;
   /** What is to be seen on it. Empty if nobody has said it. */
   sentence: string;
+  /** Too much is shown before it in its post, so it waits for a press. */
+  waits?: boolean;
 };
 
 export type FileOf<Type extends File['kind']['type']> = File & {
@@ -28,6 +30,19 @@ export function addressOf(swarm: string, { file }: { file: string }): string {
   return `/s/${swarm}/files/${file}`;
 }
 
+// Ten pictures of the largest size take a browser three gigabytes.
+const PIXELS_AT_ONCE = 150_000_000;
+
+/** Whether a picture shows itself, among all the files of its post. */
+export function comesByItself(files: readonly File[], file: File): boolean {
+  let pixels = 0;
+  for (const { name, kind, state } of files) {
+    if (kind.type === 'picture' && state === 'there') pixels += kind.width * kind.height;
+    if (name === file.name) break;
+  }
+  return pixels <= PIXELS_AT_ONCE;
+}
+
 /** As people say it: 812 B, 240 KB, 3.1 MB. */
 export function sizeOf(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -40,13 +55,13 @@ export function sizeOf(bytes: number): string {
 type Piece = { first: Shown; small: Shown[] | null };
 
 /** Files directly after one another. The first two pictures stand beside their sentences, the rest
- * small in one line. One that is gone is nothing but its sentence, so it is never small. */
+ * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. */
 export function inPieces(run: Shown[]): Piece[] {
   const pieces: Piece[] = [];
   let pictures = 0;
   for (const shown of run) {
     const { kind, state } = shown.file;
-    const isSeen = kind.type === 'picture' && state === 'there';
+    const isSeen = kind.type === 'picture' && state === 'there' && !shown.waits;
     if (kind.type !== 'picture') pictures = 0;
     else if (isSeen) pictures += 1;
     const isSmall = isSeen && pictures > 2;

@@ -14,12 +14,26 @@
     height: number;
     /** One of several in a line, without its sentence. */
     isSmall: boolean;
+    /** It is asked for only when somebody presses. */
+    waits?: boolean;
     /** Null if it does not move. */
     motion: Motion | null;
     onlarge: () => void;
   };
-  let { name, address, sentence, width, height, isSmall, motion, onlarge }: Props = $props();
+  let {
+    name,
+    address,
+    sentence,
+    width,
+    height,
+    isSmall,
+    waits = false,
+    motion,
+    onlarge,
+  }: Props = $props();
 
+  let isAsked = $state(false);
+  const isHeld = $derived(waits && !isAsked);
   let didFail = $state(false);
   const isLost = $derived(motion ? motion.isLost : didFail);
   const alt = $derived(isSmall ? sentence || name : '');
@@ -29,7 +43,8 @@
   let print = $state<HTMLButtonElement>();
 
   // The button goes, and the focus with it to the picture.
-  async function tryAgain() {
+  async function ask() {
+    isAsked = true;
     didFail = false;
     void motion?.load();
     await tick();
@@ -47,7 +62,7 @@
   style:--wide={width}
   style:--high={height}
 >
-  {#if !isLost}
+  {#if !isLost && !isHeld}
     <!-- Its place is kept, so that nothing jumps when it comes. -->
     <button
       type="button"
@@ -70,7 +85,9 @@
       <p class="small">
         {#if isLost}
           <span role="status">This picture did not load.</span>
-          <button type="button" aria-describedby={id} onclick={tryAgain}> Try again </button>
+          <button type="button" aria-describedby={id} onclick={ask}> Try again </button>
+        {:else if isHeld}
+          <button type="button" aria-describedby={id} onclick={ask}>Show picture</button>
         {:else}
           {#if motion}<Play {motion} describedby={id} />{/if}
           {#if !motion?.running}
