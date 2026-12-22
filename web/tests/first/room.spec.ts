@@ -309,6 +309,18 @@ test('the only other one is named before she writes, and never against her will'
   expect(await kept()).toBe('');
 });
 
+test('who comes after her first post is named in her next line', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana']) });
+  await page.keyboard.type('Good morning');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByText('Say more')).toBeVisible();
+  await dana.join('dana', 'heron');
+  await expect(dana.line).toHaveValue('@heron, ');
+  expect(await page.evaluate(() => window.board.draft(1).body)).toBe('');
+  await dana.arrive(answer(2, 'heron', 'Where do I start?'));
+  await expect(dana.line).toHaveValue('');
+});
+
 test('whoever is greeted by name is told of it with one press', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await expect(dana.line).toBeFocused();
@@ -346,6 +358,18 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await page.reload();
   await expect(dana.line).toBeVisible();
   await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
+  await expect(dana.window).toBeVisible();
+});
+
+test('a post with a text that was not stored is not hidden by the room', async ({ dana, page }) => {
+  await dana.open();
+  await expect(dana.line).toBeVisible();
+  await page.evaluate(() => {
+    const { board } = window;
+    board.fate = { code: 'cannot_store' };
+    const words = { title: 'Nightly', body: 'Two tests failed.', topics: ['nightly'] };
+    board.send({ type: 'post', ...words, new_topics: [], files: [] }, null);
+  });
   await expect(dana.window).toBeVisible();
 });
 

@@ -122,12 +122,13 @@ export class Choice {
   }
 
   #leads(ranked: number[]): { forYou: number[]; agreed: number[] } {
-    const isNews = (row: Row) =>
-      isUnread(this.#board, row) ||
-      (row.listed.author !== this.#board.me && row.listed.item === this.lastOpen);
+    const isOpen = ({ listed }: Row) =>
+      listed.author !== this.#board.me && listed.item === this.lastOpen;
+    const isNews = (row: Row) => isUnread(this.#board, row) || isOpen(row);
     const numbers = (rows: readonly Row[], most: number) =>
       rows.slice(0, most).map(({ listed }) => listed.item);
-    const calls = rowsOf(this.#board.list(INBOX, '')).filter(isNews);
+    const inbox = this.#board.list(INBOX, '');
+    const calls = rowsOf(inbox).filter((row) => inbox.isNew(row) || isOpen(row));
     if (this.#isMany) this.#calls ??= numbers(calls, calls.length);
     const forYou = this.#calls ?? numbers(calls, MOST_LEADS);
     // A post that still waits behind "3 new" does not come in here by another way.

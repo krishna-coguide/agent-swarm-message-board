@@ -17,6 +17,9 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   await poster.button('Write about this').click();
   await expect(poster.button('Write about this')).toBeHidden();
   await poster.says('heron will be told');
+  await poster.text.fill('Thank you, heron.');
+  await poster.button('Tell heron').click();
+  await expect(poster.text).toHaveValue('Thank you, @heron.');
   await poster.text.fill('March is not possible.');
   await poster.says('heron may miss this');
   await poster.button('Tell heron').click();
@@ -45,6 +48,35 @@ test('from the title Tab leads into the text, and only then to the topics', asyn
   await expect(poster.text).toHaveValue('They are back at noon.');
   await page.keyboard.press('Tab');
   await expect(poster.button('Topic')).toBeFocused();
+});
+
+test('a topic that is still being typed is taken, and only the next press posts', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write('Who covers Sunday', 'Two of us are away.', 'design');
+  // More of them begin like it than are offered, and it stands last.
+  await page.evaluate(() => {
+    const { board } = window;
+    const [topic] = board.topics?.topics ?? [];
+    if (!board.topics || !topic) throw new Error('There are no topics.');
+    const names = [...'abcdef'].map((letter) => `web-${letter}`);
+    board.topics = {
+      ...board.topics,
+      topics: [...names, 'web'].map((name) => ({ ...topic, name })),
+    };
+  });
+  for (const topic of ['web', 'staffing']) {
+    await page.getByRole('combobox', { name: 'Topic' }).fill(topic);
+    await poster.post.click();
+    await expect(poster.button(`Take #${topic} away`)).toBeVisible();
+  }
+  expect(await poster.sent()).toEqual([]);
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics, new_topics }) => [topics, new_topics])).toEqual([
+    [['design', 'web', 'staffing'], []],
+  ]);
 });
 
 test('a press leads into the draft she comes back to', async ({ poster }) => {

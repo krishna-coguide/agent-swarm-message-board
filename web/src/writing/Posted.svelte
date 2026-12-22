@@ -468,7 +468,9 @@
       left: 14px;
     }
 
+    /* The birds and the button have their places on the page. */
     header {
+      position: static;
       display: block;
       height: auto;
       margin: 126px 18px 0;

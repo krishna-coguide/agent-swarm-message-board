@@ -385,9 +385,9 @@ export class Visit {
     const name =
       here.type === 'welcome'
         ? here.name
-        : here.type === 'lost'
-          ? swarms().find((seat) => seat.swarm === swarm)?.name
-          : undefined;
+        : here.type === 'refused' && here.refusal.code === 'bad_credential'
+          ? undefined
+          : swarms().find((seat) => seat.swarm === swarm)?.name;
     return name === undefined || name === this.name ? [] : [name];
   }
 
