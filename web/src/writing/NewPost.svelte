@@ -11,7 +11,6 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Width } from '../frame/width';
   import Posted from './Posted.svelte';
@@ -65,24 +64,6 @@
       : { width: 118, height: 112, round: 24, inner: 24 };
   });
   const outline = $derived(sheetPath(areaWidth, areaHeight, size === 'phone' ? 24 : 12, step));
-
-  /** How much of the page lies under the keyboard of a phone. */
-  let covered = $state(0);
-  const followKeyboard: Attachment<HTMLElement> = (page) => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const measure = () => {
-      const { bottom } = page.getBoundingClientRect();
-      // Whoever looks closer sees less of the page as well.
-      covered = view.scale > 1 ? 0 : Math.max(0, bottom - view.offsetTop - view.height);
-    };
-    view.addEventListener('resize', measure);
-    view.addEventListener('scroll', measure);
-    return () => {
-      view.removeEventListener('resize', measure);
-      view.removeEventListener('scroll', measure);
-    };
-  };
 </script>
 
 <section
@@ -90,10 +71,8 @@
   data-size={size}
   style:--text-left="{textLeft}px"
   style:--column="{column}px"
-  style:padding-bottom="{covered}px"
   bind:clientWidth={areaWidth}
   bind:clientHeight={areaHeight}
-  {@attach followKeyboard}
 >
   {#if areaWidth > 0 && (posted !== null || size === 'phone')}
     <svg width={areaWidth} height={areaHeight} aria-hidden="true"><path d={outline} /></svg>
@@ -124,6 +103,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container: writing / inline-size;
     isolation: isolate;
   }
 

@@ -60,6 +60,12 @@
 
   const aboutNow = $derived(sent ? sentAbout : draft.about);
   const open = $derived(itemOf(aboutNow ?? about));
+  let scrolled = $state(0);
+  /** The height of the words of whoever has asked. */
+  let asking = $state(0);
+  /** They keep their colour as long as they are in the window. */
+  const fade = $derived(Math.min(1, Math.max(0, (asking + 10 - scrolled) / 20)));
+
   /** She writes about something else than what was open. */
   let isElse = $state(false);
   /** Whom she answers: who has called her by name and has no answer yet, or whom she has chosen. */
@@ -272,21 +278,39 @@
   }
 </script>
 
-<div class={{ write: true, answers: asked }}>
-  <span class="word">
-    <Bird name={asked?.author ?? board.me} size={148} grey={asked?.rating?.badly} />
-  </span>
+{#snippet small()}
+  <span class="me"><Bird name={board.me} size={isPhone ? 32 : 36} /></span>
+{/snippet}
+
+{#snippet large(name: string, grey = false)}
+  <span class="word"><Bird {name} size={148} {grey} /></span>
+{/snippet}
+
+<div
+  class={{ write: true, answers: asked }}
+  data-part="sight"
+  onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
+>
   {#if asked}
-    <div class="card question">
-      <Asked
-        item={asked}
-        {question}
-        me={board.me}
-        offer={aboutNow === null ? { take, leave: leaveIt } : null}
-      />
+    <div class="question" style:min-height="{asking + 38}px" style:opacity={isPhone ? null : fade}>
+      {@render large(asked.author, asked.rating?.badly)}
+      <div bind:clientHeight={asking}>
+        <Asked
+          item={asked}
+          {question}
+          me={board.me}
+          offer={aboutNow === null ? { take, leave: leaveIt } : null}
+        />
+      </div>
     </div>
   {/if}
   <div class="card">
+    <div class="top"></div>
+    {#if !asked}
+      {@render large(board.me)}
+    {:else if !isPhone}
+      {@render small()}
+    {/if}
     <p class="end">
       {#if !sent && draft.changedAt !== null}<span>Draft kept</span>{/if}
       <button type="button" aria-label="Close" onclick={onclose}>
@@ -298,9 +322,8 @@
       class={{ page: true, asked }}
       style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
     >
-      {#if asked}<span class="me">
-          <Bird name={board.me} size={isPhone ? 32 : 36} />
-        </span>{/if}
+      <!-- There she goes up with her words. -->
+      {#if asked && isPhone}{@render small()}{/if}
       <div class="title">
         <Title
           bind:this={title}
@@ -343,88 +366,165 @@
         />
       </div>
     </div>
-    <Foot
-      {foot}
-      {offer}
-      swarm={board.swarm}
-      note={isNoteBehind ? null : left}
-      hasText={text.title !== '' || text.body !== ''}
-      {reading}
-      onread={() => {
-        left = null;
-        reading = !reading;
-      }}
-      ontell={tell}
-      onpost={send}
-      onretry={retry}
-      onpostin={postIn}
-      onthrowaway={throwAway}
-      onbringback={bringBack}
-    />
+    <div class="bottom">
+      <Foot
+        {foot}
+        {offer}
+        swarm={board.swarm}
+        note={isNoteBehind ? null : left}
+        hasText={text.title !== '' || text.body !== ''}
+        {reading}
+        onread={() => {
+          left = null;
+          reading = !reading;
+        }}
+        ontell={tell}
+        onpost={send}
+        onretry={retry}
+        onpostin={postIn}
+        onthrowaway={throwAway}
+        onbringback={bringBack}
+      />
+    </div>
   </div>
 </div>
 
 <style>
-  /* The birds stand beside the cards, and all of it in the middle between the side and the edge of
-     the window. Where it begins is decided by its height without any words, so that it only grows
-     downwards. */
+  /* It stands in the middle, by its height without any words, and grows downwards. At the lower edge
+     everything above goes up instead: first the room above, then the sheet of the question gets
+     lower, then all of it scrolls. */
   .write {
     --bird: 148px;
     --empty: 254px;
-    --column: 590px;
-    --top: max(16px, round(45% - 1px - var(--empty) / 2, 1px));
 
     position: absolute;
-    top: var(--top);
-    left: max(16px, (100% + 8px - 852px) / 2);
+    inset: -8px -8px 8px 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    width: min(852px, 100% - 32px);
-    max-height: calc(100% - var(--top) - 16px);
-    padding-left: calc(var(--bird) + 14px);
+    align-items: center;
+    overflow: hidden auto;
+    scroll-padding: 66px 0 98px;
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
 
     &.answers {
-      --empty: 393px;
+      --empty: 392px;
+    }
+
+    &::before {
+      flex: 0 1000000 calc(50% - 37px - var(--empty) / 2);
+      min-height: 8px;
+      content: '';
     }
   }
 
-  .word {
-    position: absolute;
-    top: 6px;
-    left: 0;
-
-    > :global(svg) {
-      width: var(--bird);
-      height: var(--bird);
-    }
-  }
-
+  .question,
   .card {
+    --pad: 50px;
+
     position: relative;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 0 50px 24px;
-    border-radius: 28px;
+    display: grid;
+    width: min(690px, 100cqw - var(--bird) - 54px);
+    margin-left: calc(var(--bird) + 14px);
     background: var(--sheet);
     box-shadow: inset 0 0 0 1px var(--edge);
   }
 
   .question {
+    flex: 0 1 auto;
+    grid-template-rows: minmax(19px, 34px) auto minmax(19px, 34px);
+    margin-bottom: 12px;
+    padding: 0 var(--pad);
+    border-radius: 28px;
+
+    > div {
+      grid-row: 2;
+      align-self: start;
+    }
+  }
+
+  .card {
     flex: none;
-    min-height: 126px;
-    padding: 33px 50px 24px;
+
+    > :not(.bottom) {
+      grid-area: 1 / 1;
+      align-self: start;
+    }
+  }
+
+  .word > :global(svg) {
+    width: var(--bird);
+    height: var(--bird);
+  }
+
+  .question .word {
+    position: absolute;
+    top: 6px;
+    left: calc(-14px - var(--bird));
+  }
+
+  .card .word {
+    position: sticky;
+    top: 14px;
+    justify-self: start;
+    height: var(--bird);
+    margin: 6px 0 0 calc(-14px - var(--bird));
+  }
+
+  .me {
+    position: sticky;
+    top: 24px;
+    justify-self: start;
+    margin: 52px 0 0 -48px;
+  }
+
+  /* The ends of the sheet stay in the window, and the words run out under them. Outside their round
+     corners they have the colour of the page. */
+  .top,
+  .bottom {
+    position: sticky;
+    z-index: 1;
+    overflow: clip;
+
+    &::before {
+      position: absolute;
+      z-index: -1;
+      inset: 8px 0 -40px;
+      border-radius: 28px;
+      background: var(--sheet);
+      box-shadow:
+        inset 0 0 0 1px var(--edge),
+        0 0 0 40px var(--ground);
+      content: '';
+    }
+  }
+
+  .top {
+    top: 0;
+    height: 66px;
+    margin-top: -8px;
+    mask-image: linear-gradient(#000 38px, transparent);
+    pointer-events: none;
+  }
+
+  .bottom {
+    bottom: 0;
+    padding: 8px var(--pad) 24px;
+
+    &::before {
+      inset: -40px 0 0;
+    }
   }
 
   .end {
-    position: absolute;
+    position: sticky;
     z-index: 1;
-    top: 14px;
-    right: 24px;
+    top: 22px;
     display: flex;
+    justify-self: end;
     align-items: center;
     gap: 12px;
+    margin: 14px 24px 0 0;
     color: var(--text-3);
     font-size: 13px;
 
@@ -438,41 +538,37 @@
   }
 
   .page {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding-top: 54px;
+    min-width: 0;
+    padding: 54px var(--pad) 18px;
   }
 
   .title {
-    flex: none;
     font-size: 26px;
     line-height: 33px;
   }
 
-  .me {
-    position: absolute;
-    top: 52px;
-    left: -48px;
-  }
-
   .topics {
-    flex: none;
     margin: 8px 0 16px;
   }
 
   /* It leaves room for the line at the side of a quote, and for the name behind the last word. */
   .text {
     min-height: 28px;
-    margin: 0 -40px 26px -10px;
-    padding: 0 40px 0 10px;
-    overflow: hidden auto;
+    margin: 0 calc(10px - var(--pad)) 0 -10px;
+    padding: 0 calc(var(--pad) - 10px) 0 10px;
+    overflow-x: clip;
     font-size: 17px;
     line-height: 28px;
-    scrollbar-width: thin;
 
     > :global(* > textarea::placeholder) {
       color: transparent;
+    }
+  }
+
+  @container writing (width < 836px) {
+    .question,
+    .card {
+      --pad: 32px;
     }
   }
 
@@ -484,16 +580,35 @@
     .write {
       position: static;
       flex: 1;
-      gap: 0;
-      width: auto;
+      align-items: stretch;
       min-height: 0;
-      max-height: none;
-      padding: 0;
+      overflow: visible;
+
+      &::before {
+        display: none;
+      }
+    }
+
+    :is(.question, .card) {
+      position: static;
+      width: auto;
+      margin: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    .card {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
     }
 
     .word {
+      position: absolute;
       top: 8px;
       left: 12px;
+      margin: 0;
 
       > :global(svg) {
         width: 64px;
@@ -501,25 +616,31 @@
       }
     }
 
-    .card {
-      position: static;
-      flex: 1;
-      padding: 0;
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-    }
-
     .question {
+      display: block;
       flex: none;
       height: 82px;
-      min-height: 0;
       padding: 12px 52px 0 102px;
     }
 
+    .top {
+      display: none;
+    }
+
+    .bottom {
+      position: static;
+      padding: 0;
+
+      &::before {
+        display: none;
+      }
+    }
+
     .end {
+      position: absolute;
       top: 6px;
       right: 4px;
+      margin: 0;
 
       span {
         display: none;
@@ -537,8 +658,9 @@
 
     .page {
       position: relative;
-      display: block;
       flex: 1;
+      align-self: stretch;
+      min-height: 0;
       padding: 10px 18px 40px;
       overflow-y: auto;
       scrollbar-width: thin;
@@ -567,8 +689,10 @@
     }
 
     .me {
+      position: absolute;
       top: 19px;
       left: 18px;
+      margin: 0;
     }
 
     .topics {

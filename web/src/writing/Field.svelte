@@ -183,9 +183,22 @@
     const isWriting =
       document.activeElement === field && field.selectionStart === field.selectionEnd;
     caret = isWriting ? field.selectionStart : null;
-    // Firefox leaves the page at the end of a long text when Ctrl+Home takes the caret to its top.
-    if (caret === 0) copy.firstElementChild?.scrollIntoView({ block: 'nearest' });
   }
+
+  // The browser scrolls before a paste has its room, and not at all to what a foot lies over.
+  $effect(() => {
+    if (caret === null) return;
+    const box = scrollerOf(copy);
+    if (!box) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(box);
+    const line = parseFloat(getComputedStyle(copy).lineHeight);
+    const { y } = endOf(caret);
+    const above = top + (parseFloat(scrollPaddingTop) || 0) - (y - line / 2);
+    const below = y + line / 2 - bottom + (parseFloat(scrollPaddingBottom) || 0);
+    if (above > 0) box.scrollTop -= above;
+    else if (below > 0) box.scrollTop += below;
+  });
 
   const compare: Attachment<HTMLElement> = (copy) => {
     const observer = new ResizeObserver(() => {
@@ -222,6 +235,12 @@
     const parent = element.parentElement;
     const isOpen = getComputedStyle(element).overflowX === 'visible';
     return isOpen && parent ? clipOf(parent) : element;
+  }
+
+  function scrollerOf(element: HTMLElement): HTMLElement | null {
+    const parent = element.parentElement;
+    const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
+    return !parent || scrolls ? parent : scrollerOf(parent);
   }
 
   function endOf(at: number): { x: number; y: number } {

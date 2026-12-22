@@ -166,6 +166,22 @@ test('without a connection she goes on writing, and nothing is sent by itself', 
   expect(await poster.sent()).toEqual([]);
 });
 
+test('after a long paste she sees its last line, above the buttons', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.text.focus();
+  await page.keyboard.insertText(`${'One line of many.\n'.repeat(60)}The last line.`);
+  const lastLine = page.getByText('The last line.', { exact: true });
+  await expect(lastLine).toBeInViewport({ ratio: 1 });
+  const bottomOf = (box: { y: number; height: number } | null) => (box ? box.y + box.height : NaN);
+  await expect
+    .poll(async () => {
+      const buttons = await poster.post.boundingBox();
+      return (buttons?.y ?? NaN) - bottomOf(await lastLine.boundingBox());
+    })
+    .toBeGreaterThan(0);
+});
+
 test('she looks at a topic in the middle and finds everything as it was', async ({ poster }) => {
   await poster.open(QUESTION);
   await poster.write(TITLE, 'March is');
