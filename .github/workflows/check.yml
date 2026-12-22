@@ -34,7 +34,7 @@ jobs:
         if: matrix.code == 'old'
         run: |
           git checkout d8e5720a -- src tests
-          git diff --exit-code --stat d8e5720a -- src tests ':!tests/window/times.spec.ts'
+          git diff --exit-code --stat d8e5720a -- src tests ':!tests/window/times.spec.ts' ':!tests/window/cold.spec.ts'
       - name: Build
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)'; free -m
