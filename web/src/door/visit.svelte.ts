@@ -1,7 +1,7 @@
 import { limits } from '../../../crates/wire/examples.json';
 import type { Seat } from '../first/seat';
 import { holdLines } from '../board/connection';
-import { isMarked, mark, openedLast, remember, swarms } from '../remembered';
+import { isMarked, mark, openedLast, remember, rememberOpen, swarms } from '../remembered';
 import { untilOf } from '../parts/refusal';
 import type { Refusal } from '../wire';
 import {
@@ -761,7 +761,10 @@ export class Visit {
     if (this.#gone) return;
     const kept = this.#keptBy(here, name);
     const isIn = kept === 'yes' || kept === 'old page';
-    if (isIn) remember({ swarm, name });
+    if (isIn) {
+      remember({ swarm, name });
+      rememberOpen(swarm);
+    }
     // With the new key alone nobody has shown a password.
     if (this.as !== 'known by cookie') {
       mark({ swarm, name }, 'untried', false);

@@ -56,7 +56,7 @@ test('a swarm that is not open says how many posts are new, and nothing goes out
   support.store('moss', null, 'While the line was down');
   await expect(count(page)).toHaveText('New in support: 3');
   expect([...new Set(support.calls.map(({ type }) => type))]).toEqual(['watch', 'feed']);
-  expect(await page.evaluate(() => localStorage.getItem('last'))).toBe('atlas');
+  expect(await page.evaluate(() => localStorage.getItem('last'))).toBe(null);
 });
 
 test('read or opened in another tab: here it counts less', async ({ page, support, context }) => {

@@ -16,7 +16,7 @@
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import Offline from './parts/Offline.svelte';
-  import { forget, swarms } from './remembered';
+  import { forget, rememberOpen, swarms } from './remembered';
   import {
     addressOf,
     type Go,
@@ -66,6 +66,9 @@
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
+  $effect(() => {
+    if (board) rememberOpen(swarm);
+  });
   const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
   const topics = $derived(shown && untrack(() => new Topics(shown)));
   /** A name in the address that nobody has. */

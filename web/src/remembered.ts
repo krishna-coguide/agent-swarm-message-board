@@ -31,16 +31,24 @@ export function openedLast(): string | null {
   return localStorage.getItem(LAST);
 }
 
-/** Called whenever the server has said who is signed in to the swarm that is open. */
+/** Called whenever the server has said who is signed in to a swarm, open or not. */
 export function remember({ swarm, name }: Remembered): void {
   const before = localStorage.getItem(nameKey(swarm));
   try {
     localStorage.setItem(nameKey(swarm), name);
-    localStorage.setItem(LAST, swarm);
   } catch {
     // The browser has no room. She is in all the same. Only another name must not stay: the next
     // welcome would look like somebody else's cookie. Other tabs hear of it as of signing out.
     if (before !== name) localStorage.removeItem(nameKey(swarm));
+  }
+}
+
+/** She is in, and looks at this one. */
+export function rememberOpen(swarm: string): void {
+  try {
+    localStorage.setItem(LAST, swarm);
+  } catch {
+    // The browser has no room, and the bare address opens the one before.
   }
 }
 
