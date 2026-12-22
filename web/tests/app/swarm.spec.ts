@@ -478,6 +478,31 @@ test('a picture lies on the table, and nobody takes it away while she looks at i
   await expect(room.getByText('I look at it.')).toBeVisible();
 });
 
+/** A picture into the first line. One that is slow is read only at the event `read`. */
+async function pasteFirst(line: Locator, name: string, isSlow = false): Promise<void> {
+  await line.evaluate(
+    async (field, { name, isSlow }) => {
+      const canvas = new OffscreenCanvas(640, 400);
+      canvas.getContext('2d');
+      const file = new File([await canvas.convertToBlob()], name);
+      if (isSlow) {
+        const isRead = new Promise((resolve) => addEventListener('read', resolve, { once: true }));
+        const { arrayBuffer } = Blob.prototype;
+        file.slice = (...at) => {
+          const part = Blob.prototype.slice.apply(file, at);
+          part.arrayBuffer = () => isRead.then(() => arrayBuffer.call(part));
+          return part;
+        };
+      }
+      const clipboardData = { files: [file], getData: () => '' };
+      const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+      field.dispatchEvent(paste);
+    },
+    { name, isSlow },
+  );
+}
+
 test('a picture in the very first line goes on in New post, with her words', async ({ page }) => {
   const server = new Server();
   server.onCall = (call) => call.type !== 'send_part';
@@ -485,18 +510,32 @@ test('a picture in the very first line goes on in New post, with her words', asy
   await page.goto('/s/atlas/');
   const line = page.getByRole('textbox', { name: /first thing/ });
   await line.fill('The build is red');
-  await line.evaluate(async (field) => {
-    const canvas = new OffscreenCanvas(640, 400);
-    canvas.getContext('2d');
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([await canvas.convertToBlob()], 'build.png'));
-    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    field.dispatchEvent(paste);
-  });
+  await pasteFirst(line, 'build.png');
   await expect(page).toHaveURL(/\/s\/atlas\/new$/);
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('The build is red');
   await expect(page.getByRole('figure', { name: 'build.png' })).toBeVisible();
   await expect(page.getByText('You stopped here')).toHaveCount(0);
+});
+
+test('a slow picture from the first line takes nothing of what she has begun in New post', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.onCall = (call) => call.type !== 'send_part';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const line = page.getByRole('textbox', { name: /first thing/ });
+  await pasteFirst(line, 'large.png', true);
+  await pasteFirst(line, 'small.png');
+  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  const text = page.getByRole('textbox', { name: 'Text' }).last();
+  await text.fill('Two tests failed.');
+
+  await page.evaluate(() => dispatchEvent(new Event('read')));
+  await expect(page.getByRole('figure', { name: 'large.png' })).toBeVisible();
+  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  await page.keyboard.type(' Look.');
+  await expect(page.getByText('Two tests failed. Look.')).toBeVisible();
 });
 
 test('an address that leads nowhere shows the swarm that was open last', async ({
