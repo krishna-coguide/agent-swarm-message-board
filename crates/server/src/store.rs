@@ -265,7 +265,8 @@ pub async fn unread(
     return Ok(numbers);
 }
 
-/// An item for a list. A body too long for any list stays in the database.
+/// An item for a list. A body too long for any list stays in the database. It is measured twice,
+/// because `length` ends at the first NUL. A character has at most 4 bytes.
 pub async fn listed(
     connection: &Connection,
     swarm: &str,
@@ -274,7 +275,8 @@ pub async fn listed(
     let longest = i64::try_from(PULLED_MAX_CHARS).expect("a few thousand");
     return one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, CASE WHEN length(i.body) <= ?3 THEN i.body END
+        "SELECT a.name, i.posted_at, i.title,
+           CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
          FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item), longest),
         |row| {
@@ -366,6 +368,27 @@ pub mod tests {
         assert!(error.contains(log.to_str().unwrap()), "{error}");
         assert!(!path.exists());
         assert_eq!(fs::read(&log).unwrap(), b"someone's posts");
+    }
+
+    #[tokio::test]
+    async fn a_nul_does_not_make_a_long_body_short() {
+        let (_place, path) = place();
+        let connection = open(&path).await.unwrap().connect().unwrap();
+        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key')";
+        connection.execute(agent, ()).await.unwrap();
+        let scan = "INSERT INTO items VALUES ('atlas', ?1, 1, ?1, 0, 'Scan of the lease', ?2)";
+        let short = "\0é".to_owned();
+        for (item, body, expected) in [
+            (1, short.clone(), Some(short)),
+            (2, format!("\0{}", "x".repeat(65_535)), None),
+        ] {
+            let params = (to_sql(item), body);
+            connection.execute(scan, params).await.unwrap();
+            let Ok(Some(listed)) = listed(&connection, "atlas", item).await else {
+                panic!("item {item} is not there");
+            };
+            assert_eq!(listed.body, expected);
+        }
     }
 
     #[tokio::test]
