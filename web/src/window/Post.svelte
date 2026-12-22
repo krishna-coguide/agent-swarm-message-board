@@ -551,15 +551,16 @@
     {#if isLine}<div class="above">{@render word()}</div>{/if}
     <div
       class={{ comments: true, coming: isComing }}
-      {@attach (comments) =>
-        room &&
-        hold(
-          comments,
-          room,
-          item,
-          () => isHeld,
-          () => isLate,
-        )}
+      {@attach isTried &&
+        ((comments: HTMLElement) =>
+          room &&
+          hold(
+            comments,
+            room,
+            item,
+            () => isHeld,
+            () => isLate,
+          ))}
       {@attach isComment && triesRoom}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}
