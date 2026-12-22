@@ -90,7 +90,10 @@
   const newsIn = (board: Board, source: Wire.Source) =>
     isHere(board, source) ? 0 : board.list(source, '').news;
   const followed = $derived(followedIn(boards));
-  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm));
+  const isSeveral = $derived(swarms.length > 1);
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm, isSeveral));
+  /** Then the feed is that of all, and the one of the swarm she is in stands in the row of that. */
+  const isInOne = $derived(isSeveral && !isCommon);
 
   let lists = $state<HTMLElement>();
   let height = $state(0);
@@ -128,7 +131,14 @@
       topics.some(({ board, topic }) => board === at && topic.name === open),
   );
   const isLit = (board: Board, source: Wire.Source) =>
-    !(isLitInMoving && source.type === 'topic') && isHere(board, source);
+    !(isLitInMoving && source.type === 'topic') &&
+    !(isInOne && source.type === 'swarm') &&
+    isHere(board, source);
+  /** The swarm she is in is white, and lit while she looks at its feed. */
+  const markOf = (name: string) => {
+    if (!isInOne || name !== at.swarm) return undefined;
+    return isHere(at, { type: 'swarm' }) ? 'page' : 'true';
+  };
 
   const hasMoreTopics = $derived(
     boards.some((board) => {
@@ -328,7 +338,7 @@
       {#each swarms as { name, news } (name)}
         <a
           class="link"
-          aria-current={!isCommon && name === at.swarm && swarms.length > 1 ? 'true' : undefined}
+          aria-current={markOf(name)}
           aria-label={news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
           onclick={fold}

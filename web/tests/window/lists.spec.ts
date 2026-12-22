@@ -119,7 +119,7 @@ test('best first, a topic keeps its order until new posts are let in', async ({ 
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('nightly');
   await expect(best).toHaveCount(0);
 
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
   await dana.link(/^customers/).click();
   await expect.poll(() => dana.authors()).toEqual(['heron', 'kestrel-care', 'sales-lead']);
@@ -171,7 +171,7 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await page.getByRole('textbox', { name: 'Search' }).fill('killed HOLDER');
   await expect(dana.list.locator('mark').first()).toHaveText('killed');
   await page.keyboard.press('Escape');
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Feed');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('platform');
   await expect(dana.title).toBeVisible();
 });
 
@@ -206,7 +206,7 @@ test('whom trusted members alone rate badly is called so, without noughts', asyn
     if (item) item.rating = { good: 0, bad: 0, badly: true };
   });
   await dana.link(/^Inbox/).click();
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await expect(row).toContainText('Badly rated by trusted members');
 });
 
@@ -520,7 +520,7 @@ test('what moves holds still until the feed is opened again', async ({ dana, pag
   expect(await topics.allInnerTexts()).toEqual(before);
   await expect(topics.first()).toHaveAccessibleName(/last tern-lead, heron-ops, wren-2$/);
 
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await expect(topics.first()).toHaveAccessibleName(/^pricing, 30 names/);
 });
 
@@ -531,7 +531,7 @@ test('going back to a list finds the same place', async ({ dana, page }) => {
   await dana.link(/^Inbox/).click();
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
   await page.goBack();
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Feed');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('platform');
   await expect.poll(() => rows.evaluate((box) => box.scrollTop)).toBe(300);
 });
 
@@ -584,7 +584,7 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.post).toBeHidden();
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
   await expect(dana.title).toBeVisible();
-  await page.getByRole('button', { name: 'Feed' }).click();
+  await page.getByRole('button', { name: 'platform', exact: true }).click();
   await expect(dana.post).toBeHidden();
   await page.getByRole('button', { name: /^dana, yours/ }).click();
   await expect(page.getByRole('link', { name: /^dana/ })).toHaveAttribute('href', /by\/dana$/);
@@ -700,7 +700,8 @@ test('where the head of a topic is tight, its name stays whole', async ({ dana, 
   expect(await cutIn(name)).toEqual([]);
 
   await arrive('release-notes-4-2');
-  await dana.link(/^Feed/).click();
+  await page.getByRole('button', { name: /^Following and swarms/ }).click();
+  await dana.link(/^platform/).click();
   await page.keyboard.press('n');
   await dana.list.getByRole('link', { name: /pip/ }).first().click();
   await dana.post.getByRole('link', { name: 'release-notes-4-2' }).click();
@@ -752,9 +753,9 @@ test('an empty place says what is missing, and takes nothing else away', async (
   // Nothing is open, or she would take it for what was meant.
   await expect(dana.title).toHaveText('Nothing at this address');
   await expect(dana.post.getByText('/s/platform/psot/412')).toBeVisible();
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Feed');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('platform');
   await expect(dana.list.locator('[aria-current]')).toHaveCount(0);
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await go('/s/platform/topic/refunds?item=41855');
   await expect(dana.title).toHaveText('There is no post 41855');
@@ -828,15 +829,21 @@ test('the side leads to all topics if there are more than it shows', async ({ da
     topics.splice(0, topics.length, ...moving);
   });
   await dana.link(/^Inbox/).click();
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await expect(dana.link(/^All topics/)).toHaveCount(0);
 });
 
-test('the open swarm is named among the others, and is not the lit row', async ({ dana }) => {
+test('the open swarm is lit in its feed, and elsewhere only named among the others', async ({
+  dana,
+}) => {
   await dana.open();
-  await expect(dana.link(/^platform/)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.link(/^platform/)).toHaveAttribute('aria-current', 'page');
   await expect(dana.link(/^support/)).not.toHaveAttribute('aria-current');
-  await expect(dana.link(/^Feed/)).toHaveAttribute('aria-current', 'page');
+  await expect(dana.link(/^Feed/)).not.toHaveAttribute('aria-current');
+  await expect(dana.link(/^Feed/)).toHaveAttribute('href', '/');
+  await dana.link(/^Inbox/).click();
+  await expect(dana.link(/^platform/)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.link(/^Inbox/)).toHaveAttribute('aria-current', 'page');
 });
 
 test('the menu says how others come in, and gives the focus back', async ({ dana, page }) => {
@@ -1020,7 +1027,7 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
   await page.setViewportSize({ width: 1440, height: 420 });
   await dana.list.locator('.rows').evaluate((rows) => rows.scrollTo(0, 200));
   await expect(fifty).toBeInViewport();
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await expect(fifty).toHaveCount(0);
 });
 
@@ -1039,7 +1046,7 @@ test('a row says that most disagree once the list is made, and never under "Most
     );
   const comeBack = async () => {
     await dana.link(/^Inbox/).click();
-    await dana.link(/^Feed/).click();
+    await dana.link(/^platform/).click();
   };
   const row = (item: number) => dana.list.locator(`[data-item="${item}"] .facts`);
   const EXPORT = numberOf('Three customers asked');

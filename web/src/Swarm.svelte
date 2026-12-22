@@ -54,10 +54,12 @@
     renewing: Renewing;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
+    /** The feed of all swarms was pressed. */
+    onall: () => void;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, together, session, morning, renewing, seat, uncover }: Props = $props();
+  let { page, together, session, morning, renewing, seat, onall, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -164,6 +166,7 @@
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
+    if (next.type === 'all') onall();
     if (next.type !== 'window') return;
     const pressed = keyOf(next.view);
     if (choice && next.swarm === swarm) choice.pressed = pressed;

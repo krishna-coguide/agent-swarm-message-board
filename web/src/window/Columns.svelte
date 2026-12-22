@@ -264,18 +264,17 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <button type="button" class="back" onclick={() => goBackTo(closed)}>
-        <Icon name="back" size={20} />{name}
-      </button>
-      {#if open}
-        <span class="offline">
-          {#if isSeveral && open.board.offlineSince === null}
-            <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
-          {:else}
-            <Offline board={open.board} />
-          {/if}
-        </span>
-      {/if}
+      <div class="top">
+        <button type="button" class="back" aria-label={name} onclick={() => goBackTo(closed)}>
+          <Icon name="back" size={20} />
+          <span class="name"><i></i><b>{name}</b></span>
+        </button>
+        {#if open && isSeveral && open.board.offlineSince === null}
+          <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
+        {:else if open}
+          <Offline board={open.board} />
+        {/if}
+      </div>
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
@@ -356,23 +355,47 @@
     outline: 0;
   }
 
-  .back {
+  /* Without a connection a long name makes room, whole, or the text would jump while she reads. */
+  .top {
     display: flex;
     flex: none;
+    justify-content: space-between;
+
+    > :global(span) {
+      margin: 11px 18px 11px 0;
+    }
+  }
+
+  /* Without room for all of it, it wraps out of sight. */
+  .name {
+    display: flex;
+    flex-wrap: wrap;
+    overflow: hidden;
+    height: 20px;
+    line-height: 20px;
+  }
+
+  i {
+    width: 1px;
+    height: 20px;
+    margin-right: -1px;
+  }
+
+  b {
+    font-weight: inherit;
+    white-space: nowrap;
+  }
+
+  .back {
+    display: flex;
+    min-width: 0;
     align-items: center;
-    align-self: flex-start;
     gap: 4px;
     height: 48px;
     padding: 0 18px 0 10px;
     color: var(--text-2);
     font-size: 15px;
     font-weight: 500;
-  }
-
-  .offline {
-    position: absolute;
-    top: 11px;
-    right: 18px;
   }
 
   .swarm {

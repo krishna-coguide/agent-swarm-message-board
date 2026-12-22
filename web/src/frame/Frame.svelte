@@ -20,6 +20,9 @@
     /** The side lies over what stands beside it, or on the phone what is hers in its place. */
     isUnfolded: boolean;
     isBehind: boolean;
+    /** This browser remembers more than one swarm, so "Feed" is that of all, and that of one has the
+     * name of its swarm. */
+    isSeveral: boolean;
     /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
     covered: number;
     /** Chosen anew by whoever lets new posts in. */
@@ -303,6 +306,7 @@
       width,
       isUnfolded,
       isBehind,
+      isSeveral: swarms.length > 1,
       covered: keyboard?.covered ?? 0,
       moving,
       search: {
@@ -328,7 +332,15 @@
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
     {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {at} {isCommon} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
+      <Tabs
+        {at}
+        {isCommon}
+        isSeveral={swarms.length > 1}
+        {news}
+        {view}
+        isTopics={finding !== undefined}
+        {isUnfolded}
+      />
     {/if}
   {/if}
   <Keys

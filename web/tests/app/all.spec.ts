@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { Server } from '../board/server';
 import { press, T, test, waitOnce } from '../board/swarms';
 
 const store = (server: Server, title: string, at: number, up = 0) => {
@@ -122,6 +122,64 @@ test('the feed is lit and no swarm, and New post begins without the open post', 
   await page.keyboard.press('Escape');
   await page.keyboard.press('c');
   await expect(page).toHaveURL('/s/platform/new');
+});
+
+test('from one swarm the feed leads back to all, and lets in what waits there', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await expect(page.locator('section.list h1')).toHaveText('support');
+  const marked = lists(page).locator('[aria-current]');
+  await expect(marked).toHaveText(['support']);
+  await expect(marked).toHaveAttribute('aria-current', 'page');
+  await lists(page).getByRole('link', { name: 'Inbox' }).click();
+  await expect(marked).toHaveText(['Inbox', 'support']);
+  await expect(marked.last()).toHaveAttribute('aria-current', 'true');
+  store(platform, 'Meanwhile', 3);
+  await expect(lists(page).getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(row(page, 'Meanwhile')).toBeVisible();
+  await expect(title(page)).toHaveText('Promises');
+});
+
+test('from a page that she opened from the feed of all, the way back leads there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  store(support, 'Promises', 2);
+  await page.goto('/s/support/');
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(page).toHaveURL('/s/support/new');
+  await press(page, 'Close');
+  await expect(page).toHaveURL('/');
+  await page.evaluate(() => void navigation.navigate('/s/support/by/heron'));
+  await press(page, 'Feed');
+  await expect(page).toHaveURL('/');
+});
+
+test('on the phone too the feed of one swarm has its name, and so has the way back to it', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  store(support, 'Promises', 2);
+  await page.goto('/s/support/');
+  await expect(page.locator('section.list h1')).toHaveText('support');
+  const bar = page.getByRole('navigation', { name: 'Pages' });
+  await expect(bar.getByRole('link', { name: 'Feed' })).toHaveAttribute('href', '/');
+  await expect(bar.locator('[aria-current]')).toHaveCount(0);
+  await row(page, 'Promises').click();
+  await press(page, 'support');
+  await expect(page).toHaveURL('/s/support/');
 });
 
 test('the open post stays while the list grows, and `j` leads to the new one of that swarm', async ({
@@ -399,4 +457,76 @@ test('out of the first and not out of the second: that one is named, and what sh
   const kept = await page.evaluate(() => Object.keys(localStorage).join());
   expect(kept).toContain('of/support/dana/');
   expect(kept).not.toContain('of/platform/dana/');
+});
+
+const LONGEST = 'payments-reconciliation-europe-2';
+
+for (const [where, swarm, list] of [
+  ['swarm', LONGEST, `/s/${LONGEST}/`],
+  ['topic', 'support', `/s/support/topic/${LONGEST}`],
+] as const)
+  test(`on the phone nothing moves under her when the line drops, beside the longest name of a ${where}`, async ({
+    page,
+    swarms,
+  }) => {
+    const server = swarm === 'support' ? swarms.support : new Server(swarm);
+    if (server !== swarms.support) await server.open(page);
+    await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+    await page.setViewportSize({ width: 360, height: 640 });
+    server.store('heron', null, 'Promises', [LONGEST], T);
+    await page.goto(`${list}?item=1`);
+    await expect(title(page)).toHaveText('Promises');
+    const back = page.getByRole('button', { name: LONGEST, exact: true });
+    const name = back.getByText(LONGEST);
+    const topOf = async () => (await title(page).boundingBox())?.y;
+    await expect(name).toBeInViewport({ ratio: 1 });
+    const top = await topOf();
+    server.onHello = () => false;
+    await server.cut();
+    const offline = post(page).getByText(/^No connection since/);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(offline).toBeInViewport({ ratio: 1, timeout: 100 });
+    }).toPass();
+    await expect(name).not.toBeInViewport();
+    await expect(back).toBeInViewport();
+    expect(await topOf()).toBe(top);
+    server.onHello = () => true;
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(offline).toHaveCount(0, { timeout: 100 });
+    }).toPass();
+    await expect(name).toBeInViewport({ ratio: 1 });
+    expect(await topOf()).toBe(top);
+  });
+
+test('the longest name of a swarm never takes three lines, and nothing moves when something comes', async ({
+  page,
+}) => {
+  const server = new Server(LONGEST);
+  await server.open(page);
+  await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), LONGEST);
+  store(server, 'Promises', 1, 1);
+  store(server, 'Refunds fail', 2, 1);
+  const head = page.locator('section.list h1');
+  const first = page.locator('section.list .rows a').first();
+  const fresh = page.getByRole('button', { name: / new$/ });
+  let at = 10;
+  for (const width of [360, 390, 761, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`/s/${LONGEST}/`);
+    await expect(head).toHaveText(LONGEST);
+    await expect(first).toBeVisible();
+    const lines = await head.evaluate((h1) => {
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+    });
+    expect(lines, `${width}`).toBeLessThan(3);
+    const before = [await head.boundingBox(), await first.boundingBox()];
+    store(server, 'One more', (at += 1));
+    await expect(fresh).toHaveText('1 new');
+    await expect(fresh).toBeInViewport({ ratio: 1 });
+    expect([await head.boundingBox(), await first.boundingBox()], `${width}`).toEqual(before);
+  }
 });

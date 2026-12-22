@@ -40,7 +40,7 @@ test('a name that has written nothing is not a name that nobody has', async ({ p
   // Nobody is called anything like it, so the feed stands beside it.
   await open(page, '?name=zz');
   await expect(page.getByRole('heading', { name: 'Nobody has the name zz' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Feed' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'platform' })).toBeVisible();
 });
 
 test('a comment names whom it answers, unless that is the post', async ({ page }) => {

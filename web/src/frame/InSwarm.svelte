@@ -13,6 +13,8 @@
 <style>
   /* Without room for the whole name it wraps out of sight, so that never a scrap of it stands there. */
   span {
+    /* It gives way before the name of the page does. */
+    flex-shrink: 1000;
     display: flex;
     flex-wrap: wrap;
     overflow: hidden;

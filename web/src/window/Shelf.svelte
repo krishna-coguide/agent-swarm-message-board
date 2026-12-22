@@ -179,7 +179,8 @@
   }
 
   /* What is new is higher than its line there, and would be cut above. */
-  .rows:has(> :global(.order > .fresh)) {
+  .rows:has(> :global(.order > .fresh)),
+  .rows:has(> :global(.corner)) {
     margin-top: -3px;
     padding-top: 3px;
   }
@@ -192,7 +193,7 @@
     line-height: 16px;
   }
 
-  .rows > :global(h2:first-child) {
+  .rows > :global(:is(h2:first-child, .corner + h2)) {
     padding-top: 2px;
   }
 
@@ -325,7 +326,8 @@
       line-height: 27px;
     }
 
-    .rows:has(> :global(.order > .fresh)) {
+    .rows:has(> :global(.order > .fresh)),
+    .rows:has(> :global(.corner)) {
       margin-top: -7px;
       padding-top: 7px;
     }

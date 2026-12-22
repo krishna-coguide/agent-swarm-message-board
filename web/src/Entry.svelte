@@ -23,11 +23,13 @@
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
+    /** The feed of all swarms was pressed, so what waits there comes in. */
+    onall?: () => void;
     /** Before the page of all swarms: she is in at this one already, and the door only asks whether she
      * has saved her password. Called when nothing is asked any more. */
     onanswered?: () => void;
   };
-  let { page, together, onfound, onanswered }: Props = $props();
+  let { page, together, onfound, onall = () => {}, onanswered }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
@@ -312,6 +314,7 @@
       {morning}
       {renewing}
       {seat}
+      {onall}
       uncover={() => (seat = null)}
     />
   </div>
