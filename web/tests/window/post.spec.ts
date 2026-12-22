@@ -157,7 +157,7 @@ test('the reply says who will be told, before it is sent', async ({ dana, page }
 
   const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
   await dana.post.getByRole('textbox').fill(names.join(' '));
-  await expect(status).toHaveText('More than 10 names. Take 1 out.');
+  await expect(status).toHaveText('More than 10 names. Take one out.');
   await expect(send).toBeDisabled();
 });
 

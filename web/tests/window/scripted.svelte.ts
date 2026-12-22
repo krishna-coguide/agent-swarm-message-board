@@ -122,7 +122,7 @@ export class ScriptedBoard implements Board {
   }
 
   get newest(): number {
-    return Math.max(...this.items.map(({ item }) => item));
+    return Math.max(0, ...this.items.map(({ item }) => item));
   }
 
   list(source: Source, words: string): List {
