@@ -25,17 +25,16 @@
   type Props = {
     together: LiveTogether;
     common: Common;
-    /** Of the swarm she was in last. */
-    at: Board;
     /** Empty if nothing is searched. */
     words: string;
     open: Placed | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    newPost: string;
     search: Search;
     letIn: () => void;
   };
-  let { together, common, at, words, open, isTouched, search, letIn }: Props = $props();
+  let { together, common, words, open, isTouched, newPost, search, letIn }: Props = $props();
 
   const list = $derived(together.list({ type: 'swarm' }, words));
   const found = new FoundInAll(
@@ -92,7 +91,7 @@
     <Fresh waiting={list.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
-  <NewPostLink swarm={at.swarm} isPale={!isShown && !words} />
+  <NewPostLink href={newPost} isPale={!isShown && !words} />
   <Herself />
 {/snippet}
 
@@ -112,7 +111,7 @@
 />
 
 {#snippet field()}
-  <SearchHead name={head} {words} {search} swarm={at.swarm} about={null} />
+  <SearchHead name={head} {words} {search} {newPost} />
 {/snippet}
 
 {#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean)}

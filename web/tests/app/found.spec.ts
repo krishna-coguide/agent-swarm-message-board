@@ -388,3 +388,28 @@ for (const width of [390, 1024])
     await expect(page).toHaveURL('/?words=refunds');
     await expect(rows(page)).toHaveCount(2);
   });
+
+for (const width of [1024, 1440])
+  test(`at ${width} New post out of a search knows what is open in it, and Close leads back to it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2);
+    await page.goto('/?words=refunds');
+    await expect(title(page)).toHaveText('Refunds fail');
+    await page.getByRole('link', { name: 'New post' }).click();
+    await expect(page).toHaveURL('/new?in=platform&item=1');
+    await page.getByRole('textbox', { name: 'Title' }).fill('I call them');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page).toHaveURL('/?words=refunds');
+    await expect(rows(page)).toHaveText(/Refunds fail/);
+    // A search begun beside a new post is one through all of them.
+    await page.goForward();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('I call them');
+    await (width === 1024 ? page.getByRole('button', { name: 'Search' }) : field(page)).click();
+    await field(page).fill('promises');
+    await expect(page).toHaveURL('/?words=promises');
+    await expect(rows(page)).toHaveText(/Promises/);
+  });

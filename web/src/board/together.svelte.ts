@@ -88,7 +88,11 @@ export class LiveTogether implements Together {
       if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
     });
     const { signal } = this.closed;
-    window.addEventListener('storage', () => this.look(), { signal });
+    const hear = (event: StorageEvent) => {
+      this.look();
+      this.draft.crossed(event);
+    };
+    window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
     document.addEventListener('visibilitychange', () => this.look(), { signal });
@@ -207,10 +211,11 @@ export class LiveTogether implements Together {
   }
 
   isPostToCome(id: string | null): boolean {
-    return this.known.some((session) => {
-      if (session.mine || !isInside(session) || session.silence) return false;
-      const who = this.whoIn(session.swarm);
-      const letters = who ? new Kept(who.swarm, who.name).letters() : [];
+    return swarms().some(({ swarm, name }) => {
+      // While the page is being built it has no line yet.
+      const session = this.sessions.get(swarm);
+      if (session && (session.mine || !isInside(session) || session.silence)) return false;
+      const letters = new Kept(swarm, name).letters();
       return letters.some((letter) => (id ? letter.id === id : letter.from !== null));
     });
   }
@@ -292,7 +297,9 @@ export class LiveTogether implements Together {
 
   /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
-    this.draft.look();
+    // The lines of files that are still being read may not go into another text of hers.
+    if (this.uploads.adding.length > 0) this.draft.catchUp();
+    else this.draft.look();
     this.bringFiles();
   }
 

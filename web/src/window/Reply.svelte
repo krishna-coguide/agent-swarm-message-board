@@ -8,6 +8,7 @@
   import type { Item } from '../wire';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead, SEND_KEYS } from '../parts/keys';
@@ -83,7 +84,7 @@
   let thrown = $state.raw<{ body: string; to: number | null } | null>(null);
   // Another tab may have emptied it since, or written something new.
   const left = $derived(draft.body ? stopped : null);
-  const thrownAway = $derived(draft.body ? null : thrown);
+  const thrownAway = $derived(draft.body.trim() ? null : thrown);
   // Does the note fit behind the last word? If not, it stands below.
   let isNoteBehind = $state(true);
 
@@ -200,11 +201,6 @@
     if (!isPhone) void focus();
   }
 
-  /** A double click is one press too, and does not take the focus out of the field again. */
-  function onlyFirst(event: MouseEvent): void {
-    if (event.detail > 1) event.preventDefault();
-  }
-
   function throwAway(): void {
     thrown = { body: draft.body, to: draft.to };
     draft.body = '';
@@ -216,6 +212,7 @@
   function bringBack(): void {
     Object.assign(draft, thrownAway);
     thrown = null;
+    isFileRefused = false;
     void focus();
   }
 
@@ -297,7 +294,8 @@
       reading={isReading}
       ontouch={() => {
         touch();
-        thrown = null;
+        // One Enter too many has only made a line, and is no reason to lose what was thrown away.
+        if (draft.body.trim()) thrown = null;
         isFileRefused = false;
       }}
       onsend={send}
@@ -369,8 +367,11 @@
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
   {:else if thrownAway}
-    <p class="foot">
-      Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+    <p class="foot thrown" role="status">
+      <span>
+        Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+      </span>
+      {#if isFileRefused}<b>This server takes no files.</b>{/if}
     </p>
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
@@ -664,6 +665,17 @@
     }
   }
 
+  /* What comes in beside the offer goes below as a whole if it has no room there. */
+  .thrown {
+    flex-wrap: wrap;
+    gap: 0 12px;
+
+    span {
+      display: flex;
+      gap: 7px;
+    }
+  }
+
   /* Higher than a line it reaches into the comments, and its shadow has to lie over them. */
   .high {
     position: relative;
@@ -798,8 +810,16 @@
       color: var(--text-2);
     }
 
-    .foot {
+    .foot:not(.thrown) {
       display: block;
+    }
+
+    .thrown {
+      align-content: flex-start;
+
+      span {
+        display: block;
+      }
     }
 
     .hint {

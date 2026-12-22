@@ -30,7 +30,7 @@
   const here = $derived(addressOf(board.swarm, { ...FEED, source: { type: 'author', name } }));
 </script>
 
-{#snippet beside()}<NewPostLink swarm={board.swarm} />{/snippet}
+{#snippet beside()}<NewPostLink href={newPostIn(board.swarm, null)} />{/snippet}
 
 {#snippet page(alike: Alike | null, isKnown: boolean)}
   <Columns

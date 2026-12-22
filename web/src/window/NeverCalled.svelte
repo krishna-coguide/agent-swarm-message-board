@@ -6,6 +6,7 @@
   import type { Board } from '../board/board';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { newPostIn } from '../router';
 
   type Props = { board: Board };
   let { board }: Props = $props();
@@ -23,7 +24,7 @@
   <header>
     <h1 tabindex="-1">Inbox</h1>
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} />
+    <NewPostLink href={newPostIn(board.swarm, null)} />
   </header>
   <div>
     <span class="bird"><Bird name={board.me} size={148} /></span>

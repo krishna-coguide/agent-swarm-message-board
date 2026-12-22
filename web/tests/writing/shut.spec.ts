@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Refusal } from '../../src/wire';
 import { Server } from '../board/server';
 import { test } from '../board/swarms';
@@ -61,6 +61,17 @@ test('closed: she chooses another topic', async ({ page, swarms: { platform, sup
   expect(await place(page)).toBe('platform');
   await expect(text(page)).toHaveValue('I call them.');
   await expect(button(page, 'Post to platform')).toBeEnabled();
+});
+
+test('that server is newer than this page: only loading it again helps, and it says so', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  support.refusal = { code: 'version', server: 4 };
+  await page.reload();
+  await expect(page.getByText('Qualm was updated.')).toBeVisible();
+  await expect(text(page)).toHaveValue('I call them.');
 });
 
 test('its file waits too, and still she hears why nothing goes', async ({
@@ -167,17 +178,34 @@ test('her other name there never goes, whatever room there is', async ({
 }) => {
   support.name = 'dana-2';
   await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+  const long = new Server('the-support-desk-of-the-platform');
+  long.name = 'dana-2';
+  await long.open(page);
+  await page.addInitScript(
+    (swarm) => localStorage.setItem(`name/${swarm}`, 'dana-2'),
+    'the-support-desk-of-the-platform',
+  );
   await write(page);
   const as = page.getByText('as dana-2', { exact: true });
   const topic = button(page, 'Take #schools away');
-  const below = async () => {
-    const [name, first] = [await as.boundingBox(), await topic.boundingBox()];
-    return (name?.y ?? 0) - (first?.y ?? 0);
+  /** How far it is from the first word of the line. */
+  const from = async (one: Locator) => {
+    const [name, first] = [await one.boundingBox(), await topic.boundingBox()];
+    return { x: (name?.x ?? 0) - (first?.x ?? 0), y: (name?.y ?? 0) - (first?.y ?? 0) };
   };
   await expect(as).toBeVisible();
-  expect(await below()).toBe(0);
-  await page.setViewportSize({ width: 320, height: 640 });
-  await expect.poll(below).toBe(25);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect.poll(async () => (await from(as)).y, String(width)).toBe(0);
+  }
+  // Behind the swarm it has no room: it begins the next line, and what else is there comes after it.
+  await page.evaluate(
+    (swarm) => window.together.draft.choose(swarm, ['schools'], []),
+    'the-support-desk-of-the-platform',
+  );
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect.poll(() => from(as)).toEqual({ x: 0, y: 25 });
+  expect((await from(button(page, 'Topic'))).y).toBe(25);
   await topic.click();
   await expect(as).toHaveCount(0);
 });

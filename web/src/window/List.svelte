@@ -45,8 +45,8 @@
   import type { Board } from '../board/board';
   import { clockOf } from '../parts/age';
   import { waitIn } from '../parts/busy';
-  import { addressOf, sentPostIn, topicIn } from '../router';
-  import { isPost, type PostSent } from '../writing/sent';
+  import { addressOf, newPostIn, topicIn } from '../router';
+  import { isPost, placeOf, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
@@ -378,9 +378,7 @@
   {#if !isFreshBelow}{@render fresh()}{/if}
   {#if !isOfflineBelow}<Offline {board} />{/if}
   <NewPostLink
-    swarm={board.swarm}
-    about={open}
-    topic={topicIn(view)}
+    href={newPostIn(board.swarm, open, topicIn(view))}
     isPale={!groups && !isWaiting}
     {isSign}
   />
@@ -402,7 +400,7 @@
 {/snippet}
 
 {#snippet field()}
-  <SearchHead name={head} words={view.words} {search} swarm={board.swarm} about={open} />
+  <SearchHead name={head} words={view.words} {search} newPost={newPostIn(board.swarm, open)} />
 {/snippet}
 
 <Shelf
@@ -500,7 +498,7 @@
         {#each waiting as { sent, until } (sent.id)}
           <Row
             row={asRow(sent)}
-            href={sentPostIn(board.swarm, sent.id)}
+            href={placeOf(board.swarm, sent)}
             me={board.me}
             words=""
             draft=""

@@ -11,11 +11,9 @@
     name: string;
     words: string;
     search: Search;
-    /** Where a new post goes, and what it is about. */
-    swarm: string;
-    about: number | null;
+    newPost: string;
   };
-  let { name, words, search, swarm, about }: Props = $props();
+  let { name, words, search, newPost }: Props = $props();
 </script>
 
 <!-- On the middle widths one searches at the head of the list. -->
@@ -28,7 +26,7 @@
     onfocus={search.onfocus}
     onleave={search.leave}
   />
-  <NewPostLink {swarm} {about} isSign />
+  <NewPostLink href={newPost} isSign />
 </div>
 
 <style>

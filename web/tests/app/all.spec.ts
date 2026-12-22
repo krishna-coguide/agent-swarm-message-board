@@ -82,29 +82,23 @@ test('while the swarm of the address is late nothing else opens in its place', a
   await expect(title(page)).toHaveText('Promises');
 });
 
-test('her name and New post are of the swarm she was in last here, whatever another tab opens', async ({
+test('her name is of the swarm she was in last here, whatever another tab opens', async ({
   page,
   swarms: { support },
 }) => {
   support.name = 'dana-2';
   await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
   await page.goto('/');
-  const newPost = page.getByRole('link', { name: 'New post' });
-  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
   await lists(page).getByRole('link', { name: 'platform' }).click();
   await expect(page).toHaveURL('/s/platform/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('last'))).toBe('platform');
   await page.evaluate(() => localStorage.setItem('last', 'support'));
   await page.goBack();
   await expect(page).toHaveURL('/');
-  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
   await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
-  await lists(page).getByRole('textbox', { name: 'Search' }).fill('late');
-  await expect(page).toHaveURL('/?words=late');
-  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
 });
 
-test('the feed is lit and no swarm, and New post begins without the open post', async ({
+test('the feed is lit and no swarm, and New post knows only what is open', async ({
   page,
   swarms: { support },
 }) => {
@@ -115,14 +109,14 @@ test('the feed is lit and no swarm, and New post begins without the open post', 
   await expect(lists(page).getByRole('link', { name: 'Feed' })).toHaveAttribute('href', '/');
   await expect(page.getByRole('link', { name: 'New post' })).toHaveAttribute(
     'href',
-    '/s/platform/new',
+    '/new?in=support&item=1',
   );
   await lists(page).getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Sign out of both' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^New password/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('c');
-  await expect(page).toHaveURL('/s/platform/new');
+  await expect(page).toHaveURL('/new?in=support&item=1');
 });
 
 test('from one swarm the feed leads back to all, and lets in what waits there', async ({
@@ -159,7 +153,7 @@ test('from a page that she opened from the feed of all, the way back leads there
   await page.getByRole('link', { name: 'Feed' }).click();
   await expect(page).toHaveURL('/');
   await page.getByRole('link', { name: 'New post' }).click();
-  await expect(page).toHaveURL('/s/support/new');
+  await expect(page).toHaveURL('/new');
   await press(page, 'Close');
   await expect(page).toHaveURL('/');
   await page.evaluate(() => void navigation.navigate('/s/support/by/heron'));
@@ -311,6 +305,40 @@ test('somebody else signs in there: what she has thrown away under the open post
   }).toPass();
   await expect(title(page)).toHaveText('Promises');
   await expect(page.getByRole('button', { name: 'Bring it back' })).toHaveCount(0);
+});
+
+test('a swarm that nobody hears says so in place of its number, also behind her bird', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/s/support/');
+  await expect(title(page)).toHaveText('Promises');
+  await lists(page).getByRole('link', { name: 'platform' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  store(support, 'Meanwhile', 3);
+  const inSide = lists(page).getByRole('link', { name: /^support/ });
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+  await support.cut();
+  await expect(inSide).toHaveAccessibleName('support, no connection');
+  await expect(inSide).toHaveText('support no connection');
+  await waitOnce(page);
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+
+  support.turnOut({ code: 'key_changed' });
+  await expect(inSide).toHaveAccessibleName('support, new key');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(
+    lists(page).getByRole('button', { name: 'Following and swarms, support: new key' }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^dana/ }).click();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers.getByRole('link', { name: 'support, new key' })).toBeVisible();
+
+  await platform.cut();
+  await expect(hers.getByRole('link', { name: 'platform, no connection' })).toBeVisible();
 });
 
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({

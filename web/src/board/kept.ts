@@ -212,6 +212,12 @@ export class Kept {
     return this.unkept.has(key) || read(key, isLetter, wholeLetter)?.at === letter.at;
   }
 
+  /** Another tab has seen the text stored, has taken it back or thrown it away. */
+  isGone({ id }: Letter): boolean {
+    const key = this.key(`sent/${id}`);
+    return !this.unkept.has(key) && localStorage.getItem(key) === null && this.isHere();
+  }
+
   /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over
    * the old one, so it is never nowhere, and after a crash nothing says that it was not sent. */
   renew(letter: Letter, after: number): Letter | null {
@@ -235,7 +241,13 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText, wholeText);
+    return textIn(localStorage.getItem(this.draftKey(on)));
+  }
+
+  /** What another tab has just written of this text, also if it is written over by now. Null if the text
+   * is gone since. */
+  heard(on: Mark | null, { key, newValue }: StorageEvent): Text | null {
+    return key === this.draftKey(on) && this.draft(on) ? textIn(newValue) : null;
   }
 
   /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
@@ -243,11 +255,7 @@ export class Kept {
   newer(on: Mark | null, than: Text): Text | null {
     const key = this.draftKey(on);
     if (this.isClosed || this.unkept.has(key)) return null;
-    if (localStorage.getItem(key) === null) {
-      // Signing out drops the name too, as clearing the storage does, and that empties no text.
-      const isHere = swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
-      return isHere && !isEmpty(than) ? NOTHING : null;
-    }
+    if (localStorage.getItem(key) === null) return this.isHere() && !isEmpty(than) ? NOTHING : null;
     const text = this.draft(on);
     if (!text || text.changedAt < than.changedAt) return null;
     return JSON.stringify(text) === JSON.stringify(than) ? null : text;
@@ -345,6 +353,11 @@ export class Kept {
     this.oldestMark = marks.at(-1)?.item ?? 0;
   }
 
+  /** Signing out drops the name too, as clearing the storage does, and that decides about no text. */
+  private isHere(): boolean {
+    return swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
+  }
+
   private keepText(key: string, text: Text | Letter): void {
     if (this.write(key, text)) this.unkept.delete(key);
     else this.unkept.add(key);
@@ -380,6 +393,16 @@ export class Kept {
   }
 }
 
+/** Two tabs have written at the same moment. The words are those of the later text, but only the tab
+ * that sends a file up knows its hash, and the size that goes with it. */
+export const joinedWith = (earlier: Text, later: Text): Text => ({
+  ...later,
+  files: later.files.map((file) => {
+    const known = earlier.files.find((other) => other.name === file.name && other.file !== '');
+    return file.file === '' && known ? known : file;
+  }),
+});
+
 /** Rises also if the clock is set back, or the tabs would not know which text is the last. */
 export const laterThan = (before: number) => Math.max(Date.now(), before + 1);
 
@@ -413,13 +436,18 @@ function wholeLetter(letter: Fields): Fields {
   return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
-export function read<T>(
-  key: string,
+const textIn = (kept: string | null) => parse(kept, isText, wholeText);
+
+const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
+  parse(localStorage.getItem(key), check, whole);
+
+export function parse<T>(
+  text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,
 ): T | null {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const kept: unknown = JSON.parse(text ?? 'null');
     const value = isObject(kept) && !Array.isArray(kept) ? whole(kept) : kept;
     return check(value) ? value : null;
   } catch {

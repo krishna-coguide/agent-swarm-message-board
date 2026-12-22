@@ -145,7 +145,7 @@
   // Another tab may have emptied it since, or written something new.
   const isBlank = $derived(!draft.title && !draft.body);
   const left = $derived(isBlank ? null : stopped);
-  const thrownAway = $derived(isBlank ? thrown : null);
+  const thrownAway = $derived(draft.title.trim() || draft.body.trim() ? null : thrown);
   const aboutNow = $derived(sent ? sent.about : draft.about);
   /** What she writes about is in the swarm that it goes to. */
   const openIn = $derived(aboutNow === null ? askedIn : board);
@@ -296,12 +296,15 @@
   function change(changed: Partial<Words>): void {
     const { body } = changed;
     if (!isBlank) awaited = draft.awaitsPlace;
+    // As in Reply.svelte. A topic she has chosen would be gone if the other words came back.
+    if (Object.values(changed).some((part) => typeof part !== 'string' || part.trim())) {
+      thrown = null;
+      if (desk.placeless) comesNext(null);
+    }
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
     stopped = null;
-    thrown = null;
     isFileRefused = false;
-    comesNext(null);
     if (sent) {
       isBehind = isTwo;
       const hers = sent.call;

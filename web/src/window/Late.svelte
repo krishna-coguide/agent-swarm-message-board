@@ -9,8 +9,8 @@
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
   import { lateOf } from '../parts/busy';
-  import { addressOf, sentPostIn } from '../router';
-  import { isPost } from '../writing/sent';
+  import { addressOf } from '../router';
+  import { isPost, placeOf } from '../writing/sent';
 
   type Props = {
     board: Board;
@@ -41,10 +41,10 @@
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
     return length > 1 ? `${NUMBERS[length - 2] ?? length} of your ${kind} are` : null;
   });
-  const whereIs = ({ id, on }: Sent) =>
-    on === null
-      ? sentPostIn(board.swarm, id)
-      : addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: on }) + HERS;
+  const whereIs = (sent: Sent) =>
+    sent.on === null
+      ? placeOf(board.swarm, sent)
+      : addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: sent.on }) + HERS;
 </script>
 
 <!-- What only loading again helps is said in the same place. -->
