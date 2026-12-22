@@ -390,7 +390,10 @@
   }}
   onkeydown={(event) => {
     if (!reading || !isSend(event) || event.defaultPrevented) return;
-    if (!hasOwnEnter(event, '.write')) send();
+    if (hasOwnEnter(event, '.write')) return;
+    // Firefox would press the button that has the focus.
+    event.preventDefault();
+    send();
   }}
 />
 
