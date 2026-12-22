@@ -30,12 +30,12 @@
 {/snippet}
 
 {#if opens}
-  <a class="row" href={opens} aria-label="{name}, {sizeOf(size)}">
+  <a data-file class="row" href={opens} aria-label="{name}, {sizeOf(size)}">
     {@render words()}
     <span class="next"><Icon name="next" /></span>
   </a>
 {:else}
-  <div class="row">
+  <div data-file class="row">
     {@render words()}
     <!-- What it is nobody knows but its name says, so the page never opens it. -->
     <a class="save" href={address} download={name} aria-label="Save {name}" onclick={onsave}>

@@ -61,6 +61,7 @@
 </script>
 
 <figure
+  data-file
   class={{ across: width > 3 * height, few: isSmall }}
   style:--wide={width}
   style:--high={height}

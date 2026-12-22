@@ -18,6 +18,8 @@
     isOpened?: boolean;
     /** How many characters nobody sees, as soon as it is read. */
     onhidden?: (count: number) => void;
+    /** How many files stand in what is folded. */
+    onfolded?: (files: number) => void;
     /** The browser's own search has found something in what is folded. */
     onfound?: () => void;
   };
@@ -30,6 +32,7 @@
     folded = null,
     isOpened = false,
     onhidden,
+    onfolded,
     onfound,
   }: Props = $props();
 
@@ -49,6 +52,7 @@
       const hide = () => {
         for (const part of element.querySelectorAll(rest))
           part.setAttribute('hidden', 'until-found');
+        onfolded?.(element.querySelectorAll('[hidden="until-found"] [data-file]').length);
       };
       hide();
       // The text comes later.
