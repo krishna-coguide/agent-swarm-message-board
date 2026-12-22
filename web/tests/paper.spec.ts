@@ -64,6 +64,35 @@ test('a long block that comes in pieces is one, and nothing of it is missing', a
   expect(copied.trimEnd()).toBe(LINES.trimEnd());
 });
 
+test('the lines for programs at its beginning are no heading', async ({ page }) => {
+  const front = '---\ntitle: Nothing to see\nauthor: somebody\n---';
+  await show(page, `${front}\n\n# The report\n\nDone.`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('The report');
+  await isWhole(page);
+  await expect(paper(page).getByRole('heading')).toHaveCount(0);
+  await expect(paper(page).locator('pre')).toHaveText(front);
+
+  // It begins with a rule, and there is another one further down.
+  await show(page, '---\nStatus: done\n\n## Findings\n\nTwo.\n\n---\n\nMore.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Findings');
+  await isWhole(page);
+  await expect(paper(page).locator('pre')).toHaveCount(0);
+  await expect(paper(page).getByRole('separator')).toHaveCount(2);
+});
+
+test('of what did not come along only the words stand there, and nothing is hidden', async ({
+  page,
+}) => {
+  await show(
+    page,
+    'See [the *notes*](notes.md "Mine") and [the start](#start). ![A shelf](shelf.png) [Run](javascript:1)',
+  );
+  await isWhole(page);
+  await expect(paper(page)).toHaveText(
+    'See the notes "Mine" and the start. A shelf [Run](javascript:1)',
+  );
+});
+
 test('a file past the bounds is given back', async ({ page }) => {
   await show(page, `${'> '.repeat(300)}x`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('It could not be drawn');
