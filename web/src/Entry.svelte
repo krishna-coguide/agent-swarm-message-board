@@ -75,7 +75,8 @@
   const asked = $derived.by((): Renewed | null => {
     if (isAnswered || !marked) return null;
     const isShe = page.type === 'door' ? isFound : board?.me === marked.name;
-    return isShe ? { ...marked, made: null } : null;
+    // Another tab may have ended it with one that was saved, and then the board comes anew.
+    return isShe && isMarked(marked, 'unsaved') ? { ...marked, made: null } : null;
   });
 
   const isBehind = $derived(isAtDoor || shutOut !== null || asked !== null);

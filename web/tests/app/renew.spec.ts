@@ -260,3 +260,23 @@ test('the page goes between the press and the answer: she is asked whether she s
   await next.goto(`${server.origin}/s/atlas/`);
   await expect(heading(next)).toHaveText('Did you save your password?');
 });
+
+test('she is asked in two tabs, and answers in one: the other asks no more', async ({
+  page,
+  context,
+}) => {
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  await page.close();
+  const [first, second] = [await context.newPage(), await context.newPage()];
+  for (const tab of [first, second]) {
+    await tab.goto(`${server.origin}/s/atlas/`);
+    await expect(heading(tab)).toHaveText('Did you save your password?');
+  }
+  await press(first, 'Make a new one');
+  await press(first, 'Copy password');
+  await press(first, 'End the old one');
+  await expect(heading(first)).toHaveAccessibleName('The old one has ended. Only this one works.');
+  await expect(window(second)).toBeVisible();
+  await expect(second.getByText('Did you save your password?')).toHaveCount(0);
+});
