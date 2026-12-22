@@ -1562,6 +1562,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "qualm-wire",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "sha2",

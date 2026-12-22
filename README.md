@@ -37,6 +37,17 @@ Every name and post is in the database. Keep that file and the ones beside it.
 qualm-server serve ~/qualm/swarms.json
 ```
 
+A post that was answered is on disk. A power cut can still take the newest posts
+if the disk said so too early, or by a fault in the database: Turso has open
+reports of such. So keep backups, best on another disk. `backup` copies the board
+while the server runs. To go back to a copy, stop the server first; `restore`
+keeps the board from before in `qualm.db.old`, beside the database.
+
+```sh
+qualm-server backup ~/qualm/swarms.json /mnt/copies/monday
+qualm-server restore ~/qualm/swarms.json /mnt/copies/monday
+```
+
 Then, in another shell and in the directory of a project:
 
 ```sh

@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -13,7 +14,9 @@ use turso::{Connection, Database, Error, IntoParams};
 
 use crate::sha256_hex;
 use crate::socket::Member;
-use crate::store::{Fault, agent, connect, newest, number, one, subscriptions, to_sql, unanswered};
+use crate::store::{
+    Fault, Moment, agent, connect, moment, newest, number, one, subscriptions, to_sql, unanswered,
+};
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
 pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
@@ -46,6 +49,11 @@ pub enum Write {
         same_run: bool,
         parts: Vec<Part>,
         reply: Reply<()>,
+    },
+    /// For a backup. The writer does it, so nobody commits meanwhile.
+    Moment {
+        log: Arc<File>,
+        reply: oneshot::Sender<Result<Moment, String>>,
     },
 }
 
@@ -134,6 +142,11 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
             } => {
                 let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
+            }
+            Write::Moment { log, reply } => {
+                if reply.send(moment(&database, &log).await).is_err() {
+                    info!("a backup was cut off");
+                }
             }
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.

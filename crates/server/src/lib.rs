@@ -1,5 +1,6 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod admin;
 mod calls;
 mod file;
 mod fill;
@@ -9,6 +10,7 @@ mod store;
 mod writer;
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -21,6 +23,8 @@ use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
+use admin::Admin;
+pub use admin::{backup, restore};
 pub use file::SwarmsFile;
 use socket::{Context, Room, dispatch, upgrade};
 use writer::write;
@@ -37,7 +41,12 @@ pub async fn run(
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
+    // Stays open to the end: closing any descriptor on it would end Turso's own lock on it.
+    let log = File::open(store::with_suffix(&file.database, "-wal"))
+        .map_err(|error| format!("cannot read the log of the database: {error}"))?;
+    let log = Arc::new(log);
     let listener = TcpListener::bind(file.listen)
         .await
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
@@ -60,6 +69,7 @@ pub async fn run(
         .collect();
     let (writes, queued) = mpsc::channel(QUEUE);
     let (sockets, opened) = mpsc::channel(QUEUE);
+    let backups = writes.clone();
     let context = Context {
         database: database.clone(),
         run,
@@ -89,7 +99,12 @@ pub async fn run(
         stop.cancel();
         return result;
     };
-    let (accepted, (), written) = join!(accept, dispatch(opened, context, stop.clone()), write);
+    let (accepted, (), written, ()) = join!(
+        accept,
+        dispatch(opened, context, stop.clone()),
+        write,
+        admin.serve(&log, backups, &stop),
+    );
     return written.and(accepted);
 }
 
