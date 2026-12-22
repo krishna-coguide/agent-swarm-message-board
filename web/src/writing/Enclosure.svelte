@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
-  import { addressOf, endingOf, sizeOf } from '../files/shown';
+  import { addressOf, endingOf, isVeryTall, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
   import { remarkOn } from './remarks';
@@ -48,8 +48,9 @@
   });
   /** What it is is said by its ending, so a long name is cut off before it. */
   const ending = $derived(endingOf(file.name));
-  /** Its shape is known before it is drawn. */
-  const shape = $derived(upload.kind?.type === 'picture' ? upload.kind : null);
+  let drawn = $state.raw<{ width: number; height: number } | null>(null);
+  /** Mostly known before it is drawn. */
+  const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
 
   /** Both in the unit of the whole: 7 of 18 MB. */
   function sentOf(sent: number, size: number): string {
@@ -70,8 +71,7 @@
         (picture) => {
           if (!isGone) {
             const { width, height } = picture;
-            canvas.style.setProperty('--wide', String(width));
-            canvas.style.setProperty('--high', String(height));
+            flushSync(() => (drawn = { width, height }));
             const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
             canvas.width = Math.round(width * scale);
             canvas.height = Math.round(height * scale);
@@ -124,7 +124,11 @@
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
     {#if upload.source || (upload.hash && isIn)}
-      <div class="picture" style:--wide={shape?.width} style:--high={shape?.height}>
+      <div
+        class={{ picture: true, begins: shape && isVeryTall(shape) }}
+        style:--wide={shape?.width}
+        style:--high={shape?.height}
+      >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
         {:else if upload.hash}
@@ -167,25 +171,28 @@
     flex: none;
     align-self: start;
     overflow: hidden;
+    width: var(--print);
+    aspect-ratio: var(--wide, 320) / var(--high, 176);
     border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
   /* As once it is posted. Never larger than it is. */
-  canvas {
-    display: block;
-    width: min(
+  .picture:not(.begins) {
+    --print: min(
       var(--wide, 320) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide, 320) / var(--high, 176)
     );
-    aspect-ratio: var(--wide, 320) / var(--high, 176);
+
+    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
+  canvas,
   img {
     display: block;
-    max-width: var(--picture-width, 320px);
-    max-height: var(--picture-height, 220px);
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
   }
 
   .beside {
