@@ -14,8 +14,7 @@
   <span class="draft">
     <Bird name={me} size={18} />
     <span class="spoken">You began to write:</span>
-    {#if isCut}…{/if}
-    <span class="end"><span>{end}</span></span>
+    <span class="end"><span>{isCut ? '… ' : ''}{end}</span></span>
   </span>
 {/if}
 
@@ -41,7 +40,6 @@
     flex: 1;
     justify-content: flex-end;
     overflow: hidden;
-    margin-left: -4px;
     container-type: inline-size;
 
     /* A soft edge of 16, only if it is wider than its place. */
