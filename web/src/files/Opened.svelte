@@ -186,6 +186,8 @@
     letter-spacing: -0.016em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+    /* As the text below it, for marks piled on a letter. */
+    clip-path: inset(-4px);
 
     &:focus-visible {
       outline: 0;

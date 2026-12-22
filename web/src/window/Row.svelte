@@ -235,6 +235,8 @@
     line-height: 20px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+    /* Marks piled on a letter would be painted over the other rows. */
+    clip-path: inset(-4px);
   }
 
   .unread .title {
