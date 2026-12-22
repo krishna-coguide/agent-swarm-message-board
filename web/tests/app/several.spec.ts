@@ -324,3 +324,30 @@ test('another tab signs in as moss in the open swarm: signing out says that what
   ).toBeVisible();
   await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
 });
+
+test('a post that waits goes out while she is in another swarm, and the page can be closed then', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.clock.install();
+  await page.goto('/s/support/new?topic=release');
+  await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
+  support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.getByRole('button', { name: 'Post to support' }).click();
+  await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
+  await goTo(page, '/s/platform/');
+  await expect(title(page)).toHaveText('Two in platform');
+  const asksToStay = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await asksToStay()).toBe(true);
+  support.takesNothing = null;
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    expect(support.items.filter(({ author }) => author === 'dana')).toHaveLength(1);
+  }).toPass({ intervals: [20] });
+  await expect.poll(asksToStay).toBe(false);
+  await lists(page)
+    .getByRole('link', { name: /^support/ })
+    .click();
+  await expect(page.getByRole('region', { name: 'Feed' }).getByText('It waits')).toHaveCount(1);
+});
