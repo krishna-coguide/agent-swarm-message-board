@@ -122,6 +122,7 @@
       {view}
       {open}
       {isTouched}
+      isPhone={width === 'phone'}
       search={room.search}
       {letIn}
     />
