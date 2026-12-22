@@ -66,7 +66,7 @@ pub enum ServerMessage {
         id: u32,
         answer: Answer,
     },
-    /// Without an `id` it refuses the `hello`, or a message whose `id` could not be read.
+    /// Without an `id` it refuses the `hello`, or a message that could not be decoded.
     Refused {
         id: Option<u32>,
         refusal: Refusal,
@@ -375,7 +375,8 @@ pub struct Listed {
 pub struct Row {
     pub listed: Listed,
     pub topics: Vec<String>,
-    /// Comments on the post, and the time of the last one. 0 on a comment.
+    /// Comments on the post, and the time of the last one. Both are 0 if there is none, and on a
+    /// comment.
     pub comments: u32,
     pub last: u64,
 }
@@ -385,6 +386,7 @@ pub struct Row {
 pub struct Topic {
     pub name: String,
     pub posts: u64,
+    /// The time of the last post or comment.
     pub last: u64,
     /// The last 12 hours, counted back from now, oldest first.
     pub hours: Vec<Hour>,
