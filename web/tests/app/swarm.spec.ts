@@ -422,3 +422,25 @@ test('an Inbox that nobody has ever written to says who she is, until somebody d
   await expect(title(page)).toHaveText('@dana the first');
   await expect(heading).toHaveCount(0);
 });
+
+test('what waits in the feed still counts after she has only come back to it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  await support.open(page);
+  await page.goto('/s/support/');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.store('heron', null, 'Night shift');
+  const pill = page.getByRole('button', { name: /1 new/ });
+  await expect(pill).toBeVisible();
+  await lists.getByRole('link', { name: 'All topics' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible();
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
+});
