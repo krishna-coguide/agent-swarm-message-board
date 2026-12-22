@@ -10,11 +10,11 @@
   import { getNow } from '../parts/clock.svelte';
   import { ownFiles } from '../parts/files';
   import Comment from './Comment.svelte';
+  import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
   import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
-  import Waiting from './Waiting.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import Seated from '../first/Seated.svelte';
@@ -70,7 +70,7 @@
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
   const steps = $derived(stepsOf(parts));
   const count = $derived(
-    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting),
+    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
 
   // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
@@ -319,7 +319,9 @@
           </div>
         {/if}
       {/each}
-      {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
+      {#if thread.waiting.length}
+        <Coming {board} comments={thread.waiting} box={scroll} onletin={() => thread.letIn()} />
+      {/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
     <div bind:this={room} hidden={!isHeld}></div>

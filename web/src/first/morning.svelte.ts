@@ -122,7 +122,7 @@ export class Morning {
   /** Nobody has to ask for what is new here: an empty chair says nothing. */
   letIn(): void {
     if (this.#list.waiting) this.#list.letIn();
-    if (this.#thread?.waiting) this.#thread.letIn();
+    if (this.#thread?.waiting.length) this.#thread.letIn();
   }
 
   get #fits(): boolean | null {
