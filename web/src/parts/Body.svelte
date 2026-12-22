@@ -61,7 +61,7 @@
 <div {@attach folded && fold(FOLDED[folded])}>
   <Prose>
     <Markdown {body} {mentions} {swarm} {files}>
-      {#snippet waiting()}{#if opening}<p>{opening}</p>{/if}{/snippet}
+      {#snippet waiting()}{#if opening}<p class="first">{opening}</p>{/if}{/snippet}
     </Markdown>
   </Prose>
 </div>

@@ -48,6 +48,10 @@ export type Board = {
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
 
+  /** The server speaks another version than this page. Then `offlineSince` is set too, and only
+   * loading anew helps. */
+  readonly isOutdated: boolean;
+
   /** In this browser, by this name. */
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
