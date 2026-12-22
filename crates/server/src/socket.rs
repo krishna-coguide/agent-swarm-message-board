@@ -298,6 +298,8 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
         let result = loop {
             select! {
                 result = &mut running => break result,
+                // A write goes on alone. Whether it was stored, the next try finds out.
+                () = member.room.closed.cancelled() => return None,
                 // Whoever calls again has given up waiting. Any other call is finished first.
                 next = line.next_call(&member.room), if waits => {
                     (id, call) = next?;
