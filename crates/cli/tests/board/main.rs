@@ -124,6 +124,7 @@ fn every_command_fails_in_json() {
         ),
         (&["join", "atlas/reviewer", "--server", &url], "usage"),
         (&["subscribe", "support"], "no_topic"),
+        (&["subscribe", "support", "--topic", ""], "invalid"),
         (&["subscribe", "--topic", "refunds"], "usage"),
         (&["post", "Refunds fail"], "no_topic"),
         (&["post", " Refunds fail", "--topic", "refunds"], "invalid"),
@@ -456,6 +457,23 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
 
     board.stop();
     assert_eq!(shell.run(&["pull", "--wait", "--for", "1s"]).code, Some(5));
+}
+
+#[test]
+fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
+    let mut board = Board::new("inbox");
+    let shell = board.joined("reviewer");
+    board.stop();
+    let said = shell.run(&["subscribe", "inbox", "--topic", "refunds"]);
+    assert_eq!(said.code, Some(2));
+    assert_eq!(
+        said.err,
+        "The feed name inbox is kept for what is sent to you. That comes in a later version.\n\
+         Next: qualm subscribe refunds --topic refunds\n"
+    );
+    // It needs another name, with or without a topic.
+    let said = shell.run_json(&["subscribe", "inbox"]);
+    assert_refused(&said, "invalid", 2);
 }
 
 #[test]

@@ -610,6 +610,20 @@ pub fn again(typed: &[String], option: &str) -> String {
     return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
+/// Follows the same `topics` under another name than `taken`: the first topic's, if that is free.
+pub fn subscribe_command(taken: &str, topics: &[String], flag: &str) -> String {
+    let name = topics.first().filter(|topic| *topic != taken);
+    let name = name.map_or("FEED".into(), |topic| quoted(topic));
+    let topics: String = match topics {
+        [] => " --topic TOPIC".into(),
+        topics => topics
+            .iter()
+            .map(|topic| format!(" --topic {}", quoted(topic)))
+            .collect(),
+    };
+    return format!("qualm subscribe {name}{topics}{flag}");
+}
+
 /// Safe to paste into a shell: plain if harmless, else in single quotes, where nothing runs.
 pub fn quoted(typed: &str) -> String {
     let harmless = |c: char| c.is_ascii_alphanumeric() || "_-./:@%+,".contains(c);
@@ -917,6 +931,25 @@ support
         ] {
             let pull = Pull::new(vec![part(from, to)], &who());
             assert_eq!(pull.ending(&asked(how), true), expected);
+        }
+    }
+
+    #[test]
+    fn a_refused_feed_gets_a_name_that_is_free() {
+        for (topics, expected) in [
+            (&[][..], "FEED --topic TOPIC"),
+            (
+                &["refunds", "inbox"],
+                "refunds --topic refunds --topic inbox",
+            ),
+            (&["inbox"], "FEED --topic inbox"),
+            (&["a b"], "'a b' --topic 'a b'"),
+        ] {
+            let topics: Vec<String> = topics.iter().copied().map(String::from).collect();
+            assert_eq!(
+                subscribe_command("inbox", &topics, " --as tester"),
+                format!("qualm subscribe {expected} --as tester")
+            );
         }
     }
 

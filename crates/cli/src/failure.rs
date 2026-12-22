@@ -304,7 +304,10 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Topics, Problem::TooMany) => format!(
             "A post has at most {POST_MAX_TOPICS} topics, and a feed {SUBSCRIPTION_MAX_TOPICS}."
         ),
-        (Field::Subscription, Problem::InUse) => "The feed name inbox is reserved.".into(),
+        (Field::Subscription, Problem::InUse) => {
+            "The feed name inbox is kept for what is sent to you. That comes in a later version."
+                .into()
+        }
         _ => format!("A {what} {form}."),
     };
 }

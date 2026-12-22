@@ -7,7 +7,9 @@ use std::process::{Command as Program, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link};
-use qualm_wire::{BODY_MAX_BYTES, Credential, Field, Key, Part, Problem, Refusal, name_problem};
+use qualm_wire::{
+    BODY_MAX_BYTES, Call, Credential, Field, Key, Part, Problem, Refusal, name_problem,
+};
 
 use crate::args::{Acting, Args, Command, Limit};
 use crate::failure::{Code, Failure};
@@ -463,14 +465,33 @@ async fn following(mut agent: Agent) -> Result<u8, Failure> {
 }
 
 async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Result<u8, Failure> {
-    if topics.is_empty() {
-        return Err(Failure::new(
-            Code::NoTopic,
-            "A feed needs at least one topic.",
-            print::again(&agent.typed, " --topic TOPIC"),
-        ));
-    }
     let topics = without_repeats(topics);
+    let call = Call::Subscribe {
+        name: feed.clone(),
+        topics: topics.clone(),
+    };
+    // Before anything is sent.
+    if let Err(refusal) = call.validate() {
+        return Err(match refusal {
+            // A topic without a name is reported like this too.
+            Refusal::Invalid {
+                field: Field::Topics,
+                problem: Problem::Empty,
+            } if topics.is_empty() => Failure::new(
+                Code::NoTopic,
+                "A feed needs at least one topic.",
+                print::again(&agent.typed, " --topic TOPIC"),
+            ),
+            Refusal::Invalid {
+                field: Field::Subscription,
+                problem: Problem::InUse,
+            } => Failure {
+                next: print::subscribe_command(&feed, &topics, &agent.flag),
+                ..agent.failed(Error::Refused(refusal))
+            },
+            refusal => agent.failed(Error::Refused(refusal)),
+        });
+    }
     let before = agent.client.subscriptions().await;
     let before = before.map_err(|error| agent.failed(error))?;
     let result = agent.client.subscribe(feed.clone(), topics.clone()).await;
