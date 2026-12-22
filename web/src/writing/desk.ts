@@ -3,6 +3,7 @@
 
 import type { Board, Draft, Placeless, Together } from '../board/board';
 import type { Uploads } from '../board/uploads.svelte';
+import { swarms } from '../remembered';
 
 /** What New post writes on, and where that goes. It stays the same as long as New post stands there:
  * what she sees belongs to it, whatever becomes of its place. */
@@ -13,6 +14,9 @@ export type Desk = {
   readonly together: Together | null;
   /** `draft` again, if it was begun while no swarm was open. */
   readonly placeless: Placeless | null;
+  /** What was begun without a place, and waits until this one has gone because only this swarm is left. Null
+   * where that has a New post of its own. */
+  readonly waiting: Draft | null;
   /** Of the swarm it goes to. Null without one, and until that has let her in. */
   readonly board: Board | null;
   /** Who writes, as long as no swarm says it. */
@@ -24,11 +28,14 @@ export type Desk = {
   readonly unkept: Board['unkept'];
 };
 
-export const inSwarm = (board: Board): Desk => ({
+export const inSwarm = (board: Board, together: Together): Desk => ({
   board,
   me: board.me,
   together: null,
   placeless: null,
+  get waiting() {
+    return swarms().length > 1 ? null : together.draft;
+  },
   get draft() {
     return board.draft(null);
   },
@@ -51,6 +58,7 @@ export const amongAll = (together: Together, me: string): Desk => ({
   me,
   together,
   placeless: together.draft,
+  waiting: null,
   draft: together.draft,
   uploads: together.uploads,
   get board() {

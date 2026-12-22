@@ -25,7 +25,7 @@
   import Write from './Write.svelte';
 
   type Where =
-    | { board: Board }
+    | { board: Board; together: Together }
     /** No swarm is open, and the topic says which one it is for. */
     | {
         board: null;
@@ -74,14 +74,24 @@
 
   /** What this page has shown on its way, also from before a crash. */
   let last = $state.raw(
-    untrack(() =>
-      where.board ? ownIn(where.board, opened) : ownAmong(where.together.boards, opened),
-    ),
+    untrack(() => {
+      if (!where.board) {
+        // Another one that she has begun comes now, not under her hands.
+        where.together.draft.look();
+        return ownAmong(where.together.boards, opened);
+      }
+      const own = ownIn(where.board, opened);
+      // Written on, a refused one takes in what lies in its draft: that would be both in one post.
+      if (!own) where.together.takeOver();
+      return own;
+    }),
   );
-  /** One that was sent from a swarm's own New post is written on there. */
+  /** A post that was not taken is written on where it was begun, whatever address shows it. */
   const desk = untrack(() => {
-    if (where.board) return inSwarm(where.board);
-    return last?.sent.from === null ? inSwarm(last.board) : amongAll(where.together, where.me);
+    const own = last?.sent.from === null ? last.board : last ? null : where.board;
+    return own
+      ? inSwarm(own, where.together)
+      : amongAll(where.together, where.board ? where.board.me : where.me);
   });
   let lastAsker = $state.raw<string | null>(null);
   const answer = $derived(last?.sent.state.type === 'stored' ? last.sent.state.answer : null);

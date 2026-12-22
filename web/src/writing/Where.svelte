@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import type { ComponentProps } from 'svelte';
+  import type { ComponentProps, Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { innerHeight } from 'svelte/reactivity/window';
   import type { Together } from '../board/board';
@@ -26,8 +26,18 @@
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
+    /** Said behind it, or below it. */
+    after?: Snippet | null;
   };
-  let { together, isOfferOutside, onchoose, onfiles, onenter, onsend }: Props = $props();
+  let {
+    together,
+    isOfferOutside,
+    onchoose,
+    onfiles,
+    onenter,
+    onsend,
+    after = null,
+  }: Props = $props();
 
   let line = $state<HTMLInputElement>();
   const id = $props.id();
@@ -270,6 +280,7 @@
     </button>
   {/if}
   {#if onfiles && !isHere}<AddFile {onfiles} />{/if}
+  {@render after?.()}
 </div>
 
 <style>
@@ -277,7 +288,7 @@
     position: relative;
     display: flex;
     flex-wrap: wrap;
-    gap: 0 14px;
+    gap: 7px 14px;
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;

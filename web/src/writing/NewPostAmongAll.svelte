@@ -3,11 +3,10 @@
 
 <script lang="ts">
   import { type ComponentProps, onMount } from 'svelte';
-  import type { Together } from '../board/board';
   import { LATE_MS } from '../board/presence.svelte';
   import NewPost from './NewPost.svelte';
 
-  type Among = Extract<ComponentProps<typeof NewPost>, { together: Together }>;
+  type Among = Extract<ComponentProps<typeof NewPost>, { board: null }>;
   let { together, opened = null, ...rest }: Omit<Among, 'board' | 'topic'> = $props();
 
   let isLate = $state(false);

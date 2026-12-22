@@ -28,6 +28,7 @@
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
+  import { comesNext, isBegun } from './returning';
   import Where from './Where.svelte';
 
   type Props = {
@@ -300,7 +301,9 @@
     stopped = null;
     thrown = null;
     isFileRefused = false;
+    comesNext(null);
     if (sent) {
+      isBehind = isTwo;
       const hers = sent.call;
       sent.takeBack();
       draft.look();
@@ -438,6 +441,27 @@
     onsent(own, asker);
   }
 
+  /** The words that were in the draft while a refused one stood before it. They are another text by now. */
+  let isBehind = $state(false);
+  const isTwo = $derived(
+    sent !== undefined &&
+      sent.from !== null &&
+      isBegun(draft) &&
+      (draft.title.trim() !== sent.call.title || draft.body !== sent.call.body),
+  );
+  /** The swarm of another text that comes after this one. */
+  const nextIn = $derived.by(() => {
+    if (!board || isTwo || isBehind) return null;
+    const other = desk.together ? board.draft(null) : desk.waiting;
+    return other && isBegun(other) ? board.swarm : null;
+  });
+  /** Nothing is thrown away for this one, and what comes after it is said. */
+  const next = $derived.by((): readonly string[] | null => {
+    if (isTwo || isBehind) return ['What you were writing comes back after this one.'];
+    if (nextIn === null) return null;
+    return [`You have another draft in ${nextIn}.`, 'It comes back after this one.'];
+  });
+
   function sendDraft(): void {
     if (draft.look()) return;
     // What is carried goes too, though she has changed nothing.
@@ -457,8 +481,10 @@
       files: uploads.attached,
     };
     follow(board, board.send(call, null, about, placeless?.id ?? null));
+    if (placeless) comesNext(nextIn);
     put(NOTHING);
     uploads.startAnew();
+    isBehind = false;
   }
 
   function postIn(name: string, isNew: boolean): void {
@@ -478,7 +504,10 @@
     const { title: head, body, new_topics, about, awaitsPlace } = draft;
     const place = desk.placeless?.place;
     const { topics } = text;
+    const after = desk.placeless && nextIn;
     change(NOTHING);
+    isBehind = false;
+    comesNext(after);
     // Whatever she writes now is another text.
     awaited = false;
     carried = here;
@@ -605,6 +634,11 @@
           onsend={send}
         />
       </div>
+      {#snippet after()}
+        <span class="next">
+          {#each next as words, at (words)}<span>{words}</span>{at ? '' : ' '}{/each}
+        </span>
+      {/snippet}
       <!-- Above the text, but Tab leads from the title into the text first. -->
       <div class="topics">
         {#if desk.together && place === null}
@@ -616,6 +650,7 @@
             onfiles={desk.takesFiles ? addFiles : undefined}
             onenter={() => field?.focus()}
             onsend={send}
+            after={next && after}
           />
         {:else}
           <Topics
@@ -634,6 +669,7 @@
             onremove={remove}
             onenter={() => field?.focus()}
             onsend={send}
+            after={next && after}
           />
         {/if}
       </div>
@@ -773,6 +809,19 @@
 
       color: var(--faded);
     }
+  }
+
+  /* It goes onto a line of its own as a whole, always on a phone, and breaks only between its sentences. */
+  .next {
+    order: 1;
+
+    > span {
+      display: inline-block;
+    }
+  }
+
+  :global([data-size='phone']) .next {
+    flex-basis: 100%;
   }
 
   .me {

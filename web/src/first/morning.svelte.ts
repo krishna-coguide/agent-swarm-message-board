@@ -3,6 +3,7 @@
 
 import type { Board, Draft, Sent } from '../board/board';
 import type { Item, Listed } from '../wire';
+import { isElsewhere } from '../writing/sent';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
@@ -304,10 +305,10 @@ export class Morning {
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
     // A text begun under New post would be sent without anybody seeing it here, and one that was not
-    // stored would be forgotten. What was begun while no swarm was open is shown where that was.
+    // stored would be forgotten. Of one that was begun while no swarm was open that is true of its title too.
     if (this.#rows.length === 0) {
       const isUnstored = this.#board.unsettled.some(
-        ({ call, from }) => call.type === 'post' && call.body && from === null,
+        (sent) => sent.call.type === 'post' && (sent.from ? !isElsewhere(sent) : sent.call.body),
       );
       // The first hello gets a topic from here, and to some only she may give one.
       const isHello = this.#newPost.body === '' && !this.#newPost.awaitsPlace;

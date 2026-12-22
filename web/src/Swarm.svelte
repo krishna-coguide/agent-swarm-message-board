@@ -322,6 +322,7 @@
             {#key page}
               <NewPost
                 board={shown}
+                {together}
                 about={page.about}
                 topic={page.topic}
                 opened={page.sent}
@@ -360,6 +361,7 @@
             {#key emptyTopic}
               <EmptyTopic
                 board={shown}
+                {together}
                 name={emptyTopic}
                 width={room.width}
                 onopen={openInFeed}

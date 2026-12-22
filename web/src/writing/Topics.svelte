@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -35,6 +36,8 @@
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
+    /** Said behind it, or below it. */
+    after?: Snippet | null;
   };
   let {
     board,
@@ -49,6 +52,7 @@
     onfiles,
     onenter,
     onsend,
+    after = null,
   }: Props = $props();
 
   const MOST_MOVING = 6;
@@ -123,10 +127,17 @@
   /** A swarm shuts by itself, and her text below may not move by it: what goes leaves its room, and the
    * side's word stands here only if it makes no new line. The foot says it too. */
   const fit: Attachment<HTMLElement> = (line) => {
-    void [chosen, canAdd, isFirst, isHere];
-    if (!place) return;
+    void [chosen, canAdd, isFirst, isHere, after];
+    if (!place && !after) return;
     if (stood.width !== width) stood = { width, height: 0 };
     line.style.minHeight = '';
+    // Where it has no room at rest it stays below while she chooses, when there would be some.
+    const next = line.querySelector<HTMLElement>(':scope > .next');
+    if (next && !isHere) {
+      next.style.flexBasis = '';
+      if (next.offsetTop > (line.firstElementChild as HTMLElement).offsetTop)
+        next.style.flexBasis = '100%';
+    }
     const word = line.querySelector<HTMLElement>(':scope > .why');
     if (word) word.hidden = true;
     const room = Math.max(stood.height, line.clientHeight);
@@ -137,8 +148,10 @@
     // Let in again, nobody knows at once whether she is the first.
     if (word || !board?.topics) line.style.minHeight = `${room}px`;
     else stood.height = line.clientHeight;
-    const all = [...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .spoken, [hidden])')];
-    if (!isApart && place.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1)
+    const all = [
+      ...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .next, .spoken, [hidden])'),
+    ];
+    if (!isApart && place?.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1)
       isApart = true;
   };
 
@@ -248,7 +261,7 @@
   }
 </script>
 
-<div class={{ choosing: isHere, placed: place }} bind:clientWidth={width} {@attach fit}>
+<div class={{ choosing: isHere, placed: place || after }} bind:clientWidth={width} {@attach fit}>
   {#each chosen as name (name)}
     <button
       type="button"
@@ -338,6 +351,7 @@
   {#if isFirst && !isHere}
     <span class="first">Nobody has spoken here yet. You are the first.</span>
   {/if}
+  {@render after?.()}
 </div>
 
 <style>

@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import type { Together } from '../../src/board/board';
   import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, goTo, pageAt } from '../../src/router';
   import { Choice } from '../../src/window/choice.svelte';
@@ -11,6 +12,8 @@
   import { DATA, type ScriptedBoard } from '../window/scripted.svelte';
 
   let { board }: { board: ScriptedBoard } = $props();
+  // Nothing was begun without a swarm.
+  const together = { takeOver: () => {} } as Together;
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
@@ -41,6 +44,7 @@
     {#if page.type === 'new'}
       <NewPost
         {board}
+        {together}
         about={page.about}
         topic={page.topic}
         opened={page.sent}

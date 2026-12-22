@@ -3,18 +3,22 @@
 
 import type { Board, Sent } from '../board/board';
 import { waitIn } from '../parts/busy';
+import { swarms } from '../remembered';
 
 export type PostSent = Sent & { call: Extract<Sent['call'], { type: 'post' }> };
 
 export const isPost = (sent: Sent): sent is PostSent => sent.call.type === 'post';
 
+/** One that was begun while no swarm was open is shown where it was begun. With one swarm left there is no
+ * such place, and only that swarm's own New post can show it. */
+export const isElsewhere = ({ from }: Pick<Sent, 'from'>) => from !== null && swarms().length > 1;
+
 /** What New post shows before any draft: the one she has opened, or what is not stored for certain.
- * One that goes out by itself leaves the sheet empty for the next, and so does one that was begun
- * while no swarm was open: it is none of this swarm's own. */
+ * One that goes out by itself leaves the sheet empty for the next. */
 export const firstIn = ({ unsettled }: Pick<Board, 'unsettled'>, id: string | null) =>
   unsettled
     .filter(isPost)
-    .find((sent) => (id ? sent.id === id : sent.from === null && !waitIn(sent.state)));
+    .find((sent) => (id ? sent.id === id : !isElsewhere(sent) && !waitIn(sent.state)));
 
 /** A post of hers and the board that it went out on. Behind it the draft may have another place by now,
  * or none. */
