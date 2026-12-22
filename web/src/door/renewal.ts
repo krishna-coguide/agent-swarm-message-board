@@ -20,12 +20,19 @@ export class Renewal {
 
   /** Again with the same password: an answer that was lost may have been a yes. */
   async ask(swap: Swap): Promise<'taken' | 'no answer' | 'failed'> {
-    const asked = (this.#asked ??= sha256(this.#credential).then(swap));
+    const asked = (this.#asked ??= this.#send(swap));
     const answer = await Promise.race([asked, afterPatience()]);
     if (answer === null) return 'no answer';
     this.#asked = null;
     if (answer === 'lost') return 'no answer';
     return answer.type === 'swapped' ? 'taken' : 'failed';
+  }
+
+  async #send(swap: Swap): ReturnType<Swap> {
+    const answer = await swap(await sha256(this.#credential));
+    // It can turn out so long after she was told, and then the next press asks anew.
+    if (answer === 'lost') this.#asked = null;
+    return answer;
   }
 
   /** The password, for the one who shows it. It is no longer here afterwards. */

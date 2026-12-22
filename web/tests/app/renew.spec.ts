@@ -112,6 +112,34 @@ test('both work until the old one is ended, and then only the new one does', asy
   expect(await page.content()).not.toContain(last);
 });
 
+test('the line breaks long after "No answer yet": the next press makes a new one', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await page.clock.install();
+  let cut: (() => Promise<void>) | undefined;
+  await page.routeWebSocket('**/s/atlas/socket', (line) => {
+    const program = line.connectToServer();
+    line.onMessage((message) => {
+      if (cut || !String(message).includes('"swap"')) program.send(message);
+      else cut = () => line.close();
+    });
+  });
+  await page.reload();
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await press(page, 'Make a new one');
+  await expect.poll(() => cut).toBeDefined();
+  await page.clock.runFor(10_000);
+  await expect(page.getByText('No answer yet. Your password still works.')).toBeVisible();
+  const again = page.waitForEvent('websocket');
+  await cut?.();
+  await page.clock.runFor(2_000);
+  await (await again).waitForEvent('framereceived');
+  await press(page, 'Retry');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+});
+
 test('used elsewhere first: her page goes on by itself, and no tab of hers sees the door', async ({
   page,
   context,
