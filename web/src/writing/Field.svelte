@@ -2,47 +2,51 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import Body from '../parts/Body.svelte';
-  import { History, type Kind } from './history';
-  import { type Line, linesOf, type Look, lookBefore, type Piece, readText } from './marks';
+  import { endOf } from './copy';
+  import { type Line, linesOf, type Look, lookBefore, type Piece } from './marks';
 
   type Props = {
     text: string;
-    /** Also what stands in the empty field. */
+    /** The same letters, and how they look. */
+    looks: Piece[][];
     label: string;
+    /** Stands in it while it is empty. */
+    placeholder: string;
     /** Stands behind the last word of a text that was left here. It lies there pale meanwhile. */
     note: string | null;
     /** False if there is no room for the note. */
-    isNoteBehind: boolean;
+    isNoteBehind?: boolean;
     /** Offered after a bare `@`, and before all others. */
     people: string[];
-    /** Rejects if nobody can say. */
-    find: (start: string, signal: AbortSignal) => Promise<string[]>;
+    /** Rejects if nobody can say. Null where a name would tell nobody: nothing is offered there. */
+    find: ((start: string, signal: AbortSignal) => Promise<string[]>) | null;
     known: (name: string) => boolean;
     /** Stands after the last name that is allowed. */
     isTooMany?: (name: string) => boolean;
-    /** Shows the text as others will see it. */
-    reading: boolean;
     /** It is on its way, or may be. */
     isLocked?: boolean;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
-    ontouch: () => void;
+    onwrite: (text: string) => void;
+    /** A name goes in the place of what is written of it. */
+    ontake: (from: number, to: number, name: string) => void;
     onsend: () => void;
   };
   let {
-    text = $bindable(),
+    text,
+    looks,
     label,
+    placeholder,
     note,
     isNoteBehind = $bindable(true),
     people,
     find,
     known,
     isTooMany = () => false,
-    reading,
     isLocked = false,
     isOfferOutside = false,
-    ontouch,
+    onwrite,
+    ontake,
     onsend,
   }: Props = $props();
 
@@ -61,10 +65,9 @@
   /** There is no room for the offer behind the caret. */
   let isBelow = $state(false);
 
-  const read = $derived(readText(text));
   let drawn: Line[] = [];
   const lines = $derived.by(() => {
-    drawn = linesOf(drawn, read.lines);
+    drawn = linesOf(drawn, looks);
     return drawn;
   });
 
@@ -74,6 +77,7 @@
       caret === null ||
       isComposing ||
       isLocked ||
+      !find ||
       /^[\p{Alphabetic}\p{N}_-]/u.test(text.slice(caret))
     )
       return null;
@@ -98,7 +102,7 @@
   const isNobody = $derived(!!start && found?.start === start && offers.length === 0);
 
   $effect(() => {
-    if (!start) return;
+    if (!start || !find) return;
     const asked = start;
     const left = new AbortController();
     find(asked, left.signal).then(
@@ -113,11 +117,6 @@
   function lookOf({ look, name }: Piece): Look | 'name' | undefined {
     if (name === undefined) return look;
     return isTooMany(name) ? 'mark' : known(name) ? 'name' : look;
-  }
-
-  /** Every name in the text once. */
-  export function named(): string[] {
-    return read.names;
   }
 
   /** The name at the caret, as far as it is written. It may be going on. */
@@ -138,88 +137,8 @@
     field.focus({ preventScroll: true });
   }
 
-  /** Puts words into the text, but not while it is only read. What is being written goes on where it
-   * was. */
-  export function insert(at: number, words: string): void {
-    const { selectionStart, selectionEnd } = field;
-    const moved = (place: number) => (place < at ? place : place + words.length);
-    replace(at, at, words, moved(selectionStart), moved(selectionEnd));
-  }
-
-  function replace(from: number, to: number, words: string, start: number, end = start): void {
-    if (reading || isLocked) return;
-    focus();
-    remember();
-    field.setRangeText(words, from, to);
-    field.setSelectionRange(start, end);
-    write(field.value);
-  }
-
-  // Undo is our own from the first letter on: the browser's forgets everything as soon as the text is
-  // changed by anybody but its keyboard.
-  type Moment = { text: string; start: number; end: number };
-  const moment = (): Moment => ({
-    text: field.value,
-    start: field.selectionStart,
-    end: field.selectionEnd,
-  });
-  let steps = new History<Moment>({ text: '', start: 0, end: 0 });
-  // After a rest one goes on with another thought.
-  const REST_MS = 1000;
-  let typedAt = 0;
-  let kind: Kind = 'other';
-  let isNewLine = false;
-
-  /** Just before something changes: where the caret stands now, and whether the text is still the one
-   * that is known. If it was sent, thrown away or brought back, there is no way behind that. */
-  function remember(): void {
-    const now = moment();
-    const { text, start, end } = steps.now;
-    if (now.text !== text) steps = new History(now);
-    else if (now.start !== start || now.end !== end) steps.moved(now);
-    kind = 'other';
-    isNewLine = false;
-  }
-
-  function onbeforeinput(event: InputEvent): void {
-    const { inputType, isComposing } = event;
-    if (inputType === 'historyUndo' || inputType === 'historyRedo') {
-      event.preventDefault();
-      go(inputType === 'historyUndo' ? 'back' : 'forth');
-      return;
-    }
-    if (isComposing) return;
-    remember();
-    isNewLine = inputType === 'insertLineBreak';
-    if (isNewLine || inputType === 'insertText') kind = 'typed';
-    else if (/^delete(Content|Word)/.test(inputType)) kind = 'deleted';
-  }
-
-  function record(): void {
-    if (field.value === steps.now.text) return;
-    const at = performance.now();
-    steps.did(moment(), kind, isNewLine || at - typedAt > REST_MS);
-    typedAt = at;
-  }
-
-  function go(way: 'back' | 'forth'): void {
-    if (isLocked || isComposing || field.value !== steps.now.text) return;
-    const there = steps[way]();
-    if (!there) return;
-    field.value = there.text;
-    field.setSelectionRange(there.start, there.end);
-    write(there.text);
-  }
-
   function take(name: string): void {
-    if (caret === null || start === null) return;
-    const from = caret - start.length;
-    replace(from, caret, name, from + name.length);
-  }
-
-  /** On a keyboard without Latin letters the one that a Latin keyboard has in that place. */
-  function letterOf({ key, code }: KeyboardEvent): string {
-    return /^[a-z]$/i.test(key) ? key.toLowerCase() : code.replace(/^Key/, '').toLowerCase();
+    if (caret !== null && start !== null) ontake(caret - start.length, caret, name);
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -227,13 +146,6 @@
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       onsend();
-    } else if (
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      /^[zy]$/.test(letterOf(event))
-    ) {
-      event.preventDefault();
-      go(event.shiftKey || letterOf(event) === 'y' ? 'forth' : 'back');
     } else if (offer && event.key === 'Tab' && !event.shiftKey) {
       event.preventDefault();
       take(offer);
@@ -245,11 +157,9 @@
 
   // Text and caret in one step. In two, the offer would be taken away and made anew at each letter.
   function write(next: string): void {
-    if (!isComposing) record();
-    text = next;
+    onwrite(next);
     refusedOffer = null;
     followCaret();
-    ontouch();
   }
 
   function followCaret(): void {
@@ -266,7 +176,7 @@
     const { top, bottom } = box.getBoundingClientRect();
     const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(box);
     const line = parseFloat(getComputedStyle(copy).lineHeight);
-    const { y } = endOf(caret);
+    const { y } = endOf(copy, text, caret);
     const above = top + (parseFloat(scrollPaddingTop) || 0) - (y - line / 2);
     const below = y + line / 2 - bottom + (parseFloat(scrollPaddingBottom) || 0);
     if (above > 0) box.scrollTop -= above;
@@ -289,7 +199,7 @@
       const place = () => {
         const box = copy.getBoundingClientRect();
         const { right } = clipOf(copy).getBoundingClientRect();
-        const end = endOf(at);
+        const end = endOf(copy, text, at);
         const hasRoom = end.x + GAP_PX + element.offsetWidth <= right;
         const x = hasRoom ? end.x + GAP_PX : right - element.offsetWidth;
         const y = hasRoom ? end.y : end.y + parseFloat(getComputedStyle(copy).lineHeight);
@@ -315,29 +225,6 @@
     const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
     return !parent || scrolls ? parent : scrollerOf(parent);
   }
-
-  function endOf(at: number): { x: number; y: number } {
-    const before = text.slice(0, at).split('\n');
-    const line = copy.children[before.length - 1] as HTMLElement;
-    let left = before.at(-1)?.length ?? 0;
-    const letters = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-    for (
-      let node = letters.nextNode() as Text | null;
-      node;
-      node = letters.nextNode() as Text | null
-    ) {
-      if (left > 0 && left <= node.length) {
-        const range = new Range();
-        range.setStart(node, left - 1);
-        range.setEnd(node, left);
-        const last = [...range.getClientRects()].at(-1);
-        if (last) return { x: last.right, y: last.top + last.height / 2 };
-      }
-      left -= node.length;
-    }
-    const { left: x, top } = line.getBoundingClientRect();
-    return { x, y: top + parseFloat(getComputedStyle(line).lineHeight) / 2 };
-  }
 </script>
 
 <svelte:document onselectionchange={followCaret} />
@@ -347,14 +234,13 @@
   class={[
     'field',
     {
-      reading,
       plain: isComposing || !isAlike,
       pale: note,
       below: isBelow && ((offer && !isOfferOutside) || isNobody),
     },
   ]}
 >
-  <div class="copy" data-part="text" aria-hidden="true" bind:this={copy} {@attach compare}>
+  <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
     {#each lines as { key, pieces } (key)}
       <div class={{ hangs: pieces[0]?.look === 'edge' }}>
         {#each pieces as piece, place (place)}<span class={lookOf(piece)}>{piece.text}</span>{/each}
@@ -366,24 +252,14 @@
     bind:value={() => text, write}
     rows="1"
     readonly={isLocked}
-    placeholder={label}
+    {placeholder}
     aria-label={label}
     {onkeydown}
-    {onbeforeinput}
     onblur={followCaret}
-    oncompositionstart={() => {
-      remember();
-      isComposing = true;
-    }}
-    oncompositionend={() => {
-      isComposing = false;
-      kind = 'typed';
-      record();
-    }}
+    oncompositionstart={() => (isComposing = true)}
+    oncompositionend={() => (isComposing = false)}
     {@attach (field) => field.setSelectionRange(field.value.length, field.value.length)}></textarea>
-  {#if reading}
-    <div class="read"><Body body={text} mentions={read.names.filter(known)} /></div>
-  {:else if note}
+  {#if note}
     <b
       class={['note', { out: !isNoteBehind }]}
       aria-hidden="true"
@@ -423,8 +299,7 @@
   }
 
   .copy,
-  textarea,
-  .read {
+  textarea {
     grid-area: 1 / 1;
     min-width: 0;
     overflow-wrap: break-word;
@@ -523,15 +398,6 @@
         color: var(--text-1);
       }
     }
-  }
-
-  .reading :is(.copy, textarea) {
-    visibility: hidden;
-  }
-
-  .read {
-    --body-size: 1em;
-    --body-line: 1lh;
   }
 
   .note,
