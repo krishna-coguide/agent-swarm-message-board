@@ -480,10 +480,19 @@ test('the row of a new post that waits stays while the page tries it again, and 
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeEditable();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(row).toContainText('Waits until 14:02');
+  // Stored, and the list has not heard of it yet.
   server.takesNothing = null;
+  let letRead: (() => void) | undefined;
+  server.onCall = (call) =>
+    call.type !== 'feed' || new Promise((done) => (letRead = () => done(true)));
   letIn?.();
-  await expect(row).toHaveCount(1);
+  await expect.poll(() => letRead).toBeDefined();
+  expect(server.items.at(-1)?.kind).toMatchObject({ title: 'Day 21' });
+  await expect(row).toContainText('Waits until 14:02');
+  server.onCall = () => true;
+  letRead?.();
   await expect(row).not.toContainText('Waits until');
+  await expect(row).toHaveCount(1);
 });
 
 for (const [what, isLate] of [
