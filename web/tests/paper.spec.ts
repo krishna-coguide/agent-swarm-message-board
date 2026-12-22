@@ -80,6 +80,19 @@ test('the lines for programs at its beginning are no heading', async ({ page }) 
   await expect(paper(page).getByRole('separator')).toHaveCount(2);
 });
 
+test('of what did not come along only the words stand there, and nothing is hidden', async ({
+  page,
+}) => {
+  await show(
+    page,
+    'See [the *notes*](notes.md "Mine") and [the start](#start). ![A shelf](shelf.png) [Run](javascript:1)',
+  );
+  await isWhole(page);
+  await expect(paper(page)).toHaveText(
+    'See the notes "Mine" and the start. A shelf [Run](javascript:1)',
+  );
+});
+
 test('a file past the bounds is given back', async ({ page }) => {
   await show(page, `${'> '.repeat(300)}x`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('It could not be drawn');
