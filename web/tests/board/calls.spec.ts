@@ -51,6 +51,7 @@ test('changes go in the order they were made, before what is wished for and the 
   void calls.ask(vote('none'));
   line.connect();
   void calls.ask(feed);
+  void calls.ask(read(53), { again: true });
   void calls.ask(read(52));
   void calls.ask(feed, { wished: true });
   void calls.ask(watch);
@@ -64,6 +65,7 @@ test('changes go in the order they were made, before what is wished for and the 
     feed,
     topics,
     feed,
+    read(53),
   ]);
 });
 

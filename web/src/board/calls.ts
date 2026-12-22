@@ -144,7 +144,8 @@ export class Calls {
 const lossOf = ({ call, again }: Pick<Entry, 'call' | 'again'>) =>
   again ? 'again' : RULES[call.type].loss;
 
-function rankOf({ call, wished }: Entry): number {
-  const { rank } = RULES[call.type];
+function rankOf({ call, wished, again }: Entry): number {
+  // Only the open discussion goes on from a `read`. Any other is for something beside it.
+  const rank = call.type === 'read' && again ? RANKS.rest : RULES[call.type].rank;
   return wished ? Math.min(rank, RANKS.look) : rank;
 }
