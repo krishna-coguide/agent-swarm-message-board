@@ -23,6 +23,9 @@ test('a half written reply stays through all that happens around it', async ({ d
 
   await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
   await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+  await dana.title.click();
+  await dana.post.getByRole('button', { name: 'Reply to the post instead' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to tern-lead' })).toBeFocused();
 
   await page.evaluate(() => (window.board.offlineSince = Date.now()));
   await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
@@ -467,7 +470,17 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await dana.post.getByRole('button', { name: 'Read it' }).click();
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(field).toHaveValue('');
+  // Or her next letters would vote.
+  await expect(field).toBeFocused();
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
+
+  await field.fill('And by the keys.');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  await page.keyboard.press('Control+Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe('And by the keys.');
 });
 
 test('all of a conversation stands there if it has room, else its beginning is folded', async ({
