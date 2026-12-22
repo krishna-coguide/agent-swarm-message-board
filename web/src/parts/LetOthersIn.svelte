@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { copyText } from './copy';
   import Icon from './Icon.svelte';
 
   type Props = {
@@ -23,23 +24,13 @@
   /** What was copied last, in the words of its heading. */
   let copied = $state<string | null>(null);
 
-  // The clipboard of the browser is there only over https, this way everywhere.
   function copy(
     { currentTarget }: { currentTarget: HTMLButtonElement },
     what: string,
     text: string,
   ): void {
     const shown = currentTarget.closest('dt')?.nextElementSibling;
-    if (shown) getSelection()?.selectAllChildren(shown);
-    const put = (event: ClipboardEvent) => {
-      event.clipboardData?.setData('text/plain', text);
-      event.preventDefault();
-      copied = what;
-    };
-    document.addEventListener('copy', put, { once: true, capture: true });
-    document.execCommand('copy');
-    document.removeEventListener('copy', put, { capture: true });
-    getSelection()?.removeAllRanges();
+    if (shown && copyText(text, shown)) copied = what;
   }
 </script>
 
