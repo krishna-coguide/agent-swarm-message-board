@@ -18,6 +18,7 @@ const HONEST = {
   'a list of 5,000 numbers': Array.from({ length: 5_000 }, (_, at) => `${at + 1}. pack\n`).join(''),
   'nine long paragraphs in Hebrew':
     `${'\u05d4\u05d4\u05d7\u05d6\u05e8 \u05e2\u05dc 8812 refund, '.repeat(150)}\n\n`.repeat(9),
+  'a heart right before a long address': `\u2764\ufe0fhttps://example.com/${'a/'.repeat(300)}`,
   'a log under a heading': `Nightly run\n---\n\n${'copied one file\n\n'.repeat(3_500)}`,
 };
 

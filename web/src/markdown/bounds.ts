@@ -17,8 +17,9 @@ export const MAX_COLOURED = 65_536;
 // A bird is a dozen elements, and 64 KB name an agent nine thousand times.
 export const MAX_BIRDS = 1_000;
 
+// Not the signs from \ufe00 to \ufe6f: one of them follows many an emoji.
 const RIGHT_TO_LEFT_WITHOUT_SPACE =
-  /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}][^ \n]{500}/u;
+  /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}][^ \n]{500}/u;
 
 /**
  * A browser lays out a paragraph, heading, cell or line of a list at once. 64 KB of prose in one
