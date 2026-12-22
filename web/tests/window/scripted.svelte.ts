@@ -10,6 +10,7 @@ import type {
   Row,
   Source,
   Topic,
+  Vote,
   Votes,
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
@@ -33,6 +34,10 @@ export type Data = {
   later: Item[];
   /** More posts in one topic, the newest first, and how many comments each has. */
   payments: { post: Item; comments: number }[];
+  /** Names that have written nothing. */
+  joined?: string[];
+  /** On which side of somebody's rating the reader is counted. */
+  mine?: Record<string, Vote>;
 };
 
 export const DATA = data as unknown as Data;
@@ -166,16 +171,19 @@ export class ScriptedBoard implements Board {
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
     };
+    const isGone = () =>
+      source.type === 'author' &&
+      !this.data.joined?.includes(source.name) &&
+      !this.items.some(({ author }) => author === source.name);
+    const mine = source.type === 'author' ? (this.data.mine?.[source.name] ?? 'none') : null;
     const list: List = {
-      get mine() {
-        return isAnswered() && source.type === 'author' ? 'none' : null;
-      },
+      mine,
       get rows() {
-        return isAnswered()
-          ? all()
-              .filter((item) => !isHeld(item))
-              .map(toRow)
-          : null;
+        if (!isAnswered()) return null;
+        if (isGone()) return 'gone';
+        return all()
+          .filter((item) => !isHeld(item))
+          .map(toRow);
       },
       get waiting() {
         const { length } = waiting();
@@ -235,7 +243,12 @@ export class ScriptedBoard implements Board {
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
         if (!item) return { type: 'refused', refusal: { code: 'not_found' } };
-        return { type: 'read', item, earlier: 0, comments: [], left: 0, next: null };
+        const on = 'on' in item.kind ? item.kind.on : item.item;
+        const comments = this.items
+          .filter(({ kind }) => 'on' in kind && kind.on === on)
+          .filter((comment) => comment.item > item.item)
+          .sort((a, b) => a.item - b.item);
+        return { type: 'read', item, earlier: 0, comments, left: 0, next: null };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
