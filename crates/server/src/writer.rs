@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Attached, Commented, Field, FileKind, Follows, INBOX, Part, Place,
-    Posted, Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
-    Vote, Votes,
+    AGENT_MAX_SUBSCRIPTIONS, ALSO_IN_MAX, Attached, Commented, Field, FileKind, Follows, INBOX,
+    Part, Place, Posted, Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS,
+    Subscribed, Topics, Vote, Votes,
 };
 use serde::Serialize;
 use tokio::select;
@@ -95,6 +95,13 @@ pub enum Write {
         /// Answers with the bytes that are there.
         reply: Reply<u32>,
     },
+    TakeBack {
+        member: Member,
+        item: u64,
+        sha256: String,
+        /// Answers with other items that still have the file.
+        reply: Reply<Vec<u64>>,
+    },
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
@@ -158,6 +165,7 @@ impl Write {
             | Write::Unsubscribe { member, .. }
             | Write::FilePart { member, .. }
             | Write::KeepFile { member, .. }
+            | Write::TakeBack { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
             Write::Moment { .. }
             | Write::Swarm { .. }
@@ -399,6 +407,16 @@ pub async fn write(
                 let has = files.keep(&member, &sha256, turn, kind);
                 answer(reply, has.map_err(Fault::Refused))?;
             }
+            Write::TakeBack {
+                member,
+                item,
+                sha256,
+                reply,
+            } => {
+                let board = &boards[&member.swarm];
+                let also_in = take_back(&database, board, &mut files, &member, item, &sha256).await;
+                answer(reply, also_in)?;
+            }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {
                     info!("a backup was cut off");
@@ -508,12 +526,12 @@ async fn begin(database: &Database) -> Result<Connection, Fault> {
 }
 
 /// Only after the lookup of an earlier try: then a failure here means that nothing is stored.
-async fn change(connection: &Connection, sql: &str, params: impl IntoParams) -> Result<(), Fault> {
-    if let Err(error) = connection.execute(sql, params).await {
+/// Returns the number of rows.
+async fn change(connection: &Connection, sql: &str, params: impl IntoParams) -> Result<u64, Fault> {
+    return connection.execute(sql, params).await.map_err(|error| {
         error!(%error, "a write failed");
-        return Err(Fault::Refused(Refusal::CannotStore));
-    }
-    return Ok(());
+        return Fault::Refused(Refusal::CannotStore);
+    });
 }
 
 async fn commit(connection: Connection) -> Result<(), Fault> {
@@ -805,6 +823,44 @@ async fn vote(
     };
     board.add_vote(turn, cast);
     return Ok(votes);
+}
+
+/// Also on a full disk, and where no files are taken any more: it may be a secret. A repeat does all
+/// of it again, because the bytes may not have gone. Returns other items in which the file is there.
+async fn take_back(
+    database: &Database,
+    board: &Board,
+    files: &mut Files,
+    member: &Member,
+    item: u64,
+    sha256: &str,
+) -> Result<Vec<u64>, Fault> {
+    let not_found = || Fault::Refused(Refusal::NotFound);
+    if board.author(item).ok_or_else(not_found)? != member.agent {
+        return Err(Fault::Refused(Refusal::NotYours));
+    }
+    let swarm = member.swarm.as_str();
+    let connection = begin(database).await?;
+    let sql = "UPDATE files SET taken_back = 1 WHERE swarm = ?1 AND number = ?2 AND sha256 = ?3";
+    if change(&connection, sql, (swarm, to_sql(item), sha256)).await? == 0 {
+        return Err(not_found());
+    }
+    let most = i64::try_from(ALSO_IN_MAX).expect("it is small");
+    let also_in = all(
+        &connection,
+        "SELECT DISTINCT number FROM files WHERE swarm = ?1 AND sha256 = ?2 AND taken_back = 0
+         ORDER BY number LIMIT ?3",
+        (swarm, sha256, most),
+        |row| number(row, 0),
+    )
+    .await?;
+    let payer = payer(&connection, swarm, sha256).await?;
+    commit(connection).await?;
+    let there = files.taken_back(swarm, sha256, payer);
+    return match there.map_err(Fault::Refused)? {
+        true => Ok(also_in),
+        false => Ok(Vec::new()),
+    };
 }
 
 /// The last comment on a post before this number, unless it is the same agent's.

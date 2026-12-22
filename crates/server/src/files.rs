@@ -331,6 +331,29 @@ impl Files {
         }
     }
 
+    /// An item does not have this file any more, and `payer` is the author of the first that still
+    /// has it. Without one the bytes go, also if somebody has sent them for a post to come. Returns
+    /// whether they are there.
+    pub fn taken_back(
+        &mut self,
+        swarm: &str,
+        sha256: &str,
+        payer: Option<i64>,
+    ) -> Result<bool, Refusal> {
+        let Some(place) = self.whole(swarm, sha256) else {
+            return Ok(false);
+        };
+        let Some(payer) = payer else {
+            self.remove(place).map_err(cannot_store)?;
+            return Ok(false);
+        };
+        // Not from whoever has sent it since: it waits for a post of theirs.
+        if let Owner::Payer(author) = &mut self.held[place].owner {
+            *author = payer;
+        }
+        return Ok(true);
+    }
+
     /// Also in the file's own time, for the next start.
     fn note_opening(&mut self, place: usize) {
         self.held[place].opened = self.next_turn();
@@ -885,6 +908,20 @@ pub mod tests {
             let goes = if stored { &newer } else { &older };
             assert!(!names(&files).contains(&goes.file), "{stored}");
         }
+    }
+
+    #[tokio::test]
+    async fn whoever_still_has_a_file_pays_for_it() {
+        let (_place, mut files) = empty().await;
+        let text = "Key to the safe: 4711";
+        let hash = sha256_hex(text);
+        send(&mut files, &member(3), text).await;
+        // Not yet, while it waits for the post of whoever has sent it again.
+        assert_eq!(files.taken_back("atlas", &hash, MOTH), Ok(true));
+        assert_eq!(files.held[0].sender(), WREN);
+        files.stored("atlas", vec![(hash.clone(), 1)]);
+        assert_eq!(files.taken_back("atlas", &hash, MOTH), Ok(true));
+        assert!(matches!(files.held[0].owner, Owner::Payer(2)));
     }
 
     /// What a server that was killed can leave, and what was put there by hand.

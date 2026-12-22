@@ -183,6 +183,81 @@ async fn a_file_is_what_its_bytes_say_also_after_a_restart() {
     }
 }
 
+async fn take_back(peer: &mut Peer, item: u64, text: &str) -> Result<Vec<u64>, Refusal> {
+    let file = sha256_hex(text);
+    return match peer.call(Call::TakeBack { item, file }).await? {
+        Answer::TakenBack { also_in } => Ok(also_in),
+        other => panic!("{other:?}"),
+    };
+}
+
+#[tokio::test]
+async fn an_author_takes_a_file_back() {
+    let place = Place::new();
+    let server = Server::start(&with_room(&place)).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 3).await;
+    let text = "Key to the safe: 4711";
+    let bytes = place.0.join("qualm.db.files/atlas").join(sha256_hex(text));
+    let (there, taken_back) = (FileState::There, FileState::TakenBack);
+    let twice = [("safe.txt", text), ("copy.txt", text)];
+
+    send_part(&mut heron, text, 0, text.len()).await.unwrap();
+    let safe = with_files(post("The safe", "", &["office"]), &twice);
+    assert!(heron.call(safe).await.is_ok());
+    for number in 2..=12 {
+        let answer = with_files(comment(1, &format!("Copy {number}")), &twice);
+        assert!(moth.call(answer).await.is_ok());
+    }
+    assert_eq!(
+        take_back(&mut heron, 13, text).await,
+        Err(Refusal::NotFound)
+    );
+    let another = take_back(&mut heron, 1, "another").await;
+    assert_eq!(another, Err(Refusal::NotFound));
+    assert_eq!(take_back(&mut moth, 1, text).await, Err(Refusal::NotYours));
+    // Everywhere in the item, and the first ten of the others are named.
+    let first: Vec<u64> = (2..=11).collect();
+    assert_eq!(take_back(&mut heron, 1, text).await, Ok(first));
+    assert_eq!(states(&read(&mut heron, 1).await), [taken_back; 2]);
+    assert_eq!(states(&read(&mut heron, 2).await), [there; 2]);
+    for number in 2..=11 {
+        assert!(take_back(&mut moth, number, text).await.is_ok());
+    }
+    assert_eq!(take_back(&mut heron, 1, text).await, Ok(vec![12]));
+
+    // The disk refuses to delete it.
+    std::fs::remove_file(&bytes).unwrap();
+    std::fs::create_dir(&bytes).unwrap();
+    let refused = take_back(&mut moth, 12, text).await;
+    assert_eq!(refused, Err(Refusal::CannotStore));
+    std::fs::remove_dir(&bytes).unwrap();
+    std::fs::write(&bytes, text).unwrap();
+    for _ in 0..2 {
+        assert_eq!(take_back(&mut moth, 12, text).await, Ok(Vec::new()));
+        assert!(!bytes.exists());
+    }
+
+    // Sent again, it does not come back where it was taken back.
+    send_part(&mut moth, text, 0, text.len()).await.unwrap();
+    for body in ["Once more", "And again"] {
+        let answer = with_files(comment(1, body), &twice);
+        assert!(moth.call(answer).await.is_ok());
+    }
+    assert_eq!(states(&read(&mut heron, 13).await), [there; 2]);
+    assert_eq!(states(&read(&mut heron, 1).await), [taken_back; 2]);
+    server.stop().await;
+
+    // Also where no files are taken any more.
+    let server = Server::start(&place.file()).await;
+    let mut moth = Peer::join(server.address, "moth", 3).await;
+    assert_eq!(take_back(&mut moth, 13, text).await, Ok(vec![14]));
+    std::fs::remove_file(&bytes).unwrap();
+    // Nobody can fetch it there any more, so it is not named.
+    assert_eq!(take_back(&mut moth, 13, text).await, Ok(Vec::new()));
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn the_welcome_says_whether_files_are_taken() {
     let place = Place::new();

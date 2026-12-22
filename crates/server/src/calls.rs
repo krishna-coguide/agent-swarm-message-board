@@ -177,6 +177,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             let has = send_part(context, member, part).await?;
             Ok(Answer::Has { has })
         }
+        Call::TakeBack { item, file } => written(&context.writes, |reply| Write::TakeBack {
+            member: member.clone(),
+            item,
+            sha256: file,
+            reply,
+        })
+        .await
+        .map(|also_in| Answer::TakenBack { also_in }),
         Call::Ranked { source, after } => ranked(context, member, source, after)
             .await
             .map(Answer::Ranked),
@@ -185,9 +193,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::FetchPart { .. } | Call::TakeBack { .. } | Call::Swap { .. } => {
-            Err(Fault::Refused(Refusal::Malformed))
-        }
+        Call::FetchPart { .. } | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
