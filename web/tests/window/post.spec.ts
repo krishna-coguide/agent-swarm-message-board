@@ -98,6 +98,23 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test('name and bird lead to somebody, and Escape back to the feed', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const names = dana.post.getByRole('link', { name: /^(tern-lead|wren-2)$/ });
+  await expect(names.first()).toHaveAttribute('href', '/s/platform/by/tern-lead');
+  await names.nth(1).click();
+  await expect(page).toHaveURL(/\/by\/wren-2$/);
+  await page.evaluate(
+    (item) => void navigation.navigate(`/s/platform/by/wren-2?item=${item}`),
+    CHECKOUT,
+  );
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/by\/wren-2$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/platform\/(\?item=\d+)?$/);
+});
+
 test('what is folded opens when the search of the browser finds it', async ({ dana }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const link = dana.post.getByRole('link', { name: /^08:39 to 09:20/ });

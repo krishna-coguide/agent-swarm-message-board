@@ -38,6 +38,10 @@
   const isAlone = $derived(others.length === 0 && board.busy?.names === 1);
   /** Who was here or spoke before her line was sent. */
   const faster = $derived(now?.author ?? others[0]);
+  const arrival = $derived.by(() => {
+    if (isPost && line && now) return `${now.author} has posted`;
+    return others[0] ? `${others[0]} has joined` : '';
+  });
   const answered = $derived(said.findLast(({ author }) => author !== board.me));
   const progress = $derived(sent?.state.type);
   const near = $derived.by(() => {
@@ -157,10 +161,12 @@
 
 <div class="table">
   <form class={{ reply: !isPost, told: isTold }} style:margin-bottom="{spare}px" onsubmit={send}>
+    <!-- Who comes is said here, always in the same place: after her own post nothing else tells it. -->
+    <p class="heard" role="status">{arrival}</p>
     <div class="head" style:height={above ? `${above}px` : null}>
       <div class="said" aria-live="polite" bind:offsetHeight={above}>
         {#if isPost}
-          <p class="who">
+          <p class="who" aria-live="off">
             {#if !others.length || line}
               <b>{board.me}</b>{#if isAlone}, the first one here{/if}
             {:else}
@@ -270,7 +276,10 @@
                 send: true,
                 ready: progress === 'unconfirmed' && board.offlineSince === null,
               }}
-              onclick={() => sent.retry()}
+              onclick={() => {
+                sent.retry();
+                field?.focus();
+              }}
             >
               Retry
             </button>
@@ -354,6 +363,15 @@
 
   .note {
     margin: 0 6px 0 auto;
+  }
+
+  /* For screen readers. */
+  .heard {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .line {

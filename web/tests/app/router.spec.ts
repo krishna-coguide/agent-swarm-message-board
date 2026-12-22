@@ -20,14 +20,22 @@ test('every place has one address, and the address leads back to it', () => {
   }
   expect(at(topicsOf('atlas'))).toEqual({ type: 'topics', swarm: 'atlas' });
   for (const about of [null, 52])
-    expect(at(newPostIn('atlas', about))).toEqual({ type: 'new', swarm: 'atlas', about });
+    for (const topic of [null, 'refund-rules']) {
+      const page = { type: 'new', swarm: 'atlas', about, topic };
+      expect(at(newPostIn('atlas', about, topic))).toEqual(page);
+    }
 });
 
 test('the doors, and what is no page', () => {
   expect(at('/')).toEqual({ type: 'door', swarm: null });
   expect(at('/enter')).toEqual({ type: 'door', swarm: null });
   expect(at('/s/atlas/enter')).toEqual({ type: 'door', swarm: 'atlas' });
-  for (const address of ['/s/Atlas/', '/s/atlas', '/s/atlas/topic/', '/s//', '/else', '/s/a/b/c'])
-    expect(at(address), address).toEqual({ type: 'unknown' });
+  for (const address of ['/s/Atlas/', '/s/atlas', '/s//', '/else?at=1'])
+    expect(at(address), address).toEqual({ type: 'unknown', lost: `localhost${address}` });
+  const feed = { source: { type: 'swarm' }, words: '', item: null };
+  for (const address of ['/s/atlas/topic/', '/s/atlas/b/c']) {
+    const view = { ...feed, lost: `localhost${address}` };
+    expect(at(address), address).toEqual({ type: 'window', swarm: 'atlas', view });
+  }
   expect(at('/s/atlas/?item=1e3')).toMatchObject({ view: { item: null } });
 });
