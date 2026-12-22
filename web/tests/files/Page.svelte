@@ -15,6 +15,7 @@
 
 <style>
   main {
+    min-height: 100vh;
     max-width: 588px;
     margin: 0 auto;
     padding: 24px 0;

@@ -35,7 +35,16 @@ const WINDOW = new RegExp(
   `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
 );
 
-export function pageAt(url: URL): Page {
+/** People get the address of a swarm without the last stroke, and type it so. */
+export function wholeOf(url: URL): URL {
+  if (!/^\/s\/[^/]+$/.test(url.pathname)) return url;
+  const whole = new URL(url);
+  whole.pathname += '/';
+  return whole;
+}
+
+export function pageAt(address: URL): Page {
+  const url = wholeOf(address);
   const asked = url.searchParams.get('item');
   const item = asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
   const beside = BESIDE.exec(url.pathname)?.groups;

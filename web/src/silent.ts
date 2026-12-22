@@ -20,6 +20,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   swarm,
   me,
   offlineSince: null,
+  takesFiles: false,
   topics: null,
   busy: null,
   following: null,
@@ -30,6 +31,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   row: () => undefined,
   isRead: () => true,
   markRead: () => {},
+  holdRead: () => () => {},
   ask: () => new Promise(() => {}),
   draft: () => {
     throw new Error('nothing is open yet');

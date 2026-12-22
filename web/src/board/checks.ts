@@ -219,6 +219,8 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
   swarm: object({ type: word('swarm'), names: isCount, recent_names: isNames }),
   names: object({ type: word('names'), names: isNames }),
+  send_part: object({ type: word('has'), has: isCount }),
+  take_back: object({ type: word('taken_back') }),
 };
 
 export const isRefusal = oneOf<'code', Refusal>('code', {

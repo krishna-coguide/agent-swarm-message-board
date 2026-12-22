@@ -28,7 +28,7 @@ export class LiveSession implements Session {
     this.connection?.close();
     this.refusal = null;
     const connection = new Connection(socketOf(this.swarm), {
-      welcomed: (name) => {
+      welcomed: (name, takesFiles) => {
         const known = swarms().find(({ swarm }) => swarm === this.swarm);
         if (known && known.name !== name) {
           // Another program on this host can set a cookie. A name that signed in here, in this tab
@@ -43,7 +43,7 @@ export class LiveSession implements Session {
           this.last = new LiveBoard(this.swarm, name, this.last);
         }
         this.board = this.last;
-        this.board.connected(connection);
+        this.board.connected(connection, takesFiles);
       },
       heard: (message) => this.last?.heard(message) ?? false,
       lost: () => this.last?.lost(),

@@ -37,12 +37,15 @@ const RULES: Record<AnyCall['type'], { rank: number; loss: 'dies' | 'again' | 'd
   vote: { rank: RANKS.change, loss: 'again' },
   subscribe: { rank: RANKS.change, loss: 'again' },
   unsubscribe: { rank: RANKS.change, loss: 'again' },
+  take_back: { rank: RANKS.change, loss: 'again' },
   read: { rank: RANKS.wish, loss: 'dies' },
   names: { rank: RANKS.wish, loss: 'again' },
   feed: { rank: RANKS.rest, loss: 'dies' },
   ranked: { rank: RANKS.rest, loss: 'again' },
   subscriptions: { rank: RANKS.rest, loss: 'again' },
   topics: { rank: RANKS.rest, loss: 'again' },
+  // A part that is there already is not written twice.
+  send_part: { rank: RANKS.rest, loss: 'again' },
   swarm: { rank: RANKS.rest, loss: 'again' },
 };
 

@@ -60,6 +60,7 @@ export class ScriptedBoard implements Board {
   readonly me: string;
   offlineSince = $state<number | null>(null);
   hasUnkept = $state(false);
+  takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
@@ -210,6 +211,10 @@ export class ScriptedBoard implements Board {
 
   thread(item: number): Thread {
     return (this.#threads[item] ??= new ScriptedThread(this, item, this.#waiting));
+  }
+
+  holdRead({ item }: Pick<Item, 'item'>): () => void {
+    return () => this.#read.add(item);
   }
 
   isRead({ listed }: Row): boolean {
@@ -549,13 +554,15 @@ class ScriptedDraft implements Draft {
   body = $state('');
   topics = $state<string[]>([]);
   new_topics = $state<string[]>([]);
+  files = $state<Draft['files']>([]);
   to = $state<number | null>(null);
   about = $state<number | null>(null);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
   get changedAt(): number | null {
-    const isEmpty = !this.title && !this.body && !this.topics.length && !this.new_topics.length;
+    const { title, body, topics, new_topics, files } = this;
+    const isEmpty = !title && !body && !topics.length && !new_topics.length && !files.length;
     return isEmpty ? null : this.at;
   }
 }
@@ -581,6 +588,7 @@ class ScriptedSent implements Sent {
     const { call } = this;
     const draft = this.board.draft(this.on);
     draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
+    draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
     else {
       const { title, topics, new_topics } = call;

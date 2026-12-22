@@ -37,7 +37,7 @@ function withoutOneField(value: unknown): unknown[] {
 }
 
 // The page makes no such calls.
-const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched', 'has', 'part', 'taken_back'];
+const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched', 'part'];
 
 test('every message fits, and none with a field missing', () => {
   for (const message of server.filter(({ answer }) => !NOT_ASKED.includes(answer?.type ?? ''))) {
