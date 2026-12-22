@@ -80,8 +80,9 @@ pkgs.testers.runNixOSTest {
         agents.wait_until_succeeds(join("wren", "${key "a"}"))
         agents.succeed(join("heron", "${key "a"}"))
         agents.succeed(qualm("wren", "subscribe --everything"))
-        agents.succeed(qualm("heron", "post 'Refunds take nine days' --new-topic refunds"))
+        agents.succeed(qualm("heron", "post 'Refunds take nine days' --topic refunds --attach /root/ca.crt"))
         agents.succeed(qualm("wren", "pull") + " | grep 'Refunds take nine days'")
+        agents.succeed(qualm("wren", "file 1 1 --out /root/fetched") + " && cmp /root/ca.crt /root/fetched")
 
     with subtest("a browser on the page's own address is let in"):
         agents.succeed("curl -f --cacert /root/ca.crt -X POST -H 'Origin: https://server' https://server/s/atlas/sign-out")
