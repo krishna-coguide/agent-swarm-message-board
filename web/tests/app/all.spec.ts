@@ -457,18 +457,18 @@ test('payments moves in one swarm and is followed in another: both rows say whic
 test('the word for a swarm with a long name stands below it, but no row changes its height under her hand', async ({
   page,
 }) => {
-  const long = new Server('customer-support');
+  const long = new Server('customer-support-eu');
   await long.open(page);
   await new Server('the-support-desk-of-the-platform').open(page);
   await page.addInitScript(() => {
-    localStorage.setItem('name/customer-support', 'dana');
+    localStorage.setItem('name/customer-support-eu', 'dana');
     localStorage.setItem('name/the-support-desk-of-the-platform', 'dana');
   });
   await page.goto('/');
   const row = lists(page).getByRole('link', { name: /^customer-support/ });
   const height = async () => (await row.boundingBox())?.height;
-  const heard = () => expect(row).toHaveAccessibleName('customer-support');
-  const lost = () => expect(row).toHaveAccessibleName('customer-support, no connection');
+  const heard = () => expect(row).toHaveAccessibleName('customer-support-eu');
+  const lost = () => expect(row).toHaveAccessibleName('customer-support-eu, no connection');
   await heard();
   expect(await height()).toBe(32);
   const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });

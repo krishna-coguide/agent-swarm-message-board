@@ -48,12 +48,13 @@
   .laid,
   .now {
     display: flex;
-    gap: 0 11px;
+    gap: 0 8px;
   }
 
   .laid:has(> .word) {
     flex-wrap: wrap;
     align-items: center;
+    column-gap: 11px;
   }
 
   .gone {
@@ -69,6 +70,7 @@
     flex: 1 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .now .name {
@@ -92,7 +94,7 @@
 
   /* As wide as "50+", so that no number that comes breaks the name. */
   .count {
-    min-width: 2em;
+    min-width: 1.68em;
     text-align: end;
   }
 </style>
