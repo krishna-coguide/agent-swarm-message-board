@@ -99,9 +99,6 @@
       </g>
     {/if}
   </g>
-  {#if patch.name === 'cap'}
-    <path transform={turnOf(crest.name, raised)} d={crestShape} style:fill={mark} />
-  {/if}
   {#if !asleep}
     <g transform="translate(0 {19.5 * (1 - lid)}) scale(1 {lid})">
       {#if eye === 'white'}

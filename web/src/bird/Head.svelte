@@ -27,9 +27,6 @@
       {#if patch.name === 'ring'}<circle {...RING} />{:else}<path d={patch.shape} />{/if}
     </g>
   </g>
-  {#if patch.name === 'cap'}
-    <path transform={turnOf(crest.name)} d={crest.shape} fill={colours.patch} />
-  {/if}
   {#if eye === 'white'}
     <circle cx="21.5" cy="19.5" r="2.9" fill={WHITE} />
     <circle cx="21.9" cy="19.5" r="1.75" fill={INK} />
