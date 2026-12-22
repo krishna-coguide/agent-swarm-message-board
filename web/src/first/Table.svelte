@@ -539,6 +539,7 @@
             {isGiving}
             {lie}
             {before}
+            topic={morning.topic}
             {addressee}
             waiting={morning.waiting.at(-1)?.author ?? null}
             onhear={() => morning.hear()}

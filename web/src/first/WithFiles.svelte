@@ -345,6 +345,8 @@
     --picture-width: 240px;
     /* More than two lines below it need some of its height: the table keeps its own. */
     --picture-height: calc(126px - var(--short));
+    /* It is her line, which stays. */
+    --unsaid: auto;
 
     grid-column: 1;
     height: auto;
@@ -436,6 +438,10 @@
         height: 40px;
         margin: 0;
         font-size: 14px;
+      }
+
+      figure:not(:has(.picture)) .asks {
+        visibility: hidden;
       }
 
       .row:not([data-front]),

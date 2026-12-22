@@ -88,11 +88,19 @@ export class Morning {
   #endsAfter = $state<number | null>(null);
 
   /** That post, if it is another than the one on the table. It stands there last, and comes like any
-   * other sentence: her own at once, and else when the one before has been read. */
+   * other sentence: her own at once if she has said nothing since, and else when the one before has
+   * been read. */
   readonly news = $derived.by((): Listed | null => {
-    const isHeard =
-      this.end?.author === this.#board.me || this.#endsAfter === (this.said.at(-1)?.item ?? 0);
-    return isHeard && this.#endsOnAnother ? this.end : null;
+    const { end } = this;
+    const last = this.said.at(-1)?.item ?? 0;
+    const isHers = end?.author === this.#board.me && end.item > last;
+    return this.#endsOnAnother && (isHers || this.#endsAfter === last) ? end : null;
+  });
+
+  /** What that post is about, if it is something else than the one on the table. */
+  readonly topic = $derived.by((): string | null => {
+    const [post] = this.said;
+    return this.news?.topics.find((topic) => !post?.topics.includes(topic)) ?? null;
   });
 
   /** It is there, and its title is not on the table yet. */
