@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Queued, Sent } from '../board/board';
 import type { Limit, NearTopic, Refusal } from '../wire';
 

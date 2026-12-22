@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   /** How Moving gives way when the column is too low: how many topics, and how many of them with
    * their crowd in rows. Only after the last one does the column scroll. */

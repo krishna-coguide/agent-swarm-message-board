@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Attachment } from 'svelte/attachments';
 
 // What lies over a page has an entry of its own in the history, so that Back takes it away and not

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Block } from './tree';
 
 /** A block that can have thousands of parts: items, rows or lines. */

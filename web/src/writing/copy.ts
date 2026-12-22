@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** What only the drawn copy of a field knows: where on the screen a letter stands. */
 
 type Point = { x: number; y: number };

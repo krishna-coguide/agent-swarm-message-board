@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { fullMinuteAfter } from '../board/queue';
 import type { Refusal } from '../wire';
 import { timeOf } from './age';

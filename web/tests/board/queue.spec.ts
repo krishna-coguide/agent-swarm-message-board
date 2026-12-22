@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { mock } from 'node:test';
 import { expect, test } from '@playwright/test';
 import { type OverLimit, Queue, type Text, type Waits } from '../../src/board/queue';

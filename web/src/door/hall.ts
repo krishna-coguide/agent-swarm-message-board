@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { birdOf } from '../bird/bird';
 
 // Where everybody in the room stands. Pixels, with the eye of a bird at the middle of its tile.

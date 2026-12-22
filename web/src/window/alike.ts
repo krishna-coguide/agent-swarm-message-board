@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** The names that share the longest beginning with one that nobody has. */
 export type Alike = { start: string; names: string[] };
 

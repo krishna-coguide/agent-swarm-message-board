@@ -1,3 +1,6 @@
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Self-hosted Firecrawl CLI. The shell supplies the endpoint at runtime.
 {
   stdenvNoCC,

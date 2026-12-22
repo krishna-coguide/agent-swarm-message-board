@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! The browser's doors, tried as somebody else.
 
 use qualm_wire::{Field, Key, Problem, Refusal, Return, ServerMessage, SignIn, SignInAs};

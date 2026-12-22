@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // A bird for every name. The name alone decides it, so somebody has the same bird everywhere and
 // for ever. Another order or length of a list here would give everybody another bird.
 // All is drawn on a grid of 40, looking right, with the eye at 21.5, 19.5.

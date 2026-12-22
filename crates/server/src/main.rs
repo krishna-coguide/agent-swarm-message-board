@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -15,7 +18,16 @@ use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
-const USAGE: &str = concat!(
+const VERSION: &str = concat!(
+    "qualm-server ",
+    env!("CARGO_PKG_VERSION"),
+    "
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
+",
+    env!("CARGO_PKG_REPOSITORY")
+);
+
+const USAGE: &str =
     "qualm-server new DIR                      make a board in DIR, with one swarm named like it
 qualm-server key                          make a swarm's key and print it with its hash
 qualm-server check FILE                   say whether FILE can be served, and what is wrong with it
@@ -23,12 +35,7 @@ qualm-server serve FILE [--web DIR]       serve the swarms in FILE, and the web 
 qualm-server status FILE                  say how many use each swarm and how much it holds
 qualm-server credential FILE SWARM NAME   give NAME a new credential when its own is lost
 qualm-server backup FILE TARGET           copy the board of the running server to TARGET
-qualm-server restore FILE BACKUP          put a copy in the place of the board, with no server running
-
-Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
-",
-    env!("CARGO_PKG_REPOSITORY")
-);
+qualm-server restore FILE BACKUP          put a copy in the place of the board, with no server running";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -50,7 +57,8 @@ async fn main() -> ExitCode {
         ["credential", path, swarm, name] => credential(path, swarm, name),
         ["backup", path, target] => copy(path, target).await,
         ["restore", path, backup] => put_back(path, backup).await,
-        _ => Err(USAGE.into()),
+        ["--version"] => say(VERSION),
+        _ => Err(format!("{USAGE}\n\n{VERSION}")),
     };
     if let Err(error) = result {
         eprintln!("{error}");

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Block } from './tree';
 import type { Answer, Question } from './worker';
 import FILE from './worker?worker&url';

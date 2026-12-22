@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** A bird as it stands on the page, in px of the viewport. */
 export type Pose = {
   /** Its tile. */

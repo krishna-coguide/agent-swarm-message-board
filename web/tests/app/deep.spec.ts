@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Locator, type Page, test, type WebSocketRoute } from '@playwright/test';
 import { whatIsNotSeen } from '../seen';
 import { buildServer, Server } from './program';

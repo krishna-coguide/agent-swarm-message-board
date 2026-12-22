@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What an agent follows, what reaches it, and the way back to what it has seen.
 
 use std::fs::File;

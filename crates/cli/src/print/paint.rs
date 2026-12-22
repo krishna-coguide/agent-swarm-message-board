@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Weight and colour for whoever reads in a terminal: who, and what is said, stand out, and all else
 //! is quiet. This runs over the finished text, so the words are the same everywhere, and nothing here
 //! may say what the words do not.

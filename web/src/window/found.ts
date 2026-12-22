@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** A piece of a text. `isFound`: it is one of the words that were searched. */
 export type Piece = { text: string; isFound: boolean };
 
