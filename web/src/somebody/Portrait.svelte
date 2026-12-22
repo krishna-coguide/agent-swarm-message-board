@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
+  import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
   import { type Around, companyOf, NOBODY } from './company';
@@ -18,7 +19,13 @@
     /** Whether his name can be seen below the way back. */
     onseen: (isSeen: boolean) => void;
   };
-  let { board, name, around, isPhone, onseen }: Props = $props();
+  let { board, name, around: known, isPhone, onseen }: Props = $props();
+
+  // What is measured in another typeface leaves a face out, or puts one over the name. It is not
+  // measured again, because nobody comes or goes any more.
+  let isMeasurable = $state(isTypefaceThere());
+  void typefaceOrOther().then(() => (isMeasurable = true));
+  const around = $derived(isMeasurable ? known : null);
 
   const PHONE_SCALE = 0.76;
   const MOST_NEAR = 7;
