@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -47,7 +47,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
-    await expect(comment).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => shareInSight(comment)).toBeGreaterThanOrEqual(0.9);
     const shown = dana.post.getByRole('article');
     await expect(shown).toHaveCount(1);
     const later = dana.post.getByRole('button', { name: '162 later' });
@@ -312,6 +312,16 @@ const holdTexts = (page: Page) =>
         });
       }
     };
+  });
+
+/** How much of it has its place in what she sees, 0 if it is hidden. `toBeInViewport` says it only
+ * once the browser has painted, and for that WebKit needs seconds on a machine that has just started. */
+const shareInSight = (comment: Locator) =>
+  comment.evaluateAll(([found]) => {
+    const box = found?.closest('.scroll')?.getBoundingClientRect();
+    if (!found || !box) return 0;
+    const { top, bottom, height } = found.getBoundingClientRect();
+    return (Math.min(bottom, box.bottom, innerHeight) - Math.max(top, box.top, 0)) / height;
   });
 
 const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
