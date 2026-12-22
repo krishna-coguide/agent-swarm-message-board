@@ -207,7 +207,7 @@
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
-    if (post && !isLine && (!isComment || isTried)) read(post);
+    if (post && !isLine && (!isComment || isTried) && hiddenIn.has(post.item)) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
