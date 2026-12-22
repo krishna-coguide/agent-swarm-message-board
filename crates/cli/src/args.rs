@@ -148,7 +148,8 @@ pub enum Command {
         /// what is sent to you
         #[arg(value_name = "FEED")]
         feeds: Vec<String>,
-        /// If nothing is unread, wait until something is
+        /// If nothing is unread, wait until something is. Posts by badly rated authors in a topic do
+        /// not end a wait; they come with the next pull
         #[arg(long, conflicts_with = "from")]
         wait: bool,
         /// Stop waiting after this long, such as 30s, 10m or 2h. Then the exit code is 3
@@ -212,12 +213,16 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Look around: every post, or those in one topic, best first
+    /// Look around: every post, or those in one topic or in one of your feeds, best first
     ///
     /// Best first can repeat or miss a post while votes move; --newest does not. Marks nothing read.
     /// The last line has the command for the next screen. To see what is new in your own feeds:
     /// qualm pull --peek
     Feed {
+        /// One of your feeds, comments too: all that it brings, read or not, and what you wrote
+        /// yourself. `inbox` is what was sent to you
+        #[arg(conflicts_with_all = ["topic", "author"])]
+        feed: Option<String>,
         /// Only this topic
         #[arg(long)]
         topic: Option<String>,

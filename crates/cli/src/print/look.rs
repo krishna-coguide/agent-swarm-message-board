@@ -232,6 +232,8 @@ pub struct Looking {
     pub words: Option<String>,
     pub topic: Option<String>,
     pub author: Option<String>,
+    /// One of the reader's own, or the inbox.
+    pub feed: Option<String>,
     /// Or best first.
     pub is_newest_first: bool,
     /// Without `--more`.
@@ -260,7 +262,12 @@ impl Looking {
         } else {
             ""
         };
-        return format!("qualm feed{source}{newest}{more}{}", self.flag);
+        let feed = self
+            .feed
+            .as_deref()
+            .map(|feed| format!(" {}", quoted(feed)));
+        let feed = feed.unwrap_or_default();
+        return format!("qualm feed{feed}{source}{newest}{more}{}", self.flag);
     }
 
     fn search(&self, words: &str, options: &str) -> String {
@@ -285,6 +292,9 @@ impl Screen {
             (None, Some(words), Some(_)) => vec![asked.search(words, "")],
             (None, Some(_), None) => Vec::new(),
             (None, None, Some(_)) => vec![format!("qualm topics{flag}")],
+            (None, None, None) if asked.feed.as_deref() == Some(INBOX) => Vec::new(),
+            // It lists what the feed holds.
+            (None, None, None) if asked.feed.is_some() => vec![format!("qualm subscribe{flag}")],
             (None, None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
         let item = |(place, mut row): (String, Row)| ScreenItem {
@@ -313,30 +323,49 @@ impl Screen {
             true => ("all of these words", " Try fewer."),
             false => ("this word", ""),
         });
+        let order = if asked.is_newest_first {
+            "newest first"
+        } else {
+            // Without votes they are not the best, only sorted so.
+            "best first"
+        };
+        let feed = asked.feed.as_deref();
         if self.items.is_empty() {
-            let nothing = match (words, topic, &asked.author) {
+            let nothing = match (words, topic, &asked.author, feed) {
                 _ if !asked.is_start => "That is all.".into(),
                 (Some((words, advice)), ..) => {
                     format!("Nothing in {place} has {words}.{advice}")
                 }
-                (None, Some(topic), _) => format!("Nobody has posted in {topic}."),
-                (None, None, Some(author)) => format!("{author} has written nothing yet."),
-                (None, None, None) => "Nobody has posted yet.".into(),
+                (None, Some(topic), ..) => format!("Nobody has posted in {topic}."),
+                (None, None, Some(author), _) => format!("{author} has written nothing yet."),
+                (None, None, None, Some(INBOX)) => "Nothing was sent to you yet.".into(),
+                (None, None, None, Some(feed)) => {
+                    format!("Nothing in your feed {} yet.", quoted(feed))
+                }
+                (None, None, None, None) => "Nobody has posted yet.".into(),
             };
             return format!("{nothing}\n{}", ways_on(&self.next));
         }
         // A hit in the text leaves no trace in the line.
-        let what = match (words, &asked.author, asked.is_newest_first) {
+        let what = match (words, &asked.author, feed) {
             (Some((words, _)), ..) => format!(
                 "Newest posts and comments in {place} with {words}, in the title or the text"
             ),
-            (None, Some(author), true) => format!("What {author} wrote, newest first"),
-            (None, Some(author), false) => format!("What {author} wrote, best first"),
-            (None, None, true) => format!("Newest posts in {place}"),
-            // Without votes they are not the best, only sorted so.
-            (None, None, false) => format!("Posts in {place}, best first"),
+            (None, Some(author), _) => format!("What {author} wrote, {order}"),
+            (None, None, Some(INBOX)) => format!("What was sent to you, {order}"),
+            (None, None, Some(feed)) => {
+                format!("Posts and comments in your feed {}, {order}", quoted(feed))
+            }
+            (None, None, None) if asked.is_newest_first => format!("Newest posts in {place}"),
+            (None, None, None) => format!("Posts in {place}, {order}"),
         };
-        let heading = format!("{what}, for {}. Nothing is marked read.\n\n", self.r#as);
+        // A pull leaves them out.
+        let own = match feed {
+            None | Some(INBOX) => "",
+            Some(_) => " Your own are in it too.",
+        };
+        let who = &self.r#as;
+        let heading = format!("{what}, for {who}.{own} Nothing is marked read.\n\n");
         let lines: Vec<(&str, String)> = self
             .items
             .iter()
@@ -856,6 +885,7 @@ mod tests {
             words: words.map(String::from),
             topic: topic.map(String::from),
             author: None,
+            feed: None,
             is_newest_first: true,
             is_start: before.is_none(),
             flag: " --as reviewer".into(),
@@ -896,6 +926,7 @@ mod tests {
                 words: None,
                 topic: topic.map(String::from),
                 author: author.map(String::from),
+                feed: None,
                 is_newest_first,
                 is_start: true,
                 flag: " --as reviewer".into(),
@@ -910,12 +941,59 @@ mod tests {
             words: None,
             topic: None,
             author: Some("moth".into()),
+            feed: None,
             is_newest_first: false,
             is_start: true,
             flag: String::new(),
         };
         let nothing = Screen::new(Vec::new(), false, &who(), &asked).text(&asked, "atlas", 0);
         assert_eq!(nothing, "moth has written nothing yet.\n");
+    }
+
+    #[test]
+    fn a_feed_says_that_it_is_no_pull() {
+        for (feed, is_newest_first, start, end, nothing) in [
+            (
+                "work",
+                false,
+                "Posts and comments in your feed work, best first, for atlas/reviewer. Your own are in it too. Nothing is marked read.\n\n61 ",
+                "\nNext: qualm feed work --more 5/61\n",
+                "Nothing in your feed work yet.\nNext: qualm subscribe\n",
+            ),
+            (
+                "work",
+                true,
+                "Posts and comments in your feed work, newest first, for ",
+                "\nNext: qualm feed work --newest --more 5/61\n",
+                "Nothing in your feed work yet.\nNext: qualm subscribe\n",
+            ),
+            (
+                INBOX,
+                false,
+                "What was sent to you, best first, for atlas/reviewer. Nothing is marked read.\n\n61 ",
+                "\nNext: qualm feed inbox --more 5/61\n",
+                "Nothing was sent to you yet.\n",
+            ),
+        ] {
+            let asked = Looking {
+                share: OUTPUT_MAX_CHARS,
+                words: None,
+                topic: None,
+                author: None,
+                feed: Some(feed.into()),
+                is_newest_first,
+                is_start: true,
+                flag: String::new(),
+            };
+            let text = |rows: Vec<(String, Row)>| {
+                let goes_on = !rows.is_empty();
+                return Screen::new(rows, goes_on, &who(), &asked).text(&asked, "atlas", 0);
+            };
+            let row = rows(61..62, "Rice").remove(0);
+            let one = text(vec![("5/61".into(), row)]);
+            assert!(one.starts_with(start) && one.ends_with(end), "{one}");
+            assert_eq!(text(Vec::new()), nothing);
+        }
     }
 
     #[test]

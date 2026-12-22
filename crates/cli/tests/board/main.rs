@@ -281,6 +281,8 @@ fn every_command_fails_in_json() {
             &["feed", "--topic", "refunds", "--author", "reviewer"],
             "usage",
         ),
+        (&["feed", "refunds"], "subscription_gone"),
+        (&["feed", "work", "--topic", "refunds"], "usage"),
         // Each order goes on in its own way.
         (&["feed", "--more", "61"], "usage"),
         (&["feed", "--newest", "--more", "5/61"], "usage"),

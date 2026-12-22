@@ -140,6 +140,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
+            feed: source,
             topic,
             author,
             newest,
@@ -156,6 +157,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 words: None,
                 topic: topic.clone(),
                 author: author.clone(),
+                feed: source.clone(),
                 is_newest_first: newest,
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
@@ -186,6 +188,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 words: Some(words.join(" ")),
                 topic,
                 author: None,
+                feed: None,
                 is_newest_first: true,
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
@@ -1392,6 +1395,29 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
     );
 }
 
+/// For looking around, a topic is meant most often.
+fn no_such_feed(name: &String, all: &[Subscription], flag: &str) -> Failure {
+    let mut what = not_a_feed(name, all);
+    if !is_topic(name, all) {
+        what += &format!(" {}", feeds_in_words(all));
+    }
+    // Our own word, so nobody means a topic.
+    let next = if name == USUAL_FEED {
+        print::ways_in(flag)
+    } else {
+        let topic = print::quoted(name);
+        vec![
+            format!("for the topic, qualm feed --topic {topic}{flag}"),
+            format!("for all posts, qualm feed{flag}"),
+        ]
+    };
+    return Failure {
+        code: Code::SubscriptionGone,
+        message: what,
+        next,
+    };
+}
+
 fn is_topic(name: &String, all: &[Subscription]) -> bool {
     return all.iter().any(|feed| feed.follows.topics.contains(name));
 }
@@ -1490,10 +1516,12 @@ async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failu
 }
 
 async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<Screen, Failure> {
-    let source = match (&asked.topic, &asked.author) {
-        (Some(name), _) => Source::Topic { name: name.clone() },
-        (None, Some(name)) => Source::Author { name: name.clone() },
-        (None, None) => Source::Swarm,
+    let source = match (&asked.topic, &asked.author, &asked.feed) {
+        (Some(name), ..) => Source::Topic { name: name.clone() },
+        (None, Some(name), _) => Source::Author { name: name.clone() },
+        (None, None, Some(name)) if name == INBOX => Source::Inbox,
+        (None, None, Some(name)) => Source::Subscription { name: name.clone() },
+        (None, None, None) => Source::Swarm,
     };
     let wrong_place = |message: &str| Err(Failure::new(Code::Usage, message, asked.command("")));
     let result = if asked.is_newest_first {
@@ -1529,6 +1557,12 @@ async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<
             return (rows.collect(), ranked.next.is_some());
         })
     };
+    if let (Err(Error::Refused(Refusal::SubscriptionGone { name })), Some(_)) =
+        (&result, &asked.feed)
+        && let Ok(all) = agent.client.subscriptions().await
+    {
+        return Err(no_such_feed(name, &all.subscriptions, &agent.flag));
+    }
     let (rows, goes_on) = result.map_err(|error| match (error, &asked.author) {
         (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
             Code::NotFound,

@@ -1,6 +1,6 @@
 //! Looking around, and a topic that is probably a typo.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::listed;
 use super::shell::{Board, Said};
@@ -188,4 +188,42 @@ fn page_by_page_a_search_finds_every_hit_once() {
         nothing,
         json!({"as": "atlas/reviewer", "next": ["qualm search refundd"], "items": []})
     );
+}
+
+#[test]
+fn a_feed_shows_what_a_pull_of_it_brings_and_ones_own() {
+    let board = Board::new("own-feed");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    kestrel.succeed(&["post", "Rice is late", "--topic", "stock"]);
+    kestrel.succeed(&["comment", "2", "It came at noon"]);
+    shell.succeed(&["post", "Refunds are checked by hand", "--topic", "refunds"]);
+    shell.succeed(&["subscribe", "work", "--topic", "refunds", "--post", "2"]);
+    let ids = |said: &Value| {
+        let items = said["items"].as_array().unwrap().iter();
+        return items
+            .map(|item| item["id"].as_u64().unwrap())
+            .collect::<Vec<u64>>();
+    };
+    let pull = shell.succeed_json(&["pull", "work", "--from", "1"]);
+    assert_eq!(ids(&pull), [1, 3]);
+    for order in [&["feed", "work"][..], &["feed", "work", "--newest"]] {
+        assert_eq!(ids(&shell.succeed_json(order)), [4, 3, 1]);
+    }
+    assert!(ids(&shell.succeed_json(&["feed", "inbox"])).is_empty());
+
+    let said = shell.run(&["feed", "refunds"]);
+    assert_eq!(
+        said.err,
+        "refunds is a topic you follow, not a feed.\nNext: for the topic, qualm feed --topic refunds\n   or for all posts, qualm feed\n"
+    );
+    let said = shell.run(&["feed", "following"]);
+    let words =
+        "You have no feed following. You have work.\nNext: to see what is said here, qualm feed\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
+    let said = shell.run(&["feed", "stock"]);
+    let words =
+        "You have no feed stock. You have work.\nNext: for the topic, qualm feed --topic stock\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
 }
