@@ -62,7 +62,14 @@
     font-weight: 500;
   }
 
-  :global([data-width='phone']) div {
-    padding: 2px 18px 110px;
+  :global([data-width='phone']) {
+    div {
+      padding: 5px 18px 110px;
+    }
+
+    h1 {
+      font-size: 22px;
+      line-height: 30px;
+    }
   }
 </style>

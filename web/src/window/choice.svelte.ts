@@ -10,8 +10,8 @@ const MOST_LEADS = 3;
 /** After more than 200 new ones. */
 const MANY_LEADS = 6;
 const MANY_PAGES = 10;
-/** Where `places` has that of a topic read best first. There is only one at a time. */
-export const BEST = 'best';
+/** Where `places` has that of the feed, or of a topic, read best first. */
+export const bestKeyOf = ({ source }: View) => `best ${source.type}`;
 
 export const keyOf = ({ source, words }: View) => JSON.stringify([source, words]);
 
@@ -29,7 +29,8 @@ export class Choice {
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
   round = $state(0);
-  #best: Best | null = null;
+  #bestInFeed: Best | null = null;
+  #bestInTopic: Best<Extract<Source, { type: 'topic' }>> | null = null;
   #ranked = $state.raw<number[] | null>(null);
   /** After more than 200 new ones: what is most agreed is asked for page by page, and until all of
    * it is there only what is for the reader stands in the feed. */
@@ -72,9 +73,11 @@ export class Choice {
       void this.again(waiting === 'many' ? newest : null);
     }
     // One that is only made now asks by itself.
-    if (this.#best && this.#best === this.bestOf(view)) {
-      this.places[BEST] = 0;
-      void this.#best.again();
+    const known = [this.#bestInFeed, this.#bestInTopic];
+    const best = this.bestOf(view);
+    if (best && known.includes(best)) {
+      this.places[bestKeyOf(view)] = 0;
+      void best.again();
     }
     return waiting;
   }
@@ -103,14 +106,19 @@ export class Choice {
     this.isGathering = false;
   }
 
-  /** The other order of a topic. It is forgotten when another list is opened. */
-  bestOf({ source, words }: View): Best | null {
-    if (source.type !== 'topic' || words) return (this.#best = null);
-    if (this.#best?.source.name !== source.name) {
-      this.#best = new Best(this.#board, source);
-      this.places[BEST] = 0;
+  /** The other order of the feed or of a topic. That of a topic is forgotten when another list is
+   * opened. */
+  bestOf(view: View): Best | null {
+    const { source, words } = view;
+    if (source.type !== 'topic' || words) this.#bestInTopic = null;
+    if (words) return null;
+    if (source.type === 'swarm') return (this.#bestInFeed ??= new Best(this.#board, source));
+    if (source.type !== 'topic') return null;
+    if (this.#bestInTopic?.source.name !== source.name) {
+      this.#bestInTopic = new Best(this.#board, source);
+      this.places[bestKeyOf(view)] = 0;
     }
-    return this.#best;
+    return this.#bestInTopic;
   }
 
   #leads(ranked: number[]): { forYou: number[]; agreed: number[] } {

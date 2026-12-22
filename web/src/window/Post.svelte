@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import { addressOf } from '../router';
@@ -30,6 +30,8 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** The list opened it by itself. It counts as read only once she does something with it. */
+    isUnasked: boolean;
     /** Beside the Inbox it still counts as unread as long as it lies open. */
     isInInbox: boolean;
     /** Whose page stands beside it, with a button of its own to follow him. */
@@ -46,6 +48,7 @@
     board,
     item,
     isWhole,
+    isUnasked,
     isInInbox,
     besideAuthor,
     isCovering,
@@ -134,11 +137,23 @@
     isCovering || BIRD_AND_GAPS_PX + nameWidth + ratedWidth + followWidth > byWidth,
   );
 
+  // As it was when it opened: Escape puts the open post into the address, and that is not a wish.
+  let isUsed = $state(untrack(() => !isUnasked));
+  /** She does something with it. */
+  export function use(): void {
+    isUsed = true;
+  }
+
   const held: (() => void)[] = [];
+  let unread: Item[] = [];
   function read(seen: Item): void {
     if (isInInbox) held.push(board.holdRead(seen));
-    else board.markRead(seen);
+    else if (isUsed) board.markRead(seen);
+    else unread.push(seen);
   }
+  $effect(() => {
+    if (isUsed) for (const seen of unread.splice(0)) board.markRead(seen);
+  });
   $effect(() => {
     if (!isInInbox) return;
     return () => held.splice(0).forEach((show) => show());
@@ -188,21 +203,25 @@
   }
 
   export function press(vote: 'up' | 'down'): void {
+    use();
     votes?.press(vote);
   }
 
   /** What the lit line or the button offers: the post behind a comment, then all of its text. */
   export function unfold(): void {
+    use();
     if (isLine) void showPost();
     else onunfold();
   }
 
   export function write(): void {
+    use();
     reply?.focus();
   }
 
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
+    use();
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
   }
 
