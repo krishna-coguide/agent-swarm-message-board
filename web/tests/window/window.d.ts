@@ -9,6 +9,9 @@ declare global {
     letTextsCome: () => void;
     /** The second ends in which all of a conversation may still come at once. */
     isLate?: boolean;
+    /** What is measured in the head is told only by `measure`. */
+    isMeasuredLate?: boolean;
+    measure: () => void;
     /** What signing out would lose. */
     stake?: Stake;
     /** She looks at all of her swarms. */
