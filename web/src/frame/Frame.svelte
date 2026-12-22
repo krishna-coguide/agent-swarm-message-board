@@ -30,10 +30,25 @@
     /** Every swarm this browser remembers. */
     swarms: string[];
     signOut: () => void;
+    /** Both only beside the first morning: see Side. */
+    onnewpost?: () => void;
+    invite?: Snippet;
+    /** Without the ground and the edge of a sheet, for a page that brings its own. */
+    isBare?: boolean;
     /** What stands beside the side. The frame stays when it changes. */
     children: Snippet<[Room]>;
   };
-  let { board, view, go, swarms, signOut, children }: Props = $props();
+  let {
+    board,
+    view,
+    go,
+    swarms,
+    signOut,
+    onnewpost,
+    invite,
+    isBare = false,
+    children,
+  }: Props = $props();
 
   setNow(followClock());
 
@@ -79,7 +94,10 @@
   the side sees which keys are already taken. -->
 <svelte:window onkeydowncapture={press} onclickcapture={fold} />
 
-<div class={{ frame: true, unfolded: isUnfolded, finding: isFinding }} data-width={width}>
+<div
+  class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
+  data-width={width}
+>
   {#if width !== 'phone' || isUnfolded || isFinding}
     <Side
       bind:this={side}
@@ -90,10 +108,14 @@
       {width}
       {swarms}
       {signOut}
+      {onnewpost}
+      {invite}
       bind:isUnfolded
     />
   {/if}
-  <main>{@render children({ width, isUnfolded, moveAgain: () => moving.again() })}</main>
+  <main class={{ bare: isBare }}>
+    {@render children({ width, isUnfolded, moveAgain: () => moving.again() })}
+  </main>
   {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
   <Keys />
 </div>
@@ -118,7 +140,13 @@
     box-shadow: var(--float);
   }
 
-  :is([data-width='middle'], [data-width='narrow']).frame {
+  .bare {
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  :is([data-width='middle'], [data-width='narrow']).strip {
     grid-template-columns: 76px 1fr;
   }
 

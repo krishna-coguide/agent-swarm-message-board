@@ -413,6 +413,7 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
+      answers: null,
       reading: this.#reading[id] ?? null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),
       readLast: () => show('last', inside.slice(-GAP_STEP)),
@@ -437,6 +438,7 @@ class ScriptedDraft implements Draft {
   topics = $state<string[]>([]);
   new_topics = $state<string[]>([]);
   to = $state<number | null>(null);
+  about = $state<number | null>(null);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 

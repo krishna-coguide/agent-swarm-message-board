@@ -26,6 +26,8 @@ sha2 = { path = "libs/hashes/sha2" }
 getrandom = { path = "libs/getrandom" }
 futures-util = { path = "libs/futures/futures-util", default-features = false }
 clap = { path = "libs/clap", default-features = false }
+rustix = { path = "libs/rustix", default-features = false }
+pulldown-cmark = { path = "libs/pulldown-cmark/pulldown-cmark", default-features = false }
 
 [workspace.lints.clippy]
 needless_return = "allow"
@@ -54,3 +56,4 @@ futures-task = { path = "libs/futures/futures-task" }
 getrandom = { path = "libs/getrandom" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls" }
+rustix = { path = "libs/rustix" }

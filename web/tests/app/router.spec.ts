@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addressOf, pageAt, type Page, type View } from '../../src/router';
+import { addressOf, newPostIn, pageAt, type Page, topicsOf, type View } from '../../src/router';
 
 const at = (address: string): Page => pageAt(new URL(address, 'http://localhost'));
 
@@ -18,6 +18,9 @@ test('every place has one address, and the address leads back to it', () => {
     expect(addressOf('atlas', view)).toBe(address);
     expect(at(address)).toEqual({ type: 'window', swarm: 'atlas', view });
   }
+  expect(at(topicsOf('atlas'))).toEqual({ type: 'topics', swarm: 'atlas' });
+  for (const about of [null, 52])
+    expect(at(newPostIn('atlas', about))).toEqual({ type: 'new', swarm: 'atlas', about });
 });
 
 test('the doors, and what is no page', () => {

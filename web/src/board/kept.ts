@@ -1,0 +1,206 @@
+import { keyOf } from '../remembered';
+import type { Source } from '../wire';
+import type { Sent } from './board';
+import {
+  type Check,
+  isCount,
+  isNames,
+  isRefusal,
+  isString,
+  listOf,
+  object,
+  oneOf,
+  orNull,
+  word,
+} from './checks';
+import type { Letter } from './delivery';
+import type { Mark } from './named';
+
+/** What is being written, as it stands in the fields. */
+export type Text = {
+  title: string;
+  body: string;
+  topics: string[];
+  /** Those of the topics that the person wants although nobody has used them. */
+  new_topics: string[];
+  to: number | null;
+  about: number | null;
+  /** In ms. */
+  changedAt: number;
+};
+
+/** Numbers rise, except after a power cut or from a backup. Then the time is later. */
+export const isNewer = (row: Mark, mark: Mark) =>
+  row.item > mark.item || row.posted_at > mark.posted_at;
+
+const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
+
+const MARKS_MAX = 2_000;
+
+const isMark = object<Mark>({ item: isCount, posted_at: isCount });
+const isText = object<Text>({
+  title: isString,
+  body: isString,
+  topics: isNames,
+  new_topics: isNames,
+  to: orNull(isCount),
+  about: orNull(isCount),
+  changedAt: isCount,
+});
+const isLetter = object<Letter>({
+  id: isString,
+  call: oneOf<'type', Sent['call']>('type', {
+    post: object({
+      type: word('post'),
+      title: isString,
+      body: isString,
+      topics: isNames,
+      new_topics: isNames,
+    }),
+    comment: object({ type: word('comment'), to: isCount, body: isString }),
+  }),
+  on: orNull(isMark),
+  by: isString,
+  at: isCount,
+  after: isCount,
+  refusal: orNull(isRefusal),
+});
+const isMarks = listOf(isMark);
+
+/** What this browser keeps for one name in one swarm. Another version of this page may have
+ * written it, so whatever does not fit counts as nothing. */
+export class Kept {
+  private marks = new Map<number, number>();
+  private oldestMark = 0;
+  private isClosed = false;
+
+  constructor(
+    private readonly swarm: string,
+    private readonly name: string,
+  ) {
+    this.readMarks();
+  }
+
+  /** Nothing is written any more: whoever has signed out leaves nothing behind. */
+  close(): void {
+    this.isClosed = true;
+  }
+
+  /** The oldest first. */
+  letters(): Letter[] {
+    const start = this.key('sent/');
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .map((key) => read(key, isLetter))
+      .filter((letter) => letter !== null)
+      .sort((a, b) => a.at - b.at);
+  }
+
+  /** Before the text goes out, or a crash in between would lose it. */
+  keepLetter(letter: Letter): void {
+    this.write(this.key(`sent/${letter.id}`), letter);
+  }
+
+  dropLetter({ id }: Letter): void {
+    localStorage.removeItem(this.key(`sent/${id}`));
+  }
+
+  draft(on: Mark | null): Text | null {
+    return read(this.draftKey(on), isText);
+  }
+
+  keepDraft(on: Mark | null, text: Text | null): void {
+    if (text) this.write(this.draftKey(on), text);
+    else localStorage.removeItem(this.draftKey(on));
+  }
+
+  /** A text the server refused is a draft again, before what stands there by now. */
+  takeBack(letter: Letter, now: Text | null): Text {
+    const { call, on } = letter;
+    const isPost = call.type === 'post';
+    const title = isPost ? call.title : '';
+    const rest = now && [now.title === title ? '' : now.title, now.body];
+    const text: Text = {
+      title,
+      body: [call.body, ...(rest ?? [])].filter((part) => part !== '').join('\n\n'),
+      // All of them, also more than a post may have: which one goes the person decides.
+      topics: isPost ? joined(call.topics, now?.topics) : [],
+      new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
+      to: isPost || call.to === on?.item ? null : call.to,
+      about: now?.about ?? null,
+      changedAt: Date.now(),
+    };
+    // In this order: a crash in between leaves the text twice, the other way round nowhere.
+    this.keepDraft(on, text);
+    this.dropLetter(letter);
+    return text;
+  }
+
+  isRead({ item, posted_at }: Mark): boolean {
+    const isOlderThanAll = this.marks.size >= MARKS_MAX && item < this.oldestMark;
+    return isOlderThanAll || this.marks.get(item) === posted_at;
+  }
+
+  /** Reads, adds and writes in one step, because other tabs do the same. */
+  markRead({ item, posted_at }: Mark): void {
+    this.readMarks();
+    this.marks.set(item, posted_at);
+    const newest = [...this.marks]
+      .sort(([a], [b]) => b - a)
+      .slice(0, MARKS_MAX)
+      .map(([item, posted_at]) => ({ item, posted_at }));
+    this.write(this.key('read'), newest);
+    this.readMarks();
+  }
+
+  /** The newest row when the list was last opened, for the inbox when this browser began with it.
+   * Null if it never was. */
+  lastOpened(source: Source): Mark | null {
+    return read(this.openedKey(source), isMark);
+  }
+
+  /** `newest` is null for a list without rows. */
+  keepOpened(source: Source, newest: Mark | null): void {
+    this.write(this.openedKey(source), newest ? markOf(newest) : { item: 0, posted_at: 0 });
+  }
+
+  /** Also when another tab has written some. */
+  readMarks(): void {
+    const marks = read(this.key('read'), isMarks) ?? [];
+    this.marks = new Map(marks.map(({ item, posted_at }) => [item, posted_at]));
+    this.oldestMark = marks.at(-1)?.item ?? 0;
+  }
+
+  private write(key: string, value: unknown): void {
+    if (this.isClosed) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // The browser's room is full. The text still stands in its field and still goes out.
+    }
+  }
+
+  private key(what: string): string {
+    return keyOf(this.swarm, this.name, what);
+  }
+
+  /** With its time, because after a power cut another post can have the number. */
+  private draftKey(on: Mark | null): string {
+    return this.key(on ? `draft/${on.item}/${on.posted_at}` : 'draft/new');
+  }
+
+  private openedKey(source: Source): string {
+    return this.key(`opened/${source.type}/${'name' in source ? source.name : ''}`);
+  }
+}
+
+const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...other])];
+
+function read<T>(key: string, check: Check<T>): T | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return check(value) ? value : null;
+  } catch {
+    return null;
+  }
+}

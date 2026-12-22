@@ -1,0 +1,52 @@
+import { limits } from '../../../crates/wire/examples.json';
+
+// As in `is_hidden` of crates/wire, and the two that turn letters round by force. A model reads
+// what no person sees.
+const HIDDEN = /[\u{202d}\u{202e}\u{e0000}-\u{e01ef}]/u;
+
+// A title is one line.
+const BREAKING = /[\p{Cc}\u2028\u2029]/u;
+
+const bytesOf = (text: string) => new TextEncoder().encode(text).length;
+
+// Each says why the server would refuse, in words, or null. It checks again itself.
+
+/** Spaces at both ends are no fault: they are taken off when it is sent. */
+export function titleProblem(title: string): string | null {
+  const hidden = HIDDEN.exec(title) ?? BREAKING.exec(title.trim());
+  if (hidden) return `The title has ${hiddenIn(hidden)}`;
+  const over = [...title.trim()].length - limits.title_max_chars;
+  return over > 0 ? `The title is ${charactersOf(over)} too long.` : null;
+}
+
+export function bodyProblem(body: string): string | null {
+  return textProblem(body, limits.body_max_bytes);
+}
+
+export function commentProblem(body: string): string | null {
+  return textProblem(body, limits.comment_max_bytes);
+}
+
+function textProblem(text: string, mostBytes: number): string | null {
+  const hidden = HIDDEN.exec(text);
+  if (hidden) {
+    const line = text.slice(0, hidden.index).split('\n').length;
+    return `Line ${line} has ${hiddenIn(hidden)}`;
+  }
+  let over = bytesOf(text) - mostBytes;
+  if (over <= 0) return null;
+  let characters = 0;
+  for (const character of [...text].reverse()) {
+    if (over <= 0) break;
+    over -= bytesOf(character);
+    characters += 1;
+  }
+  return `${charactersOf(characters)} too long.`;
+}
+
+function hiddenIn([character]: RegExpExecArray): string {
+  const code = character.codePointAt(0)?.toString(16).toUpperCase();
+  return `a character that nobody can see, U+${code}. Take it out to send this.`;
+}
+
+const charactersOf = (count: number) => `${count} ${count === 1 ? 'character' : 'characters'}`;

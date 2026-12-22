@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test';
+import { isNewer, Kept } from '../../src/board/kept';
+import { remember } from '../../src/remembered';
+
+const EMPTY = {
+  title: '',
+  body: '',
+  topics: [],
+  new_topics: [],
+  to: null,
+  about: null,
+  changedAt: 7,
+};
+const REFUSAL = { code: 'cannot_store' } as const;
+
+test.beforeEach(() => {
+  const entries: Record<string, string> = Object.create({
+    getItem: (key: string) => entries[key] ?? null,
+    setItem: (key: string, value: string) => void (entries[key] = value),
+    removeItem: (key: string) => void Reflect.deleteProperty(entries, key),
+  });
+  Object.assign(globalThis, { localStorage: entries });
+});
+
+test('a mark is for one post, not for the next that gets its number', () => {
+  const kept = new Kept('atlas', 'dana');
+  kept.markRead({ item: 52, posted_at: 100 });
+  expect(kept.isRead({ item: 52, posted_at: 100 })).toBe(true);
+  expect(kept.isRead({ item: 52, posted_at: 200 })).toBe(false);
+  expect(new Kept('atlas', 'moss').isRead({ item: 52, posted_at: 100 })).toBe(false);
+});
+
+test('older posts count as read only once there are 2,000 marks', () => {
+  const kept = new Kept('atlas', 'dana');
+  for (let item = 2; item <= 2_000; item += 1) kept.markRead({ item, posted_at: item });
+  expect(kept.isRead({ item: 1, posted_at: 1 })).toBe(false);
+  kept.markRead({ item: 2_001, posted_at: 2_001 });
+  expect(kept.isRead({ item: 1, posted_at: 1 })).toBe(true);
+});
+
+test('two tabs do not take each other the marks', () => {
+  const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
+  one.markRead({ item: 1, posted_at: 1 });
+  other.markRead({ item: 2, posted_at: 2 });
+  one.markRead({ item: 3, posted_at: 3 });
+  expect(one.isRead({ item: 2, posted_at: 2 })).toBe(true);
+});
+
+test('texts come back as they were, and none of them for another name', () => {
+  const kept = new Kept('atlas', 'dana');
+  remember({ swarm: 'atlas', name: 'dana' });
+  const post = {
+    item: 52,
+    author: 'heron',
+    posted_at: 1,
+    kind: { type: 'post', title: 'a' },
+  } as const;
+  const text = { ...EMPTY, body: 'half a line', to: 55 };
+  const call = { type: 'comment' as const, to: 55, body: 'sent' };
+  const letter = {
+    id: 'a',
+    call,
+    on: { item: 52, posted_at: 1 },
+    by: 'dana',
+    at: 7,
+    after: 60,
+    refusal: REFUSAL,
+  };
+  kept.keepDraft(post, text);
+  kept.keepLetter(letter);
+  localStorage.setItem('of/atlas/dana/sent/b', '{"an":"older page"}');
+  const later = new Kept('atlas', 'dana');
+  expect(later.draft(post)).toEqual(text);
+  expect(later.draft({ ...post, posted_at: 2 })).toBe(null);
+  expect(later.letters()).toEqual([letter]);
+  remember({ swarm: 'atlas', name: 'moss' });
+  expect(Object.keys(localStorage).join()).not.toContain('dana');
+});
+
+test('a refused comment is lost nowhere: not to a new text, a reload or a second tab', () => {
+  const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
+  const on = { item: 52, posted_at: 1 };
+  const call = { type: 'comment' as const, to: 55, body: 'refused' };
+  const letter = { id: 'a', call, on, by: 'dana', at: 7, after: 60, refusal: REFUSAL };
+  one.keepLetter(letter);
+  one.keepDraft(on, { ...EMPTY, body: 'the next' });
+  other.keepDraft(on, { ...EMPTY, body: 'the next, longer' });
+  expect(new Kept('atlas', 'dana').letters()).toEqual([letter]);
+  one.takeBack(letter, one.draft(on));
+  const later = new Kept('atlas', 'dana');
+  expect(later.letters()).toEqual([]);
+  expect(later.draft(on)).toMatchObject({ body: 'refused\n\nthe next, longer', to: 55 });
+});
+
+test('a post the server refuses keeps its title and topics, and loses none of the next', () => {
+  const kept = new Kept('atlas', 'dana');
+  const call = {
+    type: 'post' as const,
+    title: 'First',
+    body: 'one',
+    topics: ['release'],
+    new_topics: ['relase'],
+  };
+  kept.keepDraft(null, { ...EMPTY, title: 'Second', body: 'two', topics: ['release', 'builds'] });
+  kept.takeBack(
+    { id: 'a', call, on: null, by: 'dana', at: 7, after: 60, refusal: REFUSAL },
+    kept.draft(null),
+  );
+  expect(new Kept('atlas', 'dana').draft(null)).toMatchObject({
+    title: 'First',
+    body: 'one\n\nSecond\n\ntwo',
+    topics: ['release', 'builds'],
+    new_topics: ['relase'],
+    to: null,
+  });
+});
+
+test('after a power cut a number given out again is newer than the last visit', () => {
+  const kept = new Kept('atlas', 'dana');
+  const releases = { type: 'topic', name: 'releases' } as const;
+  expect(kept.lastOpened(releases)).toBe(null);
+  kept.keepOpened(releases, { item: 60, posted_at: 100 });
+  const mark = kept.lastOpened(releases);
+  expect(mark && isNewer({ item: 60, posted_at: 100 }, mark)).toBe(false);
+  expect(mark && isNewer({ item: 58, posted_at: 200 }, mark)).toBe(true);
+});

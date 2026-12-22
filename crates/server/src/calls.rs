@@ -85,6 +85,12 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 next: None,
             }))
         }
+        Call::Topics => written(&context.writes, |reply| Write::Topics {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(Answer::Topics),
         // What this server cannot do yet.
         Call::Comment { .. }
         | Call::Subscribe { .. }
@@ -94,7 +100,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::LookBack { .. }
         | Call::Feed { .. }
         | Call::Watch { .. }
-        | Call::Unwatch { .. }
-        | Call::Topics => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }

@@ -1,5 +1,19 @@
+<script lang="ts" module>
+  /** How Moving gives way when the column is too low: how many topics, and how many of them with
+   * their crowd in rows. Only after the last one does the column scroll. */
+  const STEPS = [
+    [6, 2],
+    [5, 2],
+    [4, 2],
+    [3, 2],
+    [3, 1],
+    [3, 0],
+    [2, 0],
+  ] as const;
+</script>
+
 <script lang="ts">
-  import { flushSync } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
@@ -22,6 +36,10 @@
     signOut: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
+    /** The row "New post". Only beside the first morning, which has no list to carry the button. */
+    onnewpost?: () => void;
+    /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
+    invite?: Snippet;
   };
   let {
     board,
@@ -32,20 +50,42 @@
     swarms,
     signOut,
     isUnfolded = $bindable(),
+    onnewpost,
+    invite,
   }: Props = $props();
 
-  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded);
+  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
   const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
-  const topics = $derived(
-    moving.names
-      .flatMap((name) => board.topics?.topics.find((topic) => topic.name === name) ?? [])
-      .map((topic, index) => ({ topic, voices: voicesOf(topic), ...crowdOf(topic, index) })),
+  const lively = $derived(
+    moving.names.flatMap((name) => board.topics?.topics.find((topic) => topic.name === name) ?? []),
   );
   const followed = $derived([
     ...(board.following?.topics ?? []).map((name): Source => ({ type: 'topic', name })),
     ...(board.following?.authors ?? []).map((name): Source => ({ type: 'author', name })),
   ]);
+
+  let lists = $state<HTMLElement>();
+  let height = $state(0);
+  // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
+  // browser paints only the step that fits.
+  let fit = $derived.by(() => {
+    void [height, lively, followed, swarms, onnewpost];
+    return { step: 0 };
+  });
+  $effect(() => {
+    if (isStrip || width === 'phone' || !lists || fit.step === STEPS.length) return;
+    if (lists.scrollHeight > lists.clientHeight) fit = { step: fit.step + 1 };
+  });
+  const topics = $derived.by(() => {
+    const [most, crowds] = STEPS[fit.step] ?? [2, 0];
+    return lively.slice(0, most).map((topic, index) => ({
+      topic,
+      voices: voicesOf(topic),
+      ...crowdOf(topic, index < crowds),
+    }));
+  });
+
   const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
 
   const isHere = (source: Source) =>
@@ -55,13 +95,13 @@
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
   const hrefOf = (source: Source) => addressOf(board.swarm, { source, words: '', item: null });
 
-  /** The two liveliest topics show their crowd in rows, the others up to three on their line. */
+  /** The liveliest topics show their crowd in rows, the others up to three on their line. */
   function crowdOf(
     topic: Topic,
-    index: number,
+    hasRows: boolean,
   ): { birds: string[]; rest: number; isWide: boolean } {
     const voices = voicesOf(topic);
-    const isWide = voices > 3 && index < 2;
+    const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
     if (isStrip) shown = voices > 12 ? 6 : Math.min(voices, 4);
     else if (isWide && width === 'phone') shown = voices > 18 ? 17 : voices;
@@ -73,12 +113,6 @@
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
   const namesIn = (voices: number) =>
     `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
-
-  // Only the open swarm says how busy it is.
-  const busy = $derived<Record<string, number>>(
-    board.busy ? { [board.swarm]: board.busy.items } : {},
-  );
-  const saidOf = (items: number) => `${items} posts and comments in the last hour`;
 
   const fold = () => {
     isUnfolded = false;
@@ -141,9 +175,18 @@
       <kbd>/</kbd>
     </label>
   {/if}
-  <div class="lists">
+  <div
+    class={{ lists: true, scrolls: fit.step === STEPS.length }}
+    bind:this={lists}
+    bind:clientHeight={height}
+  >
     {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
+    {#if onnewpost && width !== 'phone'}
+      <button class="link" onclick={onnewpost}>
+        <Icon name="pen" size={18} /><span class="name">New post</span>
+      </button>
+    {/if}
     {#if topics.length}
       <h2>Moving</h2>
       <div class="moving">
@@ -156,8 +199,10 @@
             title={namesIn(voices)}
             onclick={fold}
           >
-            <span class="name"><Icon name="hash" size={18} /><span>{topic.name}</span></span>
-            <span class="voices">{voices}</span>
+            <span class="line">
+              <span class="name"><Icon name="hash" size={18} /><span>{topic.name}</span></span>
+              <span class="voices">{voices}</span>
+            </span>
             <span class={{ crowd: true, single: birds.length === 1 }}>
               {#each birds as name (name)}<Bird {name} size={isStrip ? 20 : 22} />{/each}
               {#if rest}<span class="rest">+{rest}</span>{/if}
@@ -191,20 +236,22 @@
         <a
           class="link"
           href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
-          aria-label={[swarm, busy[swarm] && saidOf(busy[swarm])].filter(Boolean).join(', ')}
-          title={busy[swarm] ? saidOf(busy[swarm]) : undefined}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
           <span class="name">{swarm}</span>
-          {#if busy[swarm]}<span class="count">{busy[swarm]}</span>{/if}
         </a>
       {/each}
     {/if}
   </div>
+  {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <Bird name={board.me} size={24} />
-    {#if !isStrip}<span class="name">{board.me}</span><Menu me={board.me} {signOut} />{/if}
+    {#if !isStrip}<span class="name">{board.me}</span><Menu
+        swarm={board.swarm}
+        me={board.me}
+        {signOut}
+      />{/if}
   </div>
 </nav>
 
@@ -277,12 +324,12 @@
     > * {
       flex: none;
     }
+  }
 
-    > .moving {
-      flex: 0 1 auto;
-      overflow: auto;
-      scrollbar-width: none;
-    }
+  /* The soft edge lies over the last row until one has scrolled to the end. */
+  .scrolls {
+    padding-bottom: 40px;
+    mask: linear-gradient(#000 calc(100% - 40px), transparent);
   }
 
   h2 {
@@ -360,10 +407,19 @@
     font-weight: 650;
   }
 
-  .topic {
+  .line {
     display: flex;
     align-items: center;
-    gap: 0 6px;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .topic {
+    --face: 22px;
+
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-bottom: 1px;
     padding: 0 20px 0 10px;
 
@@ -387,15 +443,23 @@
   }
 
   .voices {
+    flex: none;
     color: var(--text-3);
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
   }
 
+  /* A long name takes the room of the faces first, down to one: those that find none wrap into a
+    second line, which is not shown. Only then does the name end in dots. */
   .crowd {
     display: flex;
+    flex: 1 1 var(--face);
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 4px;
-    margin-left: auto;
+    overflow: hidden;
+    min-width: var(--face);
+    height: var(--face);
 
     :global(svg) {
       filter: saturate(0.8);
@@ -408,18 +472,21 @@
   }
 
   .wide {
-    flex-wrap: wrap;
+    display: block;
 
-    .name {
-      max-width: calc(100% - 40px);
+    /* The number stops where the crowd below it stops. */
+    .line {
+      padding-right: 17px;
     }
-  }
 
-  .wide .crowd {
-    display: grid;
-    flex-basis: 100%;
-    grid-template-columns: repeat(6, 22px);
-    padding: 2px 0 11px 29px;
+    .crowd {
+      display: grid;
+      grid-template-columns: repeat(6, 22px);
+      justify-content: start;
+      overflow: visible;
+      height: auto;
+      padding: 2px 0 11px 29px;
+    }
   }
 
   .rest {
@@ -429,6 +496,10 @@
     font-variant-numeric: tabular-nums;
     font-weight: 550;
     white-space: nowrap;
+  }
+
+  .invite {
+    flex: none;
   }
 
   .me {
@@ -533,16 +604,20 @@
     }
 
     .topic {
+      display: flex;
       flex-direction: column;
-      flex-wrap: nowrap;
       gap: 5px;
       width: 68px;
       margin: 0;
       padding: 7px 0 6px;
 
-      .name {
+      .line {
         order: 2;
         max-width: 100%;
+        padding: 0;
+      }
+
+      .name {
         height: auto;
         font-size: 11.5px;
         line-height: 14px;
@@ -559,9 +634,11 @@
 
     .crowd {
       display: grid;
+      flex: none;
       grid-template-columns: repeat(2, 20px);
       gap: 3px;
-      margin: 0;
+      min-width: 0;
+      height: auto;
       padding: 0;
     }
 
@@ -609,6 +686,8 @@
     }
 
     .topic {
+      --face: 28px;
+
       font-size: 16px;
 
       .name {
@@ -626,11 +705,6 @@
       font-size: 13.5px;
     }
 
-    .lists > .moving {
-      flex: none;
-      overflow: visible;
-    }
-
     /* Both stand in the bar at the bottom. */
     .lists > .link:nth-child(-n + 2) {
       display: none;
@@ -639,6 +713,10 @@
     .crowd :global(svg) {
       width: 28px;
       height: 28px;
+    }
+
+    .wide .line {
+      padding-right: 0;
     }
 
     .wide .crowd {
