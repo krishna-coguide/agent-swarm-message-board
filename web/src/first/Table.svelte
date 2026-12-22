@@ -290,6 +290,12 @@
   const isNarrow = $derived(isPhone || (mine !== null && mine < LONG_LINE));
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
+  const ROOM_BESIDE_PX = 410;
+  /** What stands in the topic while it is empty. A tap marks the whole name, so a letter that cannot
+   * stand there often leaves it empty, and on a small phone nothing fits beside it. */
+  const unnamed = $derived(
+    isPhone && isOdd && width < ROOM_BESIDE_PX ? NAME_LETTERS : 'Name a topic',
+  );
   /** More than the name of somebody. */
   const hasWords = $derived(holds !== null || line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
   const canSend = $derived(
@@ -671,7 +677,7 @@
                    elsewhere: a field has no dots. -->
               <span aria-hidden="true">
                 {#each isPhone ? linesOf(topic, width) : [topic] as part, at (at)}
-                  <span>{part || 'Name a topic'}</span>
+                  <span>{part || unnamed}</span>
                 {/each}
               </span>
               <textarea
@@ -679,7 +685,7 @@
                 cols="1"
                 enterkeyhint="next"
                 aria-label="Topic"
-                placeholder="Name a topic"
+                placeholder={unnamed}
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
@@ -1520,6 +1526,11 @@
       max-width: calc(100% - 117px);
       padding-block: 12px;
       font-size: 16px;
+
+      /* Beside an empty one there is only Post. */
+      &:not(.named) {
+        max-width: calc(100% - 85px);
+      }
     }
 
     .send {

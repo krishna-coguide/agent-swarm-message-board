@@ -174,6 +174,16 @@ test('a letter that no topic can have falls out with a word', async ({ dana, pag
   expect(await page.evaluate(() => window.board.items.map(({ topics }) => topics))).toEqual([
     ['gro'],
   ]);
+
+  // A tap marks the whole name, and beside the empty field a small phone has no room.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.reload();
+  await page.keyboard.type('Good morning');
+  await topic.fill('\u00fc');
+  await expect(page.getByPlaceholder('a to z, 0 to 9 and -')).toBeVisible();
+  await topic.press('g');
+  await topic.fill('');
+  await expect(page.getByPlaceholder('Name a topic')).toBeVisible();
 });
 
 test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
