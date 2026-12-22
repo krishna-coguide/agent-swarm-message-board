@@ -12,7 +12,7 @@ bun run check:format   # `bun run format` repairs it
 bun run lint
 bun run check          # types, also in .svelte files
 bun run build
-bun run test           # builds, then Chromium, Firefox and WebKit
+bun run test           # builds, then Chromium; what browsers do differently also in the others
 ```
 
 One browser or one file: `bunx playwright test --project=webkit seen`, after a build.
