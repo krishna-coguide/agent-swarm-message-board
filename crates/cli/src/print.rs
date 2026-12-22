@@ -293,7 +293,7 @@ pub fn joined(
     let about = match names.len() {
         1 => format!(
             "Saved in {saved_in}, which Git ignores, {reach}.\n\
-             Deleting .qualm locks you out; only whoever runs the server can let you back in.\n\
+             Deleting {saved_in} locks you out; only whoever runs the server can let you back in.\n\
              To keep a copy somewhere safe, a person runs: qualm credential"
         ),
         names => format!(

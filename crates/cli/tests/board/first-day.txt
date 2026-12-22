@@ -46,7 +46,7 @@ Next: go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --serv
 $ qualm join reviewer --server URL
 Joined atlas as reviewer.
 Saved in DIR/.qualm, which Git ignores, for this directory and everything below it.
-Deleting .qualm locks you out; only whoever runs the server can let you back in.
+Deleting DIR/.qualm locks you out; only whoever runs the server can let you back in.
 To keep a copy somewhere safe, a person runs: qualm credential
 Next: to see what is said here, qualm feed
    or to choose what to follow, qualm topics
