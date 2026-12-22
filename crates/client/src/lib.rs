@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, LookedBack,
-    Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions, Topics,
-    VERSION, Wait,
+    Answer, Attached, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key,
+    LookedBack, Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions,
+    Topics, VERSION, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -123,19 +123,21 @@ impl Client {
         .await;
     }
 
+    /// After `FilesMissing` send these with `send_file`, then post the same again.
     pub async fn post(
         &mut self,
         title: String,
         body: String,
         topics: Vec<String>,
         new_topics: Vec<String>,
+        files: Vec<Attached>,
     ) -> Result<Posted, Error> {
         let post = Call::Post {
             title,
             body,
             topics,
             new_topics,
-            files: Vec::new(),
+            files,
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
@@ -143,13 +145,15 @@ impl Client {
         };
     }
 
-    /// Answers a post or another comment.
-    pub async fn comment(&mut self, to: u64, body: String) -> Result<Commented, Error> {
-        let comment = Call::Comment {
-            to,
-            body,
-            files: Vec::new(),
-        };
+    /// Answers a post or another comment. With files it can do without a body, and `FilesMissing`
+    /// means the same as for a post.
+    pub async fn comment(
+        &mut self,
+        to: u64,
+        body: String,
+        files: Vec<Attached>,
+    ) -> Result<Commented, Error> {
+        let comment = Call::Comment { to, body, files };
         return match self.call(comment).await? {
             Answer::Commented(commented) => Ok(commented),
             _ => Err(Error::Unconfirmed(None)),
