@@ -6,7 +6,7 @@ use tokio::task::yield_now;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item, within};
+use crate::store::{Fault, connect, item, names, within};
 use crate::text::{names_in, opening};
 use crate::writer::{Confirm, NewPost, Write, written};
 
@@ -123,6 +123,28 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Vote { item, vote } => written(&context.writes, |reply| Write::Vote {
+            member: member.clone(),
+            item,
+            vote,
+            reply,
+        })
+        .await
+        .map(Answer::Voted),
+        Call::Swarm => written(&context.writes, |reply| Write::Swarm {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(|(names, recent_names)| Answer::Swarm {
+            names,
+            recent_names,
+        }),
+        Call::Names { start } => {
+            let connection = connect(&context.database)?;
+            let names = names(&connection, &member.swarm, &start).await?;
+            Ok(Answer::Names { names })
+        }
         Call::Feed {
             source,
             words: None,
@@ -136,9 +158,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::TakeBack { .. }
         | Call::Feed { .. }
         | Call::Ranked { .. }
-        | Call::Vote { .. }
-        | Call::Swarm
-        | Call::Names { .. }
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
@@ -160,9 +179,10 @@ async fn feed(
         reply,
     })
     .await?;
+    let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
     for on_page in page.items {
-        let found = item(&connection, &member.swarm, on_page.item).await?;
+        let found = item(&connection, member, &standing, on_page.item).await?;
         let found = found.expect("the board knows only what is stored");
         rows.push(Row {
             listed: Listed {
