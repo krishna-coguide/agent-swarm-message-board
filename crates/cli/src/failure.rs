@@ -34,6 +34,7 @@ pub enum Code {
     InvisibleText,
     SecretInText,
     BadFile,
+    WordsAreAFile,
     Invalid,
     NameTaken,
     SubscriptionGone,
@@ -79,6 +80,7 @@ impl Code {
             Code::InvisibleText => "invisible_text",
             Code::SecretInText => "secret_in_text",
             Code::BadFile => "bad_file",
+            Code::WordsAreAFile => "words_are_a_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
             Code::SubscriptionGone => "subscription_gone",
@@ -124,6 +126,7 @@ impl Code {
             | Code::InvisibleText
             | Code::SecretInText
             | Code::BadFile
+            | Code::WordsAreAFile
             | Code::Invalid
             | Code::NameTaken
             | Code::SubscriptionGone
@@ -222,9 +225,10 @@ impl Failure {
                     }
                 },
             ),
+            // What a post or a comment needs is in `Agent::not_said`, so this is a join.
             Error::Unconfirmed(refusal) => {
-                let again = "within ten minutes run the same command again, word for word; it cannot post twice";
-                Failure::unconfirmed("The post", refusal, name, flag, again)
+                let again = "run the same command again, word for word. Nothing is stored twice";
+                Failure::unconfirmed("The name", refusal, name, flag, again)
             }
             Error::Refused(refusal) => Failure::from_refusal(refusal, name, flag),
             Error::Unexpected => broken(),
@@ -342,7 +346,7 @@ impl Failure {
             ),
             Refusal::NotFound => Failure::new(
                 Code::NotFound,
-                "There is no post with that number.",
+                "There is no post or comment with that number.",
                 format!("check the number, or look around with qualm pull --from 1{flag}"),
             ),
             Refusal::CannotStore => Failure::new(
@@ -565,14 +569,14 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_post_and_a_closed_door_are_both_told() {
+    fn a_lost_name_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
         let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
         assert_eq!(
             failure.message,
-            "The post may or may not be stored. The key of this swarm has changed."
+            "The name may or may not be stored. The key of this swarm has changed."
         );
         assert!(failure.next[0].contains("qualm join reviewer\n"));
-        assert!(failure.next[0].contains("then within ten minutes run the same command again"));
+        assert!(failure.next[0].contains("then run the same command again"));
     }
 }

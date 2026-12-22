@@ -2,21 +2,22 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
-use qualm_wire::{BODY_MAX_BYTES, Field, Follows, Problem, Pulled, Refusal, Remove};
+use qualm_wire::{Field, Follows, Problem, Pulled, Refusal, Remove, TITLE_MAX_CHARS};
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
+use crate::print::look::Discussed;
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::{self, INBOX, ONLY_INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
-use crate::text;
+use crate::text::{self, Said};
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
@@ -54,6 +55,12 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             topics,
             acting,
         }) => post(Agent::sign_in(acting, json, typed)?, title, file, topics).await,
+        Some(Command::Comment {
+            to,
+            words,
+            file,
+            acting,
+        }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
         Some(Command::Pull {
             feeds,
             wait,
@@ -177,6 +184,21 @@ impl Agent {
     fn failed(&self, error: Error) -> Failure {
         let who = self.who.to_string();
         return Failure::from_client(error, &who, &self.flag, &self.server);
+    }
+
+    /// For a post or a comment. `look` shows whether it is there.
+    fn not_said(&self, what: &str, error: Error, look: Option<String>) -> Failure {
+        let Error::Unconfirmed(refusal) = error else {
+            return self.failed(error);
+        };
+        let who = self.who.to_string();
+        let again =
+            "within ten minutes run the same command again, word for word; it cannot post twice";
+        let failure = Failure::unconfirmed(what, refusal, &who, &self.flag, again);
+        return match look {
+            Some(look) => failure.or(format!("later, look first whether it is there: {look}")),
+            None => failure,
+        };
     }
 }
 
@@ -414,26 +436,12 @@ async fn post(
     };
     let options = print::options(&parts) + &agent.flag;
     let ways = Ways {
+        said: Said::Post,
         again: print::again(&agent.typed, ""),
         stdin: format!("qualm post -{options}"),
         file: format!("qualm post 'TITLE' FILE{options}"),
     };
-    let (title, body) = match file {
-        None if title == "-" => text::title_and_text(&from_stdin(&ways)?, &ways.again)?,
-        Some(file) if title == "-" => {
-            return Err(Failure::new(
-                Code::Usage,
-                "With - the title and the text both come from stdin, so there is no place for a file.",
-                format!("qualm post 'TITLE' {}{options}", print::quoted(&file)),
-            )
-            .or(format!("{}, and your text", ways.stdin)));
-        }
-        file => {
-            // Before the text, and before its length, which shortening would not help.
-            text::check_hidden(&title, Some("The title has"))?;
-            (title, text_below(file.as_deref(), &ways)?)
-        }
-    };
+    let (title, body) = first_and_rest(title, file, &ways)?;
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let topics = without_repeats(topics);
@@ -447,13 +455,13 @@ async fn post(
                 field: Field::Title,
                 problem: Problem::TooLong,
             });
-        let mut failure = agent.failed(error);
+        let mut failure = agent.not_said("The post", error, None);
         if is_long {
             failure.message += &format!(" This one has {length}.");
         }
         return failure;
     })?;
-    let post = print::Post::new(&posted, &agent.who, title, topics);
+    let post = print::Post::new(posted, &agent.who, title, topics, &agent.flag);
     return say(&if agent.json {
         print::json(&post)
     } else {
@@ -461,8 +469,91 @@ async fn post(
     });
 }
 
+async fn comment(
+    mut agent: Agent,
+    to: u64,
+    words: String,
+    file: Option<String>,
+) -> Result<u8, Failure> {
+    let flag = agent.flag.clone();
+    if file.is_none() && Path::new(&words).is_file() {
+        let words = print::quoted(&words);
+        return Err(Failure::new(
+            Code::WordsAreAFile,
+            format!("{words} is a file here. A comment starts with words."),
+            format!("qualm comment {to} 'WORDS' {words}{flag}"),
+        ));
+    }
+    let ways = Ways {
+        said: Said::Comment,
+        again: print::again(&agent.typed, ""),
+        stdin: format!("qualm comment {to} -{flag}"),
+        file: format!("qualm comment {to} 'WORDS' FILE{flag}"),
+    };
+    let (words, text) = first_and_rest(words, file, &ways)?;
+    let length = words.chars().count();
+    if words.trim().is_empty() || words.contains(['\n', '\r']) || length > TITLE_MAX_CHARS {
+        let mut message =
+            format!("The words of a comment are one line of 1 to {TITLE_MAX_CHARS} characters.");
+        if length > TITLE_MAX_CHARS {
+            message += &format!(" These have {length}.");
+        }
+        let next = format!(
+            "{} <<'QUALM', with a short first line and the rest below it",
+            ways.stdin
+        );
+        return Err(Failure::new(Code::Invalid, message, next));
+    }
+    let body = match text.as_str() {
+        "" => words.clone(),
+        text => format!("{words}\n\n{text}"),
+    };
+    if body.len() > Said::Comment.max_bytes() {
+        return Err(Said::Comment.too_large());
+    }
+    let commented = agent.client.comment(to, body).await;
+    let look = format!("qualm read {to}{flag}");
+    let commented = commented.map_err(|error| agent.not_said("The comment", error, Some(look)))?;
+    let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
+    return say(&if agent.json {
+        print::json(&comment)
+    } else {
+        comment.text(&flag, now())
+    });
+}
+
+/// The title or the words, and the text below.
+fn first_and_rest(
+    first: String,
+    file: Option<String>,
+    ways: &Ways,
+) -> Result<(String, String), Failure> {
+    let name = ways.said.first();
+    return match file {
+        None if first == "-" => text::first_and_rest(ways.said, &from_stdin(ways)?, &ways.again),
+        Some(file) if first == "-" => Err(Failure::new(
+            Code::Usage,
+            format!(
+                "With - the {name} and the text both come from stdin, so there is no place for a file."
+            ),
+            ways.file.replace("FILE", &print::quoted(&file)),
+        )
+        .or(format!("{}, and your text", ways.stdin))),
+        file => {
+            // Before the text, and before its length, which shortening would not help.
+            let has = match ways.said {
+                Said::Post => "The title has",
+                Said::Comment => "The words have",
+            };
+            text::check_hidden(&first, Some(has))?;
+            Ok((first, text_below(file.as_deref(), ways)?))
+        }
+    };
+}
+
 /// Ways to say the same, to be printed back.
 struct Ways {
+    said: Said,
     /// The command as it was typed.
     again: String,
     /// All of it from stdin.
@@ -471,8 +562,9 @@ struct Ways {
     file: String,
 }
 
-/// The text of a post whose title stands in the command.
+/// The text below a title, or below words, that stand in the command.
 fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
+    let name = ways.said.first();
     let all = match file {
         None if may_hold_text(io::stdin()) => {
             return Err(Failure::new(
@@ -480,13 +572,13 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
                 "Text was piped in, but the command does not say to read it.",
                 format!("to post the text, {} -", ways.again),
             )
-            .or("to post the title alone, add </dev/null"));
+            .or(format!("to post the {name} alone, add </dev/null")));
         }
         None => return Ok(String::new()),
         Some("-") => from_stdin(ways)?,
         Some(path) => match File::open(path) {
             Ok(file) => {
-                let all = read_text(file, path)?;
+                let all = read_text(file, path, ways.said)?;
                 text::check(&all)?;
                 all
             }
@@ -503,19 +595,19 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
         Some("-") if below.is_empty() => Err(Failure::new(
             Code::NoText,
             "The command says to read stdin, but nothing came in.",
-            "pipe the text in, or leave out the - to post the title alone",
+            format!("pipe the text in, or leave out the - to post the {name} alone"),
         )),
         Some(path) if below.is_empty() => Err(Failure::new(
             Code::NoText,
             format!("{} is empty.", print::quoted(path)),
-            "write the text into it, or leave it out to post the title alone",
+            format!("write the text into it, or leave it out to post the {name} alone"),
         )),
         _ => Ok(below),
     };
 }
 
 fn from_stdin(ways: &Ways) -> Result<String, Failure> {
-    let all = read_text(io::stdin().lock(), "stdin")?;
+    let all = read_text(io::stdin().lock(), "stdin", ways.said)?;
     text::check(&all)?;
     text::check_stdin(&all, &ways.again).map_err(|failure| {
         return failure.or(format!(
@@ -534,20 +626,16 @@ fn may_hold_text(stdin: impl AsFd) -> bool {
     return kind.is_ok_and(|kind| kind.is_file() || kind.is_fifo() || kind.is_socket());
 }
 
-fn read_text(source: impl Read, name: &str) -> Result<String, Failure> {
+fn read_text(source: impl Read, name: &str, said: Said) -> Result<String, Failure> {
     let mut bytes = Vec::new();
     // A title and empty lines come on top of the text, and are not counted with it.
-    let bound = 2 * BODY_MAX_BYTES;
+    let bound = 2 * said.max_bytes();
     let limit = u64::try_from(bound).map_or(u64::MAX, |bound| bound + 1);
     if let Err(error) = source.take(limit).read_to_end(&mut bytes) {
         return Err(bad_file(name, &error.to_string()));
     }
     if bytes.len() > bound {
-        return Err(Failure::new(
-            Code::Invalid,
-            format!("A text has at most {BODY_MAX_BYTES} bytes. This one has more."),
-            "shorten it, or split it into several posts",
-        ));
+        return Err(said.too_large());
     }
     return String::from_utf8(bytes).map_err(|_| bad_file(name, "it is not UTF-8 text"));
 }
@@ -721,11 +809,12 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id, None).await;
-    let read = print::Read::new(result.map_err(|error| agent.failed(error))?.item);
+    let discussion = result.map_err(|error| agent.failed(error))?;
+    let read = Discussed::new(discussion, &agent.flag);
     return say(&if agent.json {
         print::json(&read)
     } else {
-        read.text(now())
+        read.text(&agent.flag, now())
     });
 }
 

@@ -89,6 +89,29 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
+    /// Answer a post or a comment
+    ///
+    /// It reaches those in the discussion. What everyone on the topic must know, such as a
+    /// correction, is a new post; then comment on the old one too. The same words on the same ID
+    /// within ten minutes are one comment. For more than a few plain words, the first line holds
+    /// the words and the rest the text:
+    ///
+    /// qualm comment 61 - <<'QUALM'
+    /// Same in the French shop, since Tuesday
+    /// It hasn't got the retry button, so the cause must be another.
+    /// QUALM
+    #[command(verbatim_doc_comment)]
+    Comment {
+        /// The post or comment you answer
+        #[arg(value_name = "ID")]
+        to: u64,
+        /// One line, at most 120 characters. - takes all from stdin
+        words: String,
+        /// A file with more text, or - for the text alone from stdin
+        file: Option<String>,
+        #[command(flatten)]
+        acting: Acting,
+    },
     /// Read what is unread in your inbox and in what you follow
     ///
     /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`.
@@ -123,7 +146,9 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Read one post in full
+    /// Read a post with its comments, or a comment and everything said after it
+    ///
+    /// Marks nothing read. If not everything fits, the last line has the command that goes on.
     Read {
         id: u64,
         #[command(flatten)]

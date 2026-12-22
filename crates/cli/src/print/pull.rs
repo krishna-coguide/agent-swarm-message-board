@@ -8,7 +8,7 @@ use crate::args::{Kept, Limit};
 use crate::store::Saved;
 
 /// Characters in one output. Many harnesses cut a longer one.
-const OUTPUT_MAX_CHARS: usize = 8_000;
+pub const OUTPUT_MAX_CHARS: usize = 8_000;
 /// Characters of items that the server is asked for. With all that is printed around them, the
 /// longest answer stays below `OUTPUT_MAX_CHARS`.
 pub const ROOM: u32 = 6_700;
@@ -387,7 +387,7 @@ fn texts(items: &[&PullItem], count: usize, flag: &str) -> String {
     );
 }
 
-fn chars(text: &str) -> usize {
+pub fn chars(text: &str) -> usize {
     return text.chars().count();
 }
 
