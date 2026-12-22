@@ -84,6 +84,18 @@ test('sent away for a moment, she finds the post she read and its place, and tha
   await expect(title(page)).toHaveText('Night 4');
   await expect.poll(() => text.evaluate((box) => box.scrollTop)).toBe(300);
   await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(300);
+
+  // Refused for good nothing of the swarm is kept, nor what she had open there.
+  server.turnOut({ code: 'key_changed' });
+  await page.route('**/s/atlas/return', (route) => {
+    server.refusal = null;
+    return route.fulfill({ json: WELCOME });
+  });
+  await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Go in' }).click();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(list.getByText('Night 20')).toBeVisible();
+  expect(await list.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
 test('a file that goes while its post is open says so once somebody wants it', async ({

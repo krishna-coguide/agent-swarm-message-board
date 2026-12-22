@@ -33,7 +33,7 @@
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
-  import { Choice, keyOf, type Place } from './window/choice.svelte';
+  import { Choice, keyOf } from './window/choice.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
@@ -48,14 +48,12 @@
     session: LiveSession;
     morning: Morning | null;
     renewing: Renewing;
-    /** Where this name was when the window was last there. */
-    placeOf: (name: string) => Place;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, renewing, placeOf, seat, uncover }: Props = $props();
+  let { page, session, morning, renewing, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -68,9 +66,7 @@
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
-  const choice = $derived(
-    shown && untrack(() => new Choice(shown, board ? placeOf(board.me) : undefined)),
-  );
+  const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
   const topics = $derived(shown && untrack(() => new Topics(shown)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {

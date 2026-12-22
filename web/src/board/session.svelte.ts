@@ -2,6 +2,7 @@ import { mark, remember, swarms } from '../remembered';
 import type { Session } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
+import { nowhere } from './stood';
 
 /** One swarm in this page, whoever is signed in to it. */
 export class LiveSession implements Session {
@@ -106,5 +107,7 @@ export class LiveSession implements Session {
     this.refusal = refusal;
     this.board = null;
     this.last?.empty();
+    if (refusal === null) return;
+    for (const board of [this.last, ...this.left]) if (board) board.stood = nowhere();
   }
 }
