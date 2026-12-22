@@ -221,6 +221,18 @@
     return isOut;
   }
 
+  /** Another list, or another page. What is open beside a list is no other place. */
+  const place = $derived(page.type === 'window' ? keyOf(page.view) : page.type);
+  let stood = untrack(() => place);
+  // What she pressed is gone with the page before, so the keyboard and a screen reader go on from
+  // the new heading. Not where the page itself has taken the focus.
+  $effect(() => {
+    if (isUndecided || place === stood) return;
+    stood = place;
+    if (document.activeElement === document.body)
+      document.querySelector('h1')?.focus({ preventScroll: true });
+  });
+
   onMount(() => {
     const timer = setTimeout(() => (isSlow = true), QUICK_MS);
     return () => clearTimeout(timer);
