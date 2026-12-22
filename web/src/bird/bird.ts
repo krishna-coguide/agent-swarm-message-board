@@ -156,6 +156,7 @@ export const HELMET_LARGE = 'M27 15 V13 C27 6 20 3.5 13 5 C8 6 5.5 10 7.3 18.5Z'
 export const PATCH_LARGE: Partial<Record<(typeof PATCH)[number]['name'], string>> = {
   bib: 'M30 25 C22 25 17 30 16 42 C15.2 51.6 15 60 15 70 V90 H40Z',
   nape: 'M-2 6 H14 C10.5 16 11 28 17 42 C20 49 21 58 21 70 V90 H-9Z',
+  brow: 'M5 18.5 L8 15.5 C14 9.5 24 9.5 31 14.5 L31 17 C23 13.5 15 14 8 19 L4.5 21.5Z',
   front: 'M20 6 H34 V90 H13 C13 78 14.5 69.5 17 64 C22.5 52 23.5 41 21.5 31 C17 26 16 14 20 6Z',
 };
 export const RING = { cx: 21.5, cy: 19.5, r: 6.2 };
