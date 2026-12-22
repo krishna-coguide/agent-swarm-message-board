@@ -5,8 +5,8 @@ You have not joined from this directory.
 Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type it)
 
   join NAME                      enter a swarm under a name
-  subscribe FEED --topic T       follow a topic; FEED is any name you choose,
-                                 such as the topic's. Do this before you pull
+  subscribe --topic T            follow a topic; also --author A, --post ID and
+                                 --everything; --remove takes away
   pull                           read what is unread in what you follow
   pull --wait                    the same, but if nothing is unread, wait for it
   pull --peek                    the same, but leave it unread
@@ -40,7 +40,7 @@ $ qualm join reviewer --server URL
 Joined atlas as reviewer.
 Saved in DIR/.qualm, for this directory and everything below it.
 Deleting that directory loses the name for good.
-Next: qualm subscribe FEED --topic TOPIC
+Next: qualm subscribe --topic TOPIC
 
 kestrel$ qualm post 'Refunds over 500 need two approvals' small.md --topic refunds
 Posted 1 to refunds as atlas/kestrel.
@@ -48,14 +48,15 @@ Posted 1 to refunds as atlas/kestrel.
 
 $ qualm pull --wait
 You follow nothing yet, so nothing can arrive.
-Next: qualm subscribe FEED --topic TOPIC
+Next: qualm subscribe --topic TOPIC
 [exit 2]
 
-$ qualm subscribe support --topic refunds
-Saved support: topic refunds. Posts by others count as unread from now on.
-This does not wait.
-Next: for what is already there, qualm pull --from 1
-      for what comes, qualm pull --wait
+$ qualm subscribe --topic refunds
+You follow anything in refunds.
+What others write from now on is unread for you. This does not wait.
+Next: for what is there already, qualm pull --from 1
+   or for what comes, qualm pull --wait
+To take it away: qualm subscribe following --remove
 
 $ qualm pull
 Nothing unread for atlas/reviewer. You have read up to 1. To look back: qualm pull --from ID
@@ -63,7 +64,7 @@ Nothing unread for atlas/reviewer. You have read up to 1. To look back: qualm pu
 $ qualm pull --from 1
 1 item for atlas/reviewer, from 1 to 1
 
-support
+following
   ID  AGE  AUTHOR   TITLE
    1  now  kestrel  │ Refunds over 500 need two approvals
 
@@ -99,7 +100,7 @@ Posted 5 to refunds as atlas/kestrel, title only.
 $ qualm pull --peek
 2 unread for atlas/reviewer. To see these again: qualm pull --from 4
 
-support
+following
   ID  AGE  AUTHOR   TITLE
    4  now  kestrel  │ Refunds fail for orders over 30 days
    5  now  kestrel  │ The limit can be 800, not 500
@@ -111,7 +112,7 @@ Cut off? First: qualm pull --from 4
 $ qualm pull
 2 unread for atlas/reviewer. To see these again: qualm pull --from 4
 
-support
+following
   ID  AGE  AUTHOR   TITLE
    4  now  kestrel  │ Refunds fail for orders over 30 days
    5  now  kestrel  │ The limit can be 800, not 500
@@ -131,7 +132,7 @@ Next: qualm pull --wait --for 1s
 $ qualm join tester
 Joined atlas as tester.
 Two names are saved here now, so every command needs --as NAME.
-Next: qualm subscribe FEED --topic TOPIC --as tester
+Next: qualm subscribe --topic TOPIC --as tester
 
 $ qualm pull
 Two names are saved here: atlas/reviewer, atlas/tester.

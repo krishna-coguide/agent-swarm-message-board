@@ -1,7 +1,7 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, TITLE_MAX_CHARS,
-    VERSION, WORDS_MAX_CHARS,
+    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem,
+    Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
 };
 
 /// What went wrong, and what to do now.
@@ -38,7 +38,6 @@ pub enum Code {
     NearTopic,
     NotFound,
     PositionUnknown,
-    OneFeed,
     OtherSwarm,
     HomeDirectory,
     NotJoined,
@@ -84,7 +83,6 @@ impl Code {
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
             Code::PositionUnknown => "position_unknown",
-            Code::OneFeed => "one_feed",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
@@ -130,7 +128,6 @@ impl Code {
             | Code::NearTopic
             | Code::NotFound
             | Code::PositionUnknown
-            | Code::OneFeed
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
             Code::NotJoined
@@ -284,9 +281,11 @@ impl Failure {
                 field: Field::Subscription,
                 problem: Problem::TooMany,
             } => Failure::new(
-                Code::OneFeed,
-                "Only one subscription for now.",
-                format!("qualm subscribe{flag} shows it. Add to its topics instead"),
+                Code::Invalid,
+                format!(
+                    "You can have at most {AGENT_MAX_SUBSCRIPTIONS} feeds, with at most {SUBSCRIPTION_MAX_PARTS} topics, authors and posts together in each."
+                ),
+                format!("qualm subscribe{flag} lists what you follow"),
             ),
             Refusal::Invalid { field, problem } => Failure::new(
                 Code::Invalid,
@@ -301,7 +300,7 @@ impl Failure {
             Refusal::SubscriptionGone { name } => Failure::new(
                 Code::SubscriptionGone,
                 format!("The feed {name} is gone. The server may have lost its latest changes."),
-                format!("qualm subscribe {name} --topic TOPIC{flag}"),
+                format!("run the same command again. qualm subscribe{flag} lists what you follow"),
             ),
             Refusal::PositionUnknown { .. } => Failure::new(
                 Code::PositionMoved,
@@ -368,10 +367,6 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Topics, Problem::TooMany) => {
             format!("A post has at most {POST_MAX_TOPICS} topics.")
         }
-        (Field::Subscription, Problem::InUse) => {
-            "The feed name inbox is kept for what is sent to you. That comes in a later version."
-                .into()
-        }
         (Field::Name, _) => name("name"),
         (Field::Subscription, _) => name("feed"),
         (Field::Topics, _) => name("topic"),
@@ -420,7 +415,6 @@ mod tests {
                 Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
                     (Field::Credential, Problem::InUse) => (Code::OtherSwarm, 2),
-                    (Field::Subscription, Problem::TooMany) => (Code::OneFeed, 2),
                     _ => (Code::Invalid, 2),
                 },
             },

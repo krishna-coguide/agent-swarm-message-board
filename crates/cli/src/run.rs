@@ -7,15 +7,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    BODY_MAX_BYTES, Call, Field, Follows, Pin, Problem, Pulled, Refusal, SUBSCRIPTION_MAX_PARTS,
-    Subscription,
+    BODY_MAX_BYTES, Field, Follows, Pin, Problem, Pulled, Refusal, Remove, Subscription,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
-use crate::print;
+use crate::print::follow::{Feed, Followed, Following, Removed, USUAL_FEED};
 use crate::print::pull::{Asked, How, Pull};
+use crate::print::{self, INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text;
@@ -36,18 +36,19 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
         Some(Command::Subscribe {
             feed,
             topics,
+            authors,
+            posts,
+            everything,
+            remove,
             acting,
         }) => {
-            let agent = Agent::sign_in(acting, json, typed)?;
-            match feed {
-                Some(feed) => subscribe(agent, feed, topics).await,
-                None if topics.is_empty() => following(agent).await,
-                None => Err(Failure::new(
-                    Code::Usage,
-                    "A feed needs a name. Any name you choose will do.",
-                    print::again(&agent.typed, " FEED"),
-                )),
-            }
+            let parts = Follows {
+                topics,
+                authors,
+                posts,
+                everything,
+            };
+            subscribe(Agent::sign_in(acting, json, typed)?, feed, parts, remove).await
         }
         Some(Command::Post {
             title,
@@ -220,93 +221,169 @@ fn nobody_here() -> Failure {
     );
 }
 
+async fn subscribe(
+    mut agent: Agent,
+    feed: Option<String>,
+    parts: Follows,
+    remove: bool,
+) -> Result<u8, Failure> {
+    let flag = &agent.flag;
+    let is_empty = parts == Follows::default();
+    if feed.as_deref() == Some(INBOX) {
+        let remove = if remove { " --remove" } else { "" };
+        let next = match is_empty {
+            true => format!("to read only that, qualm pull inbox{flag}"),
+            false => format!("qualm subscribe{}{remove}{flag}", print::options(&parts)),
+        };
+        return Err(Failure::new(
+            Code::Invalid,
+            "The feed name inbox is kept for what is sent to you.",
+            next,
+        ));
+    }
+    return match (feed, is_empty, remove) {
+        (None, true, false) => following(agent).await,
+        (None, true, true) => {
+            let following = look_up(&mut agent).await?;
+            Err(Failure {
+                code: Code::Usage,
+                message: format!("Say what to take away.\n{}", following.list().trim_end()),
+                next: following.ways_to_remove(&agent.flag),
+            })
+        }
+        (Some(name), true, false) => Err(Failure::new(
+            Code::NoTopic,
+            "A feed needs something to follow.",
+            format!("qualm subscribe --topic {}{flag}", print::quoted(&name)),
+        )),
+        (Some(name), true, true) => remove_feed(agent, name).await,
+        (name, false, true) => take_away(agent, name.unwrap_or(USUAL_FEED.into()), parts).await,
+        (name, false, false) => add(agent, name.unwrap_or(USUAL_FEED.into()), parts).await,
+    };
+}
+
 async fn following(mut agent: Agent) -> Result<u8, Failure> {
-    let result = agent.client.subscriptions().await;
-    let followed = result.map_err(|error| agent.failed(error))?;
-    let following = print::Following::new(followed.subscriptions);
+    let following = look_up(&mut agent).await?;
     return say(&if agent.json {
         print::json(&following)
     } else {
-        following.text(&agent.flag)
+        following.text()
     });
 }
 
-async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Result<u8, Failure> {
-    let topics = without_repeats(topics);
-    let add = Follows {
-        topics: topics.clone(),
-        ..Follows::default()
-    };
-    let call = Call::Subscribe {
-        name: feed.clone(),
-        add: add.clone(),
-    };
-    // Before anything is sent.
-    if let Err(refusal) = call.validate() {
-        return Err(match refusal {
-            // A feed without a name is reported like this too.
-            Refusal::Invalid {
-                field: Field::Subscription,
-                problem: Problem::Empty,
-            } if !feed.is_empty() => Failure::new(
-                Code::NoTopic,
-                "A feed needs at least one topic.",
-                print::again(&agent.typed, " --topic TOPIC"),
-            ),
-            Refusal::Invalid {
-                field: Field::Subscription,
-                problem: Problem::TooMany,
-            } => too_many_topics(&agent.flag),
-            Refusal::Invalid {
-                field: Field::Subscription,
-                problem: Problem::InUse,
-            } => Failure {
-                next: vec![print::subscribe_command(&feed, &topics, &agent.flag)],
-                ..agent.failed(Error::Refused(refusal))
-            },
-            refusal => agent.failed(Error::Refused(refusal)),
-        });
-    }
-    let before = agent.client.subscriptions().await;
-    let before = before.map_err(|error| agent.failed(error))?.subscriptions;
-    let is_new = before.iter().all(|old| old.name != feed);
-    let subscribed = match agent.client.subscribe(feed.clone(), add).await {
-        Ok(subscribed) => subscribed,
-        Err(error) => {
-            let mut failure = agent.failed(error);
-            if failure.code == Code::OneFeed {
-                if !is_new {
-                    return Err(too_many_topics(&agent.flag));
-                }
-                if let Some(other) = before.first() {
-                    failure.message += &format!(" You have {}.", other.name);
-                    failure.next = vec![format!(
-                        "qualm subscribe {}{}{}",
-                        other.name,
-                        print::topic_options(&topics),
-                        agent.flag
-                    )];
-                }
-            }
-            return Err(failure);
-        }
-    };
-    let followed = print::Followed {
-        name: feed,
-        topics: subscribed.holds.topics,
-    };
+async fn look_up(agent: &mut Agent) -> Result<Following, Failure> {
+    let result = agent.client.subscriptions().await;
+    let all = result.map_err(|error| agent.failed(error))?;
+    return Ok(Following::new(all.subscriptions, &agent.flag));
+}
+
+async fn add(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
+    let result = agent.client.subscribe(name.clone(), parts.clone()).await;
+    let subscribed = result.map_err(|error| match error {
+        Error::Refused(Refusal::NotFound) => no_such_post(&parts.posts, &agent.flag),
+        error => agent.failed(error),
+    })?;
+    let followed = Followed::new(name, subscribed, &agent.flag);
     return say(&if agent.json {
         print::json(&followed)
     } else {
-        print::followed(&followed, is_new, &agent.flag)
+        // It is saved. Without this answer one sentence is missing, and that is no failure.
+        let after = agent.client.subscriptions().await.ok();
+        followed.text(&parts, after.as_ref(), &agent.flag, now())
     });
 }
 
-fn too_many_topics(flag: &str) -> Failure {
-    return Failure::new(
-        Code::Invalid,
-        format!("A feed has at most {SUBSCRIPTION_MAX_PARTS} topics."),
-        format!("name fewer. qualm subscribe{flag} lists what you follow"),
+fn no_such_post(posts: &[u64], flag: &str) -> Failure {
+    let (message, next) = match posts {
+        [id] => (
+            format!("There is no post {id}."),
+            format!(
+                "if {id} is a comment, qualm read {id}{flag} shows the post it is on; follow that one"
+            ),
+        ),
+        several => {
+            let several: Vec<String> = several.iter().map(u64::to_string).collect();
+            (
+                format!("One of these is no post: {}.", several.join(", ")),
+                format!(
+                    "if one is a comment, qualm read ID{flag} shows the post it is on; follow that one"
+                ),
+            )
+        }
+    };
+    return Failure::new(Code::NotFound, message, next);
+}
+
+async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
+    let result = agent
+        .client
+        .unsubscribe(name.clone(), Remove::Parts(parts))
+        .await;
+    let holds = result.map_err(|error| match error {
+        // An empty name is reported like this too.
+        Error::Refused(Refusal::Invalid {
+            field: Field::Subscription,
+            problem: Problem::Empty,
+        }) if !name.is_empty() => Failure::new(
+            Code::Invalid,
+            format!("{name} would follow nothing. To follow something else, add it first."),
+            format!(
+                "qualm subscribe {} --remove{}",
+                print::quoted(&name),
+                agent.flag
+            ),
+        ),
+        error => agent.failed(error),
+    })?;
+    let is_there = holds.is_some();
+    let feed = Feed {
+        name,
+        holds: holds.unwrap_or_default(),
+    };
+    return say(&if agent.json {
+        print::json(&feed)
+    } else if is_there {
+        feed.text()
+    } else {
+        no_feed(&feed.name)
+    });
+}
+
+/// Its position goes with the feed, so the way back is printed before anything is sent.
+async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
+    let result = agent.client.subscriptions().await;
+    let all = result.map_err(|error| agent.failed(error))?;
+    let Some(feed) = all.subscriptions.into_iter().find(|feed| feed.name == name) else {
+        return say(&if agent.json {
+            print::json(&Feed {
+                name,
+                holds: Follows::default(),
+            })
+        } else {
+            no_feed(&name)
+        });
+    };
+    let removed = Removed::new(feed, all.newest, &agent.flag);
+    say(&if agent.json {
+        print::json(&removed)
+    } else {
+        removed.text()
+    })?;
+    let result = agent.client.unsubscribe(name.clone(), Remove::Whole).await;
+    result.map_err(|error| agent.failed(error))?;
+    if !agent.json {
+        say(&format!("Removed {name}.\n"))?;
+    }
+    return Ok(0);
+}
+
+fn no_feed(name: &str) -> String {
+    if name == USUAL_FEED {
+        return "You follow nothing in the feed following. Nothing was changed.\n".into();
+    }
+    return format!(
+        "You have no feed {}. Nothing was changed.\n",
+        print::quoted(name)
     );
 }
 
@@ -323,7 +400,11 @@ async fn post(
             print::again(&agent.typed, " --topic TOPIC"),
         ));
     }
-    let options = print::topic_options(&topics) + &agent.flag;
+    let parts = Follows {
+        topics: topics.clone(),
+        ..Follows::default()
+    };
+    let options = print::options(&parts) + &agent.flag;
     let ways = Ways {
         again: print::again(&agent.typed, ""),
         stdin: format!("qualm post -{options}"),
@@ -513,7 +594,7 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         return Err(Failure::new(
             Code::NoSubscription,
             "You follow nothing yet, so nothing can arrive.",
-            format!("qualm subscribe FEED --topic TOPIC{}", agent.flag),
+            format!("qualm subscribe --topic TOPIC{}", agent.flag),
         ));
     }
     let moves = pulled.parts.iter().any(|part| part.to > part.from);

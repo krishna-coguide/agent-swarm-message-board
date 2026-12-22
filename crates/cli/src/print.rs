@@ -1,11 +1,15 @@
+pub mod follow;
 pub mod pull;
 
-use qualm_wire::{Item, Kind, Posted, Subscription, is_hidden};
+use qualm_wire::{Follows, Item, Kind, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
+/// The subscription that everybody has.
+pub const INBOX: &str = "inbox";
+const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -19,23 +23,6 @@ pub struct Joined {
     pub swarm: String,
     pub name: String,
     pub saved_in: String,
-}
-
-#[derive(Serialize)]
-pub struct Followed {
-    pub name: String,
-    pub topics: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub struct Following {
-    subscriptions: Vec<Feed>,
-}
-
-#[derive(Serialize)]
-struct Feed {
-    name: String,
-    topics: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -85,8 +72,15 @@ pub fn failure(failure: Failure, as_json: bool) -> String {
             next: failure.next,
         });
     }
-    let next = failure.next.join("\n   or ");
-    return format!("{}\nNext: {next}\n", failure.message);
+    return format!("{}\n{}", failure.message, ways_on(&failure.next));
+}
+
+/// Any of them will do.
+fn ways_on(next: &[String]) -> String {
+    return match next {
+        [] => String::new(),
+        next => format!("Next: {}\n", next.join("\n   or ")),
+    };
 }
 
 /// Something worth knowing on stderr, while the command goes on.
@@ -165,50 +159,8 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
         ),
     };
     return format!(
-        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe FEED --topic TOPIC{flag}\n"
+        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe --topic TOPIC{flag}\n"
     );
-}
-
-pub fn followed(feed: &Followed, is_new: bool, flag: &str) -> String {
-    let mut text = format!("Saved {}: {}.", feed.name, topics(&feed.topics));
-    if is_new {
-        text += " Posts by others count as unread from now on.";
-    }
-    return format!(
-        "{text}\nThis does not wait.\n\
-         Next: for what is already there, qualm pull --from 1{flag}\n      \
-         for what comes, qualm pull --wait{flag}\n"
-    );
-}
-
-fn topics(topics: &[String]) -> String {
-    let word = if topics.len() == 1 { "topic" } else { "topics" };
-    return format!("{word} {}", topics.join(", "));
-}
-
-impl Following {
-    pub fn new(subscriptions: Vec<Subscription>) -> Following {
-        let feed = |subscription: Subscription| Feed {
-            name: subscription.name,
-            topics: subscription.follows.topics,
-        };
-        return Following {
-            subscriptions: subscriptions.into_iter().map(feed).collect(),
-        };
-    }
-
-    pub fn text(&self, flag: &str) -> String {
-        if self.subscriptions.is_empty() {
-            return format!(
-                "You follow nothing yet.\nNext: qualm subscribe FEED --topic TOPIC{flag}\n"
-            );
-        }
-        return self
-            .subscriptions
-            .iter()
-            .map(|feed| format!("{}  topics: {}\n", feed.name, feed.topics.join(", ")))
-            .collect();
-    }
 }
 
 impl Post {
@@ -233,10 +185,7 @@ impl Post {
                 ago(self.at, now)
             );
         }
-        let topics = match self.topics.as_slice() {
-            [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-            topics => topics.join(""),
-        };
+        let topics = all_of(&self.topics);
         let only = if has_text { "" } else { ", title only" };
         return format!(
             "Posted {} to {topics} as {}{only}.\n{}",
@@ -358,22 +307,37 @@ pub fn again(typed: &[String], option: &str) -> String {
     return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
-/// Follows the same `topics` under another name than `taken`: the first topic's, if that is free.
-pub fn subscribe_command(taken: &str, topics: &[String], flag: &str) -> String {
-    let name = topics.first().filter(|topic| *topic != taken);
-    let name = name.map_or("FEED".into(), |topic| quoted(topic));
-    let topics = match topics {
-        [] => " --topic TOPIC".into(),
-        topics => topic_options(topics),
-    };
-    return format!("qualm subscribe {name}{topics}{flag}");
+/// ` --topic refunds --author kestrel`
+pub fn options(parts: &Follows) -> String {
+    let mut text = String::new();
+    for topic in &parts.topics {
+        text += &format!(" --topic {}", quoted(topic));
+    }
+    for author in &parts.authors {
+        text += &format!(" --author {}", quoted(author));
+    }
+    for post in &parts.posts {
+        text += &format!(" --post {post}");
+    }
+    if parts.everything {
+        text += " --everything";
+    }
+    return text;
 }
 
-pub fn topic_options(topics: &[String]) -> String {
-    return topics
-        .iter()
-        .map(|topic| format!(" --topic {}", quoted(topic)))
-        .collect();
+fn all_of(names: &[String]) -> String {
+    return joined_by(names, "and");
+}
+
+fn one_of(names: &[String]) -> String {
+    return joined_by(names, "or");
+}
+
+fn joined_by(names: &[String], word: &str) -> String {
+    return match names {
+        [first @ .., last] if !first.is_empty() => format!("{} {word} {last}", first.join(", ")),
+        names => names.join(""),
+    };
 }
 
 /// Safe to paste into a shell: plain if harmless, else in single quotes, where nothing runs.
@@ -445,31 +409,6 @@ mod tests {
     }
 
     #[test]
-    fn a_feed_says_what_it_holds() {
-        for (topics, is_new, expected) in [
-            (
-                &["refunds"][..],
-                true,
-                "Saved support: topic refunds. Posts by others count as unread from now on.\n",
-            ),
-            (
-                &["payments", "refunds"],
-                false,
-                "Saved support: topics payments, refunds.\n",
-            ),
-        ] {
-            let feed = Followed {
-                name: "support".into(),
-                topics: topics.iter().copied().map(String::from).collect(),
-            };
-            let text = followed(&feed, is_new, " --as reviewer");
-            assert!(text.starts_with(expected), "{text}");
-            assert!(text.contains("qualm pull --from 1 --as reviewer\n"));
-            assert!(text.ends_with("qualm pull --wait --as reviewer\n"));
-        }
-    }
-
-    #[test]
     fn names_are_counted_in_words() {
         assert_eq!(
             saved_here(&[who()]),
@@ -483,25 +422,6 @@ mod tests {
             note("The server answers now.", None, true),
             "{\"note\":\"The server answers now.\"}\n"
         );
-    }
-
-    #[test]
-    fn a_refused_feed_gets_a_name_that_is_free() {
-        for (topics, expected) in [
-            (&[][..], "FEED --topic TOPIC"),
-            (
-                &["refunds", "inbox"],
-                "refunds --topic refunds --topic inbox",
-            ),
-            (&["inbox"], "FEED --topic inbox"),
-            (&["a b"], "'a b' --topic 'a b'"),
-        ] {
-            let topics: Vec<String> = topics.iter().copied().map(String::from).collect();
-            assert_eq!(
-                subscribe_command("inbox", &topics, " --as reviewer"),
-                format!("qualm subscribe {expected} --as reviewer")
-            );
-        }
     }
 
     #[test]

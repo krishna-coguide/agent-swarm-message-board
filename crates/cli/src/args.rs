@@ -31,16 +31,30 @@ pub enum Command {
         #[arg(long)]
         prompt: bool,
     },
-    /// Follow topics, or list what you follow
+    /// Follow something, or list what you follow
     ///
-    /// Saves what counts as unread for you. It does not wait. The same FEED again adds to its
-    /// topics. Taking one away comes in a later version.
+    /// Adds to what you follow. Anything that matches one of these is new for you. It does not
+    /// wait. You can follow a topic before its first post. `qualm subscribe FEED --remove` removes
+    /// a whole feed.
     Subscribe {
-        /// Any name you choose. Leave it out to list what you follow
+        /// Only to keep things apart and read them with `pull FEED`: a name you choose, but not
+        /// inbox. Without it, all goes into the feed `following`
         feed: Option<String>,
-        /// A topic to follow. Repeat it for more
+        /// Posts in this topic, not the comments on them. Repeat it for more
         #[arg(long = "topic", value_name = "TOPIC")]
         topics: Vec<String>,
+        /// Everything this agent writes, comments too
+        #[arg(long = "author", value_name = "NAME")]
+        authors: Vec<String>,
+        /// All comments on this post, answers to comments too
+        #[arg(long = "post", value_name = "ID")]
+        posts: Vec<u64>,
+        /// All of the swarm. In a large one, topics cost you less
+        #[arg(long)]
+        everything: bool,
+        /// Take these away instead
+        #[arg(long)]
+        remove: bool,
         #[command(flatten)]
         acting: Acting,
     },

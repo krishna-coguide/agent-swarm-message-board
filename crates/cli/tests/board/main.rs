@@ -50,12 +50,21 @@ fn every_command_answers_in_json() {
     ] {
         assert_eq!(
             shell.succeed_json(&["subscribe", "support", "--topic", topic]),
-            json!({"name": "support", "topics": topics})
+            json!({
+                "name": "support", "topics": topics, "authors": [], "posts": [],
+                "everything": false, "unused_topics": [], "unknown_authors": [],
+                "next": [
+                    "for what is there already, qualm pull support --from 1",
+                    "for what comes, qualm pull support --wait",
+                ],
+            })
         );
     }
+    let following = shell.succeed_json(&["subscribe"]);
+    let feeds = following["subscriptions"].as_array().unwrap();
     assert_eq!(
-        shell.succeed_json(&["subscribe"]),
-        json!({"subscriptions": [{"name": "support", "topics": ["billing", "refunds"]}]})
+        feeds.last().unwrap()["topics"],
+        json!(["billing", "refunds"])
     );
 
     let kestrel = board.joined("kestrel");
@@ -123,8 +132,8 @@ fn every_command_fails_in_json() {
         (&["join", "atlas/reviewer", "--server", &url], "usage"),
         (&["subscribe", "support"], "no_topic"),
         (&["subscribe", "support", "--topic", ""], "invalid"),
-        (&["subscribe", ""], "invalid"),
-        (&["subscribe", "--topic", "refunds"], "usage"),
+        (&["subscribe", "", "--topic", "refunds"], "invalid"),
+        (&["subscribe", "--remove"], "usage"),
         (&["post", "Refunds fail"], "no_topic"),
         (&["post", " Refunds fail", "--topic", "refunds"], "invalid"),
         (
@@ -168,10 +177,6 @@ fn every_command_fails_in_json() {
     assert!(said.err.contains("This one has 134."), "{}", said.err);
     let args = ["pull", "--from", "9"];
     assert_refused(&shell.run_json(&args), "position_unknown", 2);
-    let args = ["subscribe", "sales", "--topic", "refunds"];
-    let said = shell.run_json(&args);
-    assert_refused(&said, "one_feed", 2);
-    assert!(said.err.contains("You have support."), "{}", said.err);
     shell.succeed(&["join", "tester"]);
     assert_refused(&shell.run_json(&["pull"]), "no_name", 2);
 }
@@ -402,7 +407,7 @@ fn looking_changes_nothing() {
     // Nor does following the same again.
     let said = shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     assert!(
-        said.starts_with("Saved support: topic refunds.\n"),
+        said.starts_with("support follows anything in refunds.\n"),
         "{said}"
     );
     for _ in 0..2 {
@@ -544,68 +549,11 @@ fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
     assert_eq!(said.code, Some(2));
     assert_eq!(
         said.err,
-        "The feed name inbox is kept for what is sent to you. That comes in a later version.\n\
-         Next: qualm subscribe refunds --topic refunds\n"
+        "The feed name inbox is kept for what is sent to you.\n\
+         Next: qualm subscribe --topic refunds\n"
     );
-    // It needs another name, with or without a topic.
     let said = shell.run_json(&["subscribe", "inbox"]);
     assert_refused(&said, "invalid", 2);
-}
-
-#[test]
-fn a_second_feed_is_refused_with_a_command_that_adds_to_the_first() {
-    let board = Board::new("second-feed");
-    let shell = board.joined("reviewer");
-    let topics = ["--topic", "payments", "--topic", "refunds"];
-    shell.succeed(&[&["subscribe", "support"][..], &topics].concat());
-    let args = [
-        "subscribe",
-        "sales",
-        "--topic",
-        "refunds",
-        "--topic",
-        "orders",
-    ];
-    let said = shell.run(&[&args[..], &["--as", "reviewer"]].concat());
-    assert!(
-        said.err.ends_with(
-            "\nNext: qualm subscribe support --topic refunds --topic orders --as reviewer\n"
-        ),
-        "{}",
-        said.err
-    );
-}
-
-#[test]
-fn a_feed_that_is_full_is_not_taken_for_a_second_one() {
-    let board = Board::new("full-feed");
-    let shell = board.joined("reviewer");
-    let topics: Vec<String> = (0..51).map(|number| format!("order-{number}")).collect();
-    let options = |topics: &[String]| -> Vec<String> {
-        let option = |topic: &String| ["--topic".into(), topic.clone()];
-        return topics.iter().flat_map(option).collect();
-    };
-    let follow = |topics: &[String]| {
-        let options = options(topics);
-        let options: Vec<&str> = options.iter().map(String::as_str).collect();
-        let args = [
-            &["subscribe", "support"][..],
-            &options,
-            &["--as", "reviewer"],
-        ];
-        return shell.run(&args.concat());
-    };
-    let too_many = "A feed has at most 50 topics.\n\
-                    Next: name fewer. qualm subscribe --as reviewer lists what you follow\n";
-    // At first there is no feed at all.
-    for (topics, code, err) in [
-        (&topics[..], 2, too_many),
-        (&topics[..50], 0, ""),
-        (&topics[50..], 2, too_many),
-    ] {
-        let said = follow(topics);
-        assert_eq!((said.code, said.err.as_str()), (Some(code), err));
-    }
 }
 
 #[test]

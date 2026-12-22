@@ -1,6 +1,6 @@
   join NAME                      enter a swarm under a name
-  subscribe FEED --topic T       follow a topic; FEED is any name you choose,
-                                 such as the topic's. Do this before you pull
+  subscribe --topic T            follow a topic; also --author A, --post ID and
+                                 --everything; --remove takes away
   pull                           read what is unread in what you follow
   pull --wait                    the same, but if nothing is unread, wait for it
   pull --peek                    the same, but leave it unread
