@@ -31,6 +31,8 @@
         me: string;
         /** The board of what was open. */
         askedIn: Board | null;
+        /** To where that swarm lets her in again. New post opens with the same words afterwards. */
+        ondoor: (swarm: string) => void;
       };
   type Props = Where & {
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
@@ -191,6 +193,7 @@
       {outline}
       {onclose}
       onsent={follow}
+      ondoor={where.board ? null : where.ondoor}
     />
   {/if}
 </section>

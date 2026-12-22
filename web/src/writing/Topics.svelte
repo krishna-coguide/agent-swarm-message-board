@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
@@ -8,10 +9,15 @@
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
   import AddFile from './AddFile.svelte';
+  import type { Shut } from './foot';
 
   type Props = {
-    board: Board;
+    /** Null in a swarm that has not let her in yet. */
+    board: Board | null;
     chosen: string[];
+    /** Where they are, if she has said it with the first of them. `word`: why nothing can go there now.
+     * `as`: her name there, if it is another one. */
+    place: { swarm: string; word: Shut | null; as: string | null } | null;
     /** Those of the post that was open. */
     offeredFirst: string[];
     /** Nobody has said anything in those chosen. */
@@ -30,6 +36,7 @@
   let {
     board,
     chosen,
+    place,
     offeredFirst,
     isFirst,
     isLocked,
@@ -59,13 +66,13 @@
   let lit = $state<number | null>(null);
 
   const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
-  const topics = $derived(board.topics?.topics ?? []);
+  const topics = $derived(board?.topics?.topics ?? []);
   const voicesIn = ({ recent_authors }: Topic) => recent_authors.length;
 
   /** What she comes from, what she follows, and where people are talking now. */
   const near = $derived([
     ...offeredFirst,
-    ...(board.following?.topics ?? []),
+    ...(board?.following?.topics ?? []),
     ...topics
       .filter((topic) => voicesIn(topic) > 0)
       .toSorted((a, b) => voicesIn(b) - voicesIn(a) || b.last - a.last)
@@ -94,22 +101,43 @@
       typed !== '' &&
       !taken &&
       !chosen.includes(typed) &&
-      board.topics !== null &&
-      board.topics.total === topics.length,
+      board?.topics?.total === topics.length,
   );
   const only = $derived(
     typed && taken && others.length === 0 ? topics.find(({ name }) => name === taken) : undefined,
   );
 
+  const canAdd = $derived(!isFull && !isLocked && board !== null && !place?.word);
+
+  let width = $state(0);
+  /** Her name has no room beside the topics. */
+  let isApart = $derived.by(() => {
+    void [width, chosen, place, canAdd];
+    return false;
+  });
+  const fit: Attachment<HTMLElement> = (line) => {
+    void [width, chosen, place, canAdd];
+    const all = [...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .spoken, input)')];
+    if (place?.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1) isApart = true;
+  };
+
+  let known = false;
+  /** Once nobody is let in there, nobody knows it any more. Its line stays, or her text would jump. */
+  const wasFirst = $derived.by(() => {
+    if (!place?.word && board?.topics) known = isFirst;
+    return known;
+  });
+
   /** What was said there last tells whether it is the right one. */
   let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
   const lastItem = $derived(only?.last_item);
   $effect(() => {
-    if (lastItem === undefined || !isHere) return;
+    const there = board;
+    if (!there || lastItem === undefined || !isHere) return;
     const left = new AbortController();
     const read = async (item: number) => {
       const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
-      const answer = await board.ask(call, left.signal);
+      const answer = await there.ask(call, left.signal);
       if (answer.type !== 'read') return;
       const { author, kind } = answer.item;
       const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
@@ -206,7 +234,7 @@
   }
 </script>
 
-<div class={{ choosing: isHere }}>
+<div class={{ choosing: isHere, placed: place }} bind:clientWidth={width} {@attach fit}>
   {#each chosen as name (name)}
     <button
       type="button"
@@ -218,7 +246,12 @@
       #{name}
     </button>
   {/each}
-  {#if isOpen && !isFull && !isLocked}
+  {#if place}
+    <span class="place"><Icon name="swarm" size={12} />{place.swarm}</span>
+    {#if place.word}<span>{place.word}</span>{/if}
+    {#if place.as}<span class={{ apart: isApart }}>as {place.as}</span>{/if}
+  {/if}
+  {#if isOpen && canAdd}
     <span class="word">
       #<span class="typed">
         <span aria-hidden="true">{typed}</span><input
@@ -273,7 +306,7 @@
     <span class="spoken" role="status">
       {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
     </span>
-  {:else if !isFull && !isLocked}
+  {:else if canAdd}
     <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
     <button
       type="button"
@@ -288,8 +321,10 @@
     </button>
   {/if}
   {#if onfiles && !isLocked && !isHere}<AddFile {onfiles} />{/if}
-  {#if isFirst && !isHere}
-    <span class="first">Nobody has spoken here yet. You are the first.</span>
+  {#if wasFirst && !isHere}
+    <span class={{ first: true, unknown: !isFirst }}>
+      Nobody has spoken here yet. You are the first.
+    </span>
   {/if}
 </div>
 
@@ -301,6 +336,31 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  /* So that what goes onto a line of its own stands where the other draft's sentence does. */
+  .placed {
+    row-gap: 7px;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .apart {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .unknown {
+    visibility: hidden;
+  }
+
+  .placed > .first {
+    order: 1;
+    margin: 0;
   }
 
   .chosen {

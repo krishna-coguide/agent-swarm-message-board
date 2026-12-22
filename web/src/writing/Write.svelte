@@ -13,6 +13,7 @@
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
+  import { wordFor } from '../parts/silence';
   import Asked from './Asked.svelte';
   import type { Desk } from './desk';
   import Text from './Text.svelte';
@@ -45,9 +46,22 @@
     onclose: (() => void) | null;
     /** And who had asked. */
     onsent: (own: Own, asker: string | null) => void;
+    /** Where that swarm lets her in again. Null in a swarm: she would not be here. */
+    ondoor: ((swarm: string) => void) | null;
   };
-  let { desk, first, about, askedIn, topic, isPhone, outline, goesOn, onclose, onsent }: Props =
-    $props();
+  let {
+    desk,
+    first,
+    about,
+    askedIn,
+    topic,
+    isPhone,
+    outline,
+    goesOn,
+    onclose,
+    onsent,
+    ondoor,
+  }: Props = $props();
 
   const now = getNow();
   const draft = $derived(desk.draft);
@@ -65,7 +79,12 @@
   const sent = $derived(standing?.sent);
   /** Once it is sent the draft is empty and has no place, so what stands here keeps its own board. */
   const board = $derived(standing?.board ?? desk.board);
-  const me = $derived(board?.me ?? desk.me);
+  const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
+  /** Nobody hears of that swarm now. */
+  const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
+  const word = $derived(silent ? wordFor(silent.silence) : null);
+  const shut = $derived(word === 'no connection' ? null : word);
+  const me = $derived(board?.me ?? silent?.name ?? desk.me);
   /** The empty topic in which this stands. */
   const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
@@ -135,7 +154,6 @@
 
   /** She writes about something else than what was open. */
   let isElse = $state(false);
-  const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
   /** It goes to another swarm than the one where that is. */
   const isAway = $derived(place !== null && askedIn !== null && place !== askedIn.swarm);
   /** Whom she answers: who has called her by name and has no answer yet, or whom she has chosen. */
@@ -168,8 +186,10 @@
   }
 
   /** Each board has its own: the same name can be somebody else there, or nobody. Without one nothing
-   * is known of any. */
-  const namesThere = $derived(board && new Names((call, signal) => board.ask(call, signal)));
+   * is known of any, and what one has said goes once it lets nobody in. */
+  const namesThere = $derived(
+    board && !shut ? new Names((call, signal) => board.ask(call, signal)) : null,
+  );
   const names: Pick<Names, 'exists' | 'askFor' | 'find'> = {
     exists: (name) => namesThere?.exists(name),
     askFor: (name) => namesThere?.askFor(name),
@@ -198,7 +218,7 @@
       : null,
   );
   const uploads = $derived(sent?.uploads ?? desk.uploads);
-  const isOffline = $derived(typeof board?.offlineSince === 'number');
+  const isOffline = $derived(typeof board?.offlineSince === 'number' || word === 'no connection');
   const isComing = $derived(
     uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
   );
@@ -228,8 +248,9 @@
       sent: sent?.state ?? null,
       isLeft: left !== null,
       isThrownAway: thrownAway !== null,
-      isShut: board === null && place !== null,
-      isOffline: isOffline && !isComing,
+      shut: shut ?? (board === null && place !== null && !isOffline ? 'unknown' : null),
+      // With a board the file says it.
+      isOffline: isOffline && (board === null || !isComing),
       problem:
         titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
@@ -240,6 +261,7 @@
       isFileRefused,
       unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
+      isPlaceOpen: desk.together !== null && place === null,
       told: who.told.filter(isOther),
       nobody: who.nobody,
       missed: who.missed.filter(isOther),
@@ -325,6 +347,13 @@
   function remove(name: string): void {
     const others = (list: readonly string[]) => list.filter((other) => other !== name);
     change({ topics: others(text.topics), new_topics: others(text.new_topics) });
+  }
+
+  /** There is nothing to choose in that swarm any more. */
+  async function chooseAnew(): Promise<void> {
+    change({ topics: [], new_topics: [] });
+    await tick();
+    whereRow?.focus();
   }
 
   function take(): void {
@@ -584,11 +613,14 @@
             onenter={() => field?.focus()}
             onsend={send}
           />
-        {:else if board}
+        {:else}
           <Topics
             bind:this={topicRow}
             {chosen}
             {board}
+            place={desk.together && place !== null
+              ? { swarm: place, word: shut, as: me === desk.me ? null : me }
+              : null}
             isOfferOutside={isPhone}
             offeredFirst={[...(here ? [here] : []), ...topicsOfOpen]}
             isFirst={isFirst && onclose !== null}
@@ -610,7 +642,9 @@
         topics={isPhone ? topicRow?.offers() : null}
         places={isPhone ? whereRow?.offers() : null}
         swarm={board?.swarm ?? place}
+        isSwarmSaid={desk.together !== null}
         {wait}
+        who={me}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
@@ -627,6 +661,8 @@
         onpostin={postIn}
         onthrowaway={throwAway}
         onbringback={bringBack}
+        ondoor={() => place !== null && ondoor?.(place)}
+        onelsewhere={chooseAnew}
       />
     </div>
   </div>

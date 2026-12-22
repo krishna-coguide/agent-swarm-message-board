@@ -28,6 +28,7 @@
       onclose={() => (opened += 1)}
       onfeed={() => (opened += 1)}
       onopen={(item, { swarm }) => (told = `${item} in ${swarm}`)}
+      ondoor={(swarm) => (told = `the door of ${swarm}`)}
       onsit={(name, topics, { swarm }) => (told = `${name} in ${topics.join()} of ${swarm}`)}
     />
   {/key}
