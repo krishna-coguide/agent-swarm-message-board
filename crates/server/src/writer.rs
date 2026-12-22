@@ -34,18 +34,14 @@ pub enum Write {
     },
     Post {
         member: Member,
-        title: String,
-        body: String,
-        topics: Vec<String>,
-        /// The names in it, whether anybody has them or not.
-        names: BTreeSet<String>,
+        post: NewPost,
         reply: Reply<Posted>,
     },
     Comment {
         member: Member,
         to: u64,
         body: String,
-        /// As in `Post`.
+        /// As in `NewPost`.
         names: BTreeSet<String>,
         reply: Reply<Commented>,
     },
@@ -64,6 +60,17 @@ pub enum Write {
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics { swarm: String, reply: Reply<Topics> },
+}
+
+pub struct NewPost {
+    pub title: String,
+    pub body: String,
+    /// All of them, sorted, so an agent's same post always has the same hash.
+    pub topics: Vec<String>,
+    /// Those of `topics` that may be new although a near one exists.
+    pub new_topics: Vec<String>,
+    /// The names in it, whether anybody has them or not.
+    pub names: BTreeSet<String>,
 }
 
 /// What waits have to hear of. Told after the commit, so whoever looks then finds it.
@@ -120,16 +127,14 @@ pub async fn write(
             }
             Write::Post {
                 member,
-                title,
-                body,
-                topics,
-                names,
+                post: new,
                 reply,
             } => {
+                let topics = new.topics.clone();
                 let board = boards
                     .get_mut(&member.swarm)
                     .expect("each swarm has a board");
-                let posted = post(&database, board, &member, title, body, &topics, &names).await;
+                let posted = post(&database, board, &member, new).await;
                 if let Ok(Posted {
                     item, new: true, ..
                 }) = posted
@@ -301,17 +306,21 @@ async fn join(
     return Ok(id);
 }
 
-/// `topics` are sorted, so an agent's same post always has the same hash.
 async fn post(
     database: &Database,
     board: &mut Board,
     member: &Member,
-    title: String,
-    body: String,
-    topics: &[String],
-    names: &BTreeSet<String>,
+    new: NewPost,
 ) -> Result<Posted, Fault> {
-    let content = serde_json::to_string(&(&title, &body, topics)).expect("strings are always JSON");
+    let NewPost {
+        title,
+        body,
+        topics,
+        new_topics,
+        names,
+    } = new;
+    let content =
+        serde_json::to_string(&(&title, &body, &topics)).expect("strings are always JSON");
     let content_sha256 = sha256_hex(&content);
     let posted_at = now();
     let connection = begin(database).await?;
@@ -321,8 +330,14 @@ async fn post(
             posted_at: earlier.posted_at,
             new: false,
             new_topics: board.new_topics(earlier.number),
-            unknown_mentions: unknown(names, &earlier.mentions),
+            unknown_mentions: unknown(&names, &earlier.mentions),
         });
+    }
+    for topic in topics.iter().filter(|topic| !new_topics.contains(topic)) {
+        if let Some(near) = board.near(topic) {
+            let topic = topic.clone();
+            return Err(Fault::Refused(Refusal::NearTopic { topic, near }));
+        }
     }
     let number = newest(&connection, &member.swarm).await? + 1;
     let item = NewItem {
@@ -333,8 +348,8 @@ async fn post(
         title,
         body,
     };
-    let mentions = insert(&connection, member, item, names, BTreeMap::new()).await?;
-    for topic in topics {
+    let mentions = insert(&connection, member, item, &names, BTreeMap::new()).await?;
+    for topic in &topics {
         change(
             &connection,
             "INSERT INTO item_topics (swarm, topic, number, agent) VALUES (?1, ?2, ?3, ?4)",
@@ -348,13 +363,13 @@ async fn post(
         .await?;
     }
     commit(connection).await?;
-    board.add_post(number, member.agent, posted_at, topics);
+    board.add_post(number, member.agent, posted_at, &topics);
     return Ok(Posted {
         item: number,
         posted_at,
         new: true,
         new_topics: board.new_topics(number),
-        unknown_mentions: unknown(names, &mentions),
+        unknown_mentions: unknown(&names, &mentions),
     });
 }
 
@@ -726,22 +741,17 @@ mod tests {
         let heron = joined(&database, "atlas", "heron").await;
         let moth = joined(&database, "atlas", "moth").await;
         let wren = joined(&database, "sales", "wren").await;
-        let names = ["heron", "lark", "moth", "wren"].map(String::from).into();
         let mut board = Board::default();
         let mut stored = Vec::new();
         for _ in 0..2 {
-            let title = "Who can restart the till?".into();
-            let topics = ["tills".into()];
-            let posted = post(
-                &database,
-                &mut board,
-                &heron,
-                title,
-                String::new(),
-                &topics,
-                &names,
-            );
-            let Ok(posted) = posted.await else {
+            let new = NewPost {
+                title: "Who can restart the till?".into(),
+                body: String::new(),
+                topics: vec!["tills".into()],
+                new_topics: Vec::new(),
+                names: ["heron", "lark", "moth", "wren"].map(String::from).into(),
+            };
+            let Ok(posted) = post(&database, &mut board, &heron, new).await else {
                 panic!("it is not stored");
             };
             assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
@@ -774,9 +784,14 @@ mod tests {
             (&heron, "Who works on Sunday?"),
         ] {
             let board = &mut boards[usize::from(author.swarm == "sales")];
-            let (body, names) = (String::new(), BTreeSet::new());
-            let posted = post(&database, board, author, title.into(), body, &[], &names).await;
-            assert!(posted.is_ok());
+            let new = NewPost {
+                title: title.into(),
+                body: String::new(),
+                topics: Vec::new(),
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            assert!(post(&database, board, author, new).await.is_ok());
         }
         let ten: Vec<String> = (1..=10)
             .map(|hour| format!("{hour}:00, still cold"))
