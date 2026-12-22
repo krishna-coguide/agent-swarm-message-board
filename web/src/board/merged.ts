@@ -69,6 +69,18 @@ export class Merger<T extends Named> {
     this.goAhead(parts);
   }
 
+  /** Whether a post of this swarm waits no more. Older ones than are loaded never do, and newer ones
+   * always. Null before the first answer. */
+  isLetIn(swarm: string): ((item: number) => boolean) | null {
+    const parts = this.parts();
+    const loaded = parts.find((part) => part.swarm === swarm)?.loaded;
+    if (!this.list.shown || !loaded) return null;
+    const above = kindsOf(this.list.shown, parts).above.filter((placed) => placed.swarm === swarm);
+    const waiting = new Set(above.map(({ post }) => post.item));
+    const last = loaded.at(-1)?.item ?? 0;
+    return (item) => item < last || (!waiting.has(item) && loaded.some((p) => p.item === item));
+  }
+
   /** Begins at the top, because a swarm that came late may end above what was shown. */
   letIn(): void {
     const parts = this.parts();

@@ -25,6 +25,9 @@ class Swarm implements RankedPart {
   posts: Place[];
   loaded: Place[] | null = null;
   next: Place | null = null;
+  /** In the list by time. */
+  readonly waiting = new Set<number>();
+  readonly isLetIn = (item: number) => !this.waiting.has(item);
   isUp = true;
   /** An answer takes too long. */
   isLate = false;
@@ -99,7 +102,10 @@ class History {
   async run(): Promise<void> {
     await this.begin();
     for (let step = 0; step < STEPS; step += 1) await this.step();
-    for (const swarm of this.swarms) Object.assign(swarm, { isUp: true, isLate: false });
+    for (const swarm of this.swarms) {
+      Object.assign(swarm, { isUp: true, isLate: false });
+      swarm.waiting.clear();
+    }
     await this.settle();
     await this.goToEnd();
     const shown = new Set(this.shown.map(keyOf));
@@ -122,7 +128,7 @@ class History {
     this.merger = this.make();
     this.merger.changed();
     await this.settle();
-    this.isSmooth = this.isWhole;
+    this.isSmooth = this.isWhole && this.swarms.every(({ waiting }) => waiting.size === 0);
     if (this.isWhole && !this.list.shown) throw new Error('never made');
   }
 
@@ -135,7 +141,13 @@ class History {
     if (chance < 0.7) {
       swarm.vote(1 + this.pick(swarm.posts.length), this.pick(41) - 20);
       this.isSmooth = false;
-    } else if (chance < 0.78) swarm.isUp = false;
+    } else if (chance < 0.72) {
+      const item = 1 + this.pick(swarm.posts.length);
+      const isShown = this.shown.some((post) => keyOf(post) === `${swarm.swarm} ${item}`);
+      if (!isShown) swarm.waiting.add(item);
+      this.isSmooth = false;
+    } else if (chance < 0.74) swarm.waiting.clear();
+    else if (chance < 0.78) swarm.isUp = false;
     else if (chance < 0.88) swarm.isUp = true;
     else if (chance < 0.95) swarm.isLate = !swarm.isLate;
     else if (chance < 0.97) swarm.isOut = true;
@@ -189,6 +201,9 @@ class History {
     const isLeft = ({ swarm }: RankedPost) =>
       this.swarms.some((other) => other.swarm === swarm && !other.isOut);
     if (!shown.every(isLeft)) throw new Error('left behind');
+    const waits = ({ swarm, item }: RankedPost) =>
+      this.swarms.some((other) => other.swarm === swarm && other.waiting.has(item));
+    if (shown.some(waits)) throw new Error('it still waits');
     this.isSmooth &&= this.isWhole;
     if (this.isSmooth && !isLike(shown, this.best().slice(0, shown.length)))
       throw new Error('out of order');
@@ -244,4 +259,21 @@ test('nobody is waited for alone while another one is missing too', () => {
   office.begin();
   office.answer();
   expect(merger.awaited()).toEqual(['platform', 'support']);
+});
+
+test('before the list by time is there, nobody knows what waits, and it is not empty', () => {
+  const list: RankedList = { shown: null, hasMore: false };
+  const post = { rank: 1, item: 1 };
+  let isLetIn: RankedPart['isLetIn'] = null;
+  const part = { swarm: 'office', loaded: [post], next: null, isAwaited: true, more: () => {} };
+  // Not even if nobody waits for it.
+  new RankedMerger(list, () => [{ ...part, isAwaited: false, isLetIn }]).changed();
+  expect(list.shown).toBeNull();
+  const other = { ...part, swarm: 'support', isLetIn: () => true };
+  const merger = new RankedMerger(list, () => [{ ...part, isLetIn }, other]);
+  merger.changed();
+  expect(list.shown).toBeNull();
+  isLetIn = () => true;
+  merger.changed();
+  expect(list.shown?.map(({ swarm }) => swarm)).toEqual(['office', 'support']);
 });

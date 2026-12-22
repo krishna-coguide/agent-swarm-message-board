@@ -150,7 +150,11 @@ export class LiveTogether implements Together {
     this.uploads.goTo(board && board.me === place.name ? board.uplink : null);
   }
 
-  list(source: Everywhere, words: string): MergedList {
+  private get feed(): LiveMergedList {
+    return this.list({ type: 'swarm' }, '');
+  }
+
+  list(source: Everywhere, words: string): LiveMergedList {
     void this.changes;
     return this.lists.get(JSON.stringify([source.type, words]), () =>
       apart(() => new LiveMergedList(source, words, () => this.known)),
@@ -159,7 +163,13 @@ export class LiveTogether implements Together {
 
   get best(): MergedBest {
     void this.changes;
-    this.order ??= apart(() => new LiveBest(() => this.known));
+    this.order ??= apart(
+      () =>
+        new LiveBest(
+          () => this.known,
+          (swarm) => this.feed.isLetIn(swarm),
+        ),
+    );
     return this.order;
   }
 
@@ -226,6 +236,11 @@ class LiveMergedList implements MergedList {
     this.follow();
     if (this.parts.some(({ isMany }) => isMany)) return 'many';
     return this.merged.waiting.filter(({ swarm, post }) => this.listOf(swarm)?.isTold(post)).length;
+  }
+
+  isLetIn(swarm: string): ((item: number) => boolean) | null {
+    this.follow();
+    return this.merger.isLetIn(swarm);
   }
 
   get hasMore(): boolean {

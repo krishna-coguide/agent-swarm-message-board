@@ -63,6 +63,65 @@ test('what is new waits, also here, until the order is made anew', async ({ page
   await expect(best(page)).toHaveText([/Lock/, /Promises/]);
 });
 
+test('what waits already is not in it, until it is let in', async ({ page, swarms }) => {
+  const { support } = swarms;
+  support.mostRows = 2;
+  await page.goto('/together/');
+  await expect(page.getByRole('list', { name: 'Posts' }).getByRole('listitem')).toHaveCount(5);
+  rank(support, { Newest: 8, Newer: 10 });
+  await expect(page.getByRole('button', { name: '2 new', exact: true })).toBeVisible();
+  await press(page, 'Best');
+  await expect(best(page)).toHaveText([/Lock/]);
+  // The first page of support holds nothing but what waits, and still more brings something.
+  await press(page, 'More of the best');
+  await expect(best(page)).toHaveText(ALL);
+  await expect(page.getByRole('button', { name: '2 new', exact: true })).toBeVisible();
+  await press(page, '2 new');
+  await press(page, 'Best again');
+  await expect(best(page)).toHaveText([/Newer/, /Lock/, /Newest/]);
+  await expect(page.getByRole('button', { name: '0 new', exact: true })).toBeVisible();
+});
+
+test('more is new than is loaded: nothing of it is in there either', async ({ page, swarms }) => {
+  const { platform } = swarms;
+  platform.mostRows = 2;
+  await page.goto('/together/');
+  await expect(page.getByRole('list', { name: 'Posts' }).getByRole('listitem')).toHaveCount(2);
+  await cutOff(page, platform);
+  for (let hour = 1; hour < 12; hour += 1) rank(platform, { [`Hour ${hour}`]: 20 });
+  await waitOnce(page);
+  await expect(page.getByRole('button', { name: 'many new', exact: true })).toBeVisible();
+  await press(page, 'Best');
+  await expect(best(page)).toHaveText([/Lock/]);
+  await press(page, 'More of the best');
+  await expect(best(page)).toHaveText(ALL);
+});
+
+test('of a late swarm, what waits by time comes here only when it is let in', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.mostRows = 1;
+  let answer = () => {};
+  support.onCall = ({ type }) =>
+    type !== 'feed' || new Promise((resolve) => (answer = () => resolve(true)));
+  await page.goto('/together/');
+  await press(page, 'Best');
+  await expect(best(page)).toHaveCount(0);
+  await waitOnce(page);
+  await expect(best(page)).toHaveText([/Lock/, /Refunds/, /Night/]);
+  support.onCall = () => true;
+  answer();
+  await expect(page.getByRole('button', { name: '1 new', exact: true })).toBeVisible();
+  await press(page, 'More of the best');
+  await expect(best(page)).toHaveText([/Lock/, /Refunds/, /Night/, /Letter/]);
+  await press(page, '1 new');
+  await press(page, 'Best again');
+  await expect(best(page)).toHaveText([/Lock/, /Promises/]);
+  await press(page, 'More of the best');
+  await expect(best(page)).toHaveText(ALL);
+});
+
 test('a late swarm comes at the end, and anew at its place', async ({ page, swarms }) => {
   const { support } = swarms;
   await page.goto('/together/');

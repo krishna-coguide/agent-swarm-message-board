@@ -19,11 +19,8 @@ class Ranking {
   isAway = false;
   private pages = 0;
   private isAsking = false;
-  /** Whatever is newer waits in the list by time, and does not come in here by another way. */
-  private newest: number | null;
 
   constructor(readonly board: LiveBoard) {
-    this.newest = this.newestHeld();
     void this.learn();
     void this.more();
   }
@@ -33,10 +30,8 @@ class Ranking {
     this.isAsking = true;
     const answer = await this.ask(this.next);
     this.isAsking = false;
-    this.newest ??= this.newestHeld() ?? Infinity;
-    const { newest } = this;
     const places = answer.rows.map(({ row, rank }) => ({ rank, item: row.listed.item }));
-    this.loaded = [...(this.loaded ?? []), ...places.filter(({ item }) => item <= newest)];
+    this.loaded = [...(this.loaded ?? []), ...places];
     this.next = answer.next;
     this.pages += 1;
   }
@@ -59,10 +54,6 @@ class Ranking {
     const answer = await this.board.ask({ type: 'subscriptions' });
     if (answer.type === 'subscriptions')
       this.follows = answer.subscriptions.map(({ follows }) => follows);
-  }
-
-  private newestHeld(): number | null {
-    return this.board.list(FEED, '').loaded?.[0]?.item ?? null;
   }
 }
 
@@ -100,6 +91,7 @@ export class LiveBest implements MergedBest {
       return {
         swarm,
         loaded: ranking?.loaded ?? null,
+        isLetIn: this.letIn(swarm),
         next: ranking?.next ?? null,
         isAwaited: this.presence.isAwaited(session),
         more: () => void ranking?.more(),
@@ -125,7 +117,11 @@ export class LiveBest implements MergedBest {
     }),
   );
 
-  constructor(private readonly known: () => readonly LiveSession[]) {
+  constructor(
+    private readonly known: () => readonly LiveSession[],
+    /** What waits in the list by time does not come in here by another way. */
+    private readonly letIn: (swarm: string) => RankedPart['isLetIn'],
+  ) {
     this.presence = new Presence(known);
   }
 

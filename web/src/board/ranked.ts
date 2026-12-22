@@ -9,6 +9,8 @@ export type RankedPart = {
   /** Null until the first answer. A post that has moved since can be in it twice, and stands where it
    * was answered first. */
   readonly loaded: readonly Place[] | null;
+  /** Not a post that still waits in the list by time. Null until that is known. */
+  readonly isLetIn: ((item: number) => boolean) | null;
   /** Where the next page begins. Null at the end. */
   readonly next: Place | null;
   /** Nobody waits for a swarm that is out of reach or late. */
@@ -71,7 +73,7 @@ export class RankedMerger {
 
   private grow(parts: readonly RankedPart[]): void {
     // Before anybody has answered it is not empty.
-    if (parts.length > 0 && parts.every(({ loaded }) => !loaded)) return;
+    if (parts.length > 0 && parts.every(isUnknown)) return;
     if (parts.some(isMissing)) return;
     const shown = this.list.shown ?? [];
     const first = firstToEnd(parts);
@@ -88,7 +90,8 @@ export class RankedMerger {
   }
 }
 
-const isMissing = ({ isAwaited, loaded }: RankedPart) => isAwaited && !loaded;
+const isUnknown = ({ loaded, isLetIn }: RankedPart) => !loaded || !isLetIn;
+const isMissing = (part: RankedPart) => part.isAwaited && isUnknown(part);
 
 /** Among those that are waited for and have more, the one whose next page can begin highest. Below
  * that its own posts are missing, so nobody else's can be shown there yet. */
@@ -112,10 +115,14 @@ export function liftOf(
 }
 
 function leftIn(parts: readonly RankedPart[], shown: readonly RankedPost[]): RankedPost[] {
-  const isShown = new Set(shown.map(keyOf));
+  const known = new Set(shown.map(keyOf));
+  // One that has waited can have been answered twice by now.
+  const isNew = (key: string) => !known.has(key) && known.add(key);
   return parts
-    .flatMap(({ swarm, loaded }) => (loaded ?? []).map((place) => ({ ...place, swarm })))
-    .filter((post) => !isShown.has(keyOf(post)));
+    .flatMap(({ swarm, loaded, isLetIn }) =>
+      (loaded ?? []).filter(({ item }) => isLetIn?.(item)).map((place) => ({ ...place, swarm })),
+    )
+    .filter((post) => isNew(keyOf(post)));
 }
 
 const keyOf = ({ swarm, item }: RankedPost) => `${swarm} ${item}`;
