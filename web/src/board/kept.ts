@@ -218,6 +218,19 @@ export class Kept {
     return next;
   }
 
+  /** Those that this page can read. */
+  drafts(): { on: Mark | null; text: Text }[] {
+    const start = this.key('draft/');
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .flatMap((key) => {
+        const [item, posted_at] = key.slice(start.length).split('/').map(Number);
+        const on = posted_at === undefined ? null : { item: Number(item), posted_at };
+        const text = this.draft(on);
+        return text ? [{ on, text }] : [];
+      });
+  }
+
   draft(on: Mark | null): Text | null {
     return read(this.draftKey(on), isText, wholeText);
   }

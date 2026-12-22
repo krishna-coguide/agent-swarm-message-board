@@ -1,7 +1,7 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
-import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept } from './board';
+import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept, Words } from './board';
 import type { Anywhere } from './anywhere.svelte';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
@@ -15,6 +15,7 @@ import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
+import { draftKey, wordsOf } from './words';
 import { type BringBack, LiveDraft, LiveSent, type Post, type Shelf } from './writing.svelte';
 
 const ASK_EVERY_MS = 60_000;
@@ -284,6 +285,19 @@ export class LiveBoard implements Board {
     return this.sents;
   }
 
+  /** Also while the server lets nobody in. What another tab has kept is not reactive. */
+  get words(): Words[] {
+    return wordsOf(this.kept, {
+      drafts: this.drafts.entries(),
+      sents: this.sents,
+      sourceOf: ({ name, file }, draft) => {
+        const list = draft === null ? [] : (this.files.known(draft)?.list ?? []);
+        const own = list.find(({ upload }) => upload.name === name)?.upload.source;
+        return own ?? this.uplink.source(file);
+      },
+    });
+  }
+
   /** Refused, and to go back to where they were begun. */
   get returning(): readonly LiveSent[] {
     return this.sents.filter(({ returning }) => returning);
@@ -449,13 +463,13 @@ export class LiveBoard implements Board {
   }
 
   private uploadsAt(on: Mark | null): Uploads {
-    return this.files.get(on ? keyOf(on) : 'new', () =>
+    return this.files.get(draftKey(on), () =>
       apart(() => new Uploads(this.uplink, this.draftAt(on))),
     );
   }
 
   private draftAt(on: Mark | null): LiveDraft {
-    const key = on ? keyOf(on) : 'new';
+    const key = draftKey(on);
     const arrived = () => this.files.known(key)?.follow();
     return this.drafts.get(key, () => apart(() => new LiveDraft(this.shelfOf(on), arrived)));
   }

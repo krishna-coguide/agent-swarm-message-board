@@ -4,7 +4,7 @@ import { forget, onRemembered, type Remembered, swarms } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
-import type { MergedBest, MergedList, PlacedRow, Together, Unkept } from './board';
+import type { MergedBest, MergedList, PlacedRow, Together, Unkept, Words } from './board';
 import type { LiveBoard } from './board.svelte';
 import type { Letter } from './delivery';
 import type { Held } from './held.svelte';
@@ -16,6 +16,7 @@ import { LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
+import { wordsOf } from './words';
 import type { BringBack } from './writing.svelte';
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
@@ -35,6 +36,14 @@ export class LiveTogether implements Together {
   private door: string | null = null;
   /** So that whoever has a list asks again. */
   private changes = $state(0);
+  private readonly hearOthers = createSubscriber((update) => {
+    window.addEventListener('storage', update);
+    window.addEventListener('focus', update);
+    return () => {
+      window.removeEventListener('storage', update);
+      window.removeEventListener('focus', update);
+    };
+  });
   private readonly stopListening: () => void;
   private readonly stopFollowing: () => void;
 
@@ -52,7 +61,7 @@ export class LiveTogether implements Together {
       const silence = session?.silence;
       if (!silence) return [];
       const isLastBegun = isEverySwarm([swarm]) && this.anywhere.isBegun;
-      const hasWords = isLastBegun || this.stakeOf(swarm, []) !== 'nothing';
+      const hasWords = isLastBegun || this.wordsIn(swarm).length > 0;
       return [{ swarm, name, silence, hasWords }];
     });
   });
@@ -185,6 +194,14 @@ export class LiveTogether implements Together {
     return { stake: stake ?? 'nothing', files };
   }
 
+  wordsIn(swarm: string): readonly Words[] {
+    this.hearOthers();
+    const mine = this.sessions.get(swarm)?.mine;
+    if (mine) return mine.words;
+    const who = this.whoIn(swarm);
+    return who ? wordsOf(new Kept(who.swarm, who.name)) : [];
+  }
+
   /** Whoever is in here signs out, also if another tab has signed somebody else in since, or if the
    * browser remembers nobody. */
   private whoIn(swarm: string): Remembered | undefined {
@@ -231,7 +248,17 @@ export class LiveTogether implements Together {
 
   get unkept(): Unkept {
     const words = this.anywhere.hasUnkept ? 'words' : null;
-    return unkeptIn([...this.known.map(({ unkept }) => unkept), words, this.uploads.unkept]);
+    const inEach = this.known.map((session) => this.unkeptOf(session));
+    return unkeptIn([...inEach, words, this.uploads.unkept]);
+  }
+
+  /** A closed swarm gives no file back, so also one that it has got is only on this page. */
+  private unkeptOf({ swarm, unkept, refusal }: LiveSession): Unkept {
+    const isClosed = typeof refusal === 'object' && refusal?.code === 'swarm_closed';
+    if (unkept === 'words' || !isClosed) return unkept;
+    const files = this.wordsIn(swarm).flatMap(({ files }) => files);
+    const { length } = files.filter(({ source }) => source);
+    return length > 1 ? 'files' : length ? 'file' : unkept;
   }
 
   get isOnItsWay(): boolean {

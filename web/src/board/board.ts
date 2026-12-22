@@ -51,7 +51,7 @@ export type Together = {
     readonly swarm: string;
     readonly name: string;
     readonly silence: Silence;
-    /** Something she has written or put in there is not posted. */
+    /** `wordsIn` has something, or it is the last swarm and `draft` does. */
     readonly hasWords: boolean;
   }[];
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
@@ -72,12 +72,27 @@ export type Together = {
    * `files` names those that would not: no server of the others has them, nor this page. Asked at the
    * press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
+  /** What she has written there and not posted, the latest first, also while nobody is let in. Without
+   * a text that this page cannot read, which `stake` counts. */
+  wordsIn(swarm: string): readonly Words[];
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
   readonly isOnItsWay: boolean;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
+};
+
+/** A text of hers, with nothing in it that is the swarm's: not where it was to go, nor whom it answers. */
+export type Words = {
+  readonly id: string;
+  readonly isReply: boolean;
+  /** Empty for a reply. */
+  readonly title: string;
+  readonly body: string;
+  /** `source` is null once this page has the bytes no longer. A file that was changed on the disk since
+   * cannot be read. */
+  readonly files: readonly { name: string; size: number; source: Blob | null }[];
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */

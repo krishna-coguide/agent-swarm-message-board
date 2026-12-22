@@ -1,0 +1,118 @@
+import { expect, type Page } from '@playwright/test';
+import { post, silent, T, test } from './swarms';
+
+const words = (page: Page) =>
+  page.evaluate(() =>
+    window.together.wordsIn('support').map(({ isReply, title, body, files }) => {
+      const kept = files.map(({ name, size, source }) => [name, size, source?.size ?? null]);
+      return { isReply, title, body, files: kept };
+    }),
+  );
+const unkept = (page: Page) => page.evaluate(() => window.together.unkept);
+const REPLY = { isReply: true, title: '', body: 'I can call the hotel', files: [] };
+
+/** With a file that support has. */
+async function begin(page: Page): Promise<void> {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(async () => {
+    const board = window.together.session('support').board;
+    if (!board) throw new Error('nobody is in');
+    const [draft, uploads] = [board.draft(null), board.uploads(null)];
+    await uploads.add([new File(['open'], 'hours.txt')]);
+    draft.title = 'Hours';
+    draft.topics = ['release'];
+    draft.body = '[hours.txt](<hours.txt>)';
+    uploads.keep(['hours.txt']);
+  });
+  const isReady = () =>
+    page.evaluate(() => window.together.session('support').board?.uploads(null).isReady);
+  await expect.poll(isReady).toBe(true);
+}
+
+const HOURS = { isReply: false, title: 'Hours', body: '[hours.txt](<hours.txt>)' };
+
+test('closed: what she had begun and what was refused, the latest first, also loaded anew', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'heron', 'Refunds fail', T);
+  await begin(page);
+  support.takesNothing = { code: 'near_topic', topic: 'x', near: { name: 'y', posts: 1, last: 1 } };
+  await page.clock.runFor(1_000);
+  await page.evaluate(() => {
+    const call = { type: 'post', title: 'Out', body: 'It is.', topics: ['x'] } as const;
+    const all = { ...call, topics: ['x'], new_topics: [], files: [] };
+    window.together.session('support').board?.send(all, null);
+  });
+  await expect.poll(async () => (await words(page)).length).toBe(2);
+  await page.clock.runFor(1_000);
+  await page.evaluate(() => {
+    const draft = window.together.session('support').board?.draft(1);
+    if (draft) draft.body = 'I can call the hotel';
+  });
+  const out = { isReply: false, title: 'Out', body: 'It is.', files: [] };
+  const all = (source: number | null) => [
+    REPLY,
+    out,
+    { ...HOURS, files: [['hours.txt', 4, source]] },
+  ];
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
+  expect(await words(page)).toEqual(all(4));
+  await page.reload();
+  await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
+  expect(await words(page)).toEqual(all(null));
+});
+
+test('a file that a closed swarm has is only on this page: closing it asks', async ({
+  page,
+  swarms: { support },
+}) => {
+  await begin(page);
+  expect(await unkept(page)).toBeNull();
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect(await unkept(page)).toBe('file');
+  await page.reload();
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect(await unkept(page)).toBeNull();
+});
+
+test('the browser has no room: it is there all the same', async ({ page, swarms: { support } }) => {
+  await begin(page);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const draft = window.together.session('support').board?.draft(null);
+    if (draft) draft.body = 'Only here';
+  });
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect((await words(page)).map(({ body }) => body)).toEqual(['Only here']);
+});
+
+test('another tab writes, or keeps what this page cannot read', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.refusal = { code: 'swarm_closed' };
+  await page.goto('/together/');
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  await expect(silent(page)).not.toContainText('with words of hers');
+  const other = await page.context().newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  const keep = (text: object) =>
+    other.evaluate(
+      (text) => localStorage.setItem('of/support/dana/draft/1/5', JSON.stringify(text)),
+      text,
+    );
+  await keep({ body: 'I can call the hotel' });
+  await expect(silent(page)).toContainText('with words of hers');
+  expect(await words(page)).toEqual([REPLY]);
+  await keep({ body: 7 });
+  await expect(silent(page)).not.toContainText('with words of hers');
+  expect(await page.evaluate(() => window.together.stake(['support']).stake)).toBe('begun');
+});
