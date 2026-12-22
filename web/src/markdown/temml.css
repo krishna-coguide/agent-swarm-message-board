@@ -39,6 +39,11 @@
 }
 
 @supports (-moz-appearance: none) {
+  /* It stacks a box as if it had no padding, and what is above or below would lie on it. */
+  .formula .box {
+    margin: calc(3pt + 1px + 0.2em) 0;
+  }
+
   .formula .tml-vec {
     transform: scale(0.75);
   }

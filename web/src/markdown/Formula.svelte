@@ -194,8 +194,12 @@
 
   .formula:not(.apart) :global {
     mfrac > * {
-      padding: 0.12em 0;
       font-size: 0.82em;
+    }
+
+    /* An empty box is nothing but its own room. */
+    mfrac > :not(.box) {
+      padding: 0.12em 0;
     }
   }
 </style>

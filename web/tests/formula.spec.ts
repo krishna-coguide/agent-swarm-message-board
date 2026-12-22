@@ -302,3 +302,36 @@ test('a number that is struck out has its line', async ({ board }) => {
   );
   expect(struck?.equals(plain ?? Buffer.of())).toBe(false);
 });
+
+test('an empty box in a fraction is no stroke', async ({ board }) => {
+  await board.show({
+    body: 'It is $\\frac{\\boxed{}}{4}$ or $5\\frac{\\boxed{}}{\\boxed{}}3$ then.',
+  });
+  const boxes = board.post().locator('mfrac > .box');
+  await expect(boxes).toHaveCount(3);
+  for (const box of await boxes.all()) {
+    const { width = 0, height = 0 } = (await box.boundingBox()) ?? {};
+    expect(width).toBeGreaterThan(height * 0.7);
+    expect(width).toBeLessThan(height * 1.4);
+  }
+});
+
+test('nothing lies on a box above or below it', async ({ board }) => {
+  await board.show({
+    body: 'It is $\\frac{\\boxed{x}}{\\boxed{12}}$ or $a \\overset{\\boxed{7}}{=} b$ then.',
+  });
+  const placeOf = async (sign: string) => {
+    const place = await board.post().locator('.box, mo').filter({ hasText: sign }).boundingBox();
+    if (!place) throw new Error('not drawn');
+    return place;
+  };
+  const [over, under, above, equals] = [
+    await placeOf('x'),
+    await placeOf('12'),
+    await placeOf('7'),
+    await placeOf('='),
+  ];
+  expect(over.y + over.height).toBeLessThan(under.y + 1);
+  // The sign itself is in the middle of its place.
+  expect(above.y + above.height).toBeLessThan(equals.y + equals.height / 2);
+});
