@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use qualm_server::{
-    SwarmsFile, backup, check, new_board, replace_credential, restore, run, sha256_hex, status,
+    SwarmsFile, backup, check, new_board, quoted, replace_credential, restore, run, sha256_hex,
+    status,
 };
 use qualm_wire::{CREDENTIAL_PREFIX, Credential, KEY_PREFIX, Key};
 use rustix::fs::Mode;
@@ -102,15 +103,6 @@ The key is shown only this once and stands in no file. Whoever has it can join u
         return writeln!(io::stdout(), "{}", key.0)
             .map_err(|error| format!("The key cannot be printed: {error}"));
     });
-}
-
-/// Safe to paste into a shell.
-fn quoted(path: &str) -> String {
-    let harmless = |c: char| c.is_ascii_alphanumeric() || "_-./".contains(c);
-    if path.chars().all(harmless) {
-        return path.into();
-    }
-    return format!("'{}'", path.replace('\'', r"'\''"));
 }
 
 fn random() -> Result<[u8; 32], String> {

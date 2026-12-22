@@ -153,6 +153,15 @@ pub async fn run(
     return written;
 }
 
+/// Safe to paste into a shell.
+pub fn quoted(path: &str) -> String {
+    let harmless = |c: char| c.is_ascii_alphanumeric() || "_-./".contains(c);
+    if path.chars().all(harmless) {
+        return path.into();
+    }
+    return format!("'{}'", path.replace('\'', r"'\''"));
+}
+
 /// 64 lowercase hex characters, as the swarms file has them.
 pub fn sha256_hex(text: &str) -> String {
     return hex(&Sha256::digest(text));
