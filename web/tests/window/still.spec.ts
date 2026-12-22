@@ -52,18 +52,13 @@ for (const [width, height] of [
     await expect(shown).toHaveCount(1);
     const later = dana.post.getByRole('button', { name: '162 later' });
     await expect(later).toBeHidden();
-    const isRead = () =>
-      page.evaluate(() => {
-        const row = window.board.row(4185);
-        return row && window.board.isRead(row);
-      });
-    expect(await isRead()).toBe(false);
+    expect(await isRead(page, 4185)).toBe(false);
     const top = async () => (await comment.boundingBox())?.y;
     const before = await top();
 
     await letTextsCome(page);
     await expect(later).toBeVisible();
-    await expect.poll(isRead).toBe(true);
+    await expect.poll(() => isRead(page, 4185)).toBe(true);
     await expect(shown).toHaveCount(2);
     expect(await top()).toBe(before);
 
@@ -272,6 +267,12 @@ const holdTexts = (page: Page) =>
 
 const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
 
+const isRead = (page: Page, item: number) =>
+  page.evaluate((item) => {
+    const row = window.board.row(item);
+    return row && window.board.isRead(row);
+  }, item);
+
 test('a conversation whose texts come late is shown, and so is a new comment', async ({
   dana,
   page,
@@ -286,9 +287,13 @@ test('a conversation whose texts come late is shown, and so is a new comment', a
     page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' }),
   ).toBeInViewport({ ratio: 0.9 });
 
-  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const post = numberOf('@dana the customer');
+  await dana.open(`?item=${post}`);
+  await expect(dana.title).toBeVisible();
+  expect(await isRead(page, post)).toBe(false);
   await letTextsCome(page);
   await expect(dana.post.getByRole('article')).not.toHaveCount(0);
+  await expect.poll(() => isRead(page, post)).toBe(true);
   await expect(undrawn).toHaveCount(0);
   await page.evaluate(() => (window.holdsTexts = true));
   await arrive(page, 'I have it too.');

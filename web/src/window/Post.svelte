@@ -93,7 +93,7 @@
   let isTried = $state(false);
   // Hers is read first, so the trial begins with her comment and what follows it. If it takes too
   // long, she sees just that, and nothing unfolds by itself afterwards.
-  const PATIENCE_MS = 500;
+  const PATIENCE_MS = 1_000;
   let isJoined = $state(true);
   let isLate = $state(false);
   /** She sees it, and not all texts are there. */
@@ -207,7 +207,7 @@
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
-    if (post && !isLine && (!isComment || isTried)) read(post);
+    if (post && !isLine && (!isComment || isTried) && hiddenIn.has(post.item)) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
