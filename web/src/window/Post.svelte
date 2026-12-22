@@ -22,6 +22,7 @@
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import { linesAt, stepsOf, toComment } from './run';
+  import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import Told from './Told.svelte';
@@ -107,16 +108,14 @@
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
 
-  // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
-  const people = $derived.by(() => {
+  const people = () => {
     const recent = (board.topics?.topics ?? [])
       .filter(({ name }) => topics.includes(name))
       .flatMap(({ recent_authors }) => recent_authors);
     const commented = comments.map(({ author }) => author).reverse();
-    return [...(post ? [post.author] : []), ...commented, ...recent].filter(
-      (name, index, all) => name !== board.me && all.indexOf(name) === index,
-    );
-  });
+    const answered = post && authorOf(board.draft(post.item).to);
+    return likelyNames(board, [answered, post?.author], [...commented, ...recent]);
+  };
   const hasOthers = $derived(
     comments.length < count ||
       comments.some(({ author }) => author !== board.me && author !== post?.author),
