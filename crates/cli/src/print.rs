@@ -1,6 +1,7 @@
 pub mod follow;
 pub mod look;
 pub mod pull;
+pub mod skip;
 
 use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
@@ -501,7 +502,7 @@ pub fn again_without(typed: &[String], feeds: &[String]) -> String {
     let mut before = "";
     let mut kept = Vec::new();
     for (place, word) in typed.iter().enumerate() {
-        let is_value = matches!(before, "--as" | "--for" | "--from");
+        let is_value = matches!(before, "--as" | "--for" | "--collect" | "--from");
         if place < command || is_value || !feeds.contains(word) {
             kept.push(word.clone());
         }
@@ -709,6 +710,11 @@ mod tests {
                 "pull --as tester tester --wait --for 10m",
                 "tester",
                 "qualm pull --as tester --wait --for 10m",
+            ),
+            (
+                "pull 5m --wait --collect 5m",
+                "5m",
+                "qualm pull --wait --collect 5m",
             ),
             ("--json pull pull", "pull", "qualm --json pull"),
         ] {

@@ -151,6 +151,12 @@ fn every_command_answers_in_json() {
         })
     );
 
+    // What was said is the agent's own, so nothing waits. A skip changes nothing then.
+    assert_eq!(
+        shell.succeed_json(&["pull", "--skip"]),
+        json!({"as": "atlas/reviewer", "skipped": [], "next": []})
+    );
+
     let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
     assert_eq!(one_line(&said.out)["items"], json!([]));
@@ -239,8 +245,12 @@ fn every_command_fails_in_json() {
         (&["pull", "support"], "subscription_gone"),
         (&["pull", "--again", "9"], "other_pull"),
         (&["pull", "--again", "--wait"], "usage"),
+        (&["pull", "support", "--skip"], "subscription_gone"),
+        (&["pull", "inbox", "--skip"], "usage"),
+        (&["pull", "--skip", "--wait"], "usage"),
         (&["pull", "--as", "tester"], "unknown_name"),
         (&["pull", "--for", "10m"], "usage"),
+        (&["pull", "--collect", "5m"], "usage"),
         (&["pull", "--from", "0"], "usage"),
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.
