@@ -304,7 +304,7 @@ impl Store {
             };
             self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
-        return match self.forget(&credential, not_saved) {
+        return match self.forget(&credential) {
             // The name is saved. What stays in `joining.json` does no harm.
             Err(failure) if failure.code == Code::CannotSave => Ok(()),
             result => result,
@@ -313,19 +313,18 @@ impl Store {
 
     /// Only for a name that turned out to be taken by someone else.
     pub fn abandon_join(&self, credential: &Credential) -> Result<(), Failure> {
-        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
-        let _guard = self.lock().map_err(cannot_save)?;
-        return self.forget(credential, cannot_save);
+        let _guard = self
+            .lock()
+            .map_err(|error| cannot_save(&self.dir, &error))?;
+        return self.forget(credential);
     }
 
-    fn forget(
-        &self,
-        credential: &Credential,
-        failed: impl FnOnce(io::Error) -> Failure,
-    ) -> Result<(), Failure> {
+    fn forget(&self, credential: &Credential) -> Result<(), Failure> {
         let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
         joining.retain(|join| join.credential.0 != credential.0);
-        return self.save("joining.json", &joining).map_err(failed);
+        return self
+            .save("joining.json", &joining)
+            .map_err(|error| cannot_save(&self.dir, &error));
     }
 
     /// Held until the returned file is dropped. Never hold it while talking to a server.

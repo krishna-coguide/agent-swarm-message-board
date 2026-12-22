@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::ids;
 use crate::relay::{Line, relay};
-use crate::shell::{Board, Said, key, one_line, sales_key};
+use crate::shell::{Board, Said, Shell, key, one_line, sales_key};
 
 #[test]
 fn a_join_that_was_killed_is_finished_under_another_spelling() {
@@ -285,6 +285,44 @@ fn a_key_can_come_from_stdin() {
     assert!(said.err.starts_with("No key was typed."), "{}", said.err);
     let said = shell.run_with_stdin(&args, &format!("{}\n", key()));
     assert_eq!(said.code, Some(0), "{}", said.err);
+}
+
+/// It may be another secret, such as a password.
+#[test]
+fn what_is_no_key_is_not_saved_nor_sent_nor_printed() {
+    let mut board = Board::new("no-key");
+    let url = board.url();
+    let new = board.shell("writer");
+    let joined = board.joined("reviewer");
+    let short = &key()[..key().len() - 1];
+    let refused = |shell: &Shell, args: &[&str]| {
+        for wrong in ["correct horse", short, &format!("{}0", key())] {
+            let typed = [args, &["--prompt"]].concat();
+            for said in [
+                shell.with_key(wrong, args),
+                shell.run_with_stdin(&typed, &format!("{wrong}\n")),
+            ] {
+                assert_eq!(said.code, Some(4), "{}", said.err);
+                assert!(said.err.contains("not a key"), "{}", said.err);
+                assert!(!said.err.contains(wrong) && !said.out.contains(wrong));
+            }
+            let kept = shell.command("grep").args(["-rF", wrong, "."]).output();
+            // The whole key is saved, and the short one is a part of it.
+            assert!(wrong == short || kept.unwrap().stdout.is_empty());
+        }
+    };
+    board.stop();
+    // Were it sent, the answer would be that no server answers.
+    refused(&new, &["join", "writer", "--server", &url]);
+    assert!(!new.dir.join(".qualm").exists());
+    refused(&joined, &["join", "writer", "--server", &url]);
+    refused(&joined, &["join", "reviewer", "--server", &url]);
+    let joining = fs::read_to_string(joined.dir.join(".qualm/joining.json"));
+    assert_eq!(joining.unwrap(), "[]");
+
+    // Here it is asked for only once the saved key is refused.
+    board.start(&Key::from_random([2; 32]).0);
+    refused(&joined, &["join", "reviewer"]);
 }
 
 /// `Said` looks for the key in everything the terminal showed.

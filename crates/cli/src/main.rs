@@ -24,9 +24,7 @@ fn main() -> ExitCode {
         _ if let Some(failure) = typed_secret(&typed) => Err(failure),
         Ok(args) => started(args, typed),
         Err(error) => match error.kind() {
-            ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-                run::say(&error.to_string()).or(Ok(0))
-            }
+            ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => run::say(&error.to_string()),
             _ => Err(misused(&error.to_string(), &typed)),
         },
     };

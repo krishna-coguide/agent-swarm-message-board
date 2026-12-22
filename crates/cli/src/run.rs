@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link};
 use qualm_wire::{
-    BODY_MAX_BYTES, Call, Credential, Field, Key, Part, Problem, Refusal, name_problem,
+    BODY_MAX_BYTES, Call, Credential, Field, KEY_PREFIX, Key, Part, Problem, Refusal, is_hex_64,
+    name_problem,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
@@ -451,7 +452,7 @@ fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
         };
         read.ok()
     } else {
-        std::env::var("QUALM_KEY").ok()
+        std::env::var_os("QUALM_KEY").map(|key| key.to_string_lossy().into_owned())
     };
     let key = typed.unwrap_or_default().trim().to_string();
     if prompt && key.is_empty() {
@@ -461,7 +462,25 @@ fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
             "run the same command again and paste the key",
         ));
     }
-    return Ok((!key.is_empty()).then_some(Key(key)));
+    if key.is_empty() {
+        return Ok(None);
+    }
+    // It may be another secret, so it is not saved, sent or printed.
+    if !key.strip_prefix(KEY_PREFIX).is_some_and(is_hex_64) {
+        let typed = if prompt {
+            "What was typed"
+        } else {
+            "What QUALM_KEY holds"
+        };
+        return Err(Failure::new(
+            Code::BadKey,
+            format!(
+                "{typed} is not a key. A key is {KEY_PREFIX} and 64 characters of 0-9 and a-f."
+            ),
+            "ask whoever runs the server for the key, then run the same command with it",
+        ));
+    }
+    return Ok(Some(Key(key)));
 }
 
 /// A shell turns the echo off before it asks, and on again when it ends. After Ctrl-C the
@@ -526,7 +545,13 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
             && failure.code == Code::OneFeed
         {
             failure.message += &format!(" You have {}.", other.name);
-            failure.next = format!("qualm subscribe {} --topic TOPIC{}", other.name, agent.flag);
+            let topics = without_repeats([other.topics.clone(), topics].concat());
+            failure.next = format!(
+                "qualm subscribe {}{}{}",
+                other.name,
+                print::topic_options(&topics),
+                agent.flag
+            );
         }
         return Err(failure);
     }

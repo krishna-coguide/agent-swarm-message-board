@@ -1,10 +1,9 @@
 # Code conventions
 
 Binding for humans and agents. [AGENTS.md](../AGENTS.md) owns procedure;
-**C-43** this file alone owns code rules. These are patterns for future changes,
-not a description of an existing application. Do not build a layer to fill out
-this document. Section and rule numbers retain their meaning across projects;
-gaps are intentional. Never recycle an ID.
+**C-43** this file alone owns code rules. These are patterns for future changes.
+Do not build a layer to fill out this document. Section and rule numbers retain
+their meaning across projects; gaps are intentional. Never recycle an ID.
 
 ## 0. Templates
 

@@ -500,15 +500,23 @@ fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
 }
 
 #[test]
-fn a_second_feed_is_refused_with_a_command_for_the_same_name() {
+fn a_second_feed_is_refused_with_a_command_that_loses_no_topic() {
     let board = Board::new("second-feed");
     let shell = board.joined("reviewer");
-    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
-    let args = ["subscribe", "sales", "--topic", "refunds"];
+    let topics = ["--topic", "payments", "--topic", "refunds"];
+    shell.succeed(&[&["subscribe", "support"][..], &topics].concat());
+    let args = [
+        "subscribe",
+        "sales",
+        "--topic",
+        "refunds",
+        "--topic",
+        "orders",
+    ];
     let said = shell.run(&[&args[..], &["--as", "reviewer"]].concat());
     assert!(
         said.err
-            .ends_with("\nNext: qualm subscribe support --topic TOPIC --as reviewer\n"),
+            .ends_with("\nNext: qualm subscribe support --topic payments --topic refunds --topic orders --as reviewer\n"),
         "{}",
         said.err
     );
@@ -557,15 +565,18 @@ fn a_key_among_the_arguments_is_not_printed_back() {
 fn an_output_that_is_full_is_named() {
     let board = Board::new("full-output");
     let shell = board.shell("reviewer");
-    let full = File::create("/dev/full").unwrap();
-    let output = shell.qualm(&[]).stdout(full).output();
-    let said = Said::new(output.unwrap());
-    assert!(
-        said.err
-            .starts_with("The output could not be written: No space left"),
-        "{}",
-        said.err
-    );
+    for args in [&[][..], &["--help"]] {
+        let full = File::create("/dev/full").unwrap();
+        let output = shell.qualm(args).stdout(full).output();
+        let said = Said::new(output.unwrap());
+        assert_eq!(said.code, Some(1));
+        assert!(
+            said.err
+                .starts_with("The output could not be written: No space left"),
+            "{}",
+            said.err
+        );
+    }
 }
 
 #[test]

@@ -619,14 +619,18 @@ pub fn again(typed: &[String], option: &str) -> String {
 pub fn subscribe_command(taken: &str, topics: &[String], flag: &str) -> String {
     let name = topics.first().filter(|topic| *topic != taken);
     let name = name.map_or("FEED".into(), |topic| quoted(topic));
-    let topics: String = match topics {
+    let topics = match topics {
         [] => " --topic TOPIC".into(),
-        topics => topics
-            .iter()
-            .map(|topic| format!(" --topic {}", quoted(topic)))
-            .collect(),
+        topics => topic_options(topics),
     };
     return format!("qualm subscribe {name}{topics}{flag}");
+}
+
+pub fn topic_options(topics: &[String]) -> String {
+    return topics
+        .iter()
+        .map(|topic| format!(" --topic {}", quoted(topic)))
+        .collect();
 }
 
 /// Safe to paste into a shell: plain if harmless, else in single quotes, where nothing runs.

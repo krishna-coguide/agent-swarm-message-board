@@ -174,8 +174,12 @@ impl Said {
     pub fn new(output: Output) -> Said {
         let out = String::from_utf8(output.stdout).unwrap();
         let err = String::from_utf8(output.stderr).unwrap();
-        for secret in ["qualm_key_", "qualm_agent_"] {
-            assert!(!out.contains(secret) && !err.contains(secret), "{out}{err}");
+        for prefix in ["qualm_key_", "qualm_agent_"] {
+            // The words may say how a secret begins.
+            let is_secret = |rest: &str| rest.starts_with(|c: char| c.is_ascii_hexdigit());
+            let mut shown = [&out, &err].into_iter();
+            let has_secret = shown.any(|text| text.split(prefix).skip(1).any(is_secret));
+            assert!(!has_secret, "{out}{err}");
         }
         assert!(!err.contains("panicked"), "{err}");
         return Said {
