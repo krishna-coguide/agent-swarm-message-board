@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft, Sent } from '../board/board';
+  import { joinPieces, splitPieces } from '../parts/fileLine';
+  import { readText } from '../writing/marks';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
 
@@ -14,13 +16,18 @@
     sent: Sent | null;
     /** Offered after a bare `@`. */
     people: string[];
+    /** The picture lies beside the sentence, and only her words stand in the line. */
+    isApart: boolean;
+    /** Around it. */
+    lie: Attachment<HTMLElement>;
     label: string;
     onsend: () => void;
     /** More files, while the line holds some. */
     onfiles: (chosen: File[], at?: number) => void;
   };
-  let { board, on, draft, sent, people, label, onsend, onfiles }: Props = $props();
+  let { board, on, draft, sent, people, isApart, lie, label, onsend, onfiles }: Props = $props();
 
+  const uploads = $derived(sent?.uploads ?? board.uploads(on));
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
   // Asks for each name once, so that it is drawn as one.
@@ -39,8 +46,40 @@
     field?.insert(at, words);
   }
 
+  /** Beside the sentence only the first file is seen, and one line, which stays hers. */
+  function own(): HTMLTextAreaElement | undefined {
+    const first = '.parts > figure:not(:is(figure, .row) ~ *) textarea';
+    return [first, '.parts > div:not(.empty) textarea', '.parts > div textarea']
+      .map((where) => box?.querySelector<HTMLTextAreaElement>(where))
+      .find((area) => !!area);
+  }
+
+  function goOn(): void {
+    const area = own();
+    area?.focus();
+    area?.setSelectionRange(area.value.length, area.value.length);
+  }
+
+  /** The next picture lies there once she has taken out the one before, and gets its words. */
+  function write(text: string): void {
+    draft.body = isApart ? besideFirst(text) : text;
+    if (draft.body !== text) void tick().then(goOn);
+  }
+
+  function besideFirst(text: string): string {
+    const { texts, files } = splitPieces(text, uploads.names);
+    const [words = '', ...below] = texts;
+    const [first, ...others] = files;
+    const isPlain = words !== '' && !words.includes('\n') && !readText(words).names.length;
+    if (!isPlain || first?.words !== '') return text;
+    return joinPieces({ texts: ['', ...below], files: [{ ...first, words }, ...others] });
+  }
+
   export async function enclose(chosen: File[], at?: number): Promise<void> {
+    const isFirst = uploads.names.length === 0;
     await field?.enclose(chosen, at);
+    // The caret goes to the new one, which waits out of sight.
+    if (isApart && !(isFirst && own() === document.activeElement)) goOn();
     // Or she would write the words for another one.
     const line = box?.querySelector(':focus')?.closest('.parts > *');
     // Between the two stands what is remarked about the file.
@@ -69,11 +108,17 @@
   };
 </script>
 
-<div class={{ files: true, ...isCut }} bind:this={box} {@attach watchEdges}>
+{const more = $derived((sent?.call ?? draft).files.length - 1)}
+<div
+  class={{ files: true, apart: isApart, ...(!isApart && isCut) }}
+  bind:this={box}
+  {@attach watchEdges}
+  {@attach isApart && lie}
+>
   <Text
     bind:this={field}
-    bind:text={() => sent?.call.body ?? draft.body, (text) => (draft.body = text)}
-    uploads={sent?.uploads ?? board.uploads(on)}
+    bind:text={() => sent?.call.body ?? draft.body, write}
+    {uploads}
     swarm={board.swarm}
     {label}
     note={null}
@@ -89,6 +134,7 @@
     {onsend}
     {onfiles}
   />
+  {#if isApart && more > 0}<p class="more">{more} more</p>{/if}
 </div>
 
 <style>
@@ -133,7 +179,7 @@
     --below: 24px;
   }
 
-  .files :global(.parts > div:not(.empty) + :is(.row, figure)) {
+  .files:not(.apart) :global(.parts > div:not(.empty) + :is(.row, figure)) {
     margin-top: 12px;
   }
 
@@ -144,6 +190,88 @@
   .files :global(.empty:not(:focus-within)) {
     height: 0;
     margin: 0;
+  }
+
+  /* The first one lies there, and the next one once she has taken it out. */
+  .apart {
+    --picture-width: 240px;
+    --picture-height: 126px;
+
+    grid-column: 1;
+    height: auto;
+    max-height: 168px;
+    margin: 0;
+    padding: 8px 0;
+    line-height: 24px;
+
+    .more,
+    :global(:is(.picture, .row, .beside > p)) {
+      position: absolute;
+      top: 36px;
+      left: var(--hers);
+    }
+
+    :global(:is(.row, .beside > p)) {
+      width: 240px;
+    }
+
+    .more {
+      margin-left: 240px;
+      translate: -100%;
+      color: var(--text-3);
+      font-size: 13px;
+      line-height: 18px;
+    }
+
+    .more,
+    :global(.beside > p) {
+      top: 169px;
+    }
+
+    :global(:is(.beside > p ~ p, .remarks:not(:empty))) {
+      position: absolute;
+      top: var(--below-hers, 193px);
+      left: var(--hers);
+      width: 240px;
+      margin: 0;
+    }
+
+    :global {
+      .parts {
+        position: static;
+      }
+
+      figure,
+      .beside {
+        display: contents;
+      }
+
+      .picture,
+      .row {
+        animation: appear 0.3s;
+      }
+
+      .row {
+        height: 40px;
+        margin: 0;
+        font-size: 14px;
+      }
+
+      :is(figure, .row) ~ :is(figure, .row),
+      :is(figure, .row) ~ .row + .remarks {
+        display: none;
+      }
+
+      button {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   :global([data-width='phone']) .files {

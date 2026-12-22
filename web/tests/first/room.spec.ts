@@ -71,6 +71,31 @@ class Dana {
     );
   }
 
+  /** The server has got each file as soon as `hear` lets it answer. */
+  async takeFiles(hear = (answer: () => void) => answer()): Promise<void> {
+    await this.page.routeWebSocket('**/s/platform/socket', (route) => {
+      const say = (message: object) => route.send(JSON.stringify(message));
+      route.onMessage((text) => {
+        const { type, id, call } = JSON.parse(String(text));
+        if (type === 'hello')
+          say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+        else hear(() => say({ type: 'answer', id, answer: { type: 'has', has: call.size } }));
+      });
+    });
+  }
+
+  /** A picture, into the line. */
+  async paste(name: string): Promise<void> {
+    await this.page.locator('textarea:focus').evaluate(async (field, name) => {
+      const canvas = new OffscreenCanvas(640, 400);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], name));
+      const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      field.dispatchEvent(paste);
+    }, name);
+  }
+
   /** Without the round corners of the frame: they are not the same to the last shade each time. */
   async picture(): Promise<Buffer> {
     const { x, y, width, height } = (await this.room.boundingBox()) as Box;
@@ -420,25 +445,10 @@ test('a picture she pastes stands beside her words, and goes with them once it i
   page,
 }) => {
   let letIn = () => {};
-  await page.routeWebSocket('**/s/platform/socket', (route) => {
-    const say = (message: object) => route.send(JSON.stringify(message));
-    route.onMessage((text) => {
-      const { type, id, call } = JSON.parse(String(text));
-      if (type === 'hello')
-        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
-      else letIn = () => say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
-    });
-  });
+  await dana.takeFiles((answer) => (letIn = answer));
   await dana.open({ items: [post(1, 'heron', 'Where do I start?')] });
   await dana.line.fill('Here.');
-  await dana.line.evaluate(async (field) => {
-    const canvas = new OffscreenCanvas(640, 400);
-    canvas.getContext('2d');
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([await canvas.convertToBlob()], 'build.png'));
-    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    field.dispatchEvent(paste);
-  });
+  await dana.paste('build.png');
   const words = dana.room.getByRole('textbox', { name: 'What build.png shows' });
   await expect(words).toHaveValue('Here.');
   await words.press('End');
@@ -466,6 +476,73 @@ test('a picture she pastes stands beside her words, and goes with them once it i
   await expect(dana.line).toHaveValue('');
   const call = { body: '![Here. Two tests fail.](<build.png>)', files: ['build.png'] };
   expect(sent).toEqual([call, call]);
+});
+
+for (const [count, where] of [
+  [2, 'one press away'],
+  [4, 'beside it'],
+] as const) {
+  test(`while she holds a picture among ${count}, his is ${where}`, async ({ dana, page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dana.takeFiles();
+    await page.route('**/files/*', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      }),
+    );
+    const laid = {
+      ...answer(2, 'heron', '![Two fail](a.png)'),
+      files: [there('a.png', 'picture')],
+    };
+    await dana.open({
+      busy: joined(NAMES.slice(0, count)),
+      items: [post(1, 'dana', 'Hello'), laid],
+    });
+    const his = dana.room.getByText('Two fail');
+    await expect(his).toBeVisible();
+    await dana.line.fill('Mine too.');
+    const line = await dana.line.boundingBox();
+    await dana.paste('mine.png');
+    const words = dana.room.getByRole('textbox', { name: 'What mine.png shows' });
+    await expect(words).toHaveValue('Mine too.');
+    if (count > 2) {
+      await expect(his).toBeInViewport();
+      expect((await words.boundingBox())?.x).toBe(line?.x);
+      // A second one waits behind it, and she goes on in her line.
+      await dana.paste('next.png');
+      await expect(dana.room.getByText('1 more')).toBeVisible();
+      await page.keyboard.type(' And more.');
+      await expect(words).toHaveValue('Mine too. And more.');
+      await dana.room.getByRole('button', { name: 'Take out mine.png' }).click();
+      const next = dana.room.getByRole('textbox', { name: 'What next.png shows' });
+      await expect(next).toHaveValue('Mine too. And more.');
+      await expect(next).toBeFocused();
+      await expect(his).toBeInViewport();
+    } else {
+      await dana.room.getByRole('button', { name: 'Show large' }).click();
+      await expect(page.getByRole('dialog', { name: 'Two fail' })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    await dana.room.getByRole('button', { name: /^Take out/ }).click();
+    await expect(his).toBeInViewport();
+    await expect(dana.line).toHaveValue(/^Mine too/);
+  });
+}
+
+test('what others cannot see is said beside her file, also where hers lies beside his', async ({
+  dana,
+}) => {
+  await dana.takeFiles();
+  const items = [post(1, 'dana', 'Hello'), answer(2, 'heron', 'Red.')];
+  await dana.open({ busy: joined(NAMES.slice(0, 4)), items });
+  await dana.line.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['II*'], 'scan.tiff', { type: 'image/tiff' }));
+    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    field.dispatchEvent(paste);
+  });
+  await expect(dana.room.getByText("This can't be shown here, only saved.")).toBeVisible();
 });
 
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {

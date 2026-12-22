@@ -49,8 +49,8 @@
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
   // That has room for one line of what was said, and one of hers.
-  const SAID_HEIGHT = $derived(isPhone ? 85 : 149);
-  const LINE_HEIGHT = $derived(isPhone ? 72 : 55);
+  const SAID_HEIGHT = $derived(isPhone ? 85 : 148);
+  const LINE_HEIGHT = $derived(isPhone ? 72 : 56);
 
   let room = $state<HTMLElement>();
   let width = $state(0);
@@ -111,29 +111,34 @@
     return `${post}&file=${file}`;
   });
 
-  /** What everybody looks at, where it will lie. */
+  /** What everybody looks at, where it will lie, and what only she sees so far. */
   let thing = $state.raw<Thing | null>(null);
-  const lie: Attachment<HTMLElement> = (box) => {
-    const look = () => {
-      const it = box.querySelector<HTMLElement>('.print, .row') ?? box;
-      let [left, top] = [0, 0];
-      for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
-        left += at.offsetLeft;
-        top += at.offsetTop;
-        at = at.offsetParent;
+  let hers = $state.raw<Thing | null>(null);
+  const placing =
+    (set: (thing: Thing | null) => void): Attachment<HTMLElement> =>
+    (box) => {
+      const look = () => {
+        const it = box.querySelector<HTMLElement>('.print, .picture, .row') ?? box;
+        let [left, top] = [0, 0];
+        for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
+          left += at.offsetLeft;
+          top += at.offsetTop;
+          at = at.offsetParent;
+        }
+        set({ left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 });
+      };
+      const watch = new ResizeObserver(look);
+      // It moves with the table, which grows, and with the sentence.
+      for (const part of [box, box.closest('form'), box.closest('.table')]) {
+        if (part) watch.observe(part);
       }
-      thing = { left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 };
+      return () => {
+        watch.disconnect();
+        set(null);
+      };
     };
-    const watch = new ResizeObserver(look);
-    // It moves with the table, which grows, and with the sentence.
-    for (const part of [box, box.closest('form'), box.closest('.table')]) {
-      if (part) watch.observe(part);
-    }
-    return () => {
-      watch.disconnect();
-      thing = null;
-    };
-  };
+  const lie = placing((it) => (thing = it));
+  const lieHers = placing((it) => (hers = it));
 
   function arrive(delay: number, duration: number): void {
     void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
@@ -257,6 +262,7 @@
         names={morning.birds}
         {space}
         {thing}
+        {hers}
         speakers={morning.speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
@@ -273,6 +279,7 @@
       {side}
       {isGiving}
       {lie}
+      {lieHers}
       {onnewpost}
       bind:above
       bind:below

@@ -15,8 +15,8 @@
     /** Draws them where there is less room than in a post, each with `one`. */
     arranged?: Snippet<
       [
-        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
         openNamed: (name: string) => void,
+        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
       ]
     >;
   };
@@ -95,7 +95,7 @@
 
 <div class="files">
   {#if arranged}
-    {@render arranged(one, openNamed)}
+    {@render arranged(openNamed, one)}
   {:else}
     <!-- No two files of a post have the same name. -->
     {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
