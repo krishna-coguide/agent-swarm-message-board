@@ -1,0 +1,210 @@
+<script lang="ts">
+  import Markdown from '../markdown/Markdown.svelte';
+
+  type Props = {
+    body: string;
+    mentions: string[];
+    /** Shows a long text only as far as its second section, or its second block. */
+    folded?: 'section' | 'block' | null;
+  };
+  let { body, mentions, folded = null }: Props = $props();
+</script>
+
+<!-- What is folded is drawn and only not shown, so that nothing jumps when it is opened. -->
+<div class={['body', folded]}><Markdown {body} {mentions} /></div>
+
+<style>
+  .body {
+    min-width: 0;
+    color: var(--text-body);
+    font-size: 15px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .body :global {
+    .markdown > * + * {
+      margin-top: 12px;
+    }
+
+    /* Read in a moment. Shown before that, the source would only flicker. */
+    .source:first-child {
+      animation: 0s 0.3s both appear;
+    }
+
+    p {
+      text-wrap: pretty;
+    }
+
+    :is(h1, h2, h3, h4, h5, h6) {
+      color: var(--text-1);
+      font-size: 15px;
+      font-weight: 650;
+    }
+
+    .markdown > * + :is(h1, h2, h3, h4, h5, h6) {
+      margin-top: 22px;
+    }
+
+    .markdown > :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 4px;
+    }
+
+    strong {
+      color: var(--text-1);
+      font-weight: 600;
+    }
+
+    a {
+      color: var(--text-1);
+      text-decoration-color: var(--text-3);
+      text-underline-offset: 3px;
+    }
+
+    .site {
+      color: var(--text-3);
+      font-size: 13px;
+    }
+
+    .mention {
+      color: var(--text-1);
+      font-weight: 550;
+      white-space: nowrap;
+
+      svg {
+        display: inline-block;
+        margin-right: 6px;
+        vertical-align: -4px;
+      }
+    }
+
+    ul {
+      padding-left: 20px;
+    }
+
+    ol {
+      padding-left: 26px;
+    }
+
+    .number {
+      width: 26px;
+      margin-left: -26px;
+      padding-right: 7px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    li + li {
+      margin-top: 6px;
+    }
+
+    li > * + p,
+    li > * + ul,
+    li > * + ol {
+      margin-top: 6px;
+    }
+
+    li > .number + p {
+      margin-top: 0;
+    }
+
+    blockquote {
+      padding-left: 16px;
+      border-left: 2px solid var(--edge-strong);
+
+      > * + * {
+        margin-top: 12px;
+      }
+    }
+
+    code,
+    .source {
+      font: 13px/20px var(--mono);
+    }
+
+    pre:not(.source) {
+      width: max-content;
+      min-width: 100%;
+      padding: 14px 16px;
+    }
+
+    [role='group'] {
+      scrollbar-width: thin;
+    }
+
+    [role='group']:has(> pre) {
+      border-radius: 10px;
+      background: var(--code);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      line-height: 20px;
+      overflow-wrap: normal;
+    }
+
+    th,
+    td {
+      padding: 6px 16px 6px 0;
+      border-bottom: 1px solid var(--edge);
+    }
+
+    th {
+      color: var(--text-3);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+    }
+
+    tbody tr:last-child td {
+      border: 0;
+    }
+
+    :is(th, td):last-child {
+      padding-right: 0;
+    }
+
+    :is(th, td)[style*='right'] {
+      font-variant-numeric: tabular-nums;
+    }
+
+    hr {
+      margin: 20px 0;
+      border: 0;
+      border-top: 1px solid var(--edge-strong);
+    }
+  }
+
+  /* Enough room for the heads of a table to stay on one line. */
+  :global([data-width='middle']) .body :global(th) {
+    white-space: nowrap;
+  }
+
+  :global([data-width='phone']) .body {
+    font-size: 16px;
+    line-height: 25px;
+
+    :global(:is(th, td):not(:last-child)) {
+      padding-right: 10px;
+    }
+  }
+
+  /* A section begins at a heading that does not stand directly under another one. */
+  .section :global {
+    :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6),
+    :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) ~ * {
+      display: none;
+    }
+  }
+
+  .block :global(.markdown > * ~ *) {
+    display: none;
+  }
+
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
+  }
+</style>

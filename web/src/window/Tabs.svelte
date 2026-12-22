@@ -1,0 +1,76 @@
+<script lang="ts">
+  import type { Board } from '../board/board';
+  import { addressOf, type View } from '../router';
+  import type { Source } from '../wire';
+  import { unreadIn } from './choice.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
+
+  type Props = { board: Board; view: View; isUnfolded: boolean };
+  let { board, view, isUnfolded = $bindable() }: Props = $props();
+
+  const unread = $derived(unreadIn(board));
+  const isHere = (type: Source['type']) => !isUnfolded && view.source.type === type;
+</script>
+
+{#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}
+  <a
+    class={{ dotted: isDotted }}
+    href={addressOf(board.swarm, { source, words: '', item: null })}
+    aria-label={isDotted ? `${name}, something new` : name}
+    aria-current={isHere(source.type) ? 'page' : undefined}
+    onclick={() => (isUnfolded = false)}
+  >
+    <Icon name={icon} size={23} />
+  </a>
+{/snippet}
+
+<nav aria-label="Pages">
+  {@render tab({ type: 'swarm' }, 'Feed', 'feed', false)}
+  {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', unread !== 0)}
+  <button aria-label="New post"><Icon name="pen" size={23} /></button>
+  <button
+    aria-label="Topics and swarms"
+    aria-expanded={isUnfolded}
+    onclick={() => (isUnfolded = !isUnfolded)}
+  >
+    <Icon name="hash" size={23} />
+  </button>
+</nav>
+
+<style>
+  nav {
+    display: flex;
+    flex: none;
+    justify-content: space-around;
+    padding: 5px 14px 12px;
+    border-top: 1px solid var(--edge);
+  }
+
+  a,
+  button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 44px;
+    border-radius: 10px;
+    color: var(--text-3);
+  }
+
+  [aria-current],
+  [aria-expanded='true'] {
+    color: var(--text-1);
+  }
+
+  .dotted::after {
+    position: absolute;
+    top: 8px;
+    right: 16px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--you);
+    box-shadow: 0 0 0 2.5px var(--list);
+    content: '';
+  }
+</style>
