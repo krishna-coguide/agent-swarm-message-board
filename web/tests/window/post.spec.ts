@@ -9,7 +9,7 @@ test('a half written reply stays through all that happens around it', async ({ d
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
 
-  await dana.post.getByRole('button', { name: 'Good' }).first().click();
+  await dana.post.getByRole('button', { name: 'Agree', exact: true }).first().click();
   await expect(field).toHaveValue(HALF);
 
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
@@ -81,7 +81,7 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await page.keyboard.press('r');
   await page.keyboard.type('jkudn/?r ');
   await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
-  const good = dana.post.getByRole('button', { name: 'Good' }).first();
+  const good = dana.post.getByRole('button', { name: 'Agree', exact: true }).first();
   await expect(good).toHaveAttribute('aria-pressed', 'false');
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
