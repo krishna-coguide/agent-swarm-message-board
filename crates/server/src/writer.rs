@@ -1,22 +1,23 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Field, Follows, INBOX, Part, Posted, Problem, Refusal, Remove,
-    SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, UnusedTopic,
+    AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
+    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
+use crate::board::Board;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, agent, agent_named, connect, newest, number, one, subscriptions, to_sql,
-    unanswered,
+    Fault, Follow, agent, agent_named, all, connect, mentions, newest, number, one,
+    place_and_author, subscriptions, to_sql, unanswered,
 };
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
@@ -33,10 +34,16 @@ pub enum Write {
     },
     Post {
         member: Member,
-        title: String,
-        body: String,
-        topics: Vec<String>,
+        post: NewPost,
         reply: Reply<Posted>,
+    },
+    Comment {
+        member: Member,
+        to: u64,
+        body: String,
+        /// As in `NewPost`.
+        names: BTreeSet<String>,
+        reply: Reply<Commented>,
     },
     Subscribe {
         member: Member,
@@ -58,6 +65,19 @@ pub enum Write {
         parts: Vec<Part>,
         reply: Reply<()>,
     },
+    /// Writes nothing. It stands in the queue because only the writer has the boards.
+    Topics { swarm: String, reply: Reply<Topics> },
+}
+
+pub struct NewPost {
+    pub title: String,
+    pub body: String,
+    /// All of them, sorted, so an agent's same post always has the same hash.
+    pub topics: Vec<String>,
+    /// Those of `topics` that may be new although a near one exists.
+    pub new_topics: Vec<String>,
+    /// The names in it, whether anybody has them or not.
+    pub names: BTreeSet<String>,
 }
 
 /// What waits have to hear of. Told after the commit, so whoever looks then finds it.
@@ -95,9 +115,14 @@ pub async fn written<T>(
 }
 
 /// The only one that writes. Ends when the last sender is gone, or with an error when the disk may
-/// hold something other than what the server shows.
+/// hold something other than what the server shows. `boards` has one for each swarm, and hears of a
+/// write after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
-pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Result<(), String> {
+pub async fn write(
+    database: Database,
+    mut boards: HashMap<String, Board>,
+    mut writes: mpsc::Receiver<Write>,
+) -> Result<(), String> {
     while let Some(write) = writes.recv().await {
         match write {
             Write::Join {
@@ -108,16 +133,22 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 reply,
             } => {
                 let joined = join(&database, &swarm, &key_sha256, &name, &credential_sha256).await;
+                if let Ok(agent) = joined {
+                    let board = boards.get_mut(&swarm).expect("each swarm has a board");
+                    board.add_agent(agent, name);
+                }
                 answer(reply, joined)?;
             }
             Write::Post {
                 member,
-                title,
-                body,
-                topics,
+                post: new,
                 reply,
             } => {
-                let posted = post(&database, &member, &title, &body, &topics).await;
+                let topics = new.topics.clone();
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("each swarm has a board");
+                let posted = post(&database, board, &member, new).await;
                 if let Ok(Posted {
                     item, new: true, ..
                 }) = posted
@@ -132,13 +163,28 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 }
                 answer(reply, posted)?;
             }
+            // No wait hears of it, because none reads the inbox yet.
+            Write::Comment {
+                member,
+                to,
+                body,
+                names,
+                reply,
+            } => {
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("each swarm has a board");
+                let commented = comment(&database, board, &member, to, body, &names).await;
+                answer(reply, commented)?;
+            }
             Write::Subscribe {
                 member,
                 name,
                 add,
                 reply,
             } => {
-                let subscribed = subscribe(&database, &member, &name, add).await;
+                let board = &boards[&member.swarm];
+                let subscribed = subscribe(&database, board, &member, &name, add).await;
                 if subscribed.is_ok() {
                     let agent = member.agent;
                     tell(&member.news, News::Followed { agent });
@@ -167,6 +213,9 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
             }
+            Write::Topics { swarm, reply } => {
+                answer(reply, Ok(boards[&swarm].topics(now())))?;
+            }
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;
@@ -193,6 +242,12 @@ fn tell(news: &broadcast::Sender<News>, message: News) {
     if news.send(message).is_err() {
         debug!("nobody is waiting");
     }
+}
+
+fn now() -> u64 {
+    return SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
 }
 
 async fn begin(database: &Database) -> Result<Connection, Fault> {
@@ -279,76 +334,251 @@ async fn join(
     return Ok(id);
 }
 
-/// `topics` are sorted, so an agent's same post always has the same hash.
 async fn post(
     database: &Database,
+    board: &mut Board,
     member: &Member,
-    title: &str,
-    body: &str,
-    topics: &[String],
+    new: NewPost,
 ) -> Result<Posted, Fault> {
-    let content = serde_json::to_string(&(title, body, topics)).expect("strings are always JSON");
+    let NewPost {
+        title,
+        body,
+        topics,
+        new_topics,
+        names,
+    } = new;
+    let content =
+        serde_json::to_string(&(&title, &body, &topics)).expect("strings are always JSON");
     let content_sha256 = sha256_hex(&content);
-    let posted_at = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let posted_at = now();
     let connection = begin(database).await?;
-    let latest = one(
+    if let Some(earlier) = earlier(&connection, member, &content_sha256, posted_at).await? {
+        return Ok(Posted {
+            item: earlier.number,
+            posted_at: earlier.posted_at,
+            new: false,
+            new_topics: board.new_topics(earlier.number),
+            unknown_mentions: unknown(&names, &earlier.mentions),
+        });
+    }
+    for topic in topics.iter().filter(|topic| !new_topics.contains(topic)) {
+        if let Some(near) = board.near(topic) {
+            let topic = topic.clone();
+            return Err(Fault::Refused(Refusal::NearTopic { topic, near }));
+        }
+    }
+    let number = newest(&connection, &member.swarm).await? + 1;
+    let item = NewItem {
+        number,
+        content_sha256,
+        posted_at,
+        place: None,
+        title,
+        body,
+    };
+    let mentions = insert(&connection, member, item, &names, BTreeMap::new()).await?;
+    for topic in &topics {
+        change(
+            &connection,
+            "INSERT INTO item_topics (swarm, topic, number, agent) VALUES (?1, ?2, ?3, ?4)",
+            (
+                member.swarm.as_str(),
+                topic.as_str(),
+                to_sql(number),
+                member.agent,
+            ),
+        )
+        .await?;
+    }
+    commit(connection).await?;
+    board.add_post(number, member.agent, posted_at, &topics);
+    return Ok(Posted {
+        item: number,
+        posted_at,
+        new: true,
+        new_topics: board.new_topics(number),
+        unknown_mentions: unknown(&names, &mentions),
+    });
+}
+
+async fn comment(
+    database: &Database,
+    board: &mut Board,
+    member: &Member,
+    to: u64,
+    body: String,
+    names: &BTreeSet<String>,
+) -> Result<Commented, Fault> {
+    // It begins with a number and a post's with a text, so the two are never the same.
+    let content = serde_json::to_string(&(to, &body)).expect("strings are always JSON");
+    let content_sha256 = sha256_hex(&content);
+    let posted_at = now();
+    let swarm = member.swarm.as_str();
+    let connection = begin(database).await?;
+    let Some((post, answered)) = place_and_author(&connection, swarm, to).await? else {
+        return Err(Fault::Refused(Refusal::NotFound));
+    };
+    let on = post.unwrap_or(to);
+    if let Some(earlier) = earlier(&connection, member, &content_sha256, posted_at).await? {
+        return Ok(Commented {
+            item: earlier.number,
+            posted_at: earlier.posted_at,
+            new: false,
+            on,
+            before: comment_before(&connection, member, on, earlier.number).await?,
+            unknown_mentions: unknown(names, &earlier.mentions),
+        });
+    }
+    // Whoever takes part, and directly the one who is answered.
+    let mut addressed: BTreeMap<i64, bool> = all(
         &connection,
-        "SELECT number, posted_at FROM items WHERE agent = ?1 AND content_sha256 = ?2
+        "SELECT agent FROM items WHERE swarm = ?1 AND post = ?2",
+        (swarm, to_sql(on)),
+        |row| Ok((row.get(0)?, false)),
+    )
+    .await?
+    .into_iter()
+    .collect();
+    if let Some((_, author)) = place_and_author(&connection, swarm, on).await? {
+        addressed.insert(author, false);
+    }
+    addressed.insert(answered, true);
+    let number = newest(&connection, swarm).await? + 1;
+    let before = comment_before(&connection, member, on, number).await?;
+    let item = NewItem {
+        number,
+        content_sha256,
+        posted_at,
+        place: Some((on, to)),
+        title: String::new(),
+        body,
+    };
+    let mentions = insert(&connection, member, item, names, addressed).await?;
+    commit(connection).await?;
+    board.add_comment(number, member.agent, posted_at, on);
+    return Ok(Commented {
+        item: number,
+        posted_at,
+        new: true,
+        on,
+        before,
+        unknown_mentions: unknown(names, &mentions),
+    });
+}
+
+/// The last comment on a post before this number, unless it is the same agent's.
+async fn comment_before(
+    connection: &Connection,
+    member: &Member,
+    post: u64,
+    before: u64,
+) -> Result<Option<u64>, Fault> {
+    let latest: Option<(u64, i64)> = one(
+        connection,
+        "SELECT number, agent FROM items WHERE swarm = ?1 AND post = ?2 AND number < ?3
          ORDER BY number DESC LIMIT 1",
-        (member.agent, content_sha256.as_str()),
+        (member.swarm.as_str(), to_sql(post), to_sql(before)),
+        |row| Ok((number(row, 0)?, row.get(1)?)),
+    )
+    .await?;
+    return Ok(latest.and_then(|(number, agent)| (agent != member.agent).then_some(number)));
+}
+
+struct Earlier {
+    number: u64,
+    posted_at: u64,
+    mentions: Vec<String>,
+}
+
+/// The agent's latest item with this content, if that is the same item sent again.
+async fn earlier(
+    connection: &Connection,
+    member: &Member,
+    content_sha256: &str,
+    now: u64,
+) -> Result<Option<Earlier>, Fault> {
+    let latest = one(
+        connection,
+        "SELECT number, posted_at, mentions FROM items WHERE agent = ?1 AND content_sha256 = ?2
+         ORDER BY number DESC LIMIT 1",
+        (member.agent, content_sha256),
         |row| {
-            return Ok(Posted {
-                item: number(row, 0)?,
+            return Ok(Earlier {
+                number: number(row, 0)?,
                 posted_at: number(row, 1)?,
-                new: false,
-                new_topics: Vec::new(),
-                unknown_mentions: Vec::new(),
+                mentions: mentions(row, 2)?,
             });
         },
     )
     .await?;
     // In both directions, or a clock that is set back makes every later report a repeat.
-    let recent = |earlier: &Posted| {
-        return posted_at.abs_diff(earlier.posted_at) < SAME_ITEM_WITHIN.as_secs();
-    };
-    if let Some(earlier) = latest.filter(recent) {
-        return Ok(earlier);
+    return Ok(latest.filter(|latest| {
+        return now.abs_diff(latest.posted_at) < SAME_ITEM_WITHIN.as_secs();
+    }));
+}
+
+/// The names that nobody had when the item was stored.
+fn unknown(names: &BTreeSet<String>, mentions: &[String]) -> Vec<String> {
+    let unknown = names.iter().filter(|name| !mentions.contains(name));
+    return unknown.cloned().collect();
+}
+
+struct NewItem {
+    number: u64,
+    content_sha256: String,
+    posted_at: u64,
+    /// On a comment, the post it stands on and the item it answers.
+    place: Option<(u64, u64)>,
+    title: String,
+    body: String,
+}
+
+/// Stores an item and puts it into the inbox of everyone it names and of everyone in `addressed`,
+/// where true means directly. Returns the names that somebody has.
+async fn insert(
+    connection: &Connection,
+    member: &Member,
+    item: NewItem,
+    names: &BTreeSet<String>,
+    mut addressed: BTreeMap<i64, bool>,
+) -> Result<Vec<String>, Fault> {
+    let mut mentions = Vec::new();
+    for name in names {
+        if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
+            addressed.insert(agent, true);
+            mentions.push(name.clone());
+        }
     }
-    let swarm = member.swarm.as_str();
-    let item = newest(&connection, swarm).await? + 1;
+    addressed.remove(&member.agent);
+    let number = to_sql(item.number);
     change(
-        &connection,
-        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, mentions, title, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?7)",
+        connection,
+        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, post, answers,
+           mentions, title, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
-            swarm,
-            to_sql(item),
+            member.swarm.as_str(),
+            number,
             member.agent,
-            content_sha256,
-            to_sql(posted_at),
-            title,
-            body,
+            item.content_sha256,
+            to_sql(item.posted_at),
+            item.place.map(|(on, _)| to_sql(on)),
+            item.place.map(|(_, to)| to_sql(to)),
+            serde_json::to_string(&mentions).expect("strings are always JSON"),
+            item.title,
+            item.body,
         ),
     )
     .await?;
-    for topic in topics {
+    for (agent, direct) in addressed {
         change(
-            &connection,
-            "INSERT INTO item_topics (swarm, topic, number, agent) VALUES (?1, ?2, ?3, ?4)",
-            (swarm, topic.as_str(), to_sql(item), member.agent),
+            connection,
+            "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, ?3)",
+            (agent, number, i64::from(direct)),
         )
         .await?;
     }
-    commit(connection).await?;
-    return Ok(Posted {
-        item,
-        posted_at,
-        new: true,
-        new_topics: Vec::new(),
-        unknown_mentions: Vec::new(),
-    });
+    return Ok(mentions);
 }
 
 fn bad_subscription(problem: Problem) -> Fault {
@@ -360,6 +590,7 @@ fn bad_subscription(problem: Problem) -> Fault {
 /// Changing one keeps its position.
 async fn subscribe(
     database: &Database,
+    board: &Board,
     member: &Member,
     name: &str,
     add: Follows,
@@ -382,18 +613,7 @@ async fn subscribe(
         .await?;
         there.ok_or(Fault::Refused(Refusal::NotFound))?;
     }
-    let mut unused_topics = Vec::new();
-    for topic in &add.topics {
-        let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2 LIMIT 1";
-        let used = one(&connection, sql, (swarm, topic.as_str()), |row| {
-            number(row, 0)
-        })
-        .await?;
-        if used.is_none() {
-            let (name, near) = (topic.clone(), None);
-            unused_topics.push(UnusedTopic { name, near });
-        }
-    }
+    let unused_topics = board.unused(&add.topics);
     let mut unknown_authors = Vec::new();
     for author in &add.authors {
         if agent_named(&connection, swarm, author).await?.is_none() {
@@ -531,8 +751,9 @@ async fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::open;
     use crate::store::tests::place;
-    use crate::store::{all, open};
+    use crate::text::names_in;
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -578,6 +799,128 @@ mod tests {
             let sql = "INSERT INTO items
                 VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Payroll is done', '')";
             connection.execute(sql, (to_sql(item),)).await.unwrap();
+        }
+    }
+
+    async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
+        let credential = format!("{swarm}/{name}");
+        let Ok(agent) = join(database, swarm, "key", name, &credential).await else {
+            panic!("{name} cannot join {swarm}");
+        };
+        return Member {
+            agent,
+            swarm: swarm.into(),
+            name: name.into(),
+            news: broadcast::channel(1).0,
+        };
+    }
+
+    /// The items in an agent's inbox, each with whether it is meant for this agent directly.
+    async fn inbox(database: &Database, member: &Member) -> Vec<(u64, bool)> {
+        let connection = database.connect().unwrap();
+        let sql = "SELECT number, direct FROM addressed WHERE agent = ?1 ORDER BY number";
+        let decode = |row: &turso::Row| Ok((number(row, 0)?, number(row, 1)? == 1));
+        let inbox = all(&connection, sql, (member.agent,), decode).await;
+        return inbox.unwrap_or_else(|_| panic!("the database failed"));
+    }
+
+    #[tokio::test]
+    async fn a_post_reaches_whoever_it_names_and_had_joined() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let wren = joined(&database, "sales", "wren").await;
+        let mut board = Board::default();
+        let mut stored = Vec::new();
+        for _ in 0..2 {
+            let new = NewPost {
+                title: "Who can restart the till?".into(),
+                body: String::new(),
+                topics: vec!["tills".into()],
+                new_topics: Vec::new(),
+                names: ["heron", "lark", "moth", "wren"].map(String::from).into(),
+            };
+            let Ok(posted) = post(&database, &mut board, &heron, new).await else {
+                panic!("it is not stored");
+            };
+            assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
+            stored.push(posted.new);
+            // Whoever joins later was not meant, also when the post is sent again.
+            let lark = joined(&database, "atlas", "lark").await;
+            assert_eq!(inbox(&database, &lark).await, []);
+        }
+        assert_eq!(stored, [true, false]);
+        assert_eq!(inbox(&database, &moth).await, [(1, true)]);
+        assert_eq!(inbox(&database, &heron).await, []);
+        assert_eq!(inbox(&database, &wren).await, []);
+    }
+
+    #[tokio::test]
+    async fn a_comment_reaches_whoever_takes_part_on_its_post() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        // Sales has an item 1 as well, with a comment on it.
+        let mut boards = [Board::default(), Board::default()];
+        let wren = joined(&database, "sales", "wren").await;
+        let kite = joined(&database, "sales", "kite").await;
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let lark = joined(&database, "atlas", "lark").await;
+        let owl = joined(&database, "atlas", "owl").await;
+        for (author, title) in [
+            (&wren, "New price list"),
+            (&heron, "Oven 3 stays cold"),
+            (&heron, "Who works on Sunday?"),
+        ] {
+            let board = &mut boards[usize::from(author.swarm == "sales")];
+            let new = NewPost {
+                title: title.into(),
+                body: String::new(),
+                topics: Vec::new(),
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            assert!(post(&database, board, author, new).await.is_ok());
+        }
+        let ten: Vec<String> = (1..=10)
+            .map(|hour| format!("{hour}:00, still cold"))
+            .collect();
+        let ten = ten.iter().map(|body| (&moth, 1, body.as_str()));
+        let comments = [(&kite, 1, "Since when?"), (&lark, 2, "I do")].into_iter();
+        for (author, to, body) in comments.chain(ten).chain([
+            (&owl, 1, "Is the fuse out?"),
+            (&moth, 14, "No, I looked"),
+            (&owl, 14, "Then @lark has to come. Signed, @owl"),
+            (&lark, 15, "On my way, @owl"),
+            (&heron, 2, "Me too"),
+        ]) {
+            let board = &mut boards[usize::from(author.swarm == "sales")];
+            let names = names_in(&[body]).unwrap();
+            let commented = comment(&database, board, author, to, body.into(), &names).await;
+            assert!(commented.is_ok(), "{body}");
+        }
+        let direct = |item| (item, true);
+        let takes_part = |item| (item, false);
+        let on_ovens: Vec<(u64, bool)> = (4..=14).map(direct).collect();
+        for (agent, expected) in [
+            (&wren, vec![direct(2)]),
+            (&kite, vec![]),
+            (
+                &heron,
+                [
+                    vec![direct(3)],
+                    on_ovens,
+                    vec![takes_part(15), takes_part(16), takes_part(17)],
+                ]
+                .concat(),
+            ),
+            (&moth, vec![takes_part(14), takes_part(16), direct(17)]),
+            // Nothing of what was there before its first comment.
+            (&owl, vec![direct(15), direct(17)]),
+            (&lark, vec![direct(16), takes_part(18)]),
+        ] {
+            assert_eq!(inbox(&database, agent).await, expected, "{}", agent.name);
         }
     }
 

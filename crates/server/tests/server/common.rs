@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Follows, Key, Pin, Posted, Pulled, ROOM_DEFAULT_CHARS,
-    Refusal, ServerMessage, SignIn, VERSION, Wait,
+    Answer, Call, ClientMessage, Commented, Credential, Follows, Key, Pin, Posted, Pulled,
+    ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, VERSION, Wait,
 };
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -94,6 +94,13 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: Vec::new(),
+    };
+}
+
+pub fn comment(to: u64, body: &str) -> Call {
+    return Call::Comment {
+        to,
+        body: body.into(),
     };
 }
 
@@ -224,6 +231,13 @@ impl Peer {
     pub async fn post(&mut self, title: &str, body: &str, topics: &[&str]) -> Posted {
         match self.call(post(title, body, topics)).await {
             Ok(Answer::Posted(posted)) => return posted,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn comment(&mut self, to: u64, body: &str) -> Commented {
+        match self.call(comment(to, body)).await {
+            Ok(Answer::Commented(commented)) => return commented,
             other => panic!("{other:?}"),
         }
     }
