@@ -220,11 +220,17 @@ async fn join_saved(
         None => key_in_environment()?,
     };
     let Some(key) = key else {
-        if swarm.key.is_none() {
-            return Err(no_key());
+        let meant = who.to_string();
+        if swarm.key.is_some() {
+            return Err(Failure::from_refusal(Refusal::KeyChanged, &meant, ""));
         }
-        let who = who.to_string();
-        return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
+        // The name came back here without a key, and may not need one.
+        let used = Credential(credential.0.clone());
+        return match Client::who(&server, credential).await {
+            Ok(_) => Ok((who, Entered::Already)),
+            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(store, &who, &used)),
+            Err(error) => Err(Failure::from_client(error, &meant, "", &server)),
+        };
     };
     let who = enter_again(store, &server, &key, &who, credential).await?;
     return Ok((who, Entered::NewKey));
@@ -335,20 +341,25 @@ async fn enter_again(
     who: &Saved,
     credential: Credential,
 ) -> Result<Saved, Failure> {
+    let used = Credential(credential.0.clone());
     let entered = enter(store, server, key, &who.name, credential).await;
     return entered.map_err(|failure| match failure.code {
-        Code::NameTaken if matches!(store.next_credential(who), Ok(Some(_))) => {
-            Failure::being_replaced(&who.to_string(), &format!(" --as {who}"))
-        }
-        Code::NameTaken => Failure::new(
-            Code::BadCredential,
-            format!("The name {} has another credential now.", who.name),
-            format!(
-                "do not take another name. Ask whoever runs the server for the new credential; a person then runs qualm join {who} --prompt here"
-            ),
-        ),
+        Code::NameTaken => locked_out(store, who, &used),
         _ => failure,
     });
+}
+
+fn locked_out(store: &Store, who: &Saved, used: &Credential) -> Failure {
+    if let Some(failure) = store.replaced(who, used, &format!(" --as {who}")) {
+        return failure;
+    }
+    return Failure::new(
+        Code::BadCredential,
+        format!("The name {} has another credential now.", who.name),
+        format!(
+            "do not take another name. Ask whoever runs the server for the new credential; a person then runs qualm join {who} --prompt here"
+        ),
+    );
 }
 
 /// Joins and saves the result.

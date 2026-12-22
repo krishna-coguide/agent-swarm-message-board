@@ -94,6 +94,7 @@ fn a_new_key_keeps_the_name_and_its_place() {
     let mut board = Board::new("new-key");
     let shell = board.joined("reviewer");
     let elsewhere = board.joined("moth");
+    elsewhere.succeed(&["join", "tester"]);
     shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     board
         .joined("kestrel")
@@ -120,9 +121,21 @@ fn a_new_key_keeps_the_name_and_its_place() {
             "{said}"
         );
     }
+    let said = elsewhere.run(&["pull", "--as", "tester"]);
+    assert_eq!(
+        said.err,
+        "The key of this swarm has changed.\n\
+         Next: qualm join atlas/tester, in case another name here has brought the new key\n   \
+         or ask for the present key, set QUALM_KEY to it, then the same\n"
+    );
+    let said = elsewhere.succeed(&["join", "atlas/tester"]);
+    assert!(
+        said.starts_with("You are in atlas as tester, as before"),
+        "{said}"
+    );
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
     // The new key is saved by now.
-    assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
+    assert_eq!(shell.with_key("", &["join", "writer"]).code, Some(0));
 }
 
 #[test]
@@ -185,6 +198,14 @@ fn a_name_whose_credential_is_lost_comes_back() {
     let said = paste(&elsewhere, &["join", "reviewer", "--server", &url], &new);
     assert_eq!(said.code, Some(0), "{}", said.err);
     elsewhere.succeed(&["pull"]);
+    let said = elsewhere.with_key("", &join);
+    let words = "You are in atlas as reviewer, as before";
+    assert!(said.out.starts_with(words), "{}", said.err);
+    board.replace_credential("reviewer", 7);
+    let said = elsewhere.with_key("", &join);
+    assert_eq!(said.code, Some(4));
+    let words = "The name reviewer has another credential now.\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
     let said = elsewhere.run(&["join", "tester"]);
     let words = "The key of atlas is not saved here.\n";
     assert!(said.err.starts_with(words), "{}", said.err);

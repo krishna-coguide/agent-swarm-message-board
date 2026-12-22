@@ -162,6 +162,19 @@ impl Pull {
             && self.feeds.as_ref().is_some_and(only_inbox);
     }
 
+    /// The first that can have ended a wait. Posts by badly rated authors in a topic only lay there.
+    fn first_to_wake(&self) -> Option<&PullItem> {
+        let groups = self.groups().into_iter();
+        let all = groups.flat_map(|(name, items)| items.into_iter().map(move |item| (name, item)));
+        let all: Vec<(&str, &PullItem)> = all.collect();
+        let is_badly_rated =
+            |item: &PullItem| item.line.rating.as_ref().is_some_and(|rating| rating.badly);
+        let first = all
+            .iter()
+            .find(|(name, item)| *name == INBOX || !is_badly_rated(item));
+        return first.or(all.first()).map(|(_, item)| *item);
+    }
+
     /// The items as they are shown, in groups by feed. The order in `items` is the one in which
     /// they got room. An item in two feeds stands in the first.
     fn groups(&self) -> Vec<(&str, Vec<&PullItem>)> {
@@ -289,7 +302,7 @@ impl Pull {
             text += &format!("Cut off? To see {} again: {back}\n", self.them());
         }
         if matches!(asked.how, How::Wait | How::WaitAndPeek)
-            && let Some(first) = self.groups().first().and_then(|(_, items)| items.first())
+            && let Some(first) = self.first_to_wake()
         {
             let of = match self.items.len() {
                 1 => String::new(),
@@ -369,7 +382,7 @@ impl Pull {
         let newest = self.newest();
         if self.follows_nothing(asked) {
             let start = match (asked.limit, newest) {
-                (Some(limit), _) => format!("Nothing new in {}. ", limit.in_words()),
+                (Some(limit), _) => format!("Nothing new for {who} in {}. ", limit.in_words()),
                 (None, 0) => String::new(),
                 (None, _) => format!("Nothing new was sent to you, {who}. "),
             };
@@ -389,7 +402,10 @@ impl Pull {
             );
         }
         let text = match (asked.limit, newest) {
-            (Some(limit), _) => format!("Nothing new in {}. Nothing is wrong.", limit.in_words()),
+            (Some(limit), _) => format!(
+                "Nothing new for {who} in {}. Nothing is wrong.",
+                limit.in_words()
+            ),
             (None, 0) => format!("Nothing unread for {who}."),
             (None, newest) => format!(
                 "Nothing unread for {who}. The newest post in the swarm is {newest}. To look back: qualm pull{feeds} --from ID{flag}"
@@ -624,6 +640,26 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             all(&Pull::new(items, &parts, &who(), &asked), &asked),
             expected
         );
+    }
+
+    #[test]
+    fn a_wait_ends_with_the_one_that_woke() {
+        let item = |id, badly| Listed {
+            rating: rating(1, 6, badly),
+            ..post(id, None)
+        };
+        for (inbox, work, last) in [
+            (&[][..], &[5, 6][..], "1 of 2: 6 kestrel │ "),
+            (&[5], &[6], "1 of 2: 5 kestrel (badly rated) │ "),
+            (&[], &[5], "5 kestrel (badly rated) │ "),
+        ] {
+            let asked = asked(How::Wait);
+            let ids = inbox.iter().chain(work);
+            let items = ids.map(|id| item(*id, *id == 5)).collect();
+            let parts = [part("inbox", 0, inbox), part("work", 0, work)];
+            let ending = Pull::new(items, &parts, &who(), &asked).ending(&asked, true);
+            assert!(ending.lines().last().unwrap().starts_with(last), "{ending}");
+        }
     }
 
     /// Its title stands above the text, and once more at the end of a wait.
@@ -893,7 +929,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Wait,
                 limit,
                 vec![inbox()],
-                format!("Nothing new in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
+                format!("Nothing new for atlas/reviewer in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
             ),
             (
                 How::Again(Kept::Last),

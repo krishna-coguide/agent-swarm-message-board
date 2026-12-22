@@ -140,6 +140,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
+            feed: source,
             topic,
             author,
             newest,
@@ -156,6 +157,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 words: None,
                 topic: topic.clone(),
                 author: author.clone(),
+                feed: source.clone(),
                 is_newest_first: newest,
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
@@ -186,6 +188,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 words: Some(words.join(" ")),
                 topic,
                 author: None,
+                feed: None,
                 is_newest_first: true,
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
@@ -260,6 +263,8 @@ struct Agent {
     json: bool,
     /// Every word after `qualm`.
     typed: Vec<String>,
+    /// Other names of this swarm are saved here. The key is saved for all of them.
+    has_company: bool,
     server: Address,
     client: Client,
     /// What `client` signs in with.
@@ -339,10 +344,12 @@ impl Agent {
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
+        let mut names = store.names()?.into_iter();
         return Ok(Agent {
             client: Client::new(server.clone(), Credential(credential.0.clone())),
             credential,
             store: store.clone(),
+            has_company: names.any(|one| one.swarm == who.swarm && one != who),
             server,
             who,
             flag,
@@ -353,21 +360,19 @@ impl Agent {
 
     fn failed(&self, error: Error) -> Failure {
         let who = self.who.to_string();
-        if error == Error::Refused(Refusal::BadCredential) {
-            // Another shell may have replaced it since this one read it, or do so just now.
-            if matches!(self.store.next_credential(&self.who), Ok(Some(_))) {
-                return Failure::being_replaced(&who, &self.flag);
-            }
-            let saved = self.store.credential(&self.who).ok().flatten();
-            if saved.is_some_and(|saved| saved.0 != self.credential.0) {
-                return Failure::new(
-                    Code::BadCredential,
-                    format!("The secret of {who} was changed while this ran."),
-                    "run the same command again",
-                );
-            }
+        if error == Error::Refused(Refusal::BadCredential)
+            && let Some(failure) = self.store.replaced(&self.who, &self.credential, &self.flag)
+        {
+            return failure;
         }
-        return Failure::from_client(error, &who, &self.flag, &self.server);
+        let mut failure = Failure::from_client(error, &who, &self.flag, &self.server);
+        if failure.code == Code::KeyChanged && self.has_company {
+            failure.next = vec![
+                format!("qualm join {who}, in case another name here has brought the new key"),
+                "ask for the present key, set QUALM_KEY to it, then the same".into(),
+            ];
+        }
+        return failure;
     }
 
     /// For a post or a comment. `look` shows whether it is there.
@@ -1264,9 +1269,12 @@ async fn mark_read(
         return true;
     };
     if !is_empty {
-        let text = "Could not mark these read. They may come again.";
+        let note = format!(
+            "Could not mark these read for {}. They may come again.",
+            agent.who
+        );
         let code = agent.failed(error).code;
-        tell(&print::note(text, Some(code), agent.json));
+        tell(&print::note(&note, Some(code), agent.json));
     }
     return false;
 }
@@ -1418,6 +1426,29 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
     );
 }
 
+/// For looking around, a topic is meant most often.
+fn no_such_feed(name: &String, all: &[Subscription], flag: &str) -> Failure {
+    let mut what = not_a_feed(name, all);
+    if !is_topic(name, all) {
+        what += &format!(" {}", feeds_in_words(all));
+    }
+    // Our own word, so nobody means a topic.
+    let next = if name == USUAL_FEED {
+        print::ways_in(flag)
+    } else {
+        let topic = print::quoted(name);
+        vec![
+            format!("for the topic, qualm feed --topic {topic}{flag}"),
+            format!("for all posts, qualm feed{flag}"),
+        ]
+    };
+    return Failure {
+        code: Code::SubscriptionGone,
+        message: what,
+        next,
+    };
+}
+
 fn is_topic(name: &String, all: &[Subscription]) -> bool {
     return all.iter().any(|feed| feed.follows.topics.contains(name));
 }
@@ -1470,33 +1501,36 @@ async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8
     });
 }
 
-/// One screen after the other. As in a pull, one that is away hides no other.
+/// One screen after the other. As in a pull, one that is away hides no other, and here also one that
+/// has nobody of the author's name, or no such feed: both are usually in one swarm.
 async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failure> {
     let mut found = Vec::new();
-    let mut away = Vec::new();
+    let mut without = Vec::new();
     for (mut agent, asked) in agents {
         match look(&mut agent, &asked, None).await {
             Ok(screen) => found.push((agent.who, asked, screen)),
             Err(mut failure) => {
                 failure.message = said_of(&agent.who, &failure.message);
-                if failure.code.exit() != 5 {
+                let is_only_elsewhere =
+                    matches!(failure.code, Code::NotFound | Code::SubscriptionGone);
+                if failure.code.exit() != 5 && !is_only_elsewhere {
                     return Err(failure);
                 }
-                away.push((agent.who, failure));
+                without.push((agent.who, failure));
             }
         }
     }
-    let code = match away.first() {
-        Some((_, failure)) if found.iter().all(|(_, _, screen)| screen.is_empty()) => {
-            failure.code.exit()
-        }
+    let mut codes = without.iter().map(|(_, failure)| failure.code.exit());
+    let code = match codes.clone().find(|code| *code == 5) {
+        Some(away) if found.iter().all(|(_, _, screen)| screen.is_empty()) => away,
+        _ if found.is_empty() => codes.next().unwrap_or(0),
         _ => 0,
     };
     if json {
         let found = found.into_iter().map(|(_, _, screen)| OfOne::Found(screen));
-        let away = away.into_iter();
-        let away = away.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
-        let swarms = found.chain(away).collect();
+        let without = without.into_iter();
+        let without = without.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
+        let swarms = found.chain(without).collect();
         say(&print::json(&Several { swarms }))?;
         return Ok(code);
     }
@@ -1509,17 +1543,19 @@ async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failu
         return whose + &screen.text(asked, &who.swarm, now());
     });
     say(&screens.collect::<Vec<String>>().join("\n"))?;
-    for (_, failure) in away {
+    for (_, failure) in without {
         tell(&print::failure(failure, false));
     }
     return Ok(code);
 }
 
 async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<Screen, Failure> {
-    let source = match (&asked.topic, &asked.author) {
-        (Some(name), _) => Source::Topic { name: name.clone() },
-        (None, Some(name)) => Source::Author { name: name.clone() },
-        (None, None) => Source::Swarm,
+    let source = match (&asked.topic, &asked.author, &asked.feed) {
+        (Some(name), ..) => Source::Topic { name: name.clone() },
+        (None, Some(name), _) => Source::Author { name: name.clone() },
+        (None, None, Some(name)) if name == INBOX => Source::Inbox,
+        (None, None, Some(name)) => Source::Subscription { name: name.clone() },
+        (None, None, None) => Source::Swarm,
     };
     let wrong_place = |message: &str| Err(Failure::new(Code::Usage, message, asked.command("")));
     let result = if asked.is_newest_first {
@@ -1555,6 +1591,12 @@ async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<
             return (rows.collect(), ranked.next.is_some());
         })
     };
+    if let (Err(Error::Refused(Refusal::SubscriptionGone { name })), Some(_)) =
+        (&result, &asked.feed)
+        && let Ok(all) = agent.client.subscriptions().await
+    {
+        return Err(no_such_feed(name, &all.subscriptions, &agent.flag));
+    }
     let (rows, goes_on) = result.map_err(|error| match (error, &asked.author) {
         (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
             Code::NotFound,

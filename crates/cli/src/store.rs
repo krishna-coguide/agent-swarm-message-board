@@ -246,6 +246,23 @@ impl Store {
         return Ok(agent.and_then(|agent| agent.next));
     }
 
+    /// What to say when the server refuses `used`, which was saved here: whether another shell is
+    /// replacing it, or has done so since it was read.
+    pub fn replaced(&self, saved: &Saved, used: &Credential, flag: &str) -> Option<Failure> {
+        // In this order, because the other shell may finish between the two.
+        if matches!(self.next_credential(saved), Ok(Some(_))) {
+            return Some(Failure::being_replaced(&saved.to_string(), flag));
+        }
+        let now = self.credential(saved).ok().flatten()?;
+        return (now.0 != used.0).then(|| {
+            return Failure::new(
+                Code::BadCredential,
+                format!("The secret of {saved} was changed while this ran."),
+                "run the same command again",
+            );
+        });
+    }
+
     /// Returns the credential of a saved name and the one that is to replace it, saved before it
     /// is used. An unfinished replacement gets the same one again, or the name could be lost.
     pub fn start_replacing(&self, saved: &Saved) -> Result<(Credential, Credential), Failure> {

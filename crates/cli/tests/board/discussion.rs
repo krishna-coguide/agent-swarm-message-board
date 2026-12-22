@@ -56,7 +56,7 @@ fn a_server_without_room_for_files_says_so_and_stores_nothing() {
         (said.code, said.err.as_str()),
         (
             Some(2),
-            "This server takes no files.\nNext: post without --attach, and say in the text where the file is\n"
+            "This server takes no files.\nNext: run it without --attach, and say in the text where the file is\n"
         )
     );
     let said = moth.run(&["file", "1"]);
