@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { on as listen } from 'svelte/events';
   import type { Board, Draft, Sent } from '../board/board';
+  import type { UploadState } from '../board/uploads.svelte';
   import { endingOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
   import { readText } from '../writing/marks';
@@ -46,8 +48,11 @@
   const uploads = $derived(sent?.uploads ?? board.uploads(on));
   /** Beside the sentence what is to be said about one of them would be hidden with it. */
   const remarks = $derived(isApart ? remarksOn(uploads.list.map(({ upload }) => upload)) : []);
+  /** In the order they are drawn, each once it is listed. */
   const lying = $derived(
-    splitPieces(sent?.call.body ?? draft.body, uploads.names).files.map(({ name }) => name),
+    splitPieces(sent?.call.body ?? draft.body, uploads.names)
+      .files.map(({ name }) => name)
+      .filter((name) => uploads.list.some(({ upload }) => upload.name === name)),
   );
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
@@ -60,7 +65,8 @@
   }));
 
   export function focus(): void {
-    field?.focus();
+    if (isApart) own()?.focus();
+    else field?.focus();
   }
 
   export function insert(at: number, words: string): void {
@@ -80,6 +86,53 @@
     area?.focus();
     area?.setSelectionRange(area.value.length, area.value.length);
   }
+
+  const IN_THE_WAY: UploadState[] = ['too_large', 'empty', 'gone', 'failed'];
+  /** Those that hold her answer back until she does something about them, as the foot names them. */
+  const blocking = () =>
+    IN_THE_WAY.flatMap((state) => uploads.list.filter((one) => one.state === state)).map(
+      ({ upload }) => upload.name,
+    );
+  /** Lies there in the place of the first. Set only when she presses something: a file can be gone
+   * while she writes. */
+  let front = $state<string | null>(null);
+  const inFront = $derived(front !== null && lying.includes(front) ? front : lying[0]);
+
+  /** She wants to send, and the first of these is in the way. */
+  export function showBlocking(): void {
+    front = blocking()[0] ?? null;
+  }
+
+  /** One is settled, and the next one takes its place. */
+  const followPresses: Attachment<HTMLElement> = (box) => {
+    const settle = async ({ type, target }: Event) => {
+      if (!(target instanceof HTMLElement)) return;
+      const name = target.closest('figure, .row')?.ariaLabel;
+      const isTakenOut = target.closest('button')?.ariaLabel?.startsWith('Take out');
+      // A field says `change` too, once she leaves it.
+      const isAgain = type === 'change' && target.matches('[type=file]');
+      if (!name || !(isTakenOut || isAgain)) return;
+      await tick();
+      front = blocking().find((other) => other !== name) ?? null;
+      await tick();
+      goOn();
+    };
+    // After what the button itself does.
+    const stops = [listen(box, 'click', settle), listen(box, 'change', settle)];
+    return () => stops.forEach((stop) => stop());
+  };
+
+  /** Which one is seen. The words in the line stay those of the first. */
+  const mark: Attachment<HTMLElement> = (box) => {
+    const at = lying.findIndex((name) => name === inFront);
+    const parts = box.querySelectorAll<HTMLElement>('.parts > :is(figure, .row)');
+    for (const [nth, part] of parts.entries()) {
+      if (nth !== at) delete part.dataset.front;
+      else if (part.matches('.row')) part.dataset.front = 'row';
+      // Of a picture that is gone there is only its name.
+      else part.dataset.front = part.querySelector('.picture') ? 'picture' : 'name';
+    }
+  };
 
   /** The next picture lies there once she has taken out the one before, and gets its words. */
   function write(text: string): void {
@@ -140,6 +193,8 @@
   class={{ files: true, apart: isApart, ...(!isApart && isCut) }}
   bind:this={box}
   {@attach watchEdges}
+  {@attach isApart && mark}
+  {@attach isApart && followPresses}
   {@attach isApart && lie}
 >
   <Text
@@ -167,7 +222,7 @@
       {#each remarks as { words, names } (words)}
         {const [first = '', second] = $derived(names)}
         <p>
-          {#if first !== lying[0] || second}
+          {#if first !== inFront || second}
             {@render name(first)}{#if second && names.length === 2}&nbsp;and&nbsp;{@render name(
                 second,
               )}{:else if second}&nbsp;and {names.length - 1} more{/if}:
@@ -234,7 +289,7 @@
     margin: 0;
   }
 
-  /* The first one lies there, and the next one once she has taken it out. */
+  /* One of them lies there: the first, or the one that is in the way. */
   .apart {
     --picture-width: 240px;
     /* More than two lines below it need some of its height: the table keeps its own. */
@@ -271,8 +326,12 @@
       top: calc(169px - var(--short));
     }
 
-    /* With a document first it stands below what is said of them. */
-    &:has(:global(.parts > .row:not(:is(figure, .row) ~ *))) .more {
+    :global([data-front='name'] .beside > p) {
+      top: 36px;
+    }
+
+    /* Without a picture it stands below what is said of them. */
+    &:has(:global(:is([data-front='row'], [data-front='name']))) .more {
       top: calc(var(--below-hers) + max(36px, var(--warned)) + 6px);
       margin-left: 0;
       translate: none;
@@ -317,12 +376,25 @@
       }
 
       .row {
+        gap: 8px;
         height: 40px;
         margin: 0;
+        padding: 0 10px;
         font-size: 14px;
+
+        /* Two buttons, and the foot says its name too. */
+        &:has(.again) .size {
+          display: none;
+        }
       }
 
-      :is(figure, .row) ~ :is(figure, .row),
+      .actions {
+        gap: 10px;
+      }
+
+      .row:not([data-front]),
+      figure:not([data-front]) :is(.picture, .beside > p),
+      :is(figure, .row) ~ figure .field,
       .parts > .remarks,
       .beside > p ~ p {
         display: none;

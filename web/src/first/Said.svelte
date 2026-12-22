@@ -274,7 +274,7 @@
     padding-right: 6px;
 
     b {
-      margin-right: 9px;
+      margin-right: 8px;
     }
 
     /* The large sentence itself, only smaller. */
