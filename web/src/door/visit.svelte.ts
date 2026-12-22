@@ -1,8 +1,9 @@
+import { limits } from '../../../crates/wire/examples.json';
 import { openedLast, remember, swarms } from '../remembered';
 import type { Refusal } from '../wire';
 import { isReachable, knock, newCredential, whoIsHere, type Reply } from './doors';
 import type { Guest, Scene } from './scene';
-import { meaningOf, NAME_MAX_CHARS, SAYS, TROUBLES, type Trouble } from './words';
+import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 
 const ASK_AGAIN_MS = 3_000;
 // A quick answer comes first, so that the form does not flicker at every wrong key.
@@ -90,7 +91,7 @@ export class Visit {
     this.#awake = known !== '';
   }
 
-  readonly isTooLong = $derived(this.name.length > NAME_MAX_CHARS);
+  readonly isTooLong = $derived(this.name.length > limits.name_max_chars);
   readonly hasNewKey = $derived(this.as === 'known by cookie' || this.as === 'known by password');
   readonly trouble = $derived.by((): Trouble | null => {
     if (this.step.at !== 'form') return null;

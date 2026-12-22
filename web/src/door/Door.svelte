@@ -3,8 +3,10 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { namesOnly } from '../parts/name';
+  import Word from '../parts/Word.svelte';
   import type { Refusal } from '../wire';
-  import { nameIn } from './name';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
   import { together, Visit } from './visit.svelte';
@@ -87,16 +89,16 @@
     if (isTyping && (visualViewport?.height ?? innerHeight) < 600) scrollTo({ top: 208 });
   }
 
-  function typeName({ currentTarget: input }: { currentTarget: HTMLInputElement }) {
-    const { name, odd } = nameIn(input.value);
+  function typeName(name: string, odd: boolean) {
     const wasEmpty = visit.name === '';
-    if (input.value !== name) {
-      const caret = nameIn(input.value.slice(0, input.selectionStart ?? undefined)).name.length;
-      input.value = name;
-      input.setSelectionRange(caret, caret);
-    }
     visit.typeName(name, odd);
     if (wasEmpty) showRoom();
+  }
+
+  // Browsers that keep the password fill in `atlas/dana`: two swarms can have a dana.
+  function withoutSwarm({ currentTarget: input }: { currentTarget: HTMLInputElement }) {
+    const own = /\/([^/]+)$/.exec(input.value)?.[1];
+    if (own) input.value = own;
   }
 
   async function press() {
@@ -187,12 +189,7 @@
 
 {#snippet sign(text: string, at: string | null)}
   <p class="sign">
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="10" cy="5" r="1.8" />
-      <circle cx="4.8" cy="13.5" r="1.8" />
-      <circle cx="15.2" cy="13.5" r="1.8" />
-      <path d="M9 7.3 6 11.5M11 7.3l3 4.2M7.5 13.7h5" />
-    </svg>
+    <Icon name="swarm" size={20} />
     <span>
       {#if at === null}
         Your {isBack ? 'password' : 'key'} knows which swarm
@@ -243,11 +240,7 @@
 
 <main>
   <div class={{ win: true, narrow: narrow.current, closed: step.at === 'closed' }} bind:this={win}>
-    <svg class="brand" viewBox="0 -732 3188 738" role="img" aria-label="Qualm">
-      <path
-        d="M790 0H366C163.9 0 0 -163.9 0 -366C0 -568.1 163.9 -732 366 -732C568.1 -732 732 -568.1 732 -366C732.01 -261.23 687.12 -161.48 608.7 -92H790ZM1444 -260C1444 -406.91 1559.06 -526 1701 -526C1784.71 -526 1859.08 -484.58 1906 -420.45V-520H2020V0H1906V-99.55C1859.08 -35.42 1784.71 6 1701 6C1559.06 6 1444 -113.09 1444 -260ZM366 -92C503.5 -92 615 -214.7 615 -366C615 -517.3 503.5 -640 366 -640C228.5 -640 117 -517.3 117 -366C117 -214.7 228.5 -92 366 -92ZM2346 -520H2460V-455.6C2498.11 -498.78 2553.87 -526 2616 -526C2701.76 -526 2775.38 -474.13 2807.2 -400.05C2835.7 -473.74 2907.25 -526 2991 -526C3099.8 -526 3188 -437.8 3188 -329V0H3074V-325C3074 -386.3 3018 -436 2949 -436C2880 -436 2824 -386.3 2824 -325V0H2710V-314C2710 -381.4 2654 -436 2585 -436C2516 -436 2460 -381.4 2460 -314V0H2346ZM872 -520H986V-203C986 -138.4 1045.5 -86 1119 -86C1192.5 -86 1252 -138.4 1252 -203V-520H1366V0H1252V-92.19C1215.98 -33.3 1151.07 6 1077 6C963.8 6 872 -85.8 872 -199ZM1558 -260C1558 -163.9 1635.9 -86 1732 -86C1828.1 -86 1906 -163.9 1906 -260C1906 -356.1 1828.1 -434 1732 -434C1635.9 -434 1558 -356.1 1558 -260ZM2126 -732H2240V0H2126Z"
-      />
-    </svg>
+    <div class="brand"><Word height={18} /></div>
     <div class="door">
       {#if step.at === 'closed'}
         {@render sign('The', swarm)}
@@ -442,10 +435,8 @@
                 readonly={step.at !== 'form'}
                 bind:this={nameField}
                 value={visit.name}
-                oninput={(event) => {
-                  if (!(event instanceof InputEvent && event.isComposing)) typeName(event);
-                }}
-                oncompositionend={typeName}
+                oninputcapture={withoutSwarm}
+                {@attach namesOnly(typeName)}
                 onfocus={() => requestAnimationFrame(showRoom)}
                 onkeydown={onEnter}
               />
@@ -511,15 +502,15 @@
     position: absolute;
     left: 14px;
     top: 10px;
-    height: 18px;
-    fill: var(--text-1);
+    color: var(--text-1);
   }
 
   .door {
     display: flex;
     flex-direction: column;
     justify-content: safe center;
-    padding: 80px 64px 80px 72px;
+    /* Above and below, so that a low window scrolls and does not cut off the first line. */
+    padding: 72px 64px 72px 72px;
   }
 
   .sign {
@@ -530,17 +521,6 @@
     font-size: 15px;
     font-weight: 500;
     line-height: 24px;
-  }
-
-  .sign svg {
-    flex: none;
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   .sign b {

@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import { nameIn } from '../../src/door/name';
+import { nameIn } from '../../src/parts/name';
 
 const KEY = `qualm_key_${'9c'.repeat(32)}`;
 type Answer = { status?: number; json?: object };
@@ -317,12 +317,12 @@ test('a name takes only what a name can have, and says when it is too long', asy
     ['Dana Smith', 'dana-smith'],
     [' -dana', 'dana'],
     ['dänä_1', 'dn1'],
-    ['atlas/dana', 'dana'],
   ] as const) {
     expect(nameIn(typed).name, typed).toBe(name);
   }
   await page.goto('/s/atlas/enter');
-  await nameField(page).fill('dana');
+  await nameField(page).fill('atlas/dana');
+  await expect(nameField(page)).toHaveValue('dana');
   await nameField(page).press('Home');
   await nameField(page).pressSequentially('A!b');
   await expect(nameField(page)).toHaveValue('abdana');
