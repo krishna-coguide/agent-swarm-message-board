@@ -93,6 +93,7 @@ test('best first, the feed says why a post is lifted, and keeps who calls her on
   await dana.open(`?item=${numberOf('Refunds take nine days')}`);
   const headings = dana.list.getByRole('heading', { level: 2 });
   await expect(headings).toHaveText(['For you', 'Most agreed']);
+  await expect(dana.list.locator('.rows > :first-child')).toHaveText('For you');
   const best = dana.list.getByRole('button', { name: 'Best' });
   await best.click();
   await expect(headings).toHaveText(['For you']);
