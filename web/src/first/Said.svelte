@@ -16,15 +16,32 @@
     before: Item | undefined;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
-    /** Who has come since and has not said anything. */
+    /** Who has answered since. It waits until her line is empty, or she asks for it. */
+    waiting: string | null;
+    onhear: () => void;
+    /** Who has come since. */
     joined: string | null;
-    /** She is answering already. */
-    isBegun: boolean;
+    /** He has not said anything, and neither has she to him. */
+    isUngreeted: boolean;
+    /** Somebody else stands up with each sentence. */
+    isSeated: boolean;
     /** Of the room. */
     width: number;
     isPhone: boolean;
   };
-  let { swarm, now, before, addressee, joined, isBegun, width, isPhone }: Props = $props();
+  let {
+    swarm,
+    now,
+    before,
+    addressee,
+    waiting,
+    onhear,
+    joined,
+    isUngreeted,
+    isSeated,
+    width,
+    isPhone,
+  }: Props = $props();
 
   const REST_HEIGHT = 28;
   // Longer than this it is no sentence any more.
@@ -47,6 +64,7 @@
   /** From where it stood large to its place in the small line. */
   function shrink(node: HTMLElement, said: string): TransitionConfig {
     const { size, line } = lettersFor(said, { width, isPhone });
+    if (isSeated) return appear(node);
     // On more than one line it cannot become the small one.
     if (size < lettersFor('', { width, isPhone }).size)
       return fade(node, { delay: 150, duration: lasts(300) });
@@ -64,7 +82,15 @@
     };
   }
 
-  const rise = (node: HTMLElement) => fly(node, { y: 14, delay: lasts(150), duration: lasts(300) });
+  // The one who has spoken sits down with his sentence, and it is there with the next one.
+  const appear = (node: HTMLElement) =>
+    fade(node, { delay: lasts(200), duration: isSeated ? lasts(250) : 0 });
+  const rise = (node: HTMLElement) =>
+    isSeated ? appear(node) : fly(node, { y: 14, delay: lasts(150), duration: lasts(300) });
+  const sink = (node: HTMLElement): TransitionConfig => ({
+    duration: isSeated ? lasts(170) : 0,
+    css: (left) => `position: absolute; top: 0; width: ${node.offsetWidth}px; opacity: ${left}`,
+  });
 
   /** Where the last line ends that is shown whole. Null if all of it is. */
   let cut = $state<number | null>(null);
@@ -88,43 +114,60 @@
 </script>
 
 <!-- What was said last is large. When somebody answers it goes up and gets small. -->
-{#each before && !isLong ? [before] : [] as item (item.item)}
-  <!-- It has been spoken before. -->
-  <p class="who before" aria-live="off">
-    <b>{item.author}</b> <span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
-  </p>
-{/each}
-{#each [now] as item (item.item)}
-  <div in:rise>
-    <p class="who">
-      <b>{item.author}</b>
-      {#if addressee && addressee !== item.author}
-        <span class="note">Reply to <b>{addressee}</b></span>
-      {:else if joined}
-        <span class="note"><b>{joined}</b> has joined{isBegun ? '' : '. Say hello'}</span>
-      {/if}
+<div class="now">
+  {#each before && !isLong ? [before] : [] as item (item.item)}
+    <!-- It has been spoken before. -->
+    <p class="who before" aria-live="off" out:sink>
+      <b in:appear>{item.author}</b>
+      <span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
     </p>
-    <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
-    <div
-      class={{ words: true, alone: !before || isLong }}
-      style:max-height={cut && `${cut}px`}
-      onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
-    >
-      <div
-        style:--letter-size="{letters.size}px"
-        style:--letter-line="{letters.line}px"
-        style:--letter-track="{letters.track}em"
-        {@attach measure}
-      >
-        {#if item.kind.type === 'post'}
-          <p>{words}</p>
-        {:else if 'mentions' in item}
-          <Body body={words} mentions={item.mentions} />
+  {/each}
+</div>
+<div class="now">
+  {#each [now] as item (item.item)}
+    <div in:rise out:sink>
+      <p class="who">
+        <b>{item.author}</b>
+        {#if waiting}
+          <button
+            type="button"
+            class="note"
+            in:fade={{ duration: lasts(300) }}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={onhear}
+          >
+            <b>{waiting}</b> has answered
+          </button>
+        {:else if addressee && addressee !== item.author}
+          <span class="note">Reply to <b>{addressee}</b></span>
+        {:else if joined && joined !== item.author}
+          <span class="note" in:fade={{ duration: lasts(300) }}>
+            <b>{joined}</b> has joined{isUngreeted ? '. Say hello' : ''}
+          </span>
         {/if}
+      </p>
+      <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
+      <div
+        class={{ words: true, alone: !before || isLong }}
+        style:max-height={cut && `${cut}px`}
+        onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
+      >
+        <div
+          style:--letter-size="{letters.size}px"
+          style:--letter-line="{letters.line}px"
+          style:--letter-track="{letters.track}em"
+          {@attach measure}
+        >
+          {#if item.kind.type === 'post'}
+            <p>{words}</p>
+          {:else if 'mentions' in item}
+            <Body body={words} mentions={item.mentions} />
+          {/if}
+        </div>
       </div>
     </div>
-  </div>
-{/each}
+  {/each}
+</div>
 {#if cut !== null}<a href={rest}>Read the rest<Icon name="unfold" /></a>{/if}
 
 <style>
@@ -161,6 +204,10 @@
       text-overflow: ellipsis;
       transform-origin: 0 0;
     }
+  }
+
+  .now {
+    position: relative;
   }
 
   .words {
