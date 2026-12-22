@@ -79,12 +79,12 @@
     if (!isLoaded) return [];
     return untrack(() =>
       rowsOf(list)
-        .filter(list.isNew)
+        .filter((row) => list.isNew(row))
         .map(({ listed }) => listed.item),
     );
   });
 
-  const known = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
+  const known = (items: number[]) => items.map((item) => board.row(item)).filter((row) => !!row);
 
   const REST_MS = 300;
   /** What was searched when the hand last rested. */

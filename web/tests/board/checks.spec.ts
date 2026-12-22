@@ -26,8 +26,6 @@ function withoutOneField(value: unknown): unknown[] {
     );
   }
   return Object.entries(value).flatMap(([key, inner]) => {
-    // The server still sends it beside the rows, and the page does not read it.
-    if (key === 'mine' && 'rows' in value) return [];
     const rest = Object.entries(value).filter(([other]) => other !== key);
     return [
       Object.fromEntries(rest),
@@ -37,7 +35,7 @@ function withoutOneField(value: unknown): unknown[] {
 }
 
 // The page makes no such calls.
-const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched', 'has', 'part', 'taken_back'];
+const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched', 'part'];
 
 test('every message fits, and none with a field missing', () => {
   for (const message of server.filter(({ answer }) => !NOT_ASKED.includes(answer?.type ?? ''))) {

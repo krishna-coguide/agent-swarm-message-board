@@ -145,7 +145,9 @@
           </span>
           <span class="count">
             {#if row.comments}
-              <Icon name="talk" size={15} />{row.comments}<span class="spoken">comments</span>
+              <Icon name="talk" size={15} />{row.comments}<span class="spoken">
+                {row.comments === 1 ? 'comment' : 'comments'}
+              </span>
             {/if}
           </span>
         {/if}

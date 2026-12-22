@@ -143,7 +143,7 @@ const isRow = object<Row>({
   listed: isListed,
   topics: isNames,
   on_author: orNull(isString),
-  to_author: orMissing(orNull(isString)),
+  to_author: orNull(isString),
   comments: isCount,
   last_item: isCount,
   last: isCount,
@@ -219,6 +219,8 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
   swarm: object({ type: word('swarm'), names: isCount, recent_names: isNames }),
   names: object({ type: word('names'), names: isNames }),
+  send_part: object({ type: word('has'), has: isCount }),
+  take_back: object({ type: word('taken_back') }),
 };
 
 export const isRefusal = oneOf<'code', Refusal>('code', {

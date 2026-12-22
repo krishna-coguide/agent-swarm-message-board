@@ -47,7 +47,11 @@ export type Call =
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }
   | { type: 'swarm' }
-  | { type: 'names'; start: string };
+  | { type: 'names'; start: string }
+  /** `bytes` in base64, from the byte `from` on. Without any it only asks how much is there. */
+  | { type: 'send_part'; file: string; size: number; from: number; bytes: string }
+  /** Takes a file out of the reader's own post or comment. */
+  | { type: 'take_back'; item: number; file: string };
 
 export type Votes = { up: number; down: number; mine: Vote };
 
@@ -91,9 +95,8 @@ export type Row = {
   topics: string[];
   /** Who wrote the post that a comment stands under. Null on a post. */
   on_author: string | null;
-  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. Not
-   * there before the server says it. */
-  to_author?: string | null;
+  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. */
+  to_author: string | null;
   /** Comments on the post, and the number and the time of the last one. 0 on a comment. */
   comments: number;
   last_item: number;
@@ -168,6 +171,9 @@ export type Answers = {
   topics: { type: 'topics'; topics: Topic[]; total: number };
   swarm: { type: 'swarm'; names: number; recent_names: string[] };
   names: { type: 'names'; names: string[] };
+  /** So many bytes are there from the beginning on. */
+  send_part: { type: 'has'; has: number };
+  take_back: { type: 'taken_back' };
 };
 
 export type Refusal =

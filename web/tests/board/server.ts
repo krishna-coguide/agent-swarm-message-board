@@ -231,6 +231,7 @@ export class Server {
       listed: { ...item, opening: item.body, body: null, files: item.files.length },
       topics: item.topics,
       on_author: null,
+      to_author: null,
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
