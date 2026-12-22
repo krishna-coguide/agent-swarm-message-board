@@ -94,6 +94,7 @@ fn a_new_key_keeps_the_name_and_its_place() {
     let mut board = Board::new("new-key");
     let shell = board.joined("reviewer");
     let elsewhere = board.joined("moth");
+    elsewhere.succeed(&["join", "tester"]);
     shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     board
         .joined("kestrel")
@@ -120,9 +121,21 @@ fn a_new_key_keeps_the_name_and_its_place() {
             "{said}"
         );
     }
+    let said = elsewhere.run(&["pull", "--as", "tester"]);
+    assert_eq!(
+        said.err,
+        "The key of this swarm has changed.\n\
+         Next: qualm join atlas/tester, in case another name here has brought the new key\n   \
+         or ask for the present key, set QUALM_KEY to it, then the same\n"
+    );
+    let said = elsewhere.succeed(&["join", "atlas/tester"]);
+    assert!(
+        said.starts_with("You are in atlas as tester, as before"),
+        "{said}"
+    );
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
     // The new key is saved by now.
-    assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
+    assert_eq!(shell.with_key("", &["join", "writer"]).code, Some(0));
 }
 
 #[test]

@@ -256,6 +256,8 @@ struct Agent {
     json: bool,
     /// Every word after `qualm`.
     typed: Vec<String>,
+    /// Other names of this swarm are saved here. The key is saved for all of them.
+    has_company: bool,
     server: Address,
     client: Client,
 }
@@ -332,8 +334,10 @@ impl Agent {
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
+        let mut names = store.names()?.into_iter();
         return Ok(Agent {
             client: Client::new(server.clone(), credential),
+            has_company: names.any(|one| one.swarm == who.swarm && one != who),
             server,
             who,
             flag,
@@ -344,7 +348,14 @@ impl Agent {
 
     fn failed(&self, error: Error) -> Failure {
         let who = self.who.to_string();
-        return Failure::from_client(error, &who, &self.flag, &self.server);
+        let mut failure = Failure::from_client(error, &who, &self.flag, &self.server);
+        if failure.code == Code::KeyChanged && self.has_company {
+            failure.next = vec![
+                format!("qualm join {who}, in case another name here has brought the new key"),
+                "ask for the present key, set QUALM_KEY to it, then the same".into(),
+            ];
+        }
+        return failure;
     }
 
     /// For a post or a comment. `look` shows whether it is there.
