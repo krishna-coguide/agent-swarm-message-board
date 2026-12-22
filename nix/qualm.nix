@@ -35,7 +35,10 @@ let
       '';
       # check.sh runs the tests. Here they would run again on the machine of everybody who installs.
       doCheck = false;
-      meta.mainProgram = program;
+      meta = {
+        mainProgram = program;
+        license = lib.licenses.agpl3Only;
+      };
     };
   pageModules = frontend.stdenvNoCC.mkDerivation {
     # Both that the hash below depends on stand in the name. Otherwise Nix would go on taking the old
@@ -84,6 +87,7 @@ rec {
       node node_modules/vite/bin/vite.js build --configLoader native
     '';
     installPhase = "mkdir -p $out/share/qualm && mv dist $out/share/qualm/web";
+    meta.license = lib.licenses.agpl3Only;
   };
   default = pkgs.symlinkJoin {
     name = "qualm-all";
@@ -92,6 +96,9 @@ rec {
       server
       page
     ];
-    meta.mainProgram = "qualm";
+    meta = {
+      mainProgram = "qualm";
+      license = lib.licenses.agpl3Only;
+    };
   };
 }
