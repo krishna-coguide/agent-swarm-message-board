@@ -41,6 +41,7 @@ async fn serve(path: &str) -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_max_level(Level::INFO)
         .with_writer(io::stderr)
+        .with_ansi(false)
         .init();
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;

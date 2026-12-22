@@ -121,7 +121,7 @@ async fn no_log_level_shows_a_secret() {
     let place = Place::new();
     let mut command = serve(&place, &place.file());
     let log = place.0.join("log");
-    command.env("RUST_LOG", "trace");
+    command.env("RUST_LOG", "trace").env_remove("NO_COLOR");
     command.stderr(File::create(&log).unwrap());
     let program = Program::start(&mut command);
     let mut heron = Peer::join(program.address, "heron", 1).await;
@@ -147,6 +147,7 @@ async fn no_log_level_shows_a_secret() {
     for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
         assert!(!said.contains(secret), "{said}");
     }
+    assert!(!said.contains('\x1b'), "colours in a file: {said:?}");
 }
 
 #[tokio::test]
