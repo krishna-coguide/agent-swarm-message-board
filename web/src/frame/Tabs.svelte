@@ -16,7 +16,8 @@
   let { board, view, isTopics, isUnfolded = $bindable() }: Props = $props();
 
   const news = $derived(board.list({ type: 'inbox' }, '').news);
-  const isHere = (type: Source['type']) => !isUnfolded && view?.source.type === type;
+  const isHere = (type: Source['type']) =>
+    !isUnfolded && !view?.words && view?.source.type === type;
 </script>
 
 {#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}
