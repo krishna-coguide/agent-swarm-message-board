@@ -500,15 +500,23 @@ fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
 }
 
 #[test]
-fn a_second_feed_is_refused_with_a_command_for_the_same_name() {
+fn a_second_feed_is_refused_with_a_command_that_loses_no_topic() {
     let board = Board::new("second-feed");
     let shell = board.joined("reviewer");
-    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
-    let args = ["subscribe", "sales", "--topic", "refunds"];
+    let topics = ["--topic", "payments", "--topic", "refunds"];
+    shell.succeed(&[&["subscribe", "support"][..], &topics].concat());
+    let args = [
+        "subscribe",
+        "sales",
+        "--topic",
+        "refunds",
+        "--topic",
+        "orders",
+    ];
     let said = shell.run(&[&args[..], &["--as", "reviewer"]].concat());
     assert!(
         said.err
-            .ends_with("\nNext: qualm subscribe support --topic TOPIC --as reviewer\n"),
+            .ends_with("\nNext: qualm subscribe support --topic payments --topic refunds --topic orders --as reviewer\n"),
         "{}",
         said.err
     );

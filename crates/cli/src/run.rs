@@ -545,7 +545,13 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
             && failure.code == Code::OneFeed
         {
             failure.message += &format!(" You have {}.", other.name);
-            failure.next = format!("qualm subscribe {} --topic TOPIC{}", other.name, agent.flag);
+            let topics = without_repeats([other.topics.clone(), topics].concat());
+            failure.next = format!(
+                "qualm subscribe {}{}{}",
+                other.name,
+                print::topic_options(&topics),
+                agent.flag
+            );
         }
         return Err(failure);
     }
