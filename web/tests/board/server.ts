@@ -82,10 +82,13 @@ export class Server {
     return item;
   }
 
-  /** While they read, as when the key changes. */
+  /** While they read, as when the key changes. With another password the real one names a watch. */
   turnOut(refusal: Refusal): void {
     this.refusal = refusal;
-    for (const line of this.lines) this.say(line, { type: 'refused', id: null, refusal });
+    for (const line of this.lines) {
+      const id = refusal.code === 'bad_credential' ? (line.swarm ?? null) : null;
+      this.say(line, { type: 'refused', id, refusal });
+    }
   }
 
   /** The line breaks. The page finds the way back by itself. */

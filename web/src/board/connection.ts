@@ -95,7 +95,9 @@ export class Connection {
         this.isWelcome = true;
         return this.listener.welcomed(message.name, message.takes_files);
       case 'refused':
-        if (message.id !== null) break;
+        // Whoever has another password now is sent away in the middle of anything: with the number of
+        // a watch answered long ago, or of a call, which may have been stored by an earlier try.
+        if (message.id !== null && message.refusal.code !== 'bad_credential') break;
         // Lines that are dead already count too for a while, so it is no fault of hers.
         if (message.refusal.code === 'over_limit') return this.lose(message.refusal.seconds);
         return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);

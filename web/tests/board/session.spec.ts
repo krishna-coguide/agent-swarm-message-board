@@ -188,25 +188,26 @@ test('words that no browser kept wait for their author while another name is sig
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
 });
 
-test('a text on its way when nobody is let in goes out once she is back, once', async ({
-  page,
-  server,
-}) => {
-  server.onCall = (call) => {
-    if (call.type !== 'comment' || server.refusal) return true;
-    server.turnOut({ code: 'key_changed' });
-    return false;
-  };
-  await write(page, 'Same here');
-  await expect(page.getByRole('status')).toContainText('key_changed');
-  await expect(comments(page)).toHaveCount(0);
-  server.onCall = () => true;
-  server.refusal = null;
-  await press(page, 'Come in');
-  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
-  await expect(onTheirWay(page)).toHaveCount(0);
-  expect(server.items).toHaveLength(3);
-});
+for (const code of ['key_changed', 'bad_credential'] as const) {
+  test(`a text on its way at ${code} goes out once she is back, once`, async ({ page, server }) => {
+    server.onCall = (call) => {
+      if (call.type !== 'comment' || server.refusal) return true;
+      if (code === 'key_changed') server.turnOut({ code });
+      // Said in answer to the call itself, and still no word about an earlier try.
+      else server.refusal = server.takesNothing = { code };
+      return code === 'bad_credential';
+    };
+    await write(page, 'Same here');
+    await expect(page.getByRole('status')).toContainText(code);
+    await expect(comments(page)).toHaveCount(0);
+    server.onCall = () => true;
+    server.refusal = server.takesNothing = null;
+    await press(page, 'Come in');
+    await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+    await expect(onTheirWay(page)).toHaveCount(0);
+    expect(server.items).toHaveLength(3);
+  });
+}
 
 for (const what of ['call', 'answer'] as const) {
   test(`the tab closes before the ${what} arrives: one comment`, async ({ page, server }) => {
