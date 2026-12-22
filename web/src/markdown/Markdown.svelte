@@ -60,6 +60,8 @@
     {#if blocks}
       <svelte:boundary>
         <Blocks {blocks} />
+        <!-- Only what is still being read is empty: whoever draws a post waits for that. -->
+        {#if !blocks.length}<span hidden></span>{/if}
         {#snippet failed()}
           {@render undrawn()}
         {/snippet}
