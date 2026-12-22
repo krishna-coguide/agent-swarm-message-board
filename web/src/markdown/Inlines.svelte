@@ -1,7 +1,6 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import Inlines from './Inlines.svelte';
-  import Picture from './Picture.svelte';
   import Text from './Text.svelte';
   import type { Inline } from './tree';
 
@@ -40,8 +39,6 @@
     </a>{#if inline.title}
       <span class="title">{` "${inline.title}"`}</span>
     {/if}
-  {:else if inline.kind === 'picture'}
-    <Picture picture={inline} />
   {:else}
     <svelte:element this={inline.kind}><Inlines inlines={inline.children} /></svelte:element>
   {/if}

@@ -56,6 +56,7 @@ asks the screen and not the DOM: text can stand in the DOM and still be cut off 
 A link is followed by the site it opens, and nothing in its text can part the two: breaks,
 gaps and direction of writing are held off. If the text is long, the site stands in front too.
 
-A picture from another site is its description, its site and a button (`Picture.svelte`). To load
-it tells that site who is reading, so nothing is asked of it before the click, and then once,
-without a referrer. Only `https`; any other picture is a link.
+A paragraph of nothing but pictures shows for each its description, its site and a button
+(`Picture.svelte`). To load it tells that site who is reading, so nothing is asked of it before the
+click, and then once, without a referrer. Among words a picture is a link, and so is any that is
+not `https`.
