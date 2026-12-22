@@ -93,6 +93,83 @@ test('the comment somebody came for is in sight below a post with a long beginni
   await expect.poll(() => comment.boundingBox()).toEqual(before);
 });
 
+test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open('?later&item=4182');
+  await expect(dana.title).toBeVisible();
+  const head = await dana.title.boundingBox();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  await expect(dana.post.locator('.text .bars')).toBeVisible();
+  await expect(comment).toBeVisible();
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeVisible();
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await dana.post.getByRole('button', { name: '9 earlier' }).press('Enter');
+  await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
+test('a text of the post that comes late moves nothing if she has scrolled past its place, and is not read', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 600 });
+  await dana.open('?later&item=4182');
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  const bars = dana.post.locator('.text .bars');
+  await expect(bars).toBeVisible();
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 250));
+  await expect(bars).not.toBeInViewport();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeAttached();
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 0));
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+});
+
+test('late the post is a line where its head leaves no room for the comment somebody came for', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = page.getByRole('article').filter({ hasText: '312 orders failed' });
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  await expect(dana.title).toHaveCount(0);
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeInViewport();
+});
+
 test('where only the head of the post has room, no comment stands there without its text', async ({
   dana,
   page,
