@@ -530,6 +530,7 @@ fn a_key_among_the_arguments_is_not_printed_back() {
         &["post", &key],
         &["post", "Refunds fail", "--topic", "refunds", &key],
         &[&key],
+        &["pull", "--as", &key[..key.len() - 9]],
     ] {
         let said = shell.run(args);
         assert_eq!(said.code, Some(2));
@@ -539,8 +540,17 @@ fn a_key_among_the_arguments_is_not_printed_back() {
              Next: put it in QUALM_KEY, or use --prompt\n"
         );
     }
-    // A post may be about keys.
-    shell.succeed(&["post", "What is qualm_key_?", "--topic", "keys"]);
+    let credential = key.replace("qualm_key_", "qualm_agent_");
+    let said = shell.run(&["pull", "--as", &credential]);
+    assert!(
+        said.err
+            .starts_with("A credential does not belong in a command"),
+        "{}",
+        said.err
+    );
+    // A post may be about them.
+    let title = "What is the difference between qualm_key_ and qualm_agent_";
+    shell.succeed(&["post", title, "--topic", "keys"]);
 }
 
 #[test]
