@@ -135,8 +135,18 @@ impl Store {
         let new = Store { dir: new.into() };
         new.fill().map_err(|error| cannot_save(&dir, &error))?;
         return match fs::rename(&new.dir, &dir) {
-            Ok(()) => Ok(Store { dir }),
-            Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {
+            Ok(()) => {
+                let synced = File::open(&around.working).and_then(|project| project.sync_all());
+                synced.map_err(|error| cannot_save(&dir, &error))?;
+                Ok(Store { dir })
+            }
+            // XFS says the second.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::DirectoryNotEmpty | ErrorKind::AlreadyExists
+                ) =>
+            {
                 // Another shell was faster.
                 fs::remove_dir_all(&new.dir).map_err(|error| cannot_save(&new.dir, &error))?;
                 Ok(Store { dir })
@@ -147,10 +157,13 @@ impl Store {
 
     /// For a directory that may be there already. A mounted one cannot be replaced by a whole one.
     fn fill_in_place(&self) -> Result<(), Failure> {
-        create_private(&self.dir).map_err(|error| cannot_save(&self.dir, &error))?;
-        let _guard = self.lock()?;
-        // After another shell this writes the same again.
-        return self.fill().map_err(|error| cannot_save(&self.dir, &error));
+        let fill = || {
+            create_private(&self.dir)?;
+            let _guard = self.lock()?;
+            // After another shell this writes the same again.
+            return self.fill();
+        };
+        return fill().map_err(|error| cannot_save(&self.dir, &error));
     }
 
     fn fill(&self) -> io::Result<()> {
@@ -183,12 +196,18 @@ impl Store {
 
     pub fn swarms(&self) -> Result<Vec<String>, Failure> {
         let mut swarms = self.list("swarms")?;
+        // A join that was stopped while it saved can leave a directory without this file. What
+        // cannot be looked at stays, so that nobody takes a saved name for a new one.
+        swarms.retain(|id| {
+            let file = self.dir.join(swarm_path(id));
+            return file.try_exists().unwrap_or(true);
+        });
         swarms.sort();
         return Ok(swarms);
     }
 
     pub fn swarm(&self, id: &str) -> Result<Swarm, Failure> {
-        let path = format!("swarms/{id}/swarm.json");
+        let path = swarm_path(id);
         return self.read(&path)?.ok_or_else(|| self.unreadable(&path));
     }
 
@@ -200,12 +219,27 @@ impl Store {
     /// Returns the credential to join with, saved before it is used. An unfinished join gets the
     /// same one again: a second one would lock the agent out if the first did arrive.
     pub fn start_join(&self, server: &str, key: &Key, name: &str) -> Result<Credential, Failure> {
-        let _guard = self.lock()?;
+        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        let _guard = self.lock().map_err(cannot_save)?;
         let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
         let same =
             |join: &&Joining| join.server == server && join.key.0 == key.0 && join.name == name;
         if let Some(join) = joining.iter().find(same) {
             return Ok(Credential(join.credential.0.clone()));
+        }
+        // Another shell may have finished this join while this one was waiting for the lock.
+        for id in self.swarms()? {
+            let swarm = self.swarm(&id)?;
+            let who = Saved {
+                swarm: id,
+                name: name.into(),
+            };
+            if swarm.server == server
+                && swarm.key.0 == key.0
+                && let Some(credential) = self.credential(&who)?
+            {
+                return Ok(credential);
+            }
         }
         let credential = new_credential();
         joining.push(Joining {
@@ -214,7 +248,7 @@ impl Store {
             name: name.into(),
             credential: Credential(credential.0.clone()),
         });
-        self.save("joining.json", &joining)?;
+        self.save("joining.json", &joining).map_err(cannot_save)?;
         return Ok(credential);
     }
 
@@ -224,8 +258,29 @@ impl Store {
         swarm: &Swarm,
         credential: Credential,
     ) -> Result<(), Failure> {
-        let _guard = self.lock()?;
-        let path = format!("swarms/{}/swarm.json", saved.swarm);
+        let not_saved = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!(
+                    "The server has the name {} now, but it could not be saved here: {error}.",
+                    saved.name
+                ),
+                format!(
+                    "make room or allow writing in {}, then run the same command again from here. From another directory the name is taken",
+                    self.dir.display()
+                ),
+            );
+        };
+        let path = swarm_path(&saved.swarm);
+        let known: Option<Swarm> = self.read(&path)?;
+        let is_known =
+            known.is_some_and(|known| known.server == swarm.server && known.key.0 == swarm.key.0);
+        if is_known && self.credential(saved)?.is_some() {
+            // It is saved, also where nothing can be written.
+            let _ = self.abandon_join(&credential);
+            return Ok(());
+        }
+        let _guard = self.lock().map_err(not_saved)?;
         let known: Option<Swarm> = self.read(&path)?;
         if known.is_some_and(|known| known.server != swarm.server && known.key.0 != swarm.key.0) {
             return Err(Failure::new(
@@ -234,37 +289,39 @@ impl Store {
                 "join from another directory, under another name",
             ));
         }
-        self.save(&path, swarm)?;
+        self.save(&path, swarm).map_err(not_saved)?;
         // A saved name is never written again: its credential is all there is of it.
         if self.credential(saved)?.is_none() {
             let agent = Agent {
                 credential: Credential(credential.0.clone()),
             };
-            self.save(&agent_path(saved), &agent)?;
+            self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
-        return self.forget(&credential);
+        return self.forget(&credential, not_saved);
     }
 
-    /// Only for a name that turned out to be taken by someone else.
+    /// Only for a name that turned out to be taken by someone else, or that is saved already.
     pub fn abandon_join(&self, credential: &Credential) -> Result<(), Failure> {
-        let _guard = self.lock()?;
-        return self.forget(credential);
+        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        let _guard = self.lock().map_err(cannot_save)?;
+        return self.forget(credential, cannot_save);
     }
 
-    fn forget(&self, credential: &Credential) -> Result<(), Failure> {
+    fn forget(
+        &self,
+        credential: &Credential,
+        failed: impl FnOnce(io::Error) -> Failure,
+    ) -> Result<(), Failure> {
         let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
         joining.retain(|join| join.credential.0 != credential.0);
-        return self.save("joining.json", &joining);
+        return self.save("joining.json", &joining).map_err(failed);
     }
 
     /// Held until the returned file is dropped. Never hold it while talking to a server.
-    fn lock(&self) -> Result<File, Failure> {
-        let lock = || {
-            let file = private().open(self.dir.join("lock"))?;
-            file.lock()?;
-            return Ok(file);
-        };
-        return lock().map_err(|error| cannot_save(&self.dir, &error));
+    fn lock(&self) -> io::Result<File> {
+        let file = private().open(self.dir.join("lock"))?;
+        file.lock()?;
+        return Ok(file);
     }
 
     fn list(&self, path: &str) -> Result<Vec<String>, Failure> {
@@ -298,14 +355,11 @@ impl Store {
         );
     }
 
-    fn save(&self, path: &str, value: &impl Serialize) -> Result<(), Failure> {
-        let save = || {
-            if let Some(parent) = self.dir.join(path).parent() {
-                create_private(parent)?;
-            }
-            return self.write(path, &serde_json::to_vec(value)?);
-        };
-        return save().map_err(|error| cannot_save(&self.dir, &error));
+    fn save(&self, path: &str, value: &impl Serialize) -> io::Result<()> {
+        if let Some(parent) = self.dir.join(path).parent() {
+            create_private(parent)?;
+        }
+        return self.write(path, &serde_json::to_vec(value)?);
     }
 
     /// Whole or not at all, also after a power cut. The lock makes one name enough for `new`.
@@ -315,8 +369,14 @@ impl Store {
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&new, &path)?;
-        let parent = path.parent().unwrap_or(&self.dir);
-        return File::open(parent)?.sync_all();
+        // A directory on the way may be new too, and is kept only by the one it is in.
+        for dir in path.ancestors().skip(1) {
+            File::open(dir)?.sync_all()?;
+            if dir == self.dir {
+                break;
+            }
+        }
+        return Ok(());
     }
 }
 
@@ -334,6 +394,10 @@ impl Place {
         return self.file_number == now.file_number
             && (self.created.is_none() || self.created == now.created);
     }
+}
+
+fn swarm_path(id: &str) -> String {
+    return format!("swarms/{id}/swarm.json");
 }
 
 fn agent_path(saved: &Saved) -> String {
@@ -626,13 +690,51 @@ mod tests {
             assert_ne!(join(server, key, name), sent[0]);
         }
 
-        // Once it is finished, nothing of it is left to be used again.
+        // A shell that comes after another one has finished it does not start a new one.
         let credential = Credential(sent[0].clone());
         let joined = swarm("https://a.example", 1);
         store
             .finish_join(&saved("atlas", "reviewer"), &joined, credential)
             .unwrap();
-        assert_ne!(join("https://a.example", 1, "reviewer"), sent[0]);
+        assert_eq!(join("https://a.example", 1, "reviewer"), sent[0]);
+        let unfinished = fs::read_to_string(store.dir.join("joining.json")).unwrap();
+        assert!(!unfinished.contains(&sent[0]));
+    }
+
+    /// Takes back one write after the other from a join that is saved.
+    #[test]
+    fn a_join_that_was_stopped_while_it_saved_goes_on_with_its_credential() {
+        let project = Project::new("stopped");
+        let store = Store::make(&project.around("")).unwrap();
+        let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
+        let start = || store.start_join(&joined.server, &joined.key, &who.name);
+        let sent = start().unwrap().0;
+        let joining = store.dir.join("joining.json");
+        let unfinished = fs::read(&joining).unwrap();
+
+        let atlas = store.dir.join("swarms/atlas");
+        let steps = ["agents/reviewer.json", "agents", "swarm.json", ""];
+        for undone in 0..=steps.len() {
+            let credential = Credential(sent.clone());
+            store.finish_join(&who, &joined, credential).unwrap();
+            assert!(!fs::read_to_string(&joining).unwrap().contains(&sent));
+            fs::write(&joining, &unfinished).unwrap();
+            for step in &steps[..undone] {
+                let path = atlas.join(step);
+                let removed = if path.is_dir() {
+                    fs::remove_dir(path)
+                } else {
+                    fs::remove_file(path)
+                };
+                removed.unwrap();
+            }
+            for id in store.swarms().unwrap() {
+                assert!(store.swarm(&id).is_ok(), "{undone}");
+            }
+            assert_eq!(start().unwrap().0, sent);
+        }
+        store.finish_join(&who, &joined, start().unwrap()).unwrap();
+        assert_eq!(store.credential(&who).unwrap().unwrap().0, sent);
     }
 
     #[test]
@@ -675,6 +777,26 @@ mod tests {
         assert_eq!(store.names().unwrap(), [who]);
         let file = fs::metadata(store.dir.join("swarms/atlas/swarm.json")).unwrap();
         assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_saved_is_not_sent_elsewhere() {
+        let project = Project::new("unsaved");
+        let store = Store::make(&project.around("")).unwrap();
+        let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
+        let sent = store.start_join(&joined.server, &joined.key, &who.name);
+        let finish = || {
+            let sent = Credential(sent.as_ref().unwrap().0.clone());
+            return store.finish_join(&who, &joined, sent);
+        };
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o500)).unwrap();
+        let failure = finish().err().unwrap();
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o700)).unwrap();
+        assert_eq!(failure.code, Code::CannotSave);
+        let message = "The server has the name reviewer now, but it could not be saved here: ";
+        assert!(failure.message.starts_with(message), "{}", failure.message);
+        assert!(!failure.next.contains("QUALM_DIR"), "{}", failure.next);
+        assert!(finish().is_ok());
     }
 
     #[test]
