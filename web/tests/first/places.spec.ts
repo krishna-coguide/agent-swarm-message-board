@@ -97,9 +97,8 @@ test('up to ten share the room, and nobody stands in the place of another', () =
 
 test('on the phone only whoever speaks makes room, and under the keyboard he is alone', () => {
   const space = { ...room(390, 782, 191), isPhone: true };
-  const birds = TEN.map((name) => name);
-  const [large, ...others] = placesOf(birds, space, []) as [Place, ...Place[]];
-  const [lower, ...same] = placesOf(birds, { ...space, more: 65 }, []) as [Place, ...Place[]];
+  const [large, ...others] = placesOf(TEN, space, []) as [Place, ...Place[]];
+  const [lower, ...same] = placesOf(TEN, { ...space, more: 65 }, []) as [Place, ...Place[]];
   expect(same).toEqual(others);
   expect([lower.y, lower.height]).toEqual([large.y, large.height - 65]);
   expect(lower.unit).toBeLessThan(large.unit);
@@ -109,7 +108,7 @@ test('on the phone only whoever speaks makes room, and under the keyboard he is 
     { ...space, height: 640, free: 449, covered: 204 },
     { ...space, height: 520, free: 329 },
   ]) {
-    const [alone, ...hidden] = placesOf(birds, small, []) as [Place, ...Place[]];
+    const [alone, ...hidden] = placesOf(TEN, small, []) as [Place, ...Place[]];
     expect([alone.y, alone.height]).toEqual([0, small.free + 36]);
     if (small.covered) expect(alone.unit).toBeLessThan(large.unit + 0.01);
     for (const { y, height } of hidden) expect(y + height).toBeLessThanOrEqual(0);
