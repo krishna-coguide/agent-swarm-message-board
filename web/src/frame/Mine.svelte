@@ -84,10 +84,10 @@
     {/each}
   {/if}
   <div class="own">
-    <button onclick={() => ways.open()}>{letInto(signOut)}</button>
+    <button onclick={() => ways.open()}><Icon name="invite" size={18} />{letInto(signOut)}</button>
     <fieldset>
       <legend class="spoken">Light or dark</legend>
-      {#each LOOKS as { look: value, name } (name)}
+      {#each LOOKS as { look: value, name, icon }, index (name)}
         <label>
           <input
             type="radio"
@@ -95,11 +95,11 @@
             {value}
             bind:group={look}
             onchange={() => chooseLook(value)}
-          />{name}
+          /><Icon name={icon} size={index === 0 ? 18 : 16} />{name}
         </label>
       {/each}
     </fieldset>
-    <SignOut me={board.me} {signOut} />
+    <SignOut me={board.me} {signOut} sign={18} />
   </div>
   <Ways bind:this={ways} {signOut} />
 </section>
@@ -194,12 +194,18 @@
   }
 
   .own {
-    margin: 20px 10px 0;
+    margin: 32px 10px 0;
     color: var(--text-2);
     font-size: 16px;
 
+    :global(svg) {
+      color: var(--text-3);
+    }
+
     > :global(button) {
-      display: block;
+      display: flex;
+      align-items: center;
+      gap: 11px;
       width: 100%;
       min-height: 44px;
       text-align: left;
@@ -217,7 +223,15 @@
   }
 
   label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     line-height: 44px;
+
+    /* Its word stands below those of the rows. */
+    &:first-of-type {
+      gap: 11px;
+    }
 
     &:has(:checked) {
       color: var(--text-1);
