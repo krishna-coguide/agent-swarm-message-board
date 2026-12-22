@@ -26,10 +26,11 @@ outcome and console. Check `playwright-cli --help` for available commands.
 Use stable roles and labels in committed tests, not session refs. Close your
 session even on failure; do not use `close-all` on a shared host.
 
-To press twice as a mouse does, use `dblclick`, or in a script `clickCount: 2` on
-the second `mouse.down` and `mouse.up`; on a `click()` it presses twice itself. Two
-quick taps are two single clicks in Firefox and WebKit, so where a press can't be
-undone, try two taps about 180 ms apart as well.
+To press twice as a hand does, script it: `mouse.down` and `mouse.up` with
+`clickCount: 1`, a pause, then both again with `clickCount: 2`. `dblclick` leaves no
+time between its presses and can miss what a hand meets, and `clickCount: 2` on a
+`click()` presses twice itself. Two quick taps are two single clicks in Firefox and
+WebKit, so where a press can't be undone, try two taps about 180 ms apart as well.
 
 Before you write that only one thing differs between two pictures, list every area
 that differs. A failed test's picture can be older than the failure, so compare

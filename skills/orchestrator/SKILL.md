@@ -18,8 +18,25 @@ happens now, then tell every pair it affects. A change to what is built goes to
 the lead.
 If your context fills again and again, you hold too much. When a PR has landed and
 little is open, ask the lead for a new orchestrator; your pairs end with you.
+If one part is still large and touches other files, ask for a second orchestrator
+for it. Agree with it on one page: whose file is whose, in which order the parts
+come together, and who reads what could lose data.
 
 ## Lanes
+
+To create the target, start from the bare root with a clean main and an agreed
+initiative name:
+
+```sh
+git -C main fetch origin main
+git -C main merge --ff-only FETCH_HEAD
+id=board-access
+git -C main worktree add -b "$id" "../$id" "$(git -C main rev-parse HEAD)"
+mkdir -p ".prime/$id"
+```
+
+`FETCH_HEAD` belongs to the worktree that fetched. If the two have diverged, stop,
+inspect both tips and agree on a merge that preserves both.
 
 For each ready card, from the bare root, set `id` to the target branch and
 `card` to the approved short name. Record the exact fork point:
@@ -41,6 +58,10 @@ Freeze tool versions while agents run. Enter shells with `CI=1 nix develop`,
 because a plain entry can replace Prime and stop new agents from starting. Set up
 submodules one lane at a time; parallel updates fight over the shared Git config
 lock. Use one Cargo `target/` per lane and delete it once the lane has merged.
+`main/` stays without submodules: nobody builds there, and it stays clean.
+Run whole browser suites one at a time on a machine, for example behind one
+`flock`; under load, good tests turn red. Give a commit that a pair agreed on
+in a detached worktree a branch at once, or nothing holds it when the worktree goes.
 
 Tell the lead early when work changes something another initiative uses: a shared
 signature, type, test fixture or contract.
