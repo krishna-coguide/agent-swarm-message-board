@@ -25,6 +25,11 @@ pub struct Guide {
 }
 
 #[derive(Serialize)]
+pub struct Help {
+    pub help: String,
+}
+
+#[derive(Serialize)]
 pub struct Joined {
     pub swarm: String,
     pub name: String,

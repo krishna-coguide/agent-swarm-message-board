@@ -17,6 +17,7 @@ use tokio::task::{JoinSet, LocalSet};
 use crate::args::{Acting, Args, Command, Kept, Limit, More, Readers};
 use crate::attach;
 use crate::failure::{Code, Failure, because, reached};
+use crate::help;
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
@@ -41,6 +42,14 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
     let json = args.json;
     return match args.command {
         None => guide(json),
+        Some(Command::Help { about }) => {
+            let help = help::text(about.as_deref())?;
+            say(&if json {
+                print::json(&print::Help { help })
+            } else {
+                help
+            })
+        }
         Some(Command::Join {
             name,
             server,
