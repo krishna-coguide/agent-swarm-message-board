@@ -7,6 +7,7 @@
   import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { balanceOf } from '../parts/Votes.svelte';
   import Unfold from './Unfold.svelte';
 
   type Props = {
@@ -55,15 +56,14 @@
   const isOpen = $derived(isUnfolded || isOpened);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
+  // The same number as in every row. One against it stands beside the button, which only agrees.
+  const balance = $derived(balanceOf(comment.votes));
+  const agreed = $derived(balance.side === 'up' && balance.count ? balance.count : '');
 
   function vote() {
     void board.ask({ type: 'vote', item: comment.item, vote: isMine ? 'none' : 'up' });
   }
 </script>
-
-{#snippet count()}
-  <Icon name="up" size={15} />{comment.votes.up || ''}
-{/snippet}
 
 <article
   class={{ in: step > 0, found: isFound }}
@@ -92,19 +92,24 @@
       {/if}
       {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
+        {#if balance.count && (balance.side === 'down' || comment.author === board.me)}
+          <span class={{ tally: true, mine: balance.isMine }}>
+            <Icon name={balance.side} size={15} /><span class="spoken">
+              {balance.side}
+            </span>{balance.count}
+          </span>
+        {/if}
         {#if comment.author !== board.me}
           <button
             type="button"
             class={{ mine: isMine }}
-            aria-label={comment.votes.up ? `Agree, ${comment.votes.up}` : 'Agree'}
+            aria-label={agreed ? `Agree, ${agreed}` : 'Agree'}
             aria-pressed={isMine}
             disabled={board.offlineSince !== null}
             onclick={vote}
           >
-            {@render count()}
+            <Icon name="up" size={15} />{agreed}
           </button>
-        {:else if comment.votes.up}
-          <span class="tally">{@render count()}</span>
         {/if}
         <button type="button" aria-label="Reply to {comment.author}" onclick={onreply}>
           <Icon name="reply" size={15} />
@@ -282,7 +287,8 @@
       display: none;
     }
 
-    .acts button {
+    .acts button,
+    .tally {
       height: 34px;
     }
 
