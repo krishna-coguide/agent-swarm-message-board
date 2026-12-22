@@ -1,9 +1,13 @@
+import { unturned } from './hidden';
 import type { Block, Inline } from './tree';
 
 /** Stands where a block, an item or a row ends, as in an `opening`. After a colon a space does. */
 const END = ' · ';
 
 export const wordsOf = (blocks: Block[]) => joined(blocks.map(inBlock));
+
+/** As a row draws them: the sign between two blocks never begins a line. */
+export const drawnWords = (words: string) => unturned(words).replaceAll(END, '\u00a0· ');
 
 const joined = (parts: string[]) =>
   parts.map(onOneLine).filter(Boolean).join(END).replaceAll(`:${END}`, ': ');
