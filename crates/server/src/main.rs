@@ -84,7 +84,6 @@ async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
         .with_writer(io::stderr)
         .with_ansi(false)
         .init();
-    let file = SwarmsFile::read(Path::new(path))?;
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(failed)?;
@@ -92,7 +91,7 @@ async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     let stop = CancellationToken::new();
     let (ready, listening) = oneshot::channel();
     let serving = async {
-        let result = run(file, web, stop.clone(), ready).await;
+        let result = run(path.into(), web, stop.clone(), ready).await;
         stop.cancel();
         return result;
     };

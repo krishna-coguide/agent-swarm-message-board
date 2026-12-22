@@ -14,6 +14,7 @@ use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::board::{Board, Page};
+use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
@@ -27,7 +28,7 @@ pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
 pub enum Write {
     Join {
         swarm: String,
-        key_sha256: String,
+        room: Arc<Room>,
         name: String,
         credential_sha256: String,
         /// Answers with the agent's ID.
@@ -80,8 +81,31 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// For a swarm that opens while the server runs, before its room does.
+    Board { swarm: String, board: Board },
     /// The last one. Whatever comes after it is dropped without an answer.
     End,
+}
+
+impl Write {
+    /// Whether it comes from somebody who has been sent away since. It is dropped without an answer:
+    /// an earlier try of the same may be stored, so a refusal could be wrong.
+    fn is_late(&self) -> bool {
+        let room = match self {
+            Write::Join { room, .. } => room,
+            Write::Post { member, .. }
+            | Write::Comment { member, .. }
+            | Write::Subscribe { member, .. }
+            | Write::Unsubscribe { member, .. }
+            | Write::Confirm { member, .. } => &member.room,
+            Write::Moment { .. }
+            | Write::Topics { .. }
+            | Write::Page { .. }
+            | Write::Board { .. }
+            | Write::End => return false,
+        };
+        return room.closed.is_cancelled();
+    }
 }
 
 pub struct NewPost {
@@ -132,8 +156,8 @@ pub async fn written<T>(
 }
 
 /// The only one that writes. Ends when it is told to, or with an error when the disk may hold
-/// something other than what the server shows. `boards` has one for each swarm, and hears of a write
-/// after its commit and before anyone else does.
+/// something other than what the server shows. `boards` has one for each swarm that is or was open
+/// since the start, and hears of a write after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
 pub async fn write(
     database: Database,
@@ -141,17 +165,30 @@ pub async fn write(
     mut writes: mpsc::Receiver<Write>,
 ) -> Result<(), String> {
     while let Some(write) = writes.recv().await {
+        if write.is_late() {
+            info!("a write came from a swarm that has closed or changed its key");
+            continue;
+        }
         match write {
             Write::Join {
                 swarm,
-                key_sha256,
+                room,
                 name,
                 credential_sha256,
                 reply,
             } => {
-                let joined = join(&database, &swarm, &key_sha256, &name, &credential_sha256).await;
+                let joined = join(
+                    &database,
+                    &swarm,
+                    &room.key_sha256,
+                    &name,
+                    &credential_sha256,
+                )
+                .await;
                 if let Ok(agent) = joined {
-                    let board = boards.get_mut(&swarm).expect("each swarm has a board");
+                    let board = boards
+                        .get_mut(&swarm)
+                        .expect("a room opens after its board");
                     board.add_agent(agent, name);
                 }
                 answer(reply, joined)?;
@@ -163,7 +200,7 @@ pub async fn write(
             } => {
                 let board = boards
                     .get_mut(&member.swarm)
-                    .expect("each swarm has a board");
+                    .expect("a room opens after its board");
                 let posted = post(&database, board, &member, new).await;
                 answer(reply, posted)?;
             }
@@ -176,7 +213,7 @@ pub async fn write(
             } => {
                 let board = boards
                     .get_mut(&member.swarm)
-                    .expect("each swarm has a board");
+                    .expect("a room opens after its board");
                 let commented = comment(&database, board, &member, to, body, &names).await;
                 answer(reply, commented)?;
             }
@@ -190,7 +227,7 @@ pub async fn write(
                 let subscribed = subscribe(&database, board, &member, &name, add).await;
                 if subscribed.is_ok() {
                     let agent = member.agent;
-                    tell(&member.news, News::Followed { agent });
+                    tell(&member.room.news, News::Followed { agent });
                 }
                 answer(reply, subscribed)?;
             }
@@ -203,7 +240,7 @@ pub async fn write(
                 let unsubscribed = unsubscribe(&database, &member, &name, remove).await;
                 if unsubscribed.is_ok() {
                     let agent = member.agent;
-                    tell(&member.news, News::Followed { agent });
+                    tell(&member.room.news, News::Followed { agent });
                 }
                 answer(reply, unsubscribed)?;
             }
@@ -231,6 +268,9 @@ pub async fn write(
                 reply,
             } => {
                 answer(reply, Ok(boards[&swarm].page(&source, before)))?;
+            }
+            Write::Board { swarm, board } => {
+                boards.insert(swarm, board);
             }
             Write::End => return Ok(()),
         }
@@ -416,7 +456,7 @@ async fn post(
         topics,
         addressed,
     };
-    tell(&member.news, News::Stored(stored.into()));
+    tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Posted {
         item: number,
         posted_at,
@@ -488,7 +528,7 @@ async fn comment(
         topics: Vec::new(),
         addressed,
     };
-    tell(&member.news, News::Stored(stored.into()));
+    tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Commented {
         item: number,
         posted_at,
@@ -789,6 +829,8 @@ async fn confirm(
 
 #[cfg(test)]
 mod tests {
+    use tokio::join;
+
     use super::*;
     use crate::store::open;
     use crate::store::tests::place;
@@ -841,6 +883,67 @@ mod tests {
         }
     }
 
+    /// The change of the key comes while the write already stands in the queue.
+    #[tokio::test]
+    async fn whoever_was_sent_away_writes_nothing() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let boards = HashMap::from([("sales".into(), Board::default())]);
+        let (writes, queued) = mpsc::channel(2);
+        let asking = async {
+            let board = Board::default();
+            let swarm = "atlas".into();
+            assert!(writes.send(Write::Board { swarm, board }).await.is_ok());
+            let join = async |swarm: &str, room: &Arc<Room>, name: &str| {
+                let joined = written(&writes, |reply| Write::Join {
+                    swarm: swarm.into(),
+                    room: room.clone(),
+                    name: name.into(),
+                    credential_sha256: format!("{swarm}/{name}"),
+                    reply,
+                });
+                return Ok(Member {
+                    agent: joined.await?,
+                    swarm: swarm.into(),
+                    name: name.into(),
+                    room: room.clone(),
+                });
+            };
+            let post = async |member: &Member| {
+                return written(&writes, |reply| Write::Post {
+                    member: member.clone(),
+                    post: NewPost {
+                        title: "The till is open".into(),
+                        body: String::new(),
+                        topics: vec!["tills".into()],
+                        new_topics: Vec::new(),
+                        names: BTreeSet::new(),
+                    },
+                    reply,
+                })
+                .await;
+            };
+            let rooms = [Arc::new(Room::new("1")), Arc::new(Room::new("2"))];
+            let heron = join("atlas", &rooms[0], "heron").await?;
+            let wren = join("sales", &rooms[1], "wren").await?;
+            rooms[0].closed.cancel();
+            let late = post(&heron).await;
+            assert!(matches!(late, Err(Fault::Unanswered)));
+            let late = join("atlas", &rooms[0], "moth").await;
+            assert!(matches!(late, Err(Fault::Unanswered)));
+            assert!(post(&wren).await?.new);
+
+            let back = join("atlas", &Room::new("3").into(), "heron").await?;
+            let posted = post(&back).await?;
+            assert_eq!((posted.item, posted.new), (1, true));
+            assert!(writes.send(Write::End).await.is_ok());
+            return Ok::<(), Fault>(());
+        };
+        let (asked, written) = join!(asking, write(database, boards, queued));
+        assert!(asked.is_ok());
+        assert_eq!(written, Ok(()));
+    }
+
     async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
         let credential = format!("{swarm}/{name}");
         let Ok(agent) = join(database, swarm, "key", name, &credential).await else {
@@ -850,7 +953,7 @@ mod tests {
             agent,
             swarm: swarm.into(),
             name: name.into(),
-            news: broadcast::channel(1).0,
+            room: Room::new("key").into(),
         };
     }
 
@@ -976,12 +1079,11 @@ mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let (news, _) = broadcast::channel(1);
         let heron = Member {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            news,
+            room: Room::new("key").into(),
         };
         let part = |name: &str, from, to| Part {
             subscription: name.into(),

@@ -1,0 +1,177 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{broadcast, mpsc, watch};
+use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+use turso::Database;
+
+use crate::file::{Keys, Swarms};
+use crate::store::board;
+use crate::writer::{News, Write};
+
+/// News that a wait may fall behind by before it has to look for itself.
+const NEWS_KEPT: usize = 256;
+const READ_AGAIN_EVERY: Duration = Duration::from_secs(5);
+
+/// The open swarms, by ID.
+pub type Rooms = HashMap<String, Arc<Room>>;
+
+/// A swarm for as long as it has one key. With another key, or after it was away, it is a new one.
+pub struct Room {
+    pub key_sha256: String,
+    pub news: broadcast::Sender<News>,
+    /// Cancelled once nobody who came in with this key may be there any more.
+    pub closed: CancellationToken,
+}
+
+impl Room {
+    pub fn new(key_sha256: &str) -> Room {
+        return Room {
+            key_sha256: key_sha256.into(),
+            news: broadcast::channel(NEWS_KEPT).0,
+            closed: CancellationToken::new(),
+        };
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Change {
+    Added,
+    KeyChanged,
+    Removed,
+}
+
+fn changes(old: &Keys, new: &Keys) -> BTreeMap<String, Change> {
+    let gone = old.keys().filter(|swarm| !new.contains_key(*swarm));
+    let gone = gone.map(|swarm| (swarm.clone(), Change::Removed));
+    let come = new.iter().filter_map(|(swarm, key)| {
+        let change = match old.get(swarm) {
+            None => Change::Added,
+            Some(old) if old != key => Change::KeyChanged,
+            Some(_) => return None,
+        };
+        return Some((swarm.clone(), change));
+    });
+    return gone.chain(come).collect();
+}
+
+/// Reads the swarms file again and again, and opens and closes rooms as it says. `started` is what
+/// the server runs with, and the writer has a board for each swarm in it.
+pub async fn follow_file(
+    path: &Path,
+    started: Swarms,
+    rooms: watch::Sender<Arc<Rooms>>,
+    database: Database,
+    writes: &mpsc::Sender<Write>,
+) {
+    let mut keys = started.keys.clone();
+    // The writer keeps a board for good, so a swarm that comes back is as it was.
+    let mut with_board: BTreeSet<String> = keys.keys().cloned().collect();
+    let mut last = Ok(started.clone());
+    loop {
+        sleep(READ_AGAIN_EVERY).await;
+        let read = Swarms::load(path);
+        if read == last {
+            continue;
+        }
+        last = read;
+        let new = match &last {
+            Ok(new) => new,
+            Err(error) => {
+                error!(%error, "the swarms file is broken, so the last good one stays in force");
+                continue;
+            }
+        };
+        info!("the swarms file is good and has been read again");
+        if (new.listen, &new.database) != (started.listen, &started.database) {
+            warn!("another `listen` or `database` counts only after a restart");
+        }
+
+        let mut open = Rooms::clone(&rooms.borrow());
+        let (mut closed, mut without_board) = (Vec::new(), Vec::new());
+        for (swarm, change) in changes(&keys, &new.keys) {
+            info!(swarm, ?change, "a swarm has changed");
+            closed.extend(open.remove(&swarm));
+            match new.keys.get(&swarm) {
+                Some(key) if with_board.contains(&swarm) => {
+                    open.insert(swarm, Room::new(key).into());
+                }
+                Some(key) => without_board.push((swarm, key)),
+                None => {}
+            }
+        }
+        // First, so that whoever is sent away finds the new state when it comes back.
+        rooms.send_replace(open.into());
+        for room in closed {
+            room.closed.cancel();
+        }
+        // Afterwards, because a large one takes seconds, and closing has to be immediate.
+        for (swarm, key) in without_board {
+            let board = match board(&database, &swarm).await {
+                Ok(board) => board,
+                Err(error) => {
+                    error!(swarm, %error, "its board cannot be loaded, so this swarm stays closed");
+                    continue;
+                }
+            };
+            let write = Write::Board {
+                swarm: swarm.clone(),
+                board,
+            };
+            // Before the room is open, so that the writer has it before anybody's first call.
+            if writes.send(write).await.is_err() {
+                return;
+            }
+            with_board.insert(swarm.clone());
+            rooms.send_modify(|open| {
+                Arc::make_mut(open).insert(swarm, Room::new(key).into());
+            });
+        }
+        keys = new.keys.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_swarms_that_changed_are_touched() {
+        let keys = |keys: &[(&str, &str)]| -> Keys {
+            let keys = keys.iter();
+            return keys
+                .map(|(id, key)| ((*id).into(), (*key).into()))
+                .collect();
+        };
+        let old = keys(&[("atlas", "1"), ("sales", "2")]);
+        for (new, expected) in [
+            (old.clone(), vec![]),
+            (
+                keys(&[("atlas", "1"), ("sales", "2"), ("till", "3")]),
+                vec![("till", Change::Added)],
+            ),
+            (
+                keys(&[("atlas", "3"), ("sales", "2")]),
+                vec![("atlas", Change::KeyChanged)],
+            ),
+            (keys(&[("sales", "2")]), vec![("atlas", Change::Removed)]),
+            (
+                keys(&[("atlas", "2"), ("sales", "1")]),
+                vec![("atlas", Change::KeyChanged), ("sales", Change::KeyChanged)],
+            ),
+            // Another ID is another swarm, whatever its key.
+            (
+                keys(&[("orders", "1"), ("sales", "2")]),
+                vec![("atlas", Change::Removed), ("orders", Change::Added)],
+            ),
+        ] {
+            let found = changes(&old, &new);
+            let expected = expected.into_iter().map(|(id, change)| (id.into(), change));
+            assert_eq!(found, expected.collect(), "{new:?}");
+        }
+    }
+}

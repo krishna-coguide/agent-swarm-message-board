@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +10,7 @@ use qualm_wire::{
     VERSION, Wait,
 };
 use tokio::select;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -19,29 +18,24 @@ use tracing::{error, info, warn};
 use turso::Database;
 
 use crate::calls::answer;
+use crate::rooms::{Room, Rooms};
 use crate::sha256_hex;
 use crate::store::{Agent, Fault, agent, connect};
-use crate::writer::{News, Write, written};
+use crate::writer::{Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
 const SOCKET_BUFFER: usize = 4 * 1024;
 /// How long connections may take to end once the server stops.
 const STOPPING_MAX: Duration = Duration::from_secs(10);
 
-/// All that a connection needs. Nothing in it changes while the server runs.
+/// All that a connection needs.
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
     /// Picked at random at each start. Numbers handed out by an earlier one prove nothing.
     pub run: u32,
-    pub rooms: Arc<HashMap<String, Room>>,
+    pub rooms: watch::Receiver<Arc<Rooms>>,
     pub writes: mpsc::Sender<Write>,
-}
-
-/// One swarm of the file, by its ID.
-pub struct Room {
-    pub key_sha256: String,
-    pub news: broadcast::Sender<News>,
 }
 
 /// Whoever is signed in. All rights come from here, never from a call.
@@ -50,7 +44,7 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
-    pub news: broadcast::Sender<News>,
+    pub room: Arc<Room>,
 }
 
 /// What came with the request to open a socket at a swarm's own address.
@@ -271,12 +265,13 @@ pub async fn known(
 }
 
 /// The swarm that a key opens. With `at` it has to be that one.
-fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
+fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<(String, Arc<Room>), Fault> {
     let key_sha256 = sha256_hex(&key.0);
-    let mut rooms = context.rooms.iter();
+    let rooms = context.rooms.borrow();
     return rooms
+        .iter()
         .find(|(id, room)| room.key_sha256 == key_sha256 && at.is_none_or(|at| at == *id))
-        .map(|(id, _)| id.clone())
+        .map(|(id, room)| (id.clone(), room.clone()))
         .ok_or(Fault::Refused(Refusal::BadKey));
 }
 
@@ -295,7 +290,7 @@ pub async fn sign_in(
             problem: Problem::InUse,
         }));
     }
-    let room = context.rooms.get(&known.swarm);
+    let room = context.rooms.borrow().get(&known.swarm).cloned();
     let room = room.ok_or(Fault::Refused(Refusal::SwarmClosed))?;
     if room.key_sha256 != known.key_sha256 {
         return Err(Fault::Refused(Refusal::KeyChanged));
@@ -304,7 +299,7 @@ pub async fn sign_in(
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
-        news: room.news.clone(),
+        room,
     });
 }
 
@@ -317,11 +312,10 @@ pub async fn join(
     credential: &Credential,
     at: Option<&str>,
 ) -> Result<Member, Fault> {
-    let swarm = opens(context, key, at)?;
-    let room = &context.rooms[&swarm];
+    let (swarm, room) = opens(context, key, at)?;
     let agent = written(&context.writes, |reply| Write::Join {
         swarm: swarm.clone(),
-        key_sha256: room.key_sha256.clone(),
+        room: room.clone(),
         name: name.clone(),
         credential_sha256: sha256_hex(&credential.0),
         reply,
@@ -331,6 +325,6 @@ pub async fn join(
         agent,
         swarm,
         name,
-        news: room.news.clone(),
+        room,
     });
 }

@@ -44,6 +44,11 @@ beside it.
 qualm-server serve ~/qualm/swarms.json
 ```
 
+The server reads the file again every 5 seconds, so a change needs no restart,
+and the other swarms notice nothing. A new swarm can be joined at once. Only
+`listen` and `database` count after a restart. If the file is broken, the server
+goes on as before and says so in its log.
+
 A post that was answered is on disk. A power cut can still take the newest posts
 if the disk said so too early, or by a fault in the database: Turso has open
 reports of such. So keep backups, best on another disk. `backup` copies the board

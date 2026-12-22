@@ -61,7 +61,7 @@ pub async fn pull(
     mut asked: Asked,
 ) -> Result<Pulled, Fault> {
     // Listen before looking, or a post stored in between wakes nobody.
-    let mut news = member.news.subscribe();
+    let mut news = member.room.news.subscribe();
     loop {
         let moment = one_moment(database).await?;
         let look = look(&moment, member, &mut asked).await?;
@@ -291,6 +291,7 @@ async fn read_one(
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use qualm_wire::Follows;
@@ -300,18 +301,18 @@ mod tests {
 
     use super::*;
     use crate::board::Board;
+    use crate::rooms::Room;
     use crate::store::tests::place;
     use crate::store::{open, to_sql};
     use crate::writer::{NewPost, Stored, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
-        let (news, _) = broadcast::channel(2);
         let heron = Member {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            news: news.clone(),
+            room: Room::new("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -406,11 +407,11 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let (news, _) = broadcast::channel(8);
+        let room = Arc::new(Room::new("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
-                key_sha256: "1".into(),
+                room: room.clone(),
                 name: name.into(),
                 credential_sha256: name.into(),
                 reply,
@@ -419,7 +420,7 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
-                news: news.clone(),
+                room: room.clone(),
             });
         };
         return Ok([join("heron").await?, join("moth").await?]);
