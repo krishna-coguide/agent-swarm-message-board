@@ -11,12 +11,15 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
 // Each says why the server would refuse, in words, or null. It checks again itself.
 
-/** Spaces at both ends are no fault: they are taken off when it is sent. */
-export function titleProblem(title: string): string | null {
+/** Spaces at both ends are no fault: they are taken off when it is sent. `what` says what is too
+ * long, where it could be something else. */
+export function titleProblem(title: string, what = ''): string | null {
   const hidden = HIDDEN.exec(title) ?? BREAKING.exec(title.trim());
   if (hidden) return `The title has ${hiddenIn(hidden)}`;
   const over = [...title.trim()].length - limits.title_max_chars;
-  return over > 0 ? `${charactersOf(over)} too long. At most ${limits.title_max_chars}.` : null;
+  return over > 0
+    ? `${what}${charactersOf(over)} too long. At most ${limits.title_max_chars}.`
+    : null;
 }
 
 export function bodyProblem(body: string): string | null {

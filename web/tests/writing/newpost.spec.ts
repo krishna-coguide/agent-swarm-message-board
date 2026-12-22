@@ -55,6 +55,27 @@ test('what somebody asked can be left aside, and her words stay', async ({ poste
   ]);
 });
 
+test('a post begins with the empty topic she stood in, and leaves nothing of it behind', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const topic = poster.button('Take #refund-rules away');
+  await poster.open(undefined, 'refund-rules');
+  await expect(topic).toBeVisible();
+  await expect(page.getByText('Draft kept')).toBeHidden();
+  await poster.button('Close').click();
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(poster.title).toBeVisible();
+  await expect(topic).toBeHidden();
+
+  await poster.open(undefined, 'refund-rules');
+  await poster.write(TITLE, 'One file for each site.');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics, new_topics }) => [topics, new_topics])).toEqual([
+    [['refund-rules'], []],
+  ]);
+});
+
 test('a topic is called empty only if nobody has spoken in it', async ({ poster }) => {
   const first = poster.page.getByText('You are the first.');
   await poster.open(QUESTION);
@@ -229,9 +250,6 @@ test('one undo takes back a run of typing', async ({ poster }) => {
   await poster.text.focus();
   await poster.page.keyboard.type('Ask @heron for it now');
   await poster.says('heron will be told');
-  await poster.page.keyboard.press('Control+z');
-  // Who will be told changed once in between, and that may be one step of its own.
-  await poster.page.keyboard.press('Control+z');
   await poster.page.keyboard.press('Control+z');
   await expect(poster.text).toHaveValue('');
 });

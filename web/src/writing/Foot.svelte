@@ -55,18 +55,16 @@
   );
 </script>
 
-{#snippet names(list: string[], format: Intl.ListFormat)}
-  {#each format.formatToParts(list) as { type, value }, index (index)}
-    {#if type === 'element'}<b>{value}</b>{:else}{value}{/if}
-  {/each}
-{/snippet}
-
 <footer data-part="leaves">
   <div class="says">
     <p class="first" role="status">
       {#if foot.says === 'posting' || foot.says === 'told'}
         {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
-        {#if told.length > 0}<span>{@render names(told, AND)} will be told</span>{/if}
+        {#if told.length > 0}<span>
+            {#each AND.formatToParts(told) as { type, value }, index (index)}
+              {#if type === 'element'}<b>{value}</b>{:else}{value}{/if}
+            {/each} will be told
+          </span>{/if}
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
         {foot.refusal ? reasonOf(foot.refusal) : 'It may be there already.'}
@@ -90,7 +88,7 @@
       {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
-        <span>Nobody here is called {@render names(foot.names, OR)}</span>
+        <b>Nobody here is called {OR.format(foot.names)}.</b>
       {:else if foot.name}
         <b>{foot.name} may miss this</b>
       {:else}
@@ -154,29 +152,18 @@
         <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
-    {#if canRetry || foot.says === 'unconfirmed'}
-      <button
-        onmousedown={keepFocus}
-        type="button"
-        class="post"
-        disabled={!canRetry}
-        onclick={onretry}
-      >
-        Retry
-      </button>
-    {:else}
-      <button
-        onmousedown={keepFocus}
-        type="button"
-        class={{ post: true, pale: foot.says === 'left', posting: foot.says === 'posting' }}
-        disabled={!canPost(foot) && foot.says !== 'left'}
-        onclick={onpost}
-      >
-        <!-- It keeps its width while it says "Posting". -->
-        <span>Post to {swarm}</span>
-        {#if foot.says === 'posting'}<b>Posting</b>{/if}
-      </button>
-    {/if}
+    {const isRetry = $derived(canRetry || foot.says === 'unconfirmed')}
+    <button
+      onmousedown={keepFocus}
+      type="button"
+      class={{ post: true, pale: foot.says === 'left' }}
+      disabled={isRetry ? !canRetry : !canPost(foot) && foot.says !== 'left'}
+      onclick={isRetry ? onretry : onpost}
+    >
+      <!-- It keeps its width whatever it says. -->
+      <span>Post to {swarm}</span>
+      {#if isRetry}<b>Retry</b>{:else if foot.says === 'posting'}<b>Posting</b>{/if}
+    </button>
   {/if}
 </footer>
 
@@ -277,7 +264,7 @@
     }
   }
 
-  .posting span {
+  .post:has(b) span {
     visibility: hidden;
   }
 
