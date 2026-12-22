@@ -5,6 +5,8 @@ export type Remark =
   | 'film_may_tell'
   /** A photo that moved has lost its film. */
   | 'film_lost'
+  /** It moves here, and does not once it is posted. */
+  | 'stands_still'
   /** A picture, but of a kind or a size that the others can only save. */
   | 'only_saved';
 

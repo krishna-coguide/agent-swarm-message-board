@@ -1,3 +1,4 @@
+import { PICTURE_MAX_PIXELS, withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
 import { Connection, type Heard, socketOf } from './connection';
@@ -367,18 +368,18 @@ function stateOf(upload: Upload, at: number): UploadState {
   return upload.stage === 'new' ? 'waiting' : upload.stage;
 }
 
-/** As the server has it. */
-const PICTURE_MAX_PIXELS = 50_000_000;
-
-/** The file, and how the others will see it. */
-async function asSent(source: File): Promise<Chosen> {
-  if (await isPicture(source)) return { source, isPicture: true, remarks: [] };
+/** The file as the others can see it, if there is a way. */
+async function asSent(file: File): Promise<Chosen> {
+  const { file: source, hasStopped } = await withoutAvif(file);
+  const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
+  if (await isPicture(source)) return { source, isPicture: true, remarks };
   const head = await source
     .slice(0, 12)
     .arrayBuffer()
     .catch(() => new ArrayBuffer());
   const isDrawnElsewhere = source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head));
-  return { source, isPicture: false, remarks: isDrawnElsewhere ? ['only_saved'] : [] };
+  if (isDrawnElsewhere) remarks.push('only_saved');
+  return { source, isPicture: false, remarks };
 }
 
 /** As the server will say it once the file is posted. */

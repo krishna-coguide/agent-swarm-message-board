@@ -252,6 +252,47 @@ test('a refused text comes back with its files, and none of the next one is lost
   ]);
 });
 
+/** 64 wide and 32 high, red at the left and blue at the right, to be turned once to the left, with a
+ * place. */
+const AVIF = [
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAE2bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAA',
+  'AAAAAAAAAAAOcGl0bQAAAAAAAQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAHoAAAANAACAAAAAQAAAV4AAACKAAAAQWlpbmYA',
+  'AAAAAAIAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAABlpbmZlAgAAAAACAABFeGlmRXhpZgAAAAAaaXJlZgAAAAAAAAAO',
+  'Y2RzYwACAAEAAQAAAHRpcHJwAAAAVGlwY28AAAAUaXNwZQAAAAAAAABAAAAAIAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EA',
+  'DAAAAAATY29scm5jbHgAAQANAAaAAAAACWlyb3QBAAAAGGlwbWEAAAAAAAAAAQABBQECgwSFAAAAxm1kYXQAAAAGRXhpZgAA',
+  'TU0AKgAAAAgAAYglAAQAAAABAAAAGgAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAUAADAAIAAAACRQAAAAAEAAUAAAAD',
+  'AAAAaAAAAAAAAAA0AAAAAQAAAB8AAAABAAAADAAAAAEAAAANAAAAAQAAABgAAAABAAAAEgAAAAESAAoJGBU/+0QENBoQMiUV',
+  'x4eGZUKKKL5QAAAAx5KuWwW5Ju+ivDkx7sY4dHmXMnajpaoI',
+].join('');
+
+test('an AVIF on its side goes up as an upright JPEG without its place', async ({ server }) => {
+  const [name] = await server.page.evaluate(async (inBase64) => {
+    const bytes = Uint8Array.from(atob(inBase64), (letter) => letter.charCodeAt(0));
+    const added = await window.uploads.add([new File([bytes], 'till.avif')]);
+    window.uploads.keep(added.map(({ name }) => name));
+    return added.map(({ name, isPicture }) => `${name} ${isPicture}`);
+  }, AVIF);
+  expect(name).toBe('till.jpg true');
+  await expect.poll(() => server.states()).toBe('till.jpg there');
+  const [file] = [...server.files.values()];
+  expect(file?.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+  expect(file?.includes('Exif')).toBe(false);
+  const seen = await server.page.evaluate(
+    async (bytes) => {
+      const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const pen = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+      pen?.drawImage(picture, 0, 0);
+      const isBlue = (y: number) => {
+        const [red = 0, , blue = 0] = pen?.getImageData(16, y, 1, 1).data ?? [];
+        return blue > red;
+      };
+      return [picture.width, picture.height, isBlue(8), isBlue(56)];
+    },
+    [...(file ?? [])],
+  );
+  expect(seen).toEqual([32, 64, true, false]);
+});
+
 test('a picture that the others can only save says so', async ({ server }) => {
   const remarks = await server.page.evaluate(async () => {
     const heic = '\0\0\0\x18ftypheic';
