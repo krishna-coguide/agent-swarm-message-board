@@ -24,8 +24,8 @@ export type Inline =
       title: string;
       children: LinkText[];
     }
-  // A whole block that is too long, as it was written.
-  | { kind: 'long'; text: string };
+  // A whole block as it was written, because a browser could not lay out what it says in time.
+  | { kind: 'unbroken'; text: string };
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 

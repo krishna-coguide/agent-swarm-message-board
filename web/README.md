@@ -27,10 +27,10 @@ build on a free port.
    the place of the post is empty: many long texts drawn at once would freeze the page.
 3. `Blocks.svelte` and `Inlines.svelte` draw the tree with plain elements.
 
-Every honest post of 64 KB is drawn. A browser lays out a paragraph at once, and for some
-writing its time grows with the square of the length. So a paragraph, heading, cell or line of a
-list that `isTooLong` stands in its place as it was written, and long text (such a block, plain
-code, the source) stands in the boxes of `Text.svelte`, which are laid out apart.
+Every honest post of 64 KB is drawn, also if it is one paragraph. A browser lays out a paragraph
+at once, and letters of two directions without a space can take it many seconds. So a paragraph,
+heading, cell or line of a list that `isUnbroken` stands in its place as it was written. Such a
+block, plain code and the source stand in the boxes of `Text.svelte`, which are laid out apart.
 
 Only what `bounds.ts` counts makes a whole post show its source: cells that `marked` makes up,
 an address repeated without end, quotes a hundred deep. It counts and never measures time: a

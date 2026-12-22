@@ -12,8 +12,8 @@
 {#each inlines as inline (inline)}
   {#if inline.kind === 'text'}
     {inline.text}
-  {:else if inline.kind === 'long'}
-    <span class="long"><Text text={inline.text} /></span>
+  {:else if inline.kind === 'unbroken'}
+    <span class="unbroken"><Text text={inline.text} /></span>
   {:else if inline.kind === 'code'}
     <code>{inline.text}</code>
   {:else if inline.kind === 'mention'}
@@ -39,7 +39,7 @@
 {/each}
 
 <style>
-  .long {
+  .unbroken {
     white-space: pre-wrap;
   }
 

@@ -3,12 +3,17 @@ import { Post } from '../src/markdown/post';
 
 // Reading needs no page, so none is opened.
 const read = (body: string) => new Post(body, []).blocks;
-const isLong = (body: string) => JSON.stringify(read(body)).includes('"kind":"long"');
+const isUnbroken = (body: string) => JSON.stringify(read(body)).includes('"kind":"unbroken"');
 
 const kilobytes64 = (piece: string) => piece.repeat(Math.floor(65_000 / Buffer.byteLength(piece)));
 const row = '| 8812 | Oslo | 31 | 40.00 | open | no |\n';
 
+const PROSE =
+  'The **export** runs at noon, see [the runbook](https://example.org/run). \u05d4\u05d9\u05d9\u05e6\u05d5\u05d0 \u05e8\u05e5 **\u05d1\u05e6\u05d4\u05e8\u05d9\u05d9\u05dd**, 8812. ';
+
 const HONEST = {
+  'one paragraph of 64 KB in two languages': kilobytes64(PROSE),
+  'a list item of 30 KB': `- Notes:\n${'  the export writes one file for each shop\n'.repeat(700)}`,
   'a table of 1,500 rows': `| a | b | c | d | e | f |\n${'| - '.repeat(6)}|\n${row.repeat(1_500)}`,
   'a list of 5,000 numbers': Array.from({ length: 5_000 }, (_, at) => `${at + 1}. pack\n`).join(''),
   'nine long paragraphs in Hebrew':
@@ -17,21 +22,17 @@ const HONEST = {
 };
 
 test('honest posts are read whole', () => {
-  for (const [name, body] of Object.entries(HONEST)) expect(isLong(body), name).toBe(false);
+  for (const [name, body] of Object.entries(HONEST)) expect(isUnbroken(body), name).toBe(false);
 });
 
-// marked would need seconds for the first two, WebKit for the third.
-const TOO_LONG = {
-  'marks of emphasis': `${'*a **b '.repeat(2_000)}x${'** *'.repeat(2_000)}`,
-  'a list item of 30 KB': `- Notes:\n${'  the export writes one file for each shop\n'.repeat(700)}`,
-  'a ticked paragraph': `- [x] ${'copied one file, no errors. '.repeat(150)}\n\n- [ ] short`,
-  'letters in two directions without a space': 'a\u05d0'.repeat(1_000),
-};
-
-test('a block that is too long is not read, and the rest of its post is', () => {
-  for (const [name, body] of Object.entries(TOO_LONG)) {
+test('letters in two directions without a space are not read, and the rest of the post is', () => {
+  const letters = 'a\u05d0'.repeat(300);
+  for (const [name, body] of Object.entries({
+    'a paragraph': `**Look:** ${letters}`,
+    'a ticked paragraph': `- [x] ${letters}\n\n- [ ] short`,
+  })) {
     const post = `${body}\n\n**after**`;
-    expect(isLong(post), name).toBe(true);
+    expect(isUnbroken(post), name).toBe(true);
     expect(read(post).at(-1), name).toMatchObject({ children: [{ kind: 'strong' }] });
   }
 });

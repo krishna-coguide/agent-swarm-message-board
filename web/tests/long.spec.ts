@@ -1,8 +1,9 @@
 import { expect, test } from './board';
 
-// A browser needs seconds for long text that it lays out at once. So these ask how it is laid
+// A browser can need seconds for long text that it lays out at once. So these ask how it is laid
 // out: a clock would only tell how busy the machine is.
 const WORDS = 'The *export* runs at noon.\t';
+const UNBROKEN = `${'a\u05d0'.repeat(300)} ${WORDS.repeat(200).trim()}`;
 const LONG = [
   WORDS.repeat(200).trim(),
   'short',
@@ -17,9 +18,9 @@ const LONG = [
 
 for (const [place, body, text] of [
   [
-    'a paragraph',
-    `Some **bold** words.\n\n${WORDS.repeat(200).trim()}\n\n- a list`,
-    WORDS.repeat(200).trim(),
+    'a paragraph of letters in two directions',
+    `Some **bold** words.\n\n${UNBROKEN}\n\n- a list`,
+    UNBROKEN,
   ],
   ['code', `\`\`\`\n${LONG}\n\`\`\``, LONG],
   ['the source', `${'> '.repeat(101)}x\n\n${LONG}`, `${'> '.repeat(101)}x\n\n${LONG}`],
@@ -28,11 +29,11 @@ for (const [place, body, text] of [
     await board.show({ body });
     if (place === 'the source') await board.expectSource(body);
     else await board.expectDrawn();
-    if (place === 'a paragraph') {
+    if (place.startsWith('a paragraph')) {
       await expect(board.post().locator('strong')).toHaveText('bold');
       await expect(board.post().getByRole('listitem')).toHaveText('a list');
     }
-    const long = board.post().locator('.long, pre').first();
+    const long = board.post().locator('.unbroken, pre').first();
     const boxes = await long.locator('span:not(:has(span))').allTextContents();
     expect(boxes.length).toBeGreaterThan(4);
     expect(Math.max(...boxes.map((box) => box.length))).toBeLessThanOrEqual(1_000);
