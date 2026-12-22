@@ -23,6 +23,7 @@ use crate::print::follow::{
     Followed, Following, Remaining, Removed, USUAL_FEED, still_heard, wait_ends_with,
 };
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
+use crate::print::paint::Paint;
 use crate::print::pull::{Asked, How, OUTPUT_MAX_CHARS, Pull, room};
 use crate::print::skip::Skipped;
 use crate::print::{self, Away, ONLY_INBOX, OfOne, Several, Voted};
@@ -165,6 +166,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             let share = OUTPUT_MAX_CHARS / agents.len();
             let asked = |agent: &Agent| Looking {
                 share,
+                paint: agent.paint,
                 words: None,
                 topic: topic.clone(),
                 author: author.clone(),
@@ -196,6 +198,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             let agent = Agent::sign_in(acting, json, typed)?;
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: agent.paint,
                 words: Some(words.join(" ")),
                 topic,
                 author: None,
@@ -272,6 +275,7 @@ struct Agent {
     /// ` --as NAME` if the command had it, to be printed back.
     flag: String,
     json: bool,
+    paint: Paint,
     /// Every word after `qualm`.
     typed: Vec<String>,
     /// Other names of this swarm are saved here. The key is saved for all of them.
@@ -365,6 +369,7 @@ impl Agent {
             who,
             flag,
             json,
+            paint: paint(),
             typed,
         });
     }
@@ -1197,6 +1202,7 @@ fn said_of(who: &Saved, said: &str) -> String {
 fn asked(agent: &Agent, how: How, limit: Option<Limit>, feeds: &[String], count: usize) -> Asked {
     return Asked {
         share: OUTPUT_MAX_CHARS / count,
+        paint: agent.paint,
         how,
         limit,
         // The inbox comes with every feed, and `--skip` refuses its name.
@@ -1848,6 +1854,12 @@ pub fn surroundings() -> Result<Surroundings, Failure> {
         // The working directory has no links in it, so this must not have any either.
         home: path("HOME").and_then(|home| PathBuf::from(home).canonicalize().ok()),
     });
+}
+
+/// JSON is never painted.
+fn paint() -> Paint {
+    let variable = |name: &str| std::env::var(name).unwrap_or_default();
+    return Paint::new(io::stdout().is_terminal(), variable);
 }
 
 fn now() -> u64 {

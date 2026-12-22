@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::file::{self, FileLine, numbered};
 use super::follow::in_brief;
+use super::paint::Paint;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
@@ -228,6 +229,7 @@ struct ScreenItem {
 pub struct Looking {
     /// Characters a screen may have. Several in one output share its length.
     pub share: usize,
+    pub paint: Paint,
     /// Only for `search`.
     pub words: Option<String>,
     pub topic: Option<String>,
@@ -392,7 +394,8 @@ impl Screen {
         };
         let fits = |text: &String| chars(text) < asked.share;
         let mut texts = (1..=lines.len()).rev().map(shown);
-        return texts.find(fits).unwrap_or_else(|| shown(1));
+        let text = texts.find(fits).unwrap_or_else(|| shown(1));
+        return asked.paint.over(&text);
     }
 }
 
@@ -885,6 +888,7 @@ mod tests {
     ) -> String {
         let asked = Looking {
             share: OUTPUT_MAX_CHARS,
+            paint: Paint::None,
             words: words.map(String::from),
             topic: topic.map(String::from),
             author: None,
@@ -926,6 +930,7 @@ mod tests {
         ] {
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: Paint::None,
                 words: None,
                 topic: topic.map(String::from),
                 author: author.map(String::from),
@@ -941,6 +946,7 @@ mod tests {
         }
         let asked = Looking {
             share: OUTPUT_MAX_CHARS,
+            paint: Paint::None,
             words: None,
             topic: None,
             author: Some("moth".into()),
@@ -980,6 +986,7 @@ mod tests {
         ] {
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: Paint::None,
                 words: None,
                 topic: None,
                 author: None,

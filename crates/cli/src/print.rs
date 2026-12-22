@@ -1,6 +1,7 @@
 pub mod file;
 pub mod follow;
 pub mod look;
+pub mod paint;
 pub mod pull;
 pub mod skip;
 
@@ -16,6 +17,7 @@ use crate::store::Saved;
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 /// Below a list, once, if it has names of both kinds. In a new swarm nobody has brackets.
 const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
+const BADLY_RATED: &str = "badly rated";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -597,7 +599,10 @@ impl Line {
     /// Where the numbers of a rating have no place, its warning still has one.
     fn number_and_author(&self) -> String {
         let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
-        let warning = if is_badly_rated { " (badly rated)" } else { "" };
+        let warning = match is_badly_rated {
+            true => format!(" ({BADLY_RATED})"),
+            false => String::new(),
+        };
         return format!("{} {}{warning}", self.id, self.author);
     }
 
@@ -651,7 +656,7 @@ fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
             facts.push(format!("{bad} bad"));
         }
         if *badly {
-            facts.push("badly rated".into());
+            facts.push(BADLY_RATED.into());
         }
     }
     let rating = match facts.as_slice() {

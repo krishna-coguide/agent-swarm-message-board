@@ -5,6 +5,7 @@ use std::mem::take;
 use qualm_wire::{INBOX, Listed, LookedBack, Part, ROOM_MIN_CHARS};
 use serde::Serialize;
 
+use super::paint::Paint;
 use super::{Line, all_of, barred, on_brackets, ways_in, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
@@ -28,6 +29,8 @@ pub fn room(share: usize) -> u32 {
 pub struct Asked {
     /// Characters it may print. Several in one output share its length.
     pub share: usize,
+    /// Its codes count too: what is cut out of a pull has been marked read.
+    pub paint: Paint,
     pub how: How,
     pub limit: Option<Limit>,
     /// The feeds that were named, each after a space.
@@ -225,6 +228,7 @@ impl Pull {
             let feed = if name.is_empty() { "" } else { "\n" };
             let above = only.line.text_above(&only.topics, now);
             let all = format!("{text}\n{name}{feed}{above}{}\n", barred(body));
+            let all = asked.paint.over(&all);
             if chars(&all) <= room {
                 return all;
             }
@@ -245,7 +249,10 @@ impl Pull {
         }
         // The bar in front of every line can make a text too long, although the answer was not.
         let bodies = shown.iter().filter(|item| item.has_text()).count();
-        let with = |count| format!("{text}{}", texts(&shown, count, &asked.flag));
+        let with = |count| {
+            let texts = texts(&shown, count, &asked.flag);
+            return asked.paint.over(&format!("{text}{texts}"));
+        };
         let mut all = (1..=bodies).rev().map(with);
         return all
             .find(|text| chars(text) <= room)
@@ -313,7 +320,7 @@ impl Pull {
             };
             text += &format!("{of}{}", first.line.name_and_title());
         }
-        return text;
+        return asked.paint.over(&text);
     }
 
     /// Advice, so it is not in `next`: a program that runs what stands there would skip its posts.
@@ -531,6 +538,7 @@ mod tests {
     fn asked(how: How) -> Asked {
         return Asked {
             share: OUTPUT_MAX_CHARS,
+            paint: Paint::None,
             how,
             limit: None,
             feeds: String::new(),
@@ -988,17 +996,22 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
 
     #[test]
     fn a_pull_uses_the_room_it_has() {
-        let asked = asked(How::Pull);
-        let lengths = (1_800..2_000).map(|lines| {
-            let body = "a\n".repeat(lines);
-            let items = vec![post(4, Some("short")), post(5, Some(&body))];
-            let pull = Pull::new(items, &[part("work", 12, &[4, 5])], &who(), &asked);
-            let text = all(&pull, &asked);
-            assert!(text.contains("\n4 kestrel, 1970-01-01 00:00 UTC\n│ short\n"));
-            return chars(&text);
-        });
-        let longest = lengths.max().unwrap();
-        assert!(longest < OUTPUT_MAX_CHARS && longest > OUTPUT_MAX_CHARS - 10);
+        for (paint, lines) in [(Paint::None, 1_800..2_000), (Paint::Colours, 600..750)] {
+            let asked = Asked {
+                paint,
+                ..asked(How::Pull)
+            };
+            let lengths = lines.map(|lines| {
+                let body = "a\n".repeat(lines);
+                let items = vec![post(4, Some("short")), post(5, Some(&body))];
+                let pull = Pull::new(items, &[part("work", 12, &[4, 5])], &who(), &asked);
+                let text = all(&pull, &asked);
+                assert!(text.contains(" short\n"));
+                return chars(&text);
+            });
+            let longest = lengths.max().unwrap();
+            assert!(longest < OUTPUT_MAX_CHARS && longest > OUTPUT_MAX_CHARS - 13);
+        }
     }
 
     /// Reading the first of them brings the others.
@@ -1014,7 +1027,8 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
         );
     }
 
-    /// As many items as one answer can hold, with everything around them as long as it can be.
+    /// As many items as one answer can hold, with everything around them as long as it can be,
+    /// codes too.
     #[test]
     fn the_longest_list_fits() {
         let long = |number: usize| format!("{number:n>0$}", NAME_MAX_CHARS);
@@ -1083,6 +1097,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let flag = format!(" --as {who}");
                 let asked = Asked {
                     share,
+                    paint: Paint::Colours,
                     how: How::Wait,
                     limit: None,
                     feeds: String::new(),
@@ -1096,7 +1111,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let pull = Pull::new(items(count), &parts, &who, &asked);
                 let text = pull.items(&asked, 2_000_000_000) + &pull.ending(&asked, true);
                 assert!(chars(&text) < share, "{} {text}", chars(&text));
-                assert!(text.contains("\nToo long to show here: "));
+                assert!(text.contains("Too long to show here: "));
             }
         }
     }
