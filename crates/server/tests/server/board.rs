@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use qualm_server::sha256_hex;
-use qualm_wire::{Answer, Call, Field, Problem, Refusal, ServerMessage, SignIn, Subscription};
+use qualm_wire::{
+    Answer, Call, Field, MESSAGE_MAX_BYTES, Problem, Refusal, ServerMessage, SignIn, Subscription,
+};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -111,6 +113,26 @@ async fn the_same_post_is_stored_once() {
     let mut heron = Peer::join(server.address, "heron", 1).await;
     assert_eq!(heron.post(lost, "", &["orders"]).await.item, 105);
     assert_eq!(moth.post("Thanks", "", &["orders"]).await.item, 106);
+    server.stop().await;
+}
+
+/// Only a wait gives way to the next call.
+#[tokio::test]
+async fn calls_sent_ahead_are_all_answered() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut asked = Vec::new();
+    for bus in 1..=3 {
+        let title = format!("Bus {bus} is late");
+        asked.push(heron.ask(post(&title, "", &["buses"])).await);
+    }
+    for (item, id) in (1..).zip(asked) {
+        match heron.answer(id).await {
+            Some(Ok(Answer::Posted(posted))) => assert_eq!(posted.item, item),
+            other => panic!("{other:?}"),
+        }
+    }
     server.stop().await;
 }
 
@@ -483,6 +505,24 @@ async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
         assert_eq!(heron.receive().await, refused(Refusal::Malformed), "{text}");
         assert_eq!(heron.receive().await, None);
     }
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    heron.send_binary(r#"{"type":"beat"}"#).await;
+    assert_eq!(heron.receive().await, None);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_message_over_the_limit_ends_the_connection() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let beat = r#"{"type":"beat"}"#;
+    let longest = beat.to_owned() + &" ".repeat(MESSAGE_MAX_BYTES - beat.len());
+    heron.send_text(longest.clone()).await;
+    let missing = heron.call(Call::Read { item: 1 }).await;
+    assert_eq!(missing, Err(Refusal::NotFound));
+    heron.send_text(longest + " ").await;
+    assert_eq!(heron.receive().await, None);
     server.stop().await;
 }
 

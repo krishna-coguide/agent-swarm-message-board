@@ -157,8 +157,14 @@ impl Peer {
             .await;
     }
 
+    /// The server may close before it has all of it. That shows in `receive`.
     pub async fn send_text(&mut self, text: String) {
-        self.socket.send(Message::Text(text.into())).await.unwrap();
+        self.socket.send(Message::Text(text.into())).await.ok();
+    }
+
+    pub async fn send_binary(&mut self, text: &str) {
+        let message = Message::Binary(text.as_bytes().to_vec().into());
+        self.socket.send(message).await.unwrap();
     }
 
     /// Sends a call without waiting for its answer.
