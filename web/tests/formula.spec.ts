@@ -56,12 +56,13 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     '\\ '.repeat(300),
     '\\quad{}'.repeat(90),
     '{}_{}^{}'.repeat(90),
+    '\\frac{}{}'.repeat(90),
   ];
   await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {
-    id: '5',
+    id: '6',
     body: `$$\\begin{matrix}x${'&'.repeat(60)}7\\end{matrix}$$`,
   });
-  for (const id of ['0', '1', '2', '3', '4', '5']) {
+  for (const id of ['0', '1', '2', '3', '4', '5', '6']) {
     const [from, to] = await Promise.all(
       ['x', '7'].map((sign) => board.post(id).getByText(sign, { exact: true }).boundingBox()),
     );
@@ -70,6 +71,14 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     expect(to.x, id).toBeLessThan(from.x + 80);
     expect(Math.abs(to.y - from.y), id).toBeLessThan(10);
   }
+});
+
+test('empty rows of a table carry nothing out of sight', async ({ board }) => {
+  await board.show({ body: `Pay $\\begin{matrix}x${'\\\\'.repeat(60)}7\\end{matrix}$ coins.` });
+  const [above, below] = await Promise.all(
+    ['x', '7'].map((sign) => board.post().getByText(sign, { exact: true }).boundingBox()),
+  );
+  expect((below?.y ?? 0) - (above?.y ?? 0)).toBeLessThan(80);
 });
 
 test('what is wider than its line can be scrolled to', async ({ board, page }) => {

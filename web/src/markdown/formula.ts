@@ -204,9 +204,9 @@ class Signs {
       type === 'mphantom' || isLine
         ? []
         : children.flatMap((child, at) => this.read(child, level + 1, depthOf(at)));
-    // An empty sign still has the room of a sign, and so have empty exponents and empty cells.
+    // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
-    if (isEmpty && type !== 'mroot' && SCRIPTS.test(type)) return drawn;
+    if (isEmpty && (type === 'mfrac' || (type !== 'mroot' && SCRIPTS.test(type)))) return drawn;
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
@@ -215,7 +215,11 @@ class Signs {
         styles:
           isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
         looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
-        children: drawn,
+        // One empty row parts two others. Many would carry the rest out of sight.
+        children:
+          type === 'mtable'
+            ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
+            : drawn,
       },
     ];
   }
@@ -236,6 +240,8 @@ class Signs {
     return taken;
   }
 }
+
+const hasSign = (part?: Part) => part !== undefined && VISIBLE.test(wordsOf([part]));
 
 const emsOf = (length: string) => parseFloat(length) * (EM[length.replace(/[\d.]+/, '')] ?? 0);
 
