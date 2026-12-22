@@ -1,5 +1,5 @@
-//! What whoever runs the server does with its database: copy it while the server runs, and put a
-//! copy back while none does.
+//! What whoever runs the server does with its database: copy it and replace a lost credential while
+//! the server runs, and put a copy back while none does.
 
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{self, BufRead, Read, Write as _};
@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use qualm_wire::{NAME_MAX_CHARS, Refusal, name_problem};
 use rustix::process::geteuid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -24,9 +25,9 @@ use tracing::{error, info, warn};
 use crate::SwarmsFile;
 use crate::socket::Context;
 use crate::store::{
-    MIB, Moment, Size, check, directory_of, free, remove, size, sync_directory, with_suffix,
+    Fault, MIB, Moment, Size, check, directory_of, free, remove, size, sync_directory, with_suffix,
 };
-use crate::writer::Write;
+use crate::writer::{Write, written};
 
 /// Bytes that a backup leaves free on the disk it goes to, because the server may use it too.
 const ROOM_LEFT: u64 = 1024 * MIB;
@@ -47,6 +48,14 @@ enum Question {
     Backup,
     /// Answered with a line of JSON, a `Result<Vec<Served>, String>`.
     Status,
+    /// Answered with a line of JSON, a `Result<(), String>`. Without a line nobody knows whether
+    /// the credential was replaced.
+    Credential {
+        swarm: String,
+        name: String,
+        /// Whoever asks made the credential, so the server never sees it.
+        credential_sha256: String,
+    },
 }
 
 /// A swarm as the server has it now.
@@ -170,6 +179,17 @@ async fn answer(
             let served = served(&context).await;
             return socket.write_all(line_of(&served).as_bytes()).await;
         }
+        Ok(Question::Credential {
+            swarm,
+            name,
+            credential_sha256,
+        }) => {
+            let replaced = replace(&context, swarm, name, credential_sha256).await;
+            let Some(replaced) = replaced else {
+                return Ok(());
+            };
+            return socket.write_all(line_of(&replaced).as_bytes()).await;
+        }
         Err(_) => Err("this server does not know that question".into()),
     };
     let length = moment.as_ref().map(|moment| moment.log.len());
@@ -209,6 +229,42 @@ async fn served(context: &Context) -> Result<Vec<Served>, String> {
     return Ok(served);
 }
 
+/// None if it may have been replaced or not.
+async fn replace(
+    context: &Context,
+    swarm: String,
+    name: String,
+    credential_sha256: String,
+) -> Option<Result<(), String>> {
+    let rooms = context.rooms.borrow().clone();
+    if !rooms.contains_key(&swarm) {
+        let mut present: Vec<&str> = rooms.keys().map(String::as_str).collect();
+        present.sort();
+        return Some(Err(format!(
+            "There is no swarm {swarm} here. There are: {}. Nothing was changed.",
+            present.join(", ")
+        )));
+    }
+    let nobody = format!(
+        "Nobody in {swarm} is called {name}. Nothing was changed.
+Write the name as it stands on its posts."
+    );
+    let replaced = written(&context.writes, |reply| Write::Credential {
+        swarm,
+        name,
+        credential_sha256,
+        reply,
+    });
+    return match replaced.await {
+        Ok(()) => Some(Ok(())),
+        Err(Fault::Refused(Refusal::NotFound)) => Some(Err(nobody)),
+        Err(Fault::Refused(_)) => Some(Err(
+            "The server cannot store it. Its log says why. Nothing was changed.".into(),
+        )),
+        Err(Fault::Unanswered | Fault::Unknown) => None,
+    };
+}
+
 async fn moment(log: Arc<File>, writes: mpsc::Sender<Write>) -> Result<Moment, String> {
     let (reply, answered) = oneshot::channel();
     let stopping = "the server is stopping";
@@ -224,16 +280,21 @@ fn ask<T: DeserializeOwned>(
     question: &Question,
 ) -> Result<(T, io::BufReader<UnixStream>), String> {
     let path = with_suffix(database, ".admin");
-    let mut socket = UnixStream::connect(&path)
+    let socket = UnixStream::connect(&path)
         .map_err(|error| format!("no server answers at {}: {error}", path.display()))?;
-    let question = line_of(question);
-    socket.write_all(question.as_bytes()).map_err(ended)?;
+    let (answer, answers) = ask_on::<Result<T, String>>(socket, question).map_err(ended)?;
+    return Ok((answer?, answers));
+}
+
+fn ask_on<T: DeserializeOwned>(
+    mut socket: UnixStream,
+    question: &Question,
+) -> io::Result<(T, io::BufReader<UnixStream>)> {
+    socket.write_all(line_of(question).as_bytes())?;
     let mut answers = io::BufReader::new(socket);
     let mut line = String::new();
-    answers.read_line(&mut line).map_err(ended)?;
-    let answer: Result<T, String> =
-        serde_json::from_str(&line).map_err(|error| ended(error.into()))?;
-    return Ok((answer?, answers));
+    answers.read_line(&mut line)?;
+    return Ok((serde_json::from_str(&line)?, answers));
 }
 
 fn ended(error: io::Error) -> String {
@@ -261,6 +322,47 @@ pub fn status(file: &SwarmsFile) -> Result<String, String> {
         );
     }
     return Ok(format!("{said}free on the disk: {} MiB", free / MIB));
+}
+
+/// Ends the credential of a name for a new one with this hash. The running server does it.
+pub fn replace_credential(
+    path: &Path,
+    swarm: &str,
+    name: &str,
+    credential_sha256: String,
+) -> Result<(), String> {
+    // Without showing it, because it could be a secret in the wrong place.
+    if name_problem(swarm).or(name_problem(name)).is_some() {
+        return Err(format!(
+            "A swarm and a name are each 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -. Nothing was changed."
+        ));
+    }
+    let shown = path.display();
+    let database = SwarmsFile::read(path)?.database;
+    let connected = UnixStream::connect(with_suffix(&database, ".admin"));
+    let socket = connected.map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => format!(
+            "No server is running for {shown}. Nothing was changed.
+Start it first: qualm-server serve {shown}"
+        ),
+        io::ErrorKind::PermissionDenied => {
+            "Only the user who runs the server can do this. Nothing was changed.".into()
+        }
+        _ => format!("The server cannot be asked: {error}. Nothing was changed."),
+    })?;
+    let question = Question::Credential {
+        swarm: swarm.into(),
+        name: name.into(),
+        credential_sha256,
+    };
+    let Ok((answer, _)) = ask_on(socket, &question) else {
+        return Err(
+            "The server gave no answer. The old credential may no longer work.
+Run this again; only the last one counts."
+                .into(),
+        );
+    };
+    return answer;
 }
 
 /// Copies the database of the running server. `target` appears last, so it is whole or not there.

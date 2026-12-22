@@ -79,6 +79,13 @@ pub enum Write {
         reply: Reply<Option<Follows>>,
     },
     Confirm(Confirm),
+    /// Whoever has the old credential of this name is nobody from the commit on.
+    Credential {
+        swarm: String,
+        name: String,
+        credential_sha256: String,
+        reply: Reply<()>,
+    },
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
@@ -135,7 +142,8 @@ impl Write {
             | Write::Subscribe { member, .. }
             | Write::Unsubscribe { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
-            Write::Moment { .. }
+            Write::Credential { .. }
+            | Write::Moment { .. }
             | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
@@ -348,6 +356,19 @@ pub async fn write(
                 }
                 confirm_all(&database, confirms).await?;
             }
+            Write::Credential {
+                swarm,
+                name,
+                credential_sha256,
+                reply,
+            } => {
+                let replaced =
+                    replace_credential(&database, &swarm, &name, &credential_sha256).await;
+                if replaced.is_ok() {
+                    info!(swarm, name, "a new credential has replaced the old one");
+                }
+                answer(reply, replaced)?;
+            }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {
                     info!("a backup was cut off");
@@ -523,6 +544,20 @@ async fn join(
     .await?;
     commit(connection).await?;
     return Ok(id);
+}
+
+async fn replace_credential(
+    database: &Database,
+    swarm: &str,
+    name: &str,
+    credential_sha256: &str,
+) -> Result<(), Fault> {
+    let connection = begin(database).await?;
+    let agent = agent_named(&connection, swarm, name).await?;
+    let agent = agent.ok_or(Fault::Refused(Refusal::NotFound))?;
+    let sql = "UPDATE agents SET credential_sha256 = ?1 WHERE id = ?2";
+    change(&connection, sql, (credential_sha256, agent)).await?;
+    return commit(connection).await;
 }
 
 async fn post(

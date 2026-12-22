@@ -3,6 +3,7 @@
 mod backup;
 mod board;
 mod common;
+mod credential;
 mod cuts;
 mod doors;
 mod following;

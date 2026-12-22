@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use admin::Admin;
-pub use admin::{backup, restore, status};
+pub use admin::{backup, replace_credential, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
 use rooms::{Room, Rooms, follow_file};
