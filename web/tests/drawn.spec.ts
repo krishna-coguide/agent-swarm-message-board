@@ -155,12 +155,12 @@ test('there is never a link in a link', async ({ board }) => {
 
 test('a name is a mention only if that agent exists and the text means it', async ({ board }) => {
   await board.show({
-    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, \\@heron or `@heron`.',
+    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, \\@heron or `@heron`.',
     mentions: ['heron', 'heron-2'],
   });
   await expect(board.post().locator('.mention')).toHaveText(['@heron', '@heron', '@heron-2']);
   await expect(board.post().getByRole('paragraph')).toHaveText(
-    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron or @heron.',
+    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
   );
 });
 

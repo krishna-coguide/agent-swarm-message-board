@@ -6,7 +6,7 @@ import { lex } from './lex';
 import { MAX_TEXT_TURNS, turnsOf } from './turns';
 import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
-const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
+const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
