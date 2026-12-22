@@ -10,7 +10,7 @@ use args::Args;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 use failure::{Code, Failure};
-use qualm_wire::{KEY_PREFIX, is_hex_64};
+use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX};
 
 fn main() -> ExitCode {
     let typed = std::env::args_os().skip(1);
@@ -21,11 +21,7 @@ fn main() -> ExitCode {
     let mut options = typed.iter().take_while(|word| *word != "--");
     let json = options.any(|word| word == "--json");
     let result = match Args::try_parse() {
-        _ if has_key(&typed) => Err(Failure::new(
-            Code::Usage,
-            "A key does not belong in a command: other programs can see it.",
-            "put it in QUALM_KEY, or use --prompt",
-        )),
+        _ if let Some(failure) = typed_secret(&typed) => Err(failure),
         Ok(args) => started(args, typed),
         Err(error) => match error.kind() {
             ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
@@ -60,11 +56,30 @@ fn started(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
 }
 
 /// Not only what clap refuses: other answers repeat what was typed too.
-fn has_key(typed: &[String]) -> bool {
-    let is_key = |rest: &str| rest.get(..64).is_some_and(is_hex_64);
-    return typed
-        .iter()
-        .any(|word| word.split(KEY_PREFIX).skip(1).any(is_key));
+fn typed_secret(typed: &[String]) -> Option<Failure> {
+    // Also one that lost its end.
+    let is_secret = |rest: &str| {
+        let mut start = rest.bytes().take(16);
+        return rest.len() >= 16 && start.all(|byte| byte.is_ascii_hexdigit());
+    };
+    let has = |prefix| {
+        let mut words = typed.iter();
+        return words.any(|word| word.split(prefix).skip(1).any(is_secret));
+    };
+    if has(KEY_PREFIX) {
+        return Some(Failure::new(
+            Code::Usage,
+            "A key does not belong in a command: other programs can see it.",
+            "put it in QUALM_KEY, or use --prompt",
+        ));
+    }
+    return has(CREDENTIAL_PREFIX).then(|| {
+        return Failure::new(
+            Code::Usage,
+            "A credential does not belong in a command: other programs can see it.",
+            "leave it out. qualm finds it in .qualm by itself",
+        );
+    });
 }
 
 /// Clap says what is wrong in its first lines, and may add tips.

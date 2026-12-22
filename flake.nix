@@ -142,6 +142,7 @@
                   gawk
                   findutils
                   which
+                  util-linux
                   unzip
                   zip
                   nixfmt

@@ -22,7 +22,7 @@ pub const BEAT_EVERY: Duration = Duration::from_secs(20);
 pub const SILENCE_MAX: Duration = Duration::from_secs(45);
 
 pub const KEY_PREFIX: &str = "qualm_key_";
-const CREDENTIAL_PREFIX: &str = "qualm_agent_";
+pub const CREDENTIAL_PREFIX: &str = "qualm_agent_";
 
 impl Key {
     pub fn from_random(bytes: [u8; 32]) -> Key {

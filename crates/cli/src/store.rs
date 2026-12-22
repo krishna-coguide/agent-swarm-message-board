@@ -83,7 +83,16 @@ impl Store {
             let Some(found) = look(dir)? else {
                 return Ok(None);
             };
-            check_is_directory(dir, &found)?;
+            let not_ours = |why| {
+                return Failure::new(
+                    Code::NotTrusted,
+                    format!("{} {why}.", dir.display()),
+                    "set QUALM_DIR to a .qualm directory or to a new one",
+                );
+            };
+            if !found.is_dir() {
+                return Err(not_ours("is a link or a file, not a directory"));
+            }
             let store = Store { dir: dir.clone() };
             // One look. In a second one another shell could have finished what the first one missed.
             let files = store.list("")?;
@@ -95,11 +104,7 @@ impl Store {
                 _ => false,
             };
             if !is_made && !files.iter().all(is_begun) {
-                return Err(Failure::new(
-                    Code::NotTrusted,
-                    format!("{} holds other files than QUALM's.", dir.display()),
-                    "set QUALM_DIR to a .qualm directory or to a new one",
-                ));
+                return Err(not_ours("holds other files than QUALM's"));
             }
             check_closed(dir, &found)?;
             return Ok(is_made.then_some(store));
@@ -109,7 +114,6 @@ impl Store {
             let dir = parent.join(DIRECTORY);
             // The first one is final. Going on after a bad one would let it choose its successor.
             if let Some(found) = look(&dir)? {
-                check_is_directory(&dir, &found)?;
                 check_closed(&dir, &found)?;
                 check_made_here(&dir, &found)?;
                 return Ok(Some(Store { dir }));
@@ -300,7 +304,11 @@ impl Store {
             };
             self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
-        return self.forget(&credential, not_saved);
+        return match self.forget(&credential, not_saved) {
+            // The name is saved. What stays in `joining.json` does no harm.
+            Err(failure) if failure.code == Code::CannotSave => Ok(()),
+            result => result,
+        };
     }
 
     /// Only for a name that turned out to be taken by someone else.
@@ -426,14 +434,10 @@ fn look(dir: &Path) -> Result<Option<Metadata>, Failure> {
     };
 }
 
-fn check_is_directory(dir: &Path, found: &Metadata) -> Result<(), Failure> {
+fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if !found.is_dir() {
         return Err(not_trusted(dir, "is not a directory"));
     }
-    return Ok(());
-}
-
-fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if found.mode() & 0o077 != 0 {
         return Err(Failure::new(
             Code::NotTrusted,
@@ -778,6 +782,14 @@ mod tests {
             store.swarms().unwrap(),
             ["atlas", "field", "night", "sales"]
         );
+
+        // One that cannot be looked at is not taken for one that was never finished.
+        let atlas = store.dir.join("swarms/atlas");
+        fs::set_permissions(&atlas, PermissionsExt::from_mode(0o000)).unwrap();
+        let swarm = swarm("https://a.example", 1);
+        let started = store.start_join(&swarm.server, &swarm.key, "reviewer");
+        fs::set_permissions(&atlas, PermissionsExt::from_mode(0o700)).unwrap();
+        assert!(started.is_err());
     }
 
     #[test]
