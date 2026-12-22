@@ -22,9 +22,9 @@ export function ownFormula(source: string): FormulaToken | undefined {
 // A line that is empty, or may begin one.
 const NEXT = /\n(?:([ \t]*\n)| {0,3}(?=\$\$|\\\[))/g;
 
-/** Where in a paragraph one of its own begins, below the first line. Looks no further than that. */
-export function placeOfOwn(source: string): number | null {
-  for (const { 1: empty, index } of source.matchAll(NEXT)) {
+/** Where in a paragraph of this length one of its own begins, below the first line. */
+export function placeOfOwn(source: string, length: number): number | null {
+  for (const { 1: empty, index } of source.slice(0, length).matchAll(NEXT)) {
     if (empty) return null;
     if (ownFormula(source.slice(index + 1))) return index + 1;
   }
