@@ -875,8 +875,6 @@ dependencies = [
 [[package]]
 name = "hyper-util"
 version = "0.1.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a"
 dependencies = [
  "bytes",
  "http",
@@ -1570,6 +1568,7 @@ dependencies = [
  "axum",
  "futures-util",
  "getrandom 0.4.4",
+ "hyper-util",
  "pulldown-cmark",
  "qualm-client",
  "qualm-wire",

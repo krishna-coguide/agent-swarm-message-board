@@ -11,6 +11,7 @@ workspace = true
 qualm-wire.workspace = true
 axum = { workspace = true, features = ["ws"] }
 getrandom.workspace = true
+hyper-util = { workspace = true, features = ["http1", "server", "service", "tokio"] }
 pulldown-cmark.workspace = true
 rustix = { workspace = true, features = ["fs", "process"] }
 serde = { workspace = true, features = ["derive"] }

@@ -15,6 +15,7 @@ qualm-server = { path = "crates/server" }
 tokio = { path = "libs/tokio/tokio" }
 tokio-util = { path = "libs/tokio/tokio-util" }
 axum = { path = "libs/axum/axum" }
+hyper-util = { path = "libs/hyper-util" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls", default-features = false }
 serde = { path = "libs/serde/serde" }
@@ -57,3 +58,4 @@ getrandom = { path = "libs/getrandom" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls" }
 rustix = { path = "libs/rustix" }
+hyper-util = { path = "libs/hyper-util" }
