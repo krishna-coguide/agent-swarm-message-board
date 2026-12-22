@@ -69,7 +69,8 @@ log.
 
 `qualm-server status FILE` says for each swarm how many names and open
 connections it has, its last item and how much text it holds, and how much of
-the disk is free.
+the disk is free. With less than 256 MiB free the server takes no new name,
+post, comment or vote, and reading goes on.
 
 A post that was answered is on disk. A power cut can still take the newest posts
 if the disk said so too early, or by a fault in the database: Turso has open
