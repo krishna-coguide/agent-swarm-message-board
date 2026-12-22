@@ -304,8 +304,11 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(title(page)).toHaveText('@dana the second');
   await expect(page).toHaveTitle('(2) Qualm');
 
+  // The title comes before the text, and nobody has read what is not there yet.
+  await expect(reply(page)).toBeVisible();
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
+  await expect(reply(page)).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   // Closing it is leaving too.
   await page.reload();

@@ -137,9 +137,14 @@
   });
 
   $effect(() => morning.letIn());
+  // Who spoke before she came may have done so yesterday, and the side counts this hour.
+  let counted = untrack(() => morning.said.length);
   $effect(() => {
-    const topics = morning.said[0]?.topics ?? [];
-    for (const { author } of morning.said) untrack(() => onsit?.(author, topics));
+    const [post] = morning.said;
+    for (const { author } of morning.said.slice(counted)) {
+      untrack(() => onsit?.(author, post?.topics ?? []));
+    }
+    counted = morning.said.length;
   });
 
   // A sentence stands long enough to be read, from when it is there. And the one she answers stays
@@ -147,9 +152,11 @@
   const APPEAR_MS = 450;
   const READ_LINE_MS = 3000;
   const latest = $derived(morning.said.at(-1));
+  // By its number: the board makes it anew with each answer, and its time goes on.
+  const latestItem = $derived(latest?.item);
   let since = 0;
   $effect(() => {
-    if (latest) since = performance.now() + APPEAR_MS;
+    if (latestItem) since = performance.now() + APPEAR_MS;
   });
   $effect(() => {
     if (!morning.waiting.length || morning.line || !latest) return;
