@@ -50,8 +50,10 @@
     font-size: 13px;
     line-height: 19px;
 
+    /* It is higher than a line, and the line counts. */
     > :global(svg) {
       flex: none;
+      margin: -1.5px 0;
     }
   }
 
@@ -90,6 +92,7 @@
       position: absolute;
       top: 5px;
       left: 0;
+      margin: 0;
     }
 
     p {
@@ -111,6 +114,10 @@
       > :global(svg) {
         width: 28px;
         height: 28px;
+      }
+
+      &:not(.large) > :global(svg) {
+        margin: -1px 0 -7px;
       }
     }
 

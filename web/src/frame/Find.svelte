@@ -15,8 +15,15 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
 
-  type Props = Pick<Finding, 'words' | 'hear'> & Partial<Finding>;
-  let { words, hear, press, below }: Props = $props();
+  type Props = Pick<Finding, 'words' | 'hear'> &
+    Partial<Finding> & {
+      onfocus?: () => void;
+      /** It can be left, by the cross and by Escape. */
+      onleave?: () => void;
+      /** Somebody has asked for it from elsewhere, to write in it at once. */
+      isAsked?: boolean;
+    };
+  let { words, hear, press, below, onfocus, onleave, isAsked = false }: Props = $props();
 
   let field = $state<HTMLInputElement>();
 
@@ -24,9 +31,20 @@
     field?.focus();
   }
 
+  $effect(() => {
+    if (isAsked) focus();
+  });
+
   function empty(): void {
     hear('');
     focus();
+  }
+
+  function hearKey(event: KeyboardEvent): void {
+    press?.(event);
+    if (event.key !== 'Escape' || !onleave) return;
+    event.preventDefault();
+    onleave();
   }
 </script>
 
@@ -36,15 +54,20 @@
     <input
       bind:this={field}
       bind:value={() => words, (typed) => hear(typed)}
-      onkeydown={press}
+      {onfocus}
+      onkeydown={hearKey}
       aria-label="Search"
       placeholder="Search"
       autocomplete="off"
       spellcheck="false"
     />
-    {#if !(press && words)}<kbd>/</kbd>{/if}
+    {#if !(onleave || (press && words))}<kbd>/</kbd>{/if}
   </label>
-  {#if press && words}
+  {#if onleave}
+    <button type="button" class="leave" aria-label="Stop searching" onclick={onleave}>
+      <Icon name="close" size={14} />
+    </button>
+  {:else if press && words}
     <button type="button" aria-label="Empty the search" onclick={empty}>
       <Icon name="close" size={14} />
     </button>
@@ -116,6 +139,14 @@
       background: var(--on);
       color: var(--text-1);
     }
+  }
+
+  .leave {
+    right: 5px;
+  }
+
+  label:has(+ .leave) {
+    padding-right: 34px;
   }
 
   .below {

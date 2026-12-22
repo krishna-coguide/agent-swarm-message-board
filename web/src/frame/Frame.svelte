@@ -1,6 +1,16 @@
 <script lang="ts" module>
   import type { Width } from './width';
 
+  export type Search = Pick<Finding, 'hear'> & {
+    /** On the middle widths, while somebody searches. */
+    isAtHead: boolean;
+    /** Back to where she was when she began. */
+    leave: () => void;
+    /** The cursor is to go into the field, until it is there. */
+    isAsked: boolean;
+    onfocus: () => void;
+  };
+
   export type Room = {
     width: Width;
     /** The side lies over what stands beside it, or on the phone what is hers in its place. */
@@ -10,6 +20,7 @@
     covered: number;
     /** Chosen anew by whoever lets new posts in. */
     moving: Moving;
+    search: Search;
   };
 </script>
 
@@ -18,7 +29,7 @@
   import type { Board } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
-  import type { Go, View } from '../router';
+  import { type Go, goTo, type View } from '../router';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
@@ -111,6 +122,39 @@
     if (document.visibilityState === 'visible' && !finding) void moving.again();
   }
 
+  const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
+  const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
+  const hasList = $derived(view !== null && view.source.type !== 'author' && !isBare);
+  /** The field at the head of the list is open and still empty. With words the address says so. */
+  let isEmpty = $state(false);
+  let isAsked = $state(false);
+  /** Where she was when she began to search. */
+  let cameFrom: string | null = null;
+  const here = () => location.pathname + location.search;
+
+  /** On the middle widths one searches at the head of the list. The side would lie over it. */
+  function ask(): void {
+    isUnfolded = false;
+    isAsked = true;
+    if (isFinding || isEmpty) return;
+    cameFrom = here();
+    isEmpty = true;
+    if (!hasList) go(FEED, 'push');
+  }
+
+  /** Always in the whole swarm, also beside one topic. */
+  function hear(words: string): void {
+    if (!isFinding && !isEmpty) cameFrom = here();
+    isEmpty = words === '';
+    go({ ...FEED, words }, isFinding ? 'replace' : 'push');
+  }
+
+  function leave(): void {
+    isEmpty = false;
+    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    else if (cameFrom !== here()) goTo(cameFrom, 'push');
+  }
+
   let isUnfolded = $state(false);
   const hers = $derived({
     me: board.me,
@@ -134,6 +178,7 @@
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
+    if (target.closest('a')) isEmpty = false;
     const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
@@ -155,6 +200,7 @@
       return () => (isUnfolded = false);
     }
     if (isTyping(event)) return;
+    if (event.key === '/' && isStrip && !finding) return ask;
     if (event.key === '/') return () => (field ? field.focus() : side?.find());
     if (event.key === '?' && width !== 'phone') return () => keys?.toggle();
   }
@@ -168,7 +214,11 @@
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
-<svelte:window onkeydowncapture={press} onclickcapture={hearClick} />
+<svelte:window
+  onkeydowncapture={press}
+  onclickcapture={hearClick}
+  onpopstate={() => (isEmpty = false)}
+/>
 <svelte:document onvisibilitychange={comeBack} />
 
 <div
@@ -191,7 +241,8 @@
       {board}
       {moving}
       {view}
-      {go}
+      search={hear}
+      onask={isStrip ? ask : undefined}
       {width}
       {swarms}
       {signOut}
@@ -203,7 +254,20 @@
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, isBehind, covered: keyboard?.covered ?? 0, moving })}
+    {@render children({
+      width,
+      isUnfolded,
+      isBehind,
+      covered: keyboard?.covered ?? 0,
+      moving,
+      search: {
+        hear,
+        leave,
+        isAsked,
+        onfocus: () => (isAsked = false),
+        isAtHead: isStrip && (isEmpty || isFinding),
+      },
+    })}
   </main>
   {#if width === 'phone'}
     {#if finding && !isUnfolded}

@@ -82,13 +82,11 @@ test('whoever opens the address she was given stands at the door of that swarm, 
 }) => {
   await server.joined(page, 'dana');
   // It stands under Let others in and, on the first morning, in the room.
-  const given = await page
-    .getByText(`${server.origin}/s/atlas`, { exact: true })
-    .first()
-    .innerText();
+  const address = `${new URL(server.origin).host}/s/atlas`;
+  const given = await page.getByText(address, { exact: true }).first().innerText();
 
   const invited = await (await browser.newContext()).newPage();
-  await invited.goto(given);
+  await invited.goto(`http://${given}`);
   await expect(invited).toHaveTitle('Join the atlas swarm');
   await expect(invited.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
 });

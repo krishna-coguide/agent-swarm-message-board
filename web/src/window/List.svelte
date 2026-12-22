@@ -41,6 +41,8 @@
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
+  import Find from '../frame/Find.svelte';
+  import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
@@ -63,9 +65,10 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    search: Search;
     letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, letIn }: Props = $props();
+  let { board, choice, view, open, isTouched, search, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -264,11 +267,25 @@
   {/if}
 {/snippet}
 
+{#snippet field()}
+  <div class="field">
+    <h1 class="spoken">{head}</h1>
+    <Find
+      words={view.words}
+      hear={search.hear}
+      isAsked={search.isAsked}
+      onfocus={search.onfocus}
+      onleave={search.leave}
+    />
+    <NewPostLink swarm={board.swarm} about={open} isSign />
+  </div>
+{/snippet}
+
 <Shelf
   bind:this={shelf}
   name={author ?? head}
   nameWidth={isBroken ? brokenWidth : null}
-  head={author ? ofAuthor : undefined}
+  head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   isSearch={view.words !== ''}
   isAlone={apart !== null || isOffline}
@@ -302,6 +319,7 @@
     {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if !isFeed}{@render orders()}{/if}
+    {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
     {#if members}
       {#await members then found}
@@ -356,6 +374,22 @@
 {/snippet}
 
 <style>
+  .field {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+    height: 60px;
+    padding: 0 14px 0 8px;
+    box-shadow: inset -1px 0 var(--edge);
+
+    :global(search) {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+    }
+  }
+
   .above {
     flex: none;
     padding: 0 28px;
