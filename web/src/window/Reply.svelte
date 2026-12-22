@@ -6,6 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
   import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
@@ -119,6 +120,7 @@
     event.preventDefault();
     send();
   }}
+  {@attach !isReading && intoWords(() => field?.focus())}
 >
   <span class="me"><Bird name={board.me} size={26} /></span>
   <div class={{ box: true, reading: isReading }}>

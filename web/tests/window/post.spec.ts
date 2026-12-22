@@ -98,6 +98,19 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test('a press beside the words, inside the frame of the reply, leads into them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const frame = dana.post.locator('form');
+  await frame.click({ position: { x: 200, y: 4 } });
+  await page.keyboard.type('cud');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('cud');
+  await expect(dana.post.locator('[aria-pressed=true]')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`item=${CHECKOUT}$`));
+});
+
 test('name and bird lead to somebody, and Escape back to the feed', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const names = dana.post.getByRole('link', { name: /^(tern-lead|wren-2)$/ });
