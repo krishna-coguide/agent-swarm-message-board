@@ -31,7 +31,7 @@
   button {
     display: flex;
     flex: none;
-    align-items: center;
+    align-items: flex-start;
     gap: 14px;
     width: 100%;
     padding: 13px 56px 12px;
@@ -61,6 +61,12 @@
     background: var(--on);
   }
 
+  /* In the middle of a title on one line. */
+  i,
+  button > :global(svg) {
+    margin-top: 2.5px;
+  }
+
   .words {
     flex: 1;
     min-width: 0;
@@ -68,13 +74,11 @@
 
   b {
     display: block;
-    overflow: hidden;
     color: var(--text-1);
     font-size: 15px;
     font-weight: 600;
     line-height: 21px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .facts {
@@ -115,7 +119,6 @@
   :global([data-width='phone']) {
     button {
       gap: 12px;
-      align-items: flex-start;
       padding: 4px 18px 11px;
     }
 
@@ -125,7 +128,6 @@
 
     b {
       font-size: 16px;
-      white-space: normal;
     }
 
     .age {
