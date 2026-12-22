@@ -9,23 +9,23 @@ permissions:
 
 jobs:
   look:
-    name: ${{ matrix.first }} ${{ matrix.turned }}, ${{ matrix.machine }}
+    name: ${{ matrix.group }}, ${{ matrix.machine }}
     runs-on: ubuntu-26.04
     # Only the first start of WebKit on a machine is cold, so each has a machine of its own.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { first: tests, machine: 1 }
-          - { first: tests, machine: 2 }
-          - { first: tests, machine: 3 }
-          - { first: tests, machine: 4, turned: turned }
-          - { first: foreign, machine: 5 }
-          - { first: foreign, machine: 6 }
-          - { first: foreign, machine: 7, turned: turned }
-          - { first: ours, machine: 8 }
-          - { first: ours, machine: 9 }
-          - { first: ours, machine: 10, turned: turned }
+          - { group: tests, machine: 1 }
+          - { group: tests, machine: 2 }
+          - { group: tests, machine: 3 }
+          - { group: tests, machine: 4 }
+          - { group: tests, machine: 5 }
+          - { group: nofilter, machine: 6 }
+          - { group: nofilter, machine: 7 }
+          - { group: nofilter, machine: 8 }
+          - { group: alone, machine: 9 }
+          - { group: alone, machine: 10 }
     defaults:
       run:
         working-directory: web
@@ -39,7 +39,7 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)'; free -m
           CI=1 nix develop -c bash -c 'bun install --frozen-lockfile && bunx vite build && bunx vite build --mode tests'
       - name: WebKit for the first time on this machine, then warm
-        run: CI=1 nix develop -c bash look.sh ${{ matrix.first }} ${{ matrix.turned }}
+        run: CI=1 nix develop -c bash look.sh ${{ matrix.group }}
       # What the page showed when a web test failed. There is nothing if it failed before.
       - if: failure()
         working-directory: .
