@@ -1,6 +1,6 @@
 use qualm_wire::{
-    Answer, Call, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row, Source,
-    Watched,
+    Answer, Call, Feed, Kind, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row,
+    Source, Watched,
 };
 use tokio::task::yield_now;
 use turso::Connection;
@@ -9,8 +9,9 @@ use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item, place_and_author};
+use crate::store::{Fault, author_of, connect, item, names, place_and_author, within};
 use crate::text::{names_in, opening};
+use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
@@ -126,6 +127,28 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Vote { item, vote } => written(&context.writes, |reply| Write::Vote {
+            member: member.clone(),
+            item,
+            vote,
+            reply,
+        })
+        .await
+        .map(Answer::Voted),
+        Call::Swarm => written(&context.writes, |reply| Write::Swarm {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(|(names, recent_names)| Answer::Swarm {
+            names,
+            recent_names,
+        }),
+        Call::Names { start } => {
+            let connection = connect(&context.database)?;
+            let names = names(&connection, &member.swarm, &start).await?;
+            Ok(Answer::Names { names })
+        }
         Call::Feed {
             source,
             words: None,
@@ -142,31 +165,30 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
         | Call::Feed { .. }
-        | Call::Ranked { .. }
-        | Call::Vote { .. }
-        | Call::Swarm
-        | Call::Names { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Ranked { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
-/// The board says which posts, and the texts are read here, where they hold up no write.
+/// The board says which items, and the texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
     let page = written(&context.writes, |reply| Write::Page {
         swarm: member.swarm.clone(),
-        source,
+        within,
         before,
         reply,
     })
     .await?;
-    let connection = connect(&context.database)?;
+    let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
-    for post in page.posts {
-        rows.push(row(&connection, member, post).await?);
+    for on_page in page.items {
+        rows.push(row(&connection, member, &standing, on_page).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
@@ -178,9 +200,26 @@ async fn feed(
 }
 
 /// The row of an item that is stored.
-pub async fn row(connection: &Connection, member: &Member, shown: OnPage) -> Result<Row, Fault> {
-    let found = item(connection, &member.swarm, shown.item).await?;
+pub async fn row(
+    connection: &Connection,
+    member: &Member,
+    standing: &Standing,
+    shown: OnPage,
+) -> Result<Row, Fault> {
+    let found = item(connection, member, standing, shown.item).await?;
     let found = found.expect("the board and the news know only what is stored");
+    let swarm = member.swarm.as_str();
+    let (on_author, to_author) = match &found.kind {
+        Kind::Post { .. } => (None, None),
+        Kind::Comment { on, to, .. } => {
+            let on_author = author_of(connection, swarm, *on).await?;
+            let to_author = match to == on {
+                true => None,
+                false => author_of(connection, swarm, *to).await?,
+            };
+            (on_author, to_author)
+        }
+    };
     return Ok(Row {
         listed: Listed {
             item: found.item,
@@ -194,7 +233,8 @@ pub async fn row(connection: &Connection, member: &Member, shown: OnPage) -> Res
             votes: found.votes,
         },
         topics: found.topics,
-        on_author: None,
+        on_author,
+        to_author,
         comments: shown.comments,
         last_item: shown.last_item,
         last: shown.last,

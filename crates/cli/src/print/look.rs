@@ -669,6 +669,7 @@ mod tests {
             },
             topics: vec!["refunds".into(), "payments".into()],
             on_author: None,
+            to_author: None,
             comments: (id % 3) as u32,
             last_item: 0,
             last: 0,
