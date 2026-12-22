@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(failure.code, Code::CannotSave);
         let message = "The server has the name reviewer now, but it could not be saved here: ";
         assert!(failure.message.starts_with(message), "{}", failure.message);
-        assert!(!failure.next.contains("QUALM_DIR"), "{}", failure.next);
+        assert!(!failure.next[0].contains("QUALM_DIR"), "{:?}", failure.next);
         assert!(finish().is_ok());
     }
 

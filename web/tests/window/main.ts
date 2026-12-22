@@ -13,6 +13,7 @@ history.replaceState(null, '', addressOf(DATA.swarm, view));
 // The tests tell it what happens next.
 window.board = new ScriptedBoard();
 if (asked.has('later')) window.board.talkOn();
+if (asked.has('payments')) window.board.fillPayments();
 if (!asked.has('silent')) window.board.answer();
 mount(Page, {
   target: document.body,

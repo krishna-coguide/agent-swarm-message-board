@@ -74,6 +74,7 @@
 <!-- The eye never stands half closed: that looks cross. -->
 <LargeBird
   {name}
+  raised
   unit={place.unit}
   x={place.eyeX}
   y={place.eyeY}

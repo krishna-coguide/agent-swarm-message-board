@@ -68,7 +68,8 @@ test('what is sent beside the comment somebody came for is in sight', async ({ d
   const sent = page.getByRole('article').filter({ hasText: 'Then I wait for tonight.' });
   await expect(sent).toBeInViewport({ ratio: 1 });
   // Nothing but the usual margin below it, once the post is read from its beginning.
-  await dana.post.getByRole('button', { name: /Read the post/ }).click();
+  await dana.post.getByRole('textbox').press('Escape');
+  await page.keyboard.press('Enter');
   const rest = await dana.post.locator('.comments').evaluate((comments: HTMLElement) => {
     const box = comments.parentElement as HTMLElement;
     return box.scrollHeight - comments.offsetTop - comments.offsetHeight + box.offsetTop;

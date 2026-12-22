@@ -1,4 +1,4 @@
-import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import type { Answers, Call, Follows, Item, Refusal, Row, Source, Vote } from '../wire';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -66,6 +66,9 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** Of an author: on which side of the rating the reader is counted, `none` for neither. Null until
+   * the first answer, and for every other source. */
+  readonly mine: Vote | null;
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
@@ -75,8 +78,8 @@ export type List = {
   readonly news: number | 'many';
   /** Those that `news` counts, the newest first, also while they wait. */
   readonly newRows: readonly Row[];
-  /** Never the reader's own. In the inbox what is not read, elsewhere what came since `opened`. In
-   * a new browser everything before its first visit is old. */
+  /** Never the reader's own, nor what is read, wherever that was. Elsewhere than in the inbox only
+   * what came since `opened`. In a new browser everything before its first visit is old. */
   isNew(row: Row): boolean;
   opened(): void;
 };

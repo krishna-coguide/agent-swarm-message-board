@@ -1,8 +1,9 @@
 import type { Board, Draft, Sent } from '../board/board';
-import type { Item } from '../wire';
+import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
+const HOUR_S = 3600;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
  * text. Whoever is there sits around a table on which the last sentence stands. */
@@ -28,14 +29,25 @@ export class Morning {
     return [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
   });
 
-  /** Whether the room is shown and not the window. Null until the first answers. It never goes
-   * while something is written or on its way in it. */
+  /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
+  isSeen = $state(false);
+
+  /** Whether the room is shown and not the window. Null until the first answers. Once it is seen it
+   * stays until it is left. */
   readonly stands = $derived.by((): boolean | null => {
     const fits = this.#fits;
     // Until the first post is read, what stood stands.
     if (fits === null) return this.#stood || null;
-    this.#stood = fits || (this.#stood && (this.#isWritten(this.on) || this.sent !== null));
+    // Without a post it is a text begun under New post, and there is nothing to read here first.
+    this.#stood = fits || (this.#stood && this.isSeen && this.#rows?.length !== 0);
     return this.#stood;
+  });
+
+  /** What ends the room: the newest post. Null while the room fits, and while something is written
+   * or on its way in it. */
+  readonly end = $derived.by((): Listed | null => {
+    if (!this.isSeen || this.#fits !== false || this.sent || this.line) return null;
+    return this.#rows?.[0]?.listed ?? null;
   });
 
   /** The post that the line answers, or null if the line is a post itself. A line stays what it
@@ -81,7 +93,7 @@ export class Morning {
 
   /** At most ten, in their places. */
   readonly birds = $derived.by((): string[] => {
-    const speakers = this.said.map(({ author }) => author);
+    const speakers = [...this.said, ...(this.end ? [this.end] : [])].map(({ author }) => author);
     // As long as her line is a post she keeps her place, also if somebody else was faster.
     const author = this.on && this.#board.row(this.on)?.listed.author;
     const first = author || this.#board.me;
@@ -90,6 +102,17 @@ export class Morning {
     const inOrder = names <= MOST_BIRDS ? [...joined, ...speakers] : [...speakers, ...latest];
     return once([first, ...inOrder]).slice(0, MOST_BIRDS);
   });
+
+  /** Who stays at the table when the room becomes the window with `post` open: whoever spoke last
+   * here, at most three, all within the hour before it. They sit as they sat, so nobody crosses
+   * anybody. */
+  stayAt(post: Listed): string[] {
+    const recent = this.said.filter(({ posted_at }) => post.posted_at - posted_at <= HOUR_S);
+    const names = once(recent.map(({ author }) => author).toReversed())
+      .filter((name) => name !== post.author && name !== this.#board.me)
+      .slice(0, 3);
+    return this.birds.filter((name) => names.includes(name));
+  }
 
   constructor(board: Board) {
     this.#board = board;

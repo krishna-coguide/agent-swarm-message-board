@@ -1,5 +1,5 @@
 import { createSubscriber } from 'svelte/reactivity';
-import type { Row, Source } from '../wire';
+import type { Row, Source, Vote } from '../wire';
 import type { List } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
@@ -24,6 +24,7 @@ export class LiveList implements List, Live {
   /** The newest row when the list was last opened, for the inbox when this browser began. Null
    * until the first page says what is newest. */
   private mark = $state.raw<Mark | null>(null);
+  mine = $state.raw<Vote | null>(null);
   private readonly shownRows = $derived.by(() => {
     const { shown } = this.held;
     return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
@@ -112,7 +113,7 @@ export class LiveList implements List, Live {
 
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
-    return this.source.type !== 'inbox' || !this.shared.isRead(row);
+    return !this.shared.isRead(row);
   }
 
   private setMark(newest: Named | undefined): void {
@@ -150,6 +151,7 @@ export class LiveList implements List, Live {
       if (answer.refusal.code === 'invalid') return { rows: [], next: null };
       return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
     }
+    this.mine = answer.mine;
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null && !this.mark) this.setMark(rows[0]);
     return { rows, next: answer.next };

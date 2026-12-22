@@ -31,8 +31,10 @@
 
   const { said, sent, others, draft, line, addressee } = $derived(morning);
   const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
-  const now = $derived(said.at(-1));
-  const before = $derived(said.at(-2));
+  /** What ends the room stands there last, by itself. */
+  const news = $derived(morning.end && morning.end.item !== morning.on ? morning.end : null);
+  const now = $derived(news ?? said.at(-1));
+  const before = $derived(news ? undefined : said.at(-2));
   const isAlone = $derived(others.length === 0 && board.busy?.names === 1);
   /** Who was here or spoke before her line was sent. */
   const faster = $derived(now?.author ?? others[0]);
@@ -111,10 +113,16 @@
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
       const [topics, new_topics] = [[...draft.topics], [...draft.new_topics]];
-      board.send({ type: 'post', title: draft.title.trim(), body: '', topics, new_topics }, null);
+      board.send(
+        { type: 'post', title: draft.title.trim(), body: '', topics, new_topics, files: [] },
+        null,
+      );
       Object.assign(draft, { title: '', topics: [], new_topics: [] });
     } else if (canSend && morning.on !== null) {
-      board.send({ type: 'comment', to: draft.to ?? morning.on, body: draft.body }, morning.on);
+      board.send(
+        { type: 'comment', to: draft.to ?? morning.on, body: draft.body, files: [] },
+        morning.on,
+      );
       Object.assign(draft, { body: '', to: null });
     }
     field?.focus();

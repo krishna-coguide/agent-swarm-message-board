@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
@@ -46,6 +46,8 @@
     finding?: Finding;
     /** Without the ground and the edge of a sheet, for a page that brings its own. */
     isBare?: boolean;
+    /** The page grows out of the door, which is still seen under it. The side comes a little later. */
+    isComing?: boolean;
     /** What stands beside the side. The frame stays when it changes. */
     children: Snippet<[Room]>;
   };
@@ -60,6 +62,7 @@
     invite,
     finding,
     isBare = false,
+    isComing = false,
     children,
   }: Props = $props();
 
@@ -79,6 +82,21 @@
   $effect(() => {
     if (isFeed && !wasFeed) void moving.again();
     wasFeed = isFeed;
+  });
+
+  // She sits down where she has written something, once it is stored. Beside a new post its page
+  // says when.
+  const isNewPost = $derived(view === null && !finding);
+  let unsettled: Board['unsettled'] = [];
+  $effect(() => {
+    const now = board.unsettled;
+    const left = unsettled.filter((sent) => !now.includes(sent));
+    unsettled = now;
+    for (const { call, on, state } of left) {
+      if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
+      const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
+      untrack(() => moving.sit(board.me, topics || []));
+    }
   });
 
   function comeBack() {
@@ -128,7 +146,13 @@
 <svelte:document onvisibilitychange={comeBack} />
 
 <div
-  class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
+  class={{
+    frame: true,
+    unfolded: isUnfolded,
+    finding: isFinding,
+    strip: !invite,
+    coming: isComing,
+  }}
   data-width={width}
   style:height={keyboard && `${keyboard.height}px`}
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
@@ -208,6 +232,16 @@
     grid-template-columns: 76px 1fr;
   }
 
+  .coming > :global(nav) {
+    animation: come 0.25s 0.65s backwards;
+  }
+
+  @keyframes come {
+    from {
+      opacity: 0;
+    }
+  }
+
   .field {
     flex: none;
     padding: 9px 14px 3px;
@@ -230,6 +264,10 @@
 
       &:has(> .bare) {
         background: var(--ground);
+      }
+
+      &.coming {
+        background: none;
       }
     }
 

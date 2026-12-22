@@ -25,7 +25,6 @@
   type Stage = { space: Space; seats: Sitting[] };
 
   const MOVE_MS = 1100;
-  const id = $props.id();
 
   const isSameSize = (one: Space, other: Space) =>
     one.width === other.width && one.height === other.height;
@@ -143,56 +142,49 @@
   {#if expected}
     <svg
       class="expected"
-      x={expected.x}
-      y={expected.y}
       width={expected.width}
       height={expected.height}
+      style:left="{expected.x}px"
+      style:top="{expected.y}px"
+      style:border-radius="{expected.radius}px"
     >
-      <rect class="ground" width={expected.width} height={expected.height} rx={expected.radius} />
       <Expected unit={expected.unit} x={expected.eyeX} y={expected.eyeY} />
     </svg>
   {/if}
 {/snippet}
 
-<!-- Who is here and what they say stands on the table in words. -->
-<svg aria-hidden="true">
+<!-- Who is here and what they say stands on the table in words. Each has a box of its own, which
+     flies by itself when the room becomes the window. -->
+<div aria-hidden="true">
   {#if !origin}{@render nobody()}{/if}
   {#each seats as { name, place }, at (name)}
-    <svg x={place.x} y={place.y} width={place.width} height={place.height}>
-      <clipPath id="{id}-{name}">
-        <rect width={place.width} height={place.height} rx={place.radius} />
-      </clipPath>
-      <g clip-path="url(#{id}-{name})">
-        <rect
-          class="ground"
-          width={place.width}
-          height={place.height}
-          style:fill={groundOf(name)}
-        />
-        <Sitter
-          {name}
-          {place}
-          look={lookOf(name, at)}
-          syllables={syllablesOf(name)}
-          {isAsleep}
-          blinksEvery={3800 + ((at * 870) % 2600)}
-        />
-      </g>
+    <svg
+      data-bird={name}
+      width={place.width}
+      height={place.height}
+      style:left="{place.x}px"
+      style:top="{place.y}px"
+      style:border-radius="{place.radius}px"
+      style:background={groundOf(name)}
+    >
+      <Sitter
+        {name}
+        {place}
+        look={lookOf(name, at)}
+        syllables={syllablesOf(name)}
+        {isAsleep}
+        blinksEvery={3800 + ((at * 870) % 2600)}
+      />
     </svg>
   {/each}
   {#if origin}{@render nobody()}{/if}
-</svg>
+</div>
 
 <style>
   svg {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
-
-  .ground {
-    fill: var(--sheet);
+    overflow: hidden;
+    background: var(--sheet);
   }
 
   /* Somebody is expected only when her tile is nearly the room. */
