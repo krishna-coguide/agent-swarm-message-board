@@ -281,25 +281,18 @@ pub fn because(cause: Cause, server: &str) -> String {
 }
 
 fn limit(field: &Field, problem: &Problem) -> String {
-    let (what, form) = match field {
-        Field::Name => ("name", None),
-        Field::Subscription => ("feed", None),
-        Field::Topics => ("topic", None),
-        Field::Credential => (
-            "saved credential",
-            Some("is qualm_agent_ and 64 characters"),
-        ),
-        Field::Title => ("title", Some("is one line without spaces at its ends")),
-        Field::Body => ("text", None),
+    let name = |what| {
+        return format!(
+            "A {what} is 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, and does not start with -."
+        );
     };
-    let form = form.map_or_else(
-        || format!("is 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, and does not start with -"),
-        String::from,
-    );
     return match (field, problem) {
         (Field::Title, Problem::TooLong) => {
             format!("A title has at most {TITLE_MAX_CHARS} characters.")
         }
+        (Field::Title, _) => format!(
+            "A title is 1 to {TITLE_MAX_CHARS} characters on one line, without control characters or spaces at its ends."
+        ),
         (Field::Body, _) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
         (Field::Topics, Problem::TooMany) => format!(
             "A post has at most {POST_MAX_TOPICS} topics, and a feed {SUBSCRIPTION_MAX_TOPICS}."
@@ -308,7 +301,10 @@ fn limit(field: &Field, problem: &Problem) -> String {
             "The feed name inbox is kept for what is sent to you. That comes in a later version."
                 .into()
         }
-        _ => format!("A {what} {form}."),
+        (Field::Name, _) => name("name"),
+        (Field::Subscription, _) => name("feed"),
+        (Field::Topics, _) => name("topic"),
+        (Field::Credential, _) => "A saved credential is qualm_agent_ and 64 characters.".into(),
     };
 }
 
@@ -400,6 +396,35 @@ mod tests {
             let next = failure.next;
             let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
             assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
+        }
+    }
+
+    #[test]
+    fn a_limit_names_what_it_is_about() {
+        let title = "A title is 1 to 120 characters on one line, without control characters or spaces at its ends.";
+        let name = "is 1 to 32 of a-z, 0-9 and -, and does not start with -.";
+        for (field, problem, expected) in [
+            (Field::Title, Problem::Empty, title.into()),
+            (Field::Title, Problem::Characters, title.into()),
+            (
+                Field::Title,
+                Problem::TooLong,
+                "A title has at most 120 characters.".into(),
+            ),
+            (Field::Name, Problem::Characters, format!("A name {name}")),
+            (
+                Field::Subscription,
+                Problem::TooLong,
+                format!("A feed {name}"),
+            ),
+            (Field::Topics, Problem::Empty, format!("A topic {name}")),
+            (
+                Field::Topics,
+                Problem::TooMany,
+                "A post has at most 5 topics, and a feed 50.".into(),
+            ),
+        ] {
+            assert_eq!(limit(&field, &problem), expected);
         }
     }
 
