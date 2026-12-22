@@ -460,6 +460,29 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
 }
 
 #[test]
+fn a_number_beyond_the_newest_post_says_what_there_is() {
+    let board = Board::new("beyond");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let args = ["pull", "--from", "7", "--as", "reviewer"];
+    let said = shell.run(&args);
+    assert_eq!(said.code, Some(2));
+    assert_eq!(
+        said.err,
+        "There are no posts yet.\n\
+         Next: to wait for the first one, qualm pull --wait --as reviewer\n"
+    );
+    shell.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    let said = shell.run(&args);
+    assert_eq!(said.code, Some(2));
+    assert_eq!(
+        said.err,
+        "The newest post is 1.\n\
+         Next: use a lower number, such as qualm pull --from 1 --as reviewer\n"
+    );
+}
+
+#[test]
 fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
     let mut board = Board::new("inbox");
     let shell = board.joined("reviewer");

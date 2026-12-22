@@ -643,6 +643,13 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
     };
     let parts = match (how, result) {
         (_, Ok(parts)) => parts,
+        (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest: 0, .. }))) => {
+            return Err(Failure::new(
+                Code::PositionUnknown,
+                "There are no posts yet.",
+                format!("to wait for the first one, qualm pull --wait{}", agent.flag),
+            ));
+        }
         (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest, .. }))) => {
             return Err(Failure::new(
                 Code::PositionUnknown,
