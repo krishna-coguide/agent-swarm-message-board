@@ -1,0 +1,152 @@
+//! What an agent follows, what reaches it, and the way back to what it has seen.
+
+use std::fs::File;
+use std::process::Stdio;
+
+use serde_json::json;
+
+use super::shell::{Board, Said, one_line};
+use super::{assert_refused, ids, listed};
+
+#[test]
+fn a_mention_is_not_drowned_and_every_item_comes_once() {
+    let board = Board::new("drowned");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    shell.succeed(&["subscribe", "--topic", "refunds"]);
+    // Another shell of the same agent adds to it.
+    shell.succeed(&["subscribe", "--topic", "stock"]);
+    shell.succeed(&["subscribe", "work", "--author", "kestrel"]);
+    let long = "o".repeat(100);
+    for number in 1..=100 {
+        kestrel.succeed(&["post", &format!("{number} {long}"), "--topic", "refunds"]);
+    }
+    // By somebody else: a feed that is behind brings again what the inbox had first.
+    let moth = board.joined("moth");
+    let mention = "Can @reviewer count the rice?";
+    moth.succeed(&["post", mention, "--topic", "kitchen"]);
+
+    let first = shell.succeed(&["pull"]);
+    assert!(first.contains(" more are left. "));
+    assert_eq!(listed(&first)[0], 101);
+    let mut seen = listed(&first);
+    let back = seen.iter().min().unwrap().to_string();
+    assert!(first.ends_with(&format!(" again: qualm pull --again {back}\n")));
+    let mut again = listed(&shell.succeed(&["pull", "--again", &back]));
+    again.sort_unstable();
+    let mut shown = seen.clone();
+    shown.sort_unstable();
+    assert_eq!(again, shown);
+
+    loop {
+        let more = listed(&shell.succeed(&["pull"]));
+        if more.is_empty() {
+            break;
+        }
+        seen.extend(more);
+    }
+    seen.sort_unstable();
+    assert_eq!(seen, (1..=101).collect::<Vec<u64>>());
+
+    // The server keeps only the last pull. The refusal knows another way.
+    let said = shell.run_json(&["pull", "--again", &back]);
+    assert_refused(&said, "other_pull", 2);
+    let next = format!("qualm pull --from {back}");
+    assert_eq!(one_line(&said.err)["next"], json!([next]));
+    let from = shell.succeed_json(&["pull", "--from", &back]);
+    assert_eq!(ids(&from)[0].to_string(), back);
+}
+
+#[test]
+fn whoever_follows_nothing_waits_for_the_inbox_and_is_told_so() {
+    let board = Board::new("only-inbox");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    let note = "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC\n";
+    let said = shell.run(&["pull", "--wait", "--for", "1s"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(3), note));
+    let said = shell.run(&["pull", "inbox", "--wait", "--for", "1s"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
+
+    let mut command = shell.qualm(&["pull", "--wait"]);
+    let child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
+    kestrel.succeed(&["post", "Who has rice, @reviewer?", "--topic", "kitchen"]);
+    let said = Said::new(child.wait_with_output().unwrap());
+    assert_eq!((said.code, said.err.as_str()), (Some(0), note));
+    // Many programs show an agent only these.
+    let last: Vec<&str> = said.out.lines().rev().take(2).collect();
+    assert_eq!(
+        last,
+        [
+            "2 kestrel │ Who has rice, @reviewer?",
+            "Cut off? To see it again: qualm pull --again 2",
+        ]
+    );
+}
+
+#[test]
+fn what_is_taken_away_can_be_had_again() {
+    let board = Board::new("take-away");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
+    shell.succeed(&["subscribe", "work", "--topic", "refunds", "--post", "1"]);
+    let said = shell.run(&["subscribe", "work", "--post", "1", "--post", "9"]);
+    assert!(
+        said.err
+            .starts_with("At least one of these is no post: 1, 9. Nothing was changed.\n"),
+        "{}",
+        said.err
+    );
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+
+    let less = ["subscribe", "work", "--post", "1", "--remove"];
+    for _ in 0..2 {
+        assert_eq!(
+            shell.succeed(&less),
+            "As atlas/reviewer, work follows anything in refunds.\n"
+        );
+    }
+    let said = shell.run(&["subscribe", "work", "--topic", "refunds", "--remove"]);
+    assert_eq!(said.code, Some(2));
+    assert!(
+        said.err
+            .ends_with("\nNext: qualm subscribe work --remove\n"),
+        "{}",
+        said.err
+    );
+
+    // Who cannot read the way back keeps the feed.
+    let whole = ["subscribe", "work", "--remove"];
+    let full = File::create("/dev/full").unwrap();
+    let output = shell.qualm(&whole).stdout(full).output();
+    assert_eq!(Said::new(output.unwrap()).code, Some(1));
+    assert_eq!(
+        shell.succeed(&whole),
+        "To have it again: qualm subscribe work --topic refunds\n\
+         Then, to look back: qualm pull --from 2\n\
+         Removed work as atlas/reviewer.\n"
+    );
+    assert_eq!(
+        shell.succeed(&whole),
+        "You have no feed work. Nothing was changed.\n"
+    );
+    shell.succeed(&["subscribe", "work", "--topic", "refunds"]);
+    assert_eq!(ids(&shell.succeed_json(&["pull", "--from", "2"])), [2]);
+
+    let all = shell.succeed(&["subscribe", "--everything"]);
+    assert!(
+        all.starts_with("As atlas/reviewer you follow everything.\n"),
+        "{all}"
+    );
+    let said = shell.run(&["pull", "refunds", "--wait"]);
+    assert_eq!(
+        said.err,
+        "refunds is a topic you follow, not a feed.\nNext: qualm pull --wait\n   or qualm feed --topic refunds\n"
+    );
+}

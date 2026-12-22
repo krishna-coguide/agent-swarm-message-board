@@ -1,10 +1,14 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod board;
 mod calls;
 mod file;
+mod fill;
 mod pull;
+mod read;
 mod socket;
 mod store;
+mod text;
 mod writer;
 
 use std::collections::HashMap;
@@ -37,6 +41,13 @@ pub async fn run(
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
     let database = store::open(&file.database).await?;
+    let mut boards = HashMap::new();
+    for swarm in &file.swarms {
+        let board = store::board(&database, &swarm.id)
+            .await
+            .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
+        boards.insert(swarm.id.clone(), board);
+    }
     let listener = TcpListener::bind(file.listen)
         .await
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
@@ -84,7 +95,7 @@ pub async fn run(
     };
     // Ends after the connections, because each of them holds a sender.
     let write = async {
-        let result = write(database, queued).await;
+        let result = write(database, boards, queued).await;
         stop.cancel();
         return result;
     };
