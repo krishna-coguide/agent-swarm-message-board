@@ -22,10 +22,9 @@
   import type { Board } from '../board/board';
   import { addressOf } from '../router';
   import type { Row as RowOf } from '../wire';
-  import { timeOf } from './age';
   import { type Choice, isUnread } from './choice.svelte';
-  import { getNow } from './clock.svelte';
   import Icon from './Icon.svelte';
+  import Offline from './Offline.svelte';
   import Row from './Row.svelte';
 
   type Props = {
@@ -39,7 +38,6 @@
   };
   let { board, choice, view, open, touched }: Props = $props();
 
-  const now = getNow();
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
@@ -142,11 +140,7 @@
         <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
       </button>
     {/if}
-    {#if board.offlineSince !== null}
-      <span class="offline">
-        No connection since {timeOf(board.offlineSince / 1000, now())}
-      </span>
-    {/if}
+    <Offline {board} />
     <button class="new" aria-label="New post" disabled={!groups}>
       <Icon name="pen" /><span>New post</span>
     </button>
@@ -238,19 +232,6 @@
 
   .fresh:active {
     background: var(--press);
-  }
-
-  .offline {
-    flex: none;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 13px;
-    box-shadow: inset 0 0 0 1px var(--edge-strong);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-    line-height: 26px;
-    white-space: nowrap;
   }
 
   .new {

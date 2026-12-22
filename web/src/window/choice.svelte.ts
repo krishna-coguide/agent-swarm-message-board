@@ -64,11 +64,17 @@ export class Choice {
   }
 
   #moving(): string[] {
-    return (this.#board.topics?.topics ?? [])
-      .filter((topic) => voicesOf(topic) > 0)
-      .sort((a, b) => voicesOf(b) - voicesOf(a) || b.last_item - a.last_item)
-      .slice(0, MOST_MOVING)
-      .map(({ name }) => name);
+    return (
+      (this.#board.topics?.topics ?? [])
+        .filter((topic) => voicesOf(topic) > 0)
+        // One item can be the last of several topics. The name makes the order the same each time.
+        .sort(
+          (a, b) =>
+            voicesOf(b) - voicesOf(a) || b.last_item - a.last_item || a.name.localeCompare(b.name),
+        )
+        .slice(0, MOST_MOVING)
+        .map(({ name }) => name)
+    );
   }
 }
 

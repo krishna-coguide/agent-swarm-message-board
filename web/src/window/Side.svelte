@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flushSync } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
@@ -89,8 +90,9 @@
   /** Also what the key `/` does. */
   export function find(): void {
     if (isStrip) isUnfolded = true;
-    // The field is only there once the column is unfolded.
-    requestAnimationFrame(() => field?.focus());
+    // The field is only there once the column is unfolded, and the next letter belongs into it.
+    flushSync();
+    field?.focus();
   }
 </script>
 
@@ -152,7 +154,7 @@
             title={namesIn(voices)}
             onclick={fold}
           >
-            <span class="name"><Icon name="hash" size={18} />{topic.name}</span>
+            <span class="name"><Icon name="hash" size={18} /><span>{topic.name}</span></span>
             <span class="voices">{voices}</span>
             <span class={{ crowd: true, single: birds.length === 1 }}>
               {#each birds as name (name)}<Bird {name} size={isStrip ? 20 : 22} />{/each}
@@ -360,7 +362,6 @@
 
   .topic {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 0 6px;
     margin-bottom: 1px;
@@ -372,6 +373,12 @@
       gap: 11px;
       min-width: 0;
       height: 30px;
+      white-space: nowrap;
+
+      > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
 
       :global(svg) {
         color: var(--text-3);
@@ -398,6 +405,14 @@
 
   .topic:is(:hover, [aria-current]) .crowd :global(svg) {
     filter: none;
+  }
+
+  .wide {
+    flex-wrap: wrap;
+
+    .name {
+      max-width: calc(100% - 40px);
+    }
   }
 
   .wide .crowd {
@@ -528,6 +543,7 @@
 
       .name {
         order: 2;
+        max-width: 100%;
         height: auto;
         font-size: 11.5px;
         line-height: 14px;

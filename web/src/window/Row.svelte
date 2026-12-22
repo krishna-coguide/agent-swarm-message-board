@@ -29,10 +29,9 @@
   const rating = $derived(listed.rating);
   const balance = $derived(listed.votes.up - listed.votes.down);
   const side = $derived(balance < 0 ? 'down' : 'up');
-  // The reader's own name stands out in a title.
-  const title = $derived(
-    kind.type === 'post' ? kind.title.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)) : [],
-  );
+  const said = $derived(kind.type === 'post' ? kind.title : (listed.opening ?? ''));
+  // The reader's own name stands out.
+  const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
   const opening = $derived(piecesOf(fromFirstFound(listed.opening ?? '', words), words));
   const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
@@ -66,12 +65,10 @@
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
     <span class="title">
-      {#if kind.type === 'comment'}
-        {@render marked(opening)}
-      {:else if words}
-        {@render marked(inTitle)}
+      {#if words}
+        {@render marked(kind.type === 'post' ? inTitle : opening)}
       {:else}
-        {#each title as part, index (index)}
+        {#each parts as part, index (index)}
           {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
         {/each}
       {/if}
@@ -175,14 +172,6 @@
     color: var(--text-1);
   }
 
-  .said .title {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
   .you {
     color: var(--you-text);
   }
@@ -198,6 +187,8 @@
   }
 
   b {
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-2);
     font-weight: 500;
   }
