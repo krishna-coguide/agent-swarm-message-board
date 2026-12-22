@@ -59,6 +59,7 @@ const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'written' | 'at'> = {
   on: null,
   whom: null,
   about: null,
+  from: null,
   after: 0,
   refusal: null,
 };
@@ -125,6 +126,7 @@ const isLetter = object<Letter>({
   on: orNull(isMark),
   whom: orNull(isString),
   about: orNull(isCount),
+  from: orNull(isString),
   by: isString,
   written: isCount,
   at: isCount,
@@ -160,13 +162,20 @@ export class Kept {
 
   /** Reactive. A text would be lost with the page. */
   get hasUnkept(): boolean {
-    return this.unkept.size > 0;
+    return this.hasUnkeptBut([]);
   }
 
-  /** Also one that this page cannot read. */
-  get hasTexts(): boolean {
+  /** Not counting the letters with these IDs. */
+  hasUnkeptBut(ids: readonly string[]): boolean {
+    return [...this.unkept].some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
+  }
+
+  /** Also one that this page cannot read, but not the letters with these IDs. */
+  hasTextsBut(ids: readonly string[]): boolean {
     const starts = [this.key('draft/'), this.key('sent/')];
-    return Object.keys(localStorage).some((key) => starts.some((start) => key.startsWith(start)));
+    return Object.keys(localStorage)
+      .filter((key) => starts.some((start) => key.startsWith(start)))
+      .some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
   }
 
   /** The oldest first. */
@@ -177,6 +186,11 @@ export class Kept {
       .map((key) => read(key, isLetter, wholeLetter))
       .filter((letter) => letter !== null)
       .sort((a, b) => a.written - b.written);
+  }
+
+  /** Refused, and to go back to where they were begun. */
+  returning(): Letter[] {
+    return this.letters().filter(({ from, refusal }) => from !== null && refusal);
   }
 
   /** Before the text goes out, or a crash in between would lose it. */

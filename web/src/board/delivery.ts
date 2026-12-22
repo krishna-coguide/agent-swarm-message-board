@@ -18,6 +18,8 @@ export type Letter = {
   readonly whom: string | null;
   /** What a post was written about. It is not sent. */
   readonly about: number | null;
+  /** The post was begun while no swarm was open, as the draft with this ID. */
+  readonly from: string | null;
   readonly by: string;
   /** When she pressed, in ms. It stays the same however often the text goes out. */
   readonly written: number;

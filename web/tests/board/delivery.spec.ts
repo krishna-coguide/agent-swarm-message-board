@@ -126,6 +126,7 @@ function send(
       id: 'a',
       whom: null,
       about: null,
+      from: null,
       by: 'dana',
       written: Date.now(),
       at: Date.now(),

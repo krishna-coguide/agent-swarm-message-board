@@ -15,7 +15,7 @@ import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
-import { LiveDraft, LiveSent, type Post, type Shelf } from './writing.svelte';
+import { type BringBack, LiveDraft, LiveSent, type Post, type Shelf } from './writing.svelte';
 
 const ASK_EVERY_MS = 60_000;
 /** While somebody watches how the first ones arrive. */
@@ -72,6 +72,7 @@ export class LiveBoard implements Board {
   constructor(
     readonly swarm: string,
     readonly me: string,
+    bringBack: BringBack,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
@@ -108,6 +109,7 @@ export class LiveBoard implements Board {
       draft: (on) => this.draftAt(on),
       uploads: (on) => this.uploadsAt(on),
       uplink,
+      bringBack,
       forgetFiles: (sent) => {
         // The same text may be on its way once more, with another topic.
         const others = this.sents
@@ -227,7 +229,12 @@ export class LiveBoard implements Board {
     return this.uploadsAt(on === null ? null : this.markOf(on));
   }
 
-  send(call: Sent['call'], on: number | null, about: number | null = null): Sent {
+  send(
+    call: Sent['call'],
+    on: number | null,
+    about: number | null = null,
+    from: string | null = null,
+  ): Sent {
     // Whatever waits goes first. Kept as refused too, or a page loaded anew would send it.
     const { refusal } = this.queue;
     const now = Date.now();
@@ -238,6 +245,7 @@ export class LiveBoard implements Board {
       on: on === null ? null : this.markOf(on),
       whom: whom && whom !== this.me ? whom : null,
       about,
+      from,
       by: this.me,
       written: now,
       at: now,
@@ -276,8 +284,24 @@ export class LiveBoard implements Board {
     return this.sents;
   }
 
+  /** Refused, and to go back to where they were begun. */
+  get returning(): readonly LiveSent[] {
+    return this.sents.filter(({ returning }) => returning);
+  }
+
+  /** She signs out here, and what was begun while no swarm was open may stay. */
+  giveBack(bringBack: BringBack): void {
+    this.look();
+    for (const sent of this.returning) sent.giveBack(bringBack);
+  }
+
   get unkept(): Unkept {
-    if (this.kept.hasUnkept) return 'words';
+    return this.unkeptBut([]);
+  }
+
+  /** Not counting the texts with these IDs. */
+  unkeptBut(ids: readonly string[]): Unkept {
+    if (this.kept.hasUnkeptBut(ids)) return 'words';
     const { goingUp } = this.uplink;
     return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }

@@ -24,4 +24,4 @@ window.openUploads = (files) => {
   window.uploads.keep(files.map(({ name }) => name));
 };
 window.openUploads([]);
-window.openBoard = () => new LiveBoard('files', 'dana');
+window.openBoard = () => new LiveBoard('files', 'dana', () => false);

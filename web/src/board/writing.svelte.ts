@@ -133,6 +133,10 @@ const areSame = (some: readonly DraftFile[], others: readonly DraftFile[]) =>
     return name === other?.name && file === other.file && size === other.size;
   });
 
+/** Brings a post that its swarm did not take back to where it was begun, and calls `drop` once it is
+ * there. False if it cannot be there. */
+export type BringBack = (letter: Letter, drop: () => void) => boolean;
+
 /** What a text on its way needs from its board. */
 export type Post = {
   readonly calls: Calls;
@@ -148,6 +152,8 @@ export type Post = {
   readonly draft: (on: Mark | null) => LiveDraft;
   readonly uploads: (on: Mark | null) => Uploads;
   readonly uplink: Uplink;
+  /** For one that was begun while no swarm was open. */
+  readonly bringBack: BringBack;
   /** Of a text that needs them no more. */
   readonly forgetFiles: (sent: LiveSent) => void;
 };
@@ -195,6 +201,15 @@ export class LiveSent implements Sent, Queued {
     return this.letter.about;
   }
 
+  get from(): string | null {
+    return this.letter.from;
+  }
+
+  /** What is kept of it, if it was begun while no swarm was open and this one did not take it. */
+  get returning(): Letter | null {
+    return this.letter.from !== null && this.known.type === 'refused' ? this.letter : null;
+  }
+
   get by(): string {
     return this.letter.by;
   }
@@ -238,6 +253,7 @@ export class LiveSent implements Sent, Queued {
 
   takeBack(): void {
     if (this.known.type !== 'refused') return;
+    if (this.returning && this.giveBack(this.post.bringBack)) return;
     if (!this.post.kept.holds(this.letter)) return this.leave();
     this.post.queue.leave(this);
     const { kept, draft, uploads, drop } = this.post;
@@ -246,6 +262,19 @@ export class LiveSent implements Sent, Queued {
     uploads(this.letter.on).giveWay(this.call.files.map(({ name }) => name));
     field.show(kept.takeBack(this.letter, field.written));
     drop(this);
+  }
+
+  /** False if it stays, because it cannot be there. */
+  giveBack(bringBack: BringBack): boolean {
+    const { kept, queue, drop } = this.post;
+    if (!kept.holds(this.letter)) {
+      this.leave();
+      return true;
+    }
+    if (!bringBack(this.letter, () => kept.dropLetter(this.letter))) return false;
+    queue.leave(this);
+    drop(this);
+    return true;
   }
 
   throwAway(): void {

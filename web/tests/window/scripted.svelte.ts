@@ -690,6 +690,7 @@ class ScriptedSent implements Sent {
   readonly whom: string | null;
   readonly at = Date.now();
   readonly by: string;
+  readonly from = null;
   readonly uploads: Sent['uploads'];
   state = $state<Sent['state']>({ type: 'sending' });
 

@@ -3,6 +3,7 @@ import type { Session, Silence, Unkept } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
 import { nowhere } from './stood';
+import type { BringBack } from './writing.svelte';
 
 /** Whoever has only changed her password is back before. */
 const AWAY_MAX_MS = 1_000;
@@ -41,7 +42,10 @@ export class LiveSession implements Session {
   private left: LiveBoard[] = [];
   private connection = $state.raw<Connection>();
 
-  constructor(readonly swarm: string) {
+  constructor(
+    readonly swarm: string,
+    private readonly bringBack: BringBack,
+  ) {
     void this.connect();
   }
 
@@ -107,7 +111,9 @@ export class LiveSession implements Session {
           this.last?.giveWay();
           if (this.last?.unkept) this.left.push(this.last);
           else this.last?.close();
-          this.last = this.left.find(({ me }) => me === name) ?? new LiveBoard(this.swarm, name);
+          this.last =
+            this.left.find(({ me }) => me === name) ??
+            new LiveBoard(this.swarm, name, this.bringBack);
           this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;

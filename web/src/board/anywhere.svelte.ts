@@ -2,9 +2,10 @@ import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
 import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';
 import { type Begun, begun, type Found, isIn, placed } from './begun';
-import type { Placeless } from './board';
+import type { DraftFile, Placeless } from './board';
 import { hold } from './connection';
-import { isEmpty, NOTHING, type Text } from './kept';
+import type { Letter } from './delivery';
+import { isEmpty, laterThan, NOTHING, type Text } from './kept';
 import type { Moving } from './uploads.svelte';
 import { LiveDraft, type Shelf } from './writing.svelte';
 
@@ -13,7 +14,7 @@ import { LiveDraft, type Shelf } from './writing.svelte';
 export class Anywhere implements Shelf, Moving {
   /** Changes in one step with the topics. */
   place = $state.raw<Begun['place']>(null);
-  private id: string = crypto.randomUUID();
+  id: string = crypto.randomUUID();
   private owner: Remembered | null = null;
   private homes: Begun['homes'] = {};
   /** Those that this browser has no room for. */
@@ -68,14 +69,53 @@ export class Anywhere implements Shelf, Moving {
     this.unkept.delete(id);
   }
 
+  /** A post that was begun here, and that its swarm did not take. It joins nothing: she may have begun
+   * another one there or here. `isLeft`: she signs out of that swarm, which is no word about this text,
+   * so it does not come before the one on view. `drop` is called once it is here, so a crash in between
+   * leaves it twice. False if nobody could find it here. */
+  bringBack(letter: Letter, isLeft: boolean, by: Remembered, drop: () => void): boolean {
+    const { call, from, about, written } = letter;
+    const heir = heirOf(by, isLeft);
+    if (!heir || from === null || call.type !== 'post') return false;
+    const all = this.all();
+    const lies = all.find(({ id }) => id === from);
+    const isSame = lies?.text.title.trim() === call.title && lies.text.body === call.body;
+    const last = Math.max(0, ...all.map(({ text }) => text.changedAt));
+    const changedAt = isLeft ? written : laterThan(last);
+    const { title, body, topics, new_topics, files } = call;
+    const words = { ...NOTHING, title, body, files, changedAt };
+    // Another draft may lie there by now, of hers or of somebody who will come back.
+    const isFree = !lies && localStorage.getItem(ANYWHERE + from) === null;
+    const found: Found =
+      lies && isSame
+        ? { ...lies, text: { ...lies.text, changedAt: isLeft ? lies.text.changedAt : changedAt } }
+        : {
+            ...heir,
+            id: isFree ? from : crypto.randomUUID(),
+            homes: homesIn(by.swarm, letter),
+            text: heir.place ? { ...words, topics, new_topics, about } : words,
+          };
+    this.write(found);
+    drop();
+    // There may be room for it only now.
+    if (this.unkept.has(found.id)) this.write(found);
+    if (!isLeft) this.goTo(found);
+    return true;
+  }
+
   /** Whether signing out of everything would lose one. */
   get isBegun(): boolean {
     return hasAnywhere() || this.all().length > 0;
   }
 
   /** The files, in every text of hers, that only the servers of these swarms have. `bare`: those on view
-   * that this page has no bytes of. Of another text it never has any. */
-  onlyIn(leaving: readonly string[], bare: readonly string[]): string[] {
+   * that this page has no bytes of. Of another text it never has any, nor of the `returning` ones that
+   * come here from these swarms. */
+  onlyIn(
+    leaving: readonly string[],
+    bare: readonly string[],
+    returning: readonly Letter[],
+  ): string[] {
     const files = this.all().flatMap(({ id, text, homes }) =>
       text.files
         .filter(({ name }) => id !== this.id || bare.includes(name))
@@ -84,7 +124,8 @@ export class Anywhere implements Shelf, Moving {
           return known.length > 0 && known.every((home) => leaving.includes(home));
         }),
     );
-    const names = files.map(({ name }) => name);
+    const known = returning.flatMap((letter) => letter.call.files.filter(isThere(letter)));
+    const names = [...files, ...known].map(({ name }) => name);
     return names.filter((name, at) => names.indexOf(name) === at);
   }
 
@@ -165,6 +206,25 @@ export class Anywhere implements Shelf, Moving {
   }
 }
 
+/** Whose a text is that comes back from a swarm, and where its topics are, by the rule of `handOn`. */
+function heirOf(by: Remembered, isLeft: boolean): Pick<Begun, 'owner' | 'place'> | null {
+  if (!isLeft && isIn(by)) return { owner: by, place: by };
+  const next = swarms().find(({ swarm }) => swarm !== by.swarm);
+  return next ? { owner: next, place: null } : null;
+}
+
+/** The files that the server of this swarm has, as far as it has not said otherwise. */
+function homesIn(swarm: string, letter: Letter): Begun['homes'] {
+  return Object.fromEntries(
+    letter.call.files.filter(isThere(letter)).map(({ file }) => [file, [swarm]]),
+  );
+}
+
+const isThere =
+  ({ refusal }: Letter) =>
+  ({ file }: DraftFile): boolean =>
+    refusal?.code !== 'files_missing' || !refusal.files.includes(file);
+
 /** Those that she is still signed in to. */
 function hereOf(homes: Begun['homes'], file: string | null): readonly string[] {
   const all = (file && homes[file]) || [];
@@ -179,8 +239,16 @@ export class LivePlaceless extends LiveDraft implements Placeless {
     super(anywhere, arrived);
   }
 
+  get id(): string {
+    return this.anywhere.id;
+  }
+
   get place(): string | null {
     return this.anywhere.place?.swarm ?? null;
+  }
+
+  showCurrent(): void {
+    this.show(this.anywhere.current()?.text ?? NOTHING);
   }
 
   override look(): boolean {

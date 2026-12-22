@@ -177,8 +177,9 @@ export type Board = {
   uploads(on: number | null): Uploads;
   readonly takings: Pick<Takings, 'of' | 'take' | 'leave'>;
   /** Brings a post or a comment to the server once, whatever happens to the connection. `about` is
-   * not sent, and comes back with a text that is taken back. */
-  send(call: Sent['call'], on: number | null, about?: number | null): Sent;
+   * not sent, and comes back with a text that is taken back. `from` is the `id` of the draft without a
+   * swarm that the post was: taken back, it is that again. */
+  send(call: Sent['call'], on: number | null, about?: number | null, from?: string | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `retry`, `takeBack` or `throwAway`, here or in another tab, so that it is never lost. */
@@ -285,6 +286,7 @@ export type Draft = {
 
 /** A draft that no swarm has yet. */
 export type Placeless = Draft & {
+  readonly id: string;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
   /** With its topics, in one step. Without any it has no place. */
@@ -305,6 +307,8 @@ export type Sent = {
   readonly whom: string | null;
   /** What a post was written about, as in its draft. */
   readonly about: number | null;
+  /** The draft without a swarm that it was. Then it is none of this swarm's own New post. */
+  readonly from: string | null;
   /** The name it was sent under. */
   readonly by: string;
   /** In ms. Of a refused one, when it was refused. */
@@ -324,7 +328,8 @@ export type Sent = {
     | { type: 'queued'; limit: Limit; until: number; isAgain: boolean };
   /** Also of a refused one. If another tab has sent it or taken it back, it leaves this page. */
   retry(): void;
-  /** Puts a refused or queued text back into its draft, before what was written there meanwhile. */
+  /** Puts a refused or queued text back into its draft, before what was written there meanwhile. One
+   * that was begun while no swarm was open is on view there, and joins nothing. */
   takeBack(): void;
   throwAway(): void;
 };

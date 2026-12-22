@@ -3,7 +3,7 @@ import { LiveSession } from '../../src/board/session.svelte';
 import { forget } from '../../src/remembered';
 import Whole from './Whole.svelte';
 
-const session = new LiveSession('atlas');
+const session = new LiveSession('atlas', () => false);
 const signOut = () => {
   forget({ swarm: 'atlas', name: session.board?.me ?? '' });
   session.close();
