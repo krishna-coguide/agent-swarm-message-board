@@ -61,7 +61,7 @@ export async function flyInto(present: () => Promise<void>): Promise<void> {
 
   await present();
   // Or a word she begins now would be single keys to the window, and vote.
-  if (isWriting) one('.post form textarea')?.focus();
+  if (isWriting) (one('.post form textarea') ?? one('.list h1'))?.focus();
   const frame = one('.frame');
   if (prefersReducedMotion.current || !from || !frame) return;
 
