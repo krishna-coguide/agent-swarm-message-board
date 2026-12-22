@@ -1,10 +1,13 @@
-use qualm_wire::{Answer, Call, ROOM_DEFAULT_CHARS, Refusal};
+use qualm_wire::{
+    Answer, Call, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row, Source,
+};
+use tokio::task::yield_now;
 
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::Fault;
-use crate::text::names_in;
+use crate::store::{Fault, connect, item};
+use crate::text::{names_in, opening};
 use crate::writer::{NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
@@ -114,9 +117,57 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Feed {
+            source,
+            words: None,
+            before,
+        } => feed(context, member, source, before)
+            .await
+            .map(Answer::Feed),
         // What this server cannot do yet.
         Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
             Err(Fault::Refused(Refusal::Malformed))
         }
     };
+}
+
+/// The board says which posts, and the texts are read here, where they hold up no write.
+async fn feed(
+    context: &Context,
+    member: &Member,
+    source: Source,
+    before: Option<u64>,
+) -> Result<Feed, Fault> {
+    let page = written(&context.writes, |reply| Write::Page {
+        swarm: member.swarm.clone(),
+        source,
+        before,
+        reply,
+    })
+    .await?;
+    let connection = connect(&context.database)?;
+    let mut rows = Vec::new();
+    for post in page.posts {
+        let found = item(&connection, &member.swarm, post.item).await?;
+        let found = found.expect("the board knows only what is stored");
+        rows.push(Row {
+            listed: Listed {
+                item: found.item,
+                author: found.author,
+                posted_at: found.posted_at,
+                kind: found.kind,
+                opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
+                body: None,
+            },
+            topics: found.topics,
+            comments: post.comments,
+            last: post.last,
+        });
+        // Turso never does it by itself.
+        yield_now().await;
+    }
+    return Ok(Feed {
+        rows,
+        next: page.next,
+    });
 }
