@@ -2,12 +2,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
   import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
-  import type { SilenceWord } from '../parts/silence';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
   import Both from './Both.svelte';
@@ -16,6 +16,7 @@
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
+  import SwarmName from './SwarmName.svelte';
   import Ways, { letInto } from './Ways.svelte';
 
   type Props = {
@@ -34,29 +35,28 @@
   let ways: Ways;
 
   const followed = $derived(followedIn(boards));
+  // The rows have made room for these. What comes later has to do without until she opens it again.
+  const atFirst = untrack(() => swarms);
 </script>
 
 {#snippet row(
   name: string,
+  swarm: string | null,
   href: string,
   icon: IconName | null,
   news: number | 'many',
-  isHere: boolean,
   isQuiet: boolean,
-  word?: SilenceWord,
-  swarm?: string,
 )}
   {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   {const count = $derived(news === 'many' ? '50+' : news)}
   <a
     class={{ row: true, quiet: isQuiet, tall: swarm }}
     {href}
-    aria-label={word ? `${name}, ${word}` : count ? `${full}, ${count} new` : full}
-    aria-current={isHere ? 'true' : undefined}
+    aria-label={count ? `${full}, ${count} new` : full}
   >
     {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
     {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
-    {#if word || count}<span class="count">{word ?? count}</span>{/if}
+    {#if count}<span class="count">{count}</span>{/if}
   </a>
 {/snippet}
 
@@ -75,15 +75,22 @@
   {#if swarms.length > 1}
     <h2>Swarms</h2>
     {#each swarms as { name, news, word } (name)}
-      {@render row(
-        name,
-        leadTo(name, { type: 'swarm' }),
-        'swarm',
-        news,
-        !isCommon && name === at.swarm,
-        word !== undefined,
-        word,
-      )}
+      {const said = $derived(word ?? (news && `${news === 'many' ? '50+' : news} new`))}
+      <a
+        class={{ row: true, quiet: word, tall: true }}
+        href={leadTo(name, { type: 'swarm' })}
+        aria-label={said ? `${name}, ${said}` : name}
+        aria-current={!isCommon && name === at.swarm ? 'true' : undefined}
+      >
+        <Icon name="swarm" size={18} />
+        <SwarmName
+          {name}
+          {news}
+          {word}
+          stood={atFirst.find((swarm) => swarm.name === name)?.word}
+          isSeveral
+        />
+      </a>
     {/each}
   {/if}
   {#if followed.length}
@@ -92,13 +99,11 @@
       {const { board, source } = $derived(one)}
       {@render row(
         source.name,
+        isTwice(one, followed) ? board.swarm : null,
         leadTo(board.swarm, source),
         source.type === 'topic' ? 'hash' : null,
         board.list(source, '').news,
-        false,
         swarms.some(({ name, word }) => word && name === board.swarm),
-        undefined,
-        isTwice(one, followed) ? board.swarm : undefined,
       )}
     {/each}
   {/if}
@@ -219,6 +224,8 @@
 
   /* It can have two lines. */
   .row.tall {
+    --said-size: 14px;
+
     align-items: flex-start;
     height: auto;
     min-height: 44px;

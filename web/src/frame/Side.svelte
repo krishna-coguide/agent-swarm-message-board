@@ -32,6 +32,7 @@
   import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
   import type { Swarm } from './swarm';
+  import SwarmName from './SwarmName.svelte';
   import { type PlacedTopic, voicesOf } from './voices';
   import type { Width } from './width';
 
@@ -98,13 +99,17 @@
 
   let lists = $state<HTMLElement>();
   let height = $state(0);
+  /** By itself, or each new number and word would count as a change below. */
+  const swarmCount = $derived(swarms.length);
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
-  // browser paints only the step that fits.
+  // browser paints only the step that fits. What has given way for a word comes back only then too, or
+  // a line that breaks for seconds would take topics away and bring them back.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarms.length, onnewpost];
+    void [height, moving.topics, followed, swarmCount, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
+    void settled;
     const { step } = fit;
     if (isStrip || width === 'phone' || !lists || step === STEPS.length) return;
     let isPast = false;
@@ -160,6 +165,12 @@
     isTwice(one, followed, moving.topics) ? one.board.swarm : null;
   /** Nobody hears of that swarm now. What stands here of it is from before. */
   const isUnheard = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
+  let before: readonly Swarm[] = [];
+  /** As the rows have made room for their words. Under her hand none changes its height. */
+  const settled = $derived.by(() => {
+    if (!isInUse()) before = swarms;
+    return before;
+  });
   const unheard = $derived(
     swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
   );
@@ -369,16 +380,16 @@
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
       {#each swarms as { name, news, word } (name)}
+        {const stood = $derived(settled.find((swarm) => swarm.name === name)?.word)}
         <a
-          class={{ link: true, quiet: word }}
+          class={{ link: true, quiet: word, tall: true }}
           aria-current={markOf(name)}
           aria-label={word ? `${name}, ${word}` : news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
-          <span class="name">{name}</span>
-          {#if word || news}<span class="count">{word ?? amount(news)}</span>{/if}
+          <SwarmName {name} {news} {word} {stood} {isSeveral} />
         </a>
       {/each}
     {/if}
@@ -540,6 +551,10 @@
     color: var(--text-3);
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .link:is(:hover, [aria-current]) {
+    --said: var(--text-2);
   }
 
   .link:is(:hover, [aria-current]) .count {
