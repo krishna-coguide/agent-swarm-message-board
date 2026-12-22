@@ -200,7 +200,7 @@ export class ScriptedBoard implements Board {
         return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
       case 'feed': {
         const rows = this.#found(call.source, '').map((item) => this.#toRow(item));
-        return { type: 'feed', rows: rows.slice(0, 50), next: null };
+        return { type: 'feed', rows: rows.slice(0, 50), next: null, mine: null };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
@@ -208,7 +208,7 @@ export class ScriptedBoard implements Board {
         const rows = posts
           .sort((a, b) => balance(b) - balance(a))
           .map((item) => ({ row: this.#toRow(item), rank: balance(item) }));
-        return { type: 'ranked', rows, next: null };
+        return { type: 'ranked', rows, next: null, mine: null };
       }
       case 'names': {
         const names = this.items
@@ -286,7 +286,7 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, kind, topics: call.topics });
+      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
@@ -297,7 +297,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
-    this.items.push({ ...written, mentions, kind, topics: post.topics });
+    this.items.push({ ...written, mentions, files: [], kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
 
@@ -351,9 +351,17 @@ export class ScriptedBoard implements Board {
   #toRow(item: Item): Row {
     const comments = this.items.filter(({ kind }) => 'on' in kind && kind.on === item.item);
     return {
-      listed: { ...item, opening: item.body.slice(0, OPENING_CHARS), body: null },
+      listed: {
+        ...item,
+        opening: item.body.slice(0, OPENING_CHARS),
+        body: null,
+        files: item.files.length,
+      },
       topics: item.topics,
+      on_author:
+        this.items.find((post) => 'on' in item.kind && post.item === item.kind.on)?.author ?? null,
       comments: comments.length,
+      last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
     };
   }

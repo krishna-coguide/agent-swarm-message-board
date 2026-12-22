@@ -15,6 +15,7 @@ const POST = {
   body: 'On the second machine.',
   topics: ['builds'],
   new_topics: [],
+  files: [],
 } as const;
 
 /** A server that keeps what it is sent, and a line that can lose a call or its answer. */
@@ -53,6 +54,7 @@ class Server {
       topics: [...POST.topics],
       body: POST.body,
       mentions: [],
+      files: [],
       rating: null,
       votes: { up: 0, down: 0, mine: 'none' },
     };
@@ -78,12 +80,14 @@ class Server {
       }
       case 'feed': {
         const rows = [...this.items].reverse().map((item) => ({
-          listed: { ...item, opening: null, body: null },
+          listed: { ...item, opening: null, body: null, files: 0 },
           topics: item.topics,
+          on_author: null,
           comments: 0,
+          last_item: 0,
           last: 0,
         }));
-        return { type: 'feed', rows, next: null };
+        return { type: 'feed', rows, next: null, mine: null };
       }
       case 'read': {
         const item = this.items[call.item - 1];
@@ -99,7 +103,10 @@ test.afterEach(() => mock.timers.reset());
 
 function send(server: Server) {
   const states: Sent['state'][] = [];
-  const letter = { call: { ...POST, topics: [...POST.topics], new_topics: [] }, on: null };
+  const letter = {
+    call: { ...POST, topics: [...POST.topics], new_topics: [], files: [] },
+    on: null,
+  };
   const delivery = new Delivery(
     { ...letter, id: 'a', by: 'dana', at: Date.now(), after: server.items.length, refusal: null },
     server.calls,
@@ -172,7 +179,7 @@ test('a text the server refused is not sent again, also not by a later page', as
   const server = new Server();
   const letter = {
     id: 'a',
-    call: { type: 'comment' as const, to: 1, body: '' },
+    call: { type: 'comment' as const, to: 1, body: '', files: [] },
     on: { item: 1, posted_at: START },
     by: 'dana',
     at: Date.now(),

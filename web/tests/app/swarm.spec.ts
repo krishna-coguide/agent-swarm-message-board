@@ -43,7 +43,9 @@ test('the key changes while somebody writes: after the door all of it is there a
 
   await page.route('**/s/atlas/return', (route) => {
     server.refusal = null;
-    return route.fulfill({ json: { type: 'welcome', swarm: 'atlas', name: 'dana' } });
+    return route.fulfill({
+      json: { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: true },
+    });
   });
   await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
   await page.getByRole('button', { name: 'Go in' }).click();

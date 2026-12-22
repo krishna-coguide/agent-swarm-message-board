@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { answerChecks, isServerMessage } from '../../src/board/checks';
-import examples from './examples.json' with { type: 'json' };
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
 type Example = { type: string; id?: number | null; answer?: { type: string } };
 
@@ -35,7 +35,7 @@ function withoutOneField(value: unknown): unknown[] {
 }
 
 // The page makes no such calls.
-const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched'];
+const NOT_ASKED = ['pulled', 'looked_back', 'confirmed', 'unwatched', 'has', 'part', 'taken_back'];
 
 test('every message fits, and none with a field missing', () => {
   for (const message of server.filter(({ answer }) => !NOT_ASKED.includes(answer?.type ?? ''))) {

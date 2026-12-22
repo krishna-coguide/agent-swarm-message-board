@@ -12,10 +12,10 @@ use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
 
-const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
+pub const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
 /// The program, ready to be started with this file.
-fn serve(place: &Place, file: &str) -> Command {
+pub fn serve(place: &Place, file: &str) -> Command {
     let path = place.0.join("swarms.json");
     std::fs::write(&path, file).unwrap();
     let mut command = Command::new(SERVER);
@@ -24,14 +24,14 @@ fn serve(place: &Place, file: &str) -> Command {
 }
 
 /// The program once it listens. Killed if a test fails before it stops it.
-struct Program {
-    child: Child,
+pub struct Program {
+    pub child: Child,
     said: BufReader<ChildStdout>,
-    address: SocketAddr,
+    pub address: SocketAddr,
 }
 
 impl Program {
-    fn start(command: &mut Command) -> Program {
+    pub fn start(command: &mut Command) -> Program {
         let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         let mut said = BufReader::new(child.stdout.take().unwrap());
         let mut first = String::new();
@@ -45,7 +45,7 @@ impl Program {
     }
 
     /// Stops it like an ordinary service.
-    fn stop(mut self) {
+    pub fn stop(mut self) {
         let kill = format!("kill -TERM {}", self.child.id());
         let sent = Command::new("sh").args(["-c", &kill]).status().unwrap();
         assert!(sent.success());

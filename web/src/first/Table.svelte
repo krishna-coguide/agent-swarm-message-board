@@ -111,10 +111,16 @@
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
       const [topics, new_topics] = [[...draft.topics], [...draft.new_topics]];
-      board.send({ type: 'post', title: draft.title.trim(), body: '', topics, new_topics }, null);
+      board.send(
+        { type: 'post', title: draft.title.trim(), body: '', topics, new_topics, files: [] },
+        null,
+      );
       Object.assign(draft, { title: '', topics: [], new_topics: [] });
     } else if (canSend && morning.on !== null) {
-      board.send({ type: 'comment', to: draft.to ?? morning.on, body: draft.body }, morning.on);
+      board.send(
+        { type: 'comment', to: draft.to ?? morning.on, body: draft.body, files: [] },
+        morning.on,
+      );
       Object.assign(draft, { body: '', to: null });
     }
     field?.focus();
