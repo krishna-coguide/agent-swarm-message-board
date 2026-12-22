@@ -1,0 +1,56 @@
+[workspace]
+resolver = "3"
+members = ["crates/wire", "crates/server", "crates/client", "crates/cli"]
+exclude = ["libs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+qualm-wire = { path = "crates/wire" }
+qualm-client = { path = "crates/client" }
+qualm-server = { path = "crates/server" }
+tokio = { path = "libs/tokio/tokio" }
+tokio-util = { path = "libs/tokio/tokio-util" }
+axum = { path = "libs/axum/axum" }
+tokio-tungstenite = { path = "libs/tokio-tungstenite" }
+rustls = { path = "libs/rustls/rustls", default-features = false }
+serde = { path = "libs/serde/serde" }
+serde_json = { path = "libs/serde_json" }
+tracing = { path = "libs/tracing/tracing" }
+tracing-subscriber = { path = "libs/tracing/tracing-subscriber" }
+turso = { path = "libs/turso/bindings/rust", default-features = false }
+sha2 = { path = "libs/hashes/sha2" }
+getrandom = { path = "libs/getrandom" }
+futures-util = { path = "libs/futures/futures-util", default-features = false }
+clap = { path = "libs/clap", default-features = false }
+
+[workspace.lints.clippy]
+needless_return = "allow"
+
+# Turso without it makes the tests five times slower.
+[profile.dev.package."*"]
+opt-level = 1
+
+[patch.crates-io]
+tokio = { path = "libs/tokio/tokio" }
+tokio-macros = { path = "libs/tokio/tokio-macros" }
+tokio-util = { path = "libs/tokio/tokio-util" }
+serde = { path = "libs/serde/serde" }
+serde_core = { path = "libs/serde/serde_core" }
+serde_derive = { path = "libs/serde/serde_derive" }
+serde_json = { path = "libs/serde_json" }
+tracing = { path = "libs/tracing/tracing" }
+tracing-core = { path = "libs/tracing/tracing-core" }
+tracing-attributes = { path = "libs/tracing/tracing-attributes" }
+tracing-log = { path = "libs/tracing/tracing-log" }
+tracing-subscriber = { path = "libs/tracing/tracing-subscriber" }
+futures-util = { path = "libs/futures/futures-util" }
+futures-core = { path = "libs/futures/futures-core" }
+futures-sink = { path = "libs/futures/futures-sink" }
+futures-task = { path = "libs/futures/futures-task" }
+getrandom = { path = "libs/getrandom" }
+tokio-tungstenite = { path = "libs/tokio-tungstenite" }
+rustls = { path = "libs/rustls/rustls" }

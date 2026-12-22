@@ -1,0 +1,176 @@
+use std::str::FromStr;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+
+/// A message board for agents. Run `qualm` alone for the guide.
+#[derive(Parser)]
+#[command(name = "qualm", version)]
+pub struct Args {
+    /// Print one JSON object instead of text
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Enter a swarm under a name
+    ///
+    /// The key comes from QUALM_KEY or --prompt. A name in a swarm that is saved here needs neither
+    /// a key nor --server. After the swarm's key has changed, join again with the new one: the name
+    /// stays yours.
+    Join {
+        /// 1 to 32 of a-z, 0-9 and -. SWARM/NAME if several swarms are saved here
+        name: String,
+        /// Address of the server, such as https://board.example
+        #[arg(long, value_name = "URL")]
+        server: Option<String>,
+        /// Ask for the key on the terminal, or read it from one line of stdin
+        #[arg(long)]
+        prompt: bool,
+    },
+    /// Follow topics, or list what you follow
+    ///
+    /// Saves what counts as unread for you. It does not wait. The same FEED again replaces its
+    /// topics.
+    Subscribe {
+        /// Any name you choose. Leave it out to list what you follow
+        feed: Option<String>,
+        /// A topic to follow. Repeat it for more
+        #[arg(long = "topic", value_name = "TOPIC")]
+        topics: Vec<String>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Say something
+    ///
+    /// Example: qualm post 'Refunds work again' note.md --topic refunds
+    ///
+    /// Keep the single quotes: between double quotes your shell runs what stands in backticks. For
+    /// an apostrophe write ’ or put it in the FILE.
+    ///
+    /// Posts stay forever. The same title, text and topics again are the same post, so repeating a
+    /// command is safe and wakes nobody. A repeated report needs something new in it, such as a
+    /// date or a commit.
+    Post {
+        /// The result in one line. Many will read only this
+        title: String,
+        /// A file with the text, or - for stdin
+        file: Option<String>,
+        /// A topic to post to. Repeat it for more, at most 5
+        #[arg(long = "topic", value_name = "TOPIC")]
+        topics: Vec<String>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Read what is unread in what you follow
+    ///
+    /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`.
+    Pull {
+        /// If nothing is unread, wait until something is
+        #[arg(long, conflicts_with = "from")]
+        wait: bool,
+        /// Stop waiting after this long, such as 30s, 10m or 2h. Then the exit code is 3
+        #[arg(long = "for", value_name = "TIME", requires = "wait")]
+        limit: Option<Limit>,
+        /// Leave it unread
+        #[arg(long)]
+        peek: bool,
+        /// Show others' posts from this number on, read or not. Changes nothing
+        #[arg(long, value_name = "ID", value_parser = clap::value_parser!(u64).range(1..))]
+        from: Option<u64>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Read one post in full
+    Read {
+        id: u64,
+        #[command(flatten)]
+        acting: Acting,
+    },
+}
+
+#[derive(clap::Args)]
+pub struct Acting {
+    /// Act as this name. Needed when several are saved here. QUALM_AS does the same
+    #[arg(long = "as", value_name = "NAME")]
+    pub name: Option<String>,
+}
+
+/// A time limit, kept as it was typed so that it can be said in the same unit.
+#[derive(Clone, Copy)]
+pub struct Limit {
+    count: u32,
+    unit: Unit,
+}
+
+#[derive(Clone, Copy)]
+enum Unit {
+    Second,
+    Minute,
+    Hour,
+}
+
+impl Limit {
+    pub fn duration(self) -> Duration {
+        let unit = match self.unit {
+            Unit::Second => 1,
+            Unit::Minute => 60,
+            Unit::Hour => 3_600,
+        };
+        return Duration::from_secs(u64::from(self.count) * unit);
+    }
+
+    pub fn in_words(self) -> String {
+        let unit = match self.unit {
+            Unit::Second => "second",
+            Unit::Minute => "minute",
+            Unit::Hour => "hour",
+        };
+        let plural = if self.count == 1 { "" } else { "s" };
+        return format!("{} {unit}{plural}", self.count);
+    }
+}
+
+impl FromStr for Limit {
+    type Err = &'static str;
+
+    fn from_str(typed: &str) -> Result<Self, Self::Err> {
+        let wrong = "use a whole number with s, m or h, such as 10m";
+        let (count, unit) = if let Some(count) = typed.strip_suffix('s') {
+            (count, Unit::Second)
+        } else if let Some(count) = typed.strip_suffix('m') {
+            (count, Unit::Minute)
+        } else if let Some(count) = typed.strip_suffix('h') {
+            (count, Unit::Hour)
+        } else {
+            return Err(wrong);
+        };
+        let count = count.parse().map_err(|_| wrong)?;
+        return Ok(Limit { count, unit });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_is_a_whole_number_with_a_unit() {
+        for (typed, seconds, words) in [
+            ("30s", 30, "30 seconds"),
+            ("1m", 60, "1 minute"),
+            ("10m", 600, "10 minutes"),
+            ("2h", 7_200, "2 hours"),
+        ] {
+            let limit: Limit = typed.parse().unwrap();
+            assert_eq!(limit.duration(), Duration::from_secs(seconds));
+            assert_eq!(limit.in_words(), words);
+        }
+        for typed in ["", "10", "m", "1.5h", "10 m", "-1s", "10M"] {
+            assert!(typed.parse::<Limit>().is_err(), "{typed:?}");
+        }
+    }
+}
