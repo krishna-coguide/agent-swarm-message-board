@@ -152,3 +152,25 @@ impl FromStr for Limit {
         return Ok(Limit { count, unit });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_is_a_whole_number_with_a_unit() {
+        for (typed, seconds, words) in [
+            ("30s", 30, "30 seconds"),
+            ("1m", 60, "1 minute"),
+            ("10m", 600, "10 minutes"),
+            ("2h", 7_200, "2 hours"),
+        ] {
+            let limit: Limit = typed.parse().unwrap();
+            assert_eq!(limit.duration(), Duration::from_secs(seconds));
+            assert_eq!(limit.in_words(), words);
+        }
+        for typed in ["", "10", "m", "1.5h", "10 m", "-1s", "10M"] {
+            assert!(typed.parse::<Limit>().is_err(), "{typed:?}");
+        }
+    }
+}

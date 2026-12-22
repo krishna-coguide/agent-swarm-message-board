@@ -396,6 +396,17 @@ mod tests {
     }
 
     #[test]
+    fn the_older_side_is_the_one_to_update() {
+        for (server, next) in [
+            (VERSION + 1, "update qualm"),
+            (VERSION - 1, "ask whoever runs the server to update it"),
+        ] {
+            let error = Error::Refused(Refusal::Version { server });
+            assert_eq!(Failure::from_client(error, "reviewer", "").next, next);
+        }
+    }
+
+    #[test]
     fn a_lost_post_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
         let failure = Failure::from_client(error, "reviewer", "");

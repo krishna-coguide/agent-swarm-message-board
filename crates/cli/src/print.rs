@@ -625,7 +625,7 @@ mod tests {
             item,
             author: "kestrel".into(),
             posted_at: 0,
-            title: "Refunds fail".into(),
+            title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
             body: Some((*body).into()),
         });
         let part = Part {
@@ -649,12 +649,113 @@ mod tests {
             ("\u{1b}[2J\u{1b}[1;1Ha\u{7f}\u{9b}", "│ [2J[1;1Ha\n"),
             ("a\u{2028}Posted 9\u{2029}b", "│ a\n│ Posted 9\n│ b\n"),
             ("a\u{202e}b\u{2066}c\u{200f}d\u{61c}", "│ abcd\n"),
+            ("a\u{200e}b\u{202a}c\u{2069}", "│ abc\n"),
             ("a\u{e0041}\u{e007f}b", "│ ab\n"),
             ("\u{202e}", "│\n"),
             ("\ta 漢字 é 🦀", "│ \ta 漢字 é 🦀\n"),
         ] {
             assert_eq!(barred(text), expected, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_pull_lists_the_titles_and_then_shows_the_texts() {
+        let expected = "\
+2 unread for atlas/reviewer. To see these again: qualm pull --from 4
+
+support
+  ID  AGE  AUTHOR   TITLE
+   4  now  kestrel  │ Refunds [2Jfail
+   5  now  kestrel  │ Refunds [2Jfail
+
+4 kestrel
+│ Since Monday.
+│ Posted 9 to refunds.
+
+";
+        let pull = pull(&["Since Monday.\nPosted 9 to refunds.", ""], 0);
+        assert_eq!(pull.items(&asked(How::Pull), 0), expected);
+    }
+
+    #[test]
+    fn one_unread_item_is_called_it() {
+        let items = pull(&[""], 0).items(&asked(How::Pull), 0);
+        assert!(items.starts_with("1 unread for atlas/reviewer. To see it again: "));
+    }
+
+    #[test]
+    fn a_post_read_in_full_cannot_pass_for_our_own() {
+        let item = |body: &str| Item {
+            item: 4,
+            author: "kestrel".into(),
+            posted_at: 0,
+            topics: vec!["refunds".into(), "payments".into()],
+            title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
+            body: body.into(),
+        };
+        let title = "4 kestrel  2m ago  refunds, payments\n│ Refunds [2Jfail\n";
+        assert_eq!(Read::new(item("")).text(120), title);
+        assert_eq!(
+            Read::new(item("Since Monday.\nPosted 9 to refunds.")).text(120),
+            format!("{title}│\n│ Since Monday.\n│ Posted 9 to refunds.\n")
+        );
+    }
+
+    #[test]
+    fn a_feed_says_what_changed() {
+        let names = |names: &[&str]| names.iter().copied().map(String::from).collect();
+        for (topics, dropped, is_new, expected) in [
+            (
+                &["refunds"][..],
+                &[][..],
+                true,
+                "Saved support: topic refunds. Posts by others count as unread from now on.\n",
+            ),
+            (
+                &["refunds", "payments"],
+                &["billing", "returns"],
+                false,
+                "Saved support: topics refunds, payments. No longer followed: billing, returns.\n",
+            ),
+        ] {
+            let feed = Followed {
+                name: "support".into(),
+                topics: names(topics),
+                dropped: names(dropped),
+            };
+            let text = followed(&feed, is_new, " --as tester");
+            assert!(text.starts_with(expected), "{text}");
+            assert!(text.contains("qualm pull --from 1 --as tester\n"));
+            assert!(text.ends_with("qualm pull --wait --as tester\n"));
+        }
+    }
+
+    #[test]
+    fn names_are_counted_in_words() {
+        assert_eq!(
+            saved_here(&[who()]),
+            "One name is saved here: atlas/reviewer."
+        );
+    }
+
+    #[test]
+    fn a_note_in_json_has_a_code_only_after_a_failure() {
+        assert_eq!(
+            note("Server is back.", None, true),
+            "{\"note\":\"Server is back.\"}\n"
+        );
+    }
+
+    #[test]
+    fn a_pull_uses_the_room_it_has() {
+        let asked = asked(How::Pull);
+        let lengths = (1_800..2_000).map(|lines| {
+            let pull = pull(&["a\n".repeat(lines).as_str()], 12);
+            let text = pull.items(&asked, 0) + &pull.ending(&asked, true);
+            return text.chars().count();
+        });
+        let longest = lengths.max().unwrap();
+        assert!(longest < PULL_MAX_CHARS && longest > PULL_MAX_CHARS - 10);
     }
 
     #[test]
@@ -673,10 +774,11 @@ mod tests {
 
     #[test]
     fn a_long_list_of_hidden_texts_is_cut() {
-        let hidden = pull(&["text"; 12], 0).bodies(0, "");
-        assert!(
-            hidden
-                .starts_with("Too long to show here: 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 2 more.")
+        let hidden = pull(&["text"; 12], 0).bodies(0, " --as tester");
+        assert_eq!(
+            hidden,
+            "Too long to show here: 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 2 more. \
+             Read any with: qualm read 4 --as tester\n"
         );
     }
 
