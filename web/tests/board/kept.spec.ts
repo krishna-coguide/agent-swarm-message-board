@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
+import { stakeIn } from '../../src/board/stake';
 import { remember } from '../../src/remembered';
 
 const EMPTY = {
@@ -187,4 +188,24 @@ test('after a power cut a number given out again is newer than the last visit', 
   const mark = kept.lastOpened(releases);
   expect(mark && isNewer({ item: 60, posted_at: 100 }, mark)).toBe(false);
   expect(mark && isNewer({ item: 58, posted_at: 200 }, mark)).toBe(true);
+});
+
+test('signing out says what it would lose, in the browser or only on the page', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  const kept = new Kept('atlas', 'dana');
+  const call = { type: 'comment' as const, to: 55, body: 'sent', files: [] };
+  const letter = { id: 'a', call, on: null, by: 'dana', at: 7, after: 60, refusal: null };
+  const empty = { unsettled: [], hasUnkept: false };
+  kept.markRead({ item: 52, posted_at: 1 });
+  new Kept('support', 'dana').keepDraft(null, { ...EMPTY, body: 'elsewhere' });
+  expect(stakeIn(dana, null)).toBe('nothing');
+  expect(stakeIn(dana, empty)).toBe('nothing');
+  expect(stakeIn(dana, { ...empty, hasUnkept: true })).toBe('begun');
+  kept.keepLetter({ ...letter, refusal: REFUSAL });
+  expect(stakeIn(dana, null)).toBe('begun');
+  kept.dropLetter(letter);
+  kept.keepDraft({ item: 52, posted_at: 1 }, { ...EMPTY, body: 'begun' });
+  expect(stakeIn(dana, null)).toBe('begun');
+  kept.keepLetter(letter);
+  expect(stakeIn(dana, null)).toBe('unconfirmed');
 });
