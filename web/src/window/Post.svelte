@@ -93,7 +93,7 @@
   let isTried = $state(false);
   // Hers is read first, so the trial begins with her comment and what follows it. If it takes too
   // long, she sees just that, and nothing unfolds by itself afterwards.
-  const PATIENCE_MS = 500;
+  const PATIENCE_MS = 1_000;
   let isJoined = $state(true);
   let isLate = $state(false);
   /** She sees it, and not all texts are there. */
