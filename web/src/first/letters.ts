@@ -1,6 +1,11 @@
 import { createSubscriber } from 'svelte/reactivity';
 
-type Room = { width: number; isPhone: boolean };
+type Room = {
+  width: number;
+  isPhone: boolean;
+  /** On the phone the sentence before stands above it, and it is not as large as the first one. */
+  isAnswer?: boolean;
+};
 type Letters = { size: number; line: number; track: number };
 
 const WINDOW: Letters[] = [
@@ -28,7 +33,7 @@ const followTypeface = createSubscriber((update) => {
  * is smaller, and a very long one the smallest. */
 export function lettersFor(words: string, room: Room): Letters {
   followTypeface();
-  const sizes = room.isPhone ? PHONE : WINDOW;
+  const sizes = !room.isPhone ? WINDOW : room.isAnswer ? PHONE.slice(1) : PHONE;
   const [small, middle] = sizes.toReversed() as [Letters, Letters];
   const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= lineIn(room));
   return fitting ?? ([...words].length <= (room.isPhone ? 120 : 60) ? middle : small);

@@ -7,7 +7,7 @@
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
   import type { Item, Listed } from '../wire';
-  import { lettersFor } from './letters';
+  import { isOneLine, lettersFor } from './letters';
   import { wordsOf } from './words';
 
   type Props = {
@@ -53,7 +53,12 @@
   const first = $derived(
     words.split(/\n\s*(?:\n|[-+*>#`|]|\d+[.)])/, 1)[0]?.replaceAll(/[*_`]/g, '') ?? '',
   );
-  const letters = $derived(lettersFor(first, { width, isPhone }));
+  const roomFor = ({ kind }: Item | Listed) => ({
+    width,
+    isPhone,
+    isAnswer: kind.type === 'comment',
+  });
+  const letters = $derived(lettersFor(first, roomFor(now)));
   // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
   const most = $derived(isPhone ? 3 * letters.line : 174);
   const mostCut = $derived(isPhone ? most : most - REST_HEIGHT);
@@ -62,12 +67,12 @@
   const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
 
   /** From where it stood large to its place in the small line. */
-  function shrink(node: HTMLElement, said: string): TransitionConfig {
-    const { size, line } = lettersFor(said, { width, isPhone });
+  function shrink(node: HTMLElement, item: Item): TransitionConfig {
     if (isSeated) return appear(node);
+    const said = wordsOf(item);
+    const { size, line } = lettersFor(said, roomFor(item));
     // On more than one line it cannot become the small one.
-    if (size < lettersFor('', { width, isPhone }).size)
-      return fade(node, { delay: 150, duration: lasts(300) });
+    if (!isOneLine(said, roomFor(item))) return fade(node, { delay: 150, duration: lasts(300) });
     const by = size / parseFloat(getComputedStyle(node).fontSize) - 1;
     const high = node.offsetHeight;
     const x = node.offsetLeft - (node.parentElement?.offsetLeft ?? 0);
@@ -119,7 +124,7 @@
     <!-- It has been spoken before. -->
     <p class="who before" aria-live="off" out:sink>
       <b in:appear>{item.author}</b>
-      <span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
+      <span in:shrink={item}>{wordsOf(item)}</span>
     </p>
   {/each}
 </div>

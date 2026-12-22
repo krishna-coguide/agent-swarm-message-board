@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
@@ -49,7 +50,21 @@
     if (isPost && line && now) return `${now.author} has posted`;
     return others[0] ? `${others[0]} has joined` : '';
   });
-  const answered = $derived(said.findLast(({ author }) => author !== board.me));
+  const isSeated = $derived(morning.birds.length > 2);
+  // Whom the line answers changes with the sentence: until the one before has sat down it is his.
+  const SIT_MS = 170;
+  let standing = $state.raw(untrack(() => now));
+  $effect(() => {
+    const next = now;
+    const isAtOnce = !untrack(() => isSeated) || prefersReducedMotion.current;
+    const timer = setTimeout(() => (standing = next), isAtOnce ? 0 : SIT_MS);
+    return () => clearTimeout(timer);
+  });
+  const seen = $derived(isSeated ? standing : now);
+  const answered = $derived.by(() => {
+    const at = said.findIndex(({ item }) => item === seen?.item);
+    return said.slice(0, at < 0 ? undefined : at + 1).findLast(({ author }) => author !== board.me);
+  });
   const progress = $derived(sent?.state.type);
   const refusal = $derived(sent?.state.type === 'refused' ? sent.state.refusal : null);
   const near = $derived(refusal?.code === 'near_topic' ? refusal.near : null);
@@ -87,13 +102,13 @@
   const isNoted = $derived(silent ?? morning.coming ?? came ?? morning.waiting.length > 0);
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
-    if (answered && now !== undefined && now.author !== board.me) {
-      return { words: `Reply to ${now.author}` };
+    if (answered && seen && seen.author !== board.me) {
+      return { words: `Reply to ${seen.author}` };
     }
     if (!answered && others[0]) {
       return { name: others[0], words: ` has joined${isGreeted ? '' : '. Say hello'}` };
     }
-    return { words: 'Say more' };
+    return { words: others.length ? 'Reply' : 'Say more' };
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
@@ -284,7 +299,7 @@
             onhear={() => morning.hear()}
             joined={silent ?? morning.coming ?? came}
             isUngreeted={silent !== null && line === '' && !isGreeted}
-            isSeated={morning.birds.length > 2}
+            {isSeated}
             {width}
             {isPhone}
           />
