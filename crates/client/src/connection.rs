@@ -100,7 +100,8 @@ impl Connection {
             .unwrap_or(Err(Error::Unreachable(Cause::Silent)));
     }
 
-    /// Nobody tells a machine that slept that the server has hung up.
+    /// False after `SILENCE_MAX` without a message: the server may have hung up, and this machine
+    /// may not have heard of it. Time asleep is not counted, because `Instant` stands still then.
     pub fn is_fresh(&self) -> bool {
         return self.heard.elapsed() < SILENCE_MAX;
     }
