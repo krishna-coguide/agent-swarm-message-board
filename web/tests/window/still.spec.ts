@@ -185,6 +185,31 @@ test('a text of the post that comes late moves nothing if she has scrolled past 
   await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
 });
 
+test('late, at the end of the page, nothing moves when the texts below come', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  await comment.hover();
+  await page.mouse.wheel(0, 3000);
+  const left = () =>
+    dana.post
+      .locator('.scroll')
+      .evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
+  await expect.poll(left).toBeLessThan(1);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+  expect(await top()).toBe(before);
+});
+
 test('late the post is a line where its head leaves no room for the comment somebody came for', async ({
   dana,
   page,
