@@ -267,7 +267,14 @@
               />
             {/key}
           {:else if view && choice && !isUndecided}
-            <Window board={shown} {choice} {view} {go} {room} />
+            <Window
+              board={shown}
+              {choice}
+              {view}
+              {go}
+              {room}
+              file={page.type === 'window' ? page.file : undefined}
+            />
           {/if}
         {/snippet}
       </Frame>

@@ -370,3 +370,56 @@ test('the window gets narrow while she writes, and her words go on into the fiel
   await page.keyboard.type(' a word');
   await expect(field).toHaveValue('Half a word');
 });
+
+test('a Markdown file is read in the place of its post, and Escape leads back to its row', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/s/platform/files/*', (route) =>
+    route.fulfill({ body: '# How the replay works\n\nEvery payment is read again.\n\n- once' }),
+  );
+  const DEPLOY = numberOf('Do not deploy');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'markdown' } as const;
+    const file = 'f'.repeat(32);
+    const files = [{ file, name: 'replay.md', size: 9_000, kind, state: 'there' }];
+    Object.assign(post, { body: 'What we found is in the file.', files });
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, DEPLOY);
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+
+  const row = dana.post.getByRole('link', { name: /replay\.md/ });
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await expect(dana.post.getByText('Every payment is read again.')).toBeVisible();
+  await expect(dana.post.getByRole('link', { name: 'Save' })).toHaveAttribute(
+    'download',
+    'replay.md',
+  );
+
+  // What comes in under it is not read.
+  const isRead = await page.evaluate(async (on) => {
+    const { board } = window;
+    const known = board.items.find(({ kind }) => kind.type === 'comment');
+    if (!known) throw new Error('No comment.');
+    const kind = { type: 'comment', on, on_title: '', to: on } as const;
+    const came = { ...known, item: board.newest + 1, author: 'pip', body: 'Please look.', kind };
+    board.arrive(came);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const row = board.row(came.item);
+    return row && board.isRead(row);
+  }, DEPLOY);
+  expect(isRead).toBe(false);
+
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await expect(row).toBeFocused();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+});
