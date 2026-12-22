@@ -23,8 +23,19 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
+    /** Somebody has spoken, on these topics. The side seats him there. */
+    onsit?: (name: string, topics: readonly string[]) => void;
   };
-  let { board, morning, isPhone, covered = 0, from = null, uncover, leave }: Props = $props();
+  let {
+    board,
+    morning,
+    isPhone,
+    covered = 0,
+    from = null,
+    uncover,
+    leave,
+    onsit,
+  }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
@@ -126,6 +137,10 @@
   });
 
   $effect(() => morning.letIn());
+  $effect(() => {
+    const topics = morning.said[0]?.topics ?? [];
+    for (const { author } of morning.said) untrack(() => onsit?.(author, topics));
+  });
 
   // A sentence stands long enough to be read, from when it is there. And the one she answers stays
   // as long as something stands in her line.

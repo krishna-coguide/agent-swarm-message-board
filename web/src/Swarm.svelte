@@ -291,6 +291,7 @@
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              onsit={(name, topics) => room.moving.sit(name, topics)}
             />
           {:else if nobody !== null && choice}
             {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}

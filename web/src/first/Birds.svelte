@@ -24,6 +24,20 @@
 
   const speaker = $derived(speakers.at(-1) ?? null);
 
+  let seated = 0;
+  let still: string | null = null;
+  /** A large bird never turns over in sight. On the phone the second one sits at his sentence already
+   * when the third comes, and looks on to the left as long as he has the word. */
+  const places = $derived.by(() => {
+    if (space.isPhone && seated === 2 && names.length === 3) still = speaker;
+    seated = names.length;
+    if (still !== speaker) still = null;
+    return placesOf(names, space, speakers).map((place, at): Place => {
+      if (at === 0 || names[at] !== still) return place;
+      return { ...place, facing: 'left', eyeX: place.width - place.eyeX };
+    });
+  });
+
   type Sitting = { key: string; name: string; place: Place; opacity: number };
   type Stage = { space: Space; seats: Sitting[] };
 
@@ -35,10 +49,7 @@
     one.width === other.width && one.height === other.height;
 
   const stage = Tween.of<Stage>(
-    () => {
-      const places = placesOf(names, space, speakers);
-      return { space, seats: names.map((name, at) => sitting(name, places[at] as Place)) };
-    },
+    () => ({ space, seats: names.map((name, at) => sitting(name, places[at] as Place)) }),
     {
       // When the window changes its size everything just stands in its place.
       duration: (from, to) => {
@@ -235,7 +246,7 @@
   });
   const looks = $derived.by(() => {
     const seen = isGreeted && speaker ? speaker : (names.at(-1) ?? '');
-    return looksOf(names, placesOf(names, space, speakers), seen, speakers.at(-2));
+    return looksOf(names, places, seen, speakers.at(-2));
   });
 
   /** What was heard of each before anybody moved: whoever comes up speaks once he is there. */

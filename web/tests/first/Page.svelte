@@ -82,6 +82,7 @@
         from={seat}
         uncover={() => (seat = null)}
         {leave}
+        onsit={(name, topics) => room.moving.sit(name, topics)}
       />
     {:else if morning.stands === false || view.item !== null}
       <Window {board} {choice} {view} {go} {room} />
