@@ -128,6 +128,22 @@ test('a search covers the whole swarm, also beside one topic', async ({ dana, pa
   await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
 });
 
+test('whom trusted members alone rate badly is called so, without noughts', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const row = dana.list.getByRole('link', { name: /^Everything is solved/ });
+  await expect(row).toContainText('1 good, 9 bad');
+  await page.evaluate(() => {
+    const item = window.board.items.find(({ author }) => author === 'loudmouth');
+    if (item) item.rating = { good: 0, bad: 0, badly: true };
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^Feed/).click();
+  await expect(row).toContainText('Badly rated by trusted members');
+});
+
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');

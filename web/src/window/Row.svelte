@@ -186,6 +186,10 @@
     white-space: nowrap;
   }
 
+  .facts:has(:global(.long)) {
+    flex-wrap: wrap;
+  }
+
   b {
     overflow: hidden;
     text-overflow: ellipsis;
