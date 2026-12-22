@@ -308,8 +308,12 @@ export type Placeless = Draft & {
   readonly id: string;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
+  /** Her name there. */
+  readonly me: string | null;
   /** With its topics, in one step. Without any it has no place. */
   choose(place: string, topics: readonly string[], new_topics: readonly string[]): void;
+  /** The swarms she is signed in to whose servers have this file. */
+  homesOf(file: string): readonly string[];
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;

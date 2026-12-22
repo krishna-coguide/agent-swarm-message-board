@@ -4,6 +4,10 @@ import { test } from '../board/swarms';
 
 // New post while no swarm is open: the topic says where it goes.
 
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 const TITLE = 'Two schools';
 const BODY = 'I call them.';
 const NEAR = {
@@ -217,6 +221,51 @@ for (const isLate of [false, true])
     await button(page, 'Close').click();
     await expect(title(page)).toHaveValue(TITLE);
   });
+
+test('a picture without a swarm is seen and waits for nothing, and later it comes from where it is', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ contentType: 'image/png', body: PICTURE }),
+  );
+  await open(page);
+  await title(page).fill(TITLE);
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'File').click();
+  await (await chooser).setFiles({ name: 'wall.png', mimeType: 'image/png', buffer: PICTURE });
+  const picture = page.getByRole('figure', { name: 'wall.png' });
+  await expect(picture.locator('canvas')).toBeVisible();
+  await picture.getByRole('textbox').fill('Here it leaks');
+  await expect(picture).not.toContainText(' of ');
+  await button(page, 'Read it').click();
+  await expect(page.getByLabel('Show large')).toBeVisible();
+  await button(page, 'Write').click();
+
+  await choose(page, 'support', 'schools');
+  await expect(button(page, 'Post to support')).toBeEnabled();
+  await button(page, 'Take #schools away').click();
+  await page.reload();
+  await isIn(page);
+  await expect(picture.locator('img')).toHaveAttribute('src', /^\/s\/support\/files\//);
+  await expect(picture).not.toContainText(' of ');
+  await button(page, 'Read it').click();
+  await expect(page.getByLabel('Show large').locator('img')).toHaveAttribute(
+    'src',
+    /^\/s\/support\/files\//,
+  );
+  // The line she was in goes only after the press, and with it the foot moves.
+  await page.clock.runFor(100);
+  await button(page, 'Write').click();
+  // Without her there is no picture to be had, but nothing of hers is left out.
+  support.turnOut({ code: 'key_changed' });
+  await expect(picture).toBeVisible();
+  await expect(picture.locator('img')).toHaveCount(0);
+  await button(page, 'Read it').click();
+  await expect(page.getByText('This picture did not load.')).toBeVisible();
+  await expect(page.locator('bdi', { hasText: 'Here it leaks' })).toBeVisible();
+  expect(platform.files.size).toBe(0);
+});
 
 test('its file is in one swarm, and she chooses another one: it waits until that has it too', async ({
   page,

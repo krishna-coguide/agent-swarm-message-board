@@ -84,7 +84,7 @@
   const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
   const word = $derived(silent ? wordFor(silent.silence) : null);
   const shut = $derived(word === 'no connection' ? null : word);
-  const me = $derived(board?.me ?? silent?.name ?? desk.me);
+  const me = $derived(board?.me ?? desk.placeless?.me ?? desk.me);
   /** The empty topic in which this stands. */
   const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
@@ -584,6 +584,7 @@
           bind:text={() => text.body, (body) => change({ body })}
           {uploads}
           swarm={board?.swarm ?? null}
+          homeOf={standing ? undefined : desk.homeOf}
           onfiles={addFiles}
           isStuck={isOffline || uploads.isCrowdedOut}
           label="Text"

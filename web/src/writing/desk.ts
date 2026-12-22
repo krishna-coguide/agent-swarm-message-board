@@ -15,6 +15,8 @@ export type Desk = {
   /** Who writes, as long as no swarm says it. */
   readonly me: string;
   readonly takesFiles: boolean;
+  /** A swarm from which a file of the draft can be shown now. */
+  homeOf: (file: string) => string | null;
   readonly isOutdated: boolean;
   readonly unkept: Board['unkept'];
 };
@@ -33,6 +35,7 @@ export const inSwarm = (board: Board): Desk => ({
   get takesFiles() {
     return board.takesFiles;
   },
+  homeOf: () => board.swarm,
   get isOutdated() {
     return board.isOutdated;
   },
@@ -53,6 +56,11 @@ export const amongAll = (together: Together, me: string): Desk => ({
   // One server has all of them.
   get takesFiles() {
     return together.boards.some(({ takesFiles }) => takesFiles);
+  },
+  // One that has refused her gives none.
+  homeOf: (file) => {
+    const homes = together.draft.homesOf(file);
+    return homes.find((home) => together.boards.some(({ swarm }) => swarm === home)) ?? null;
   },
   get isOutdated() {
     return together.boards.some(({ isOutdated }) => isOutdated);

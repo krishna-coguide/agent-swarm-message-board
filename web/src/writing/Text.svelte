@@ -35,6 +35,8 @@
     uploads: Files;
     /** Null as long as it has none. */
     swarm: string | null;
+    /** From where a file is shown whose bytes this page has not. */
+    homeOf?: ((file: string) => string | null) | undefined;
     label: string;
     /** The label, if it is not said. */
     placeholder?: string;
@@ -67,6 +69,7 @@
     text = $bindable(),
     uploads,
     swarm,
+    homeOf = () => swarm,
     label,
     placeholder = label,
     note,
@@ -85,7 +88,10 @@
     onfiles,
   }: Props = $props();
 
-  setUnsentOwner(() => uploads);
+  setUnsentOwner(
+    () => uploads,
+    (file) => homeOf(file),
+  );
 
   let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);
@@ -774,7 +780,8 @@
             {file}
             upload={listed.upload}
             state={listed.state}
-            {swarm}
+            home={listed.upload.hash && homeOf(listed.upload.hash)}
+            isPlaced={swarm !== null}
             isMarked={isMarked(index - 1)}
             {isLocked}
             {isStuck}
