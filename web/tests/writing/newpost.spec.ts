@@ -1,7 +1,9 @@
 import { numberOf } from '../window/dana';
 import { expect, test } from './poster';
 
-const QUESTION = numberOf('Three customers asked');
+/** Somebody calls her by name in it. */
+const QUESTION = numberOf('@dana the customer');
+const OTHER = numberOf('Three customers asked');
 const TITLE = 'You can promise the export for April';
 const near = (topic: string, name: string) =>
   ({ code: 'near_topic', topic, near: { name, posts: 41, last: 1 } }) as const;
@@ -13,26 +15,32 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   await expect(poster.post).toBeDisabled();
 
   await poster.button('Write about this').click();
-  await poster.says('sales-lead may miss this');
-  await poster.button('Tell sales-lead').click();
-  await expect(poster.text).toHaveValue('@sales-lead, March is not possible.');
-  await poster.says('sales-lead will be told');
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.says('heron will be told');
+  await poster.text.fill('March is not possible.');
+  await poster.says('heron may miss this');
+  await poster.button('Tell heron').click();
+  await poster.says('heron will be told');
   await poster.post.click();
   expect(await poster.sent()).toEqual([
     {
       type: 'post',
       title: TITLE,
-      body: '@sales-lead, March is not possible.',
-      topics: ['requests', 'customers'],
+      body: '@heron, March is not possible.',
+      topics: ['accounts', 'customers'],
       new_topics: [],
     },
   ]);
 });
 
-test('a topic of her own ends the offer', async ({ poster }) => {
-  await poster.open(QUESTION);
-  await poster.write(TITLE, '', 'design');
+test('a post that asks her nothing only offers its topics', async ({ poster }) => {
+  await poster.open(OTHER);
   await expect(poster.button('Write about this')).toBeHidden();
+  await poster.button('Topic').click();
+  const offered = poster.page.getByRole('option');
+  await expect(offered.first()).toContainText('#requests');
+  await expect(offered.nth(1)).toContainText('#customers');
+  await poster.write(TITLE, '', 'design');
   await poster.says('Nobody named yet.');
 });
 
@@ -135,24 +143,23 @@ test('she looks at a topic in the middle and finds everything as it was', async 
   await expect(poster.title).toBeHidden();
   await page.goBack();
   await expect(poster.title).toHaveValue(TITLE);
-  await expect(poster.text).toHaveValue('March is');
-  await expect(poster.button('Take #requests away')).toBeVisible();
+  await expect(poster.text).toHaveValue('@heron, March is');
+  await expect(poster.button('Take #accounts away')).toBeVisible();
   await expect(poster.button('Write about this')).toBeHidden();
   await poster.says('Nobody has seen this.');
 
   // The first press only wakes what lies there.
   await poster.post.click();
-  await poster.says('sales-lead may miss this');
+  await poster.says('heron will be told');
   expect(await poster.sent()).toEqual([]);
 });
 
+// On a phone, where one button stands in the place of three.
 test('what is thrown away comes back whole', async ({ poster }) => {
+  await poster.page.setViewportSize({ width: 390, height: 792 });
   await poster.open(QUESTION);
   await poster.write(TITLE, 'March is', 'design');
-  await poster.page
-    .getByRole('navigation', { name: 'Lists' })
-    .getByRole('link', { name: /^payments/ })
-    .click();
+  await poster.page.getByRole('link', { name: 'Feed' }).click();
   await poster.page.goBack();
   await poster.button('Throw it away').click();
   await expect(poster.title).toHaveValue('');

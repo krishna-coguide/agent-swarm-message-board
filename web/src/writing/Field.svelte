@@ -24,6 +24,8 @@
     reading: boolean;
     /** It is on its way, or may be. */
     isLocked?: boolean;
+    /** Whoever is around it shows the offer: see `offered`. */
+    isOfferOutside?: boolean;
     ontouch: () => void;
     onsend: () => void;
   };
@@ -38,6 +40,7 @@
     isTooMany = () => false,
     reading,
     isLocked = false,
+    isOfferOutside = false,
     ontouch,
     onsend,
   }: Props = $props();
@@ -111,6 +114,15 @@
   /** The name at the caret, as far as it is written. It may be going on. */
   export function unfinished(): string | null {
     return written;
+  }
+
+  /** The name that Tab would take. */
+  export function offered(): string | undefined {
+    return offer;
+  }
+
+  export function takeOffer(): void {
+    if (offer) take(offer);
   }
 
   export function focus(): void {
@@ -234,7 +246,12 @@
 <div
   class={[
     'field',
-    { reading, plain: isComposing || !isAlike, pale: note, below: isBelow && (offer || isNobody) },
+    {
+      reading,
+      plain: isComposing || !isAlike,
+      pale: note,
+      below: isBelow && ((offer && !isOfferOutside) || isNobody),
+    },
   ]}
 >
   <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
@@ -266,7 +283,7 @@
     >
       {note}
     </b>
-  {:else if caret !== null && (offer || isNobody)}
+  {:else if caret !== null && ((offer && !isOfferOutside) || isNobody)}
     <button
       type="button"
       class="offer"
@@ -277,7 +294,7 @@
       {@attach behind(caret, (hasRoom) => (isBelow = !hasRoom))}
     >
       {#if offer}
-        <span class="bird"><Bird name={offer} size={26} /></span>
+        <Bird name={offer} size={26} />
         {offer}
         <kbd>Tab</kbd>
       {:else}
@@ -452,11 +469,6 @@
     &:disabled {
       cursor: default;
     }
-  }
-
-  .bird {
-    filter: saturate(0.85) opacity(0.66);
-    scale: -1 1;
   }
 
   .nobody {
