@@ -1,16 +1,29 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { cubicInOut, linear } from 'svelte/easing';
+  import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
+  import type { Seat } from './seat';
   import { syllablesIn } from './syllables';
   import Table from './Table.svelte';
 
-  let { board, morning, isPhone }: { board: Board; morning: Morning; isPhone: boolean } = $props();
+  type Props = {
+    board: Board;
+    morning: Morning;
+    isPhone: boolean;
+    /** For the very first one who comes from the door: the room grows out of her seat there. */
+    from?: Seat | null;
+    /** The door, which stands under the room until then, is not seen any more. */
+    uncover?: () => void;
+  };
+  let { board, morning, isPhone, from = null, uncover }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
 
+  let room = $state<HTMLElement>();
   let width = $state(0);
   let height = $state(0);
 
@@ -28,6 +41,36 @@
       .map(({ kind, body }) => (kind.type === 'post' ? kind.title : body));
     if (name === board.me) own.push(morning.line);
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
+  }
+
+  // The hundred leave the hall and she sits there alone. Then her tile becomes the room, and after
+  // that the table rises. This is the only clock: the styles below begin with it.
+  const ALONE_MS = 1500;
+  const GROW_MS = 1150;
+  const ARRIVE_MS = 1400;
+  const passed = untrack(
+    () => new Tween(from && !prefersReducedMotion.current ? 0 : ARRIVE_MS, { easing: linear }),
+  );
+  const isArriving = $derived(passed.current < ARRIVE_MS);
+  const origin = $derived.by(() => {
+    if (!from || !isArriving || !room) return null;
+    const { left, top } = room.getBoundingClientRect();
+    const tile = { x: from.x - left, y: from.y - top, size: from.size };
+    return { tile, at: cubicInOut(Math.min(1, passed.current / GROW_MS)) };
+  });
+
+  function arrive(delay: number, duration: number): void {
+    void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
+  }
+
+  onMount(() => {
+    if (isArriving) arrive(ALONE_MS, ARRIVE_MS);
+    else if (from) uncover?.();
+  });
+
+  /** Whoever types or clicks never waits. A key still held down from the door is no letter. */
+  function hurry(event: KeyboardEvent | PointerEvent): void {
+    if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.
@@ -55,10 +98,27 @@
   });
 </script>
 
-<svelte:window onkeydowncapture={stir} onpointerdowncapture={stir} onpointermove={stir} />
+<svelte:window
+  onkeydowncapture={(event) => {
+    stir();
+    hurry(event);
+  }}
+  onpointerdowncapture={(event) => {
+    stir();
+    hurry(event);
+  }}
+  onpointermove={stir}
+/>
 
-<section aria-label="First morning" bind:clientWidth={width} bind:clientHeight={height}>
+<section
+  aria-label="First morning"
+  class={{ arriving: isArriving }}
+  bind:this={room}
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+>
   {#if width && height}
+    {#if isArriving}<div class="dusk"></div>{/if}
     <div class="birds">
       <!-- She looks at her words, also while they are on their way. -->
       <Birds
@@ -68,6 +128,7 @@
         writer={morning.line ? board.me : null}
         {syllablesOf}
         {isAsleep}
+        {origin}
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
@@ -81,7 +142,28 @@
     container-type: inline-size;
     border-radius: 12px;
     background: var(--ground);
-    box-shadow: var(--float);
+    /* The line alone: a shadow would give the table an edge at its foot. */
+    box-shadow: 0 0 0 1px var(--edge);
+  }
+
+  /* The hall of the door is seen through it, and its wall goes dark behind her. */
+  .arriving {
+    overflow: hidden;
+    background: none;
+    box-shadow: none;
+  }
+
+  .dusk {
+    position: absolute;
+    inset: 0;
+    background: var(--ground);
+    animation: appear 0.4s 1.5s backwards;
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   .birds {

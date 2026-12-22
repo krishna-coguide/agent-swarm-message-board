@@ -1,7 +1,7 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { MAX_BIRDS, isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import { isUnbroken, MAX_BIRDS, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
 import { type InlineToken, lex, namesInPlain } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
@@ -86,7 +86,7 @@ export class Post {
   private readWritten(raw: string): Block {
     return {
       kind: 'written',
-      children: isTooLong(raw) ? [this.long(raw)] : this.readRaw(raw),
+      children: isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw),
     };
   }
 
@@ -139,8 +139,8 @@ export class Post {
       joined(
         (tokens as InlineToken[]).flatMap((token): Inline[] => {
           switch (token.type) {
-            case 'long':
-              return [this.long(token.raw)];
+            case 'unbroken':
+              return [this.unbroken(token.raw)];
             case 'link':
             case 'image':
               return [this.readLink(token)];
@@ -250,8 +250,8 @@ export class Post {
     return { kind: 'text', text };
   }
 
-  private long(text: string): Inline {
-    return { kind: 'long', text: this.text(text).text };
+  private unbroken(text: string): Inline {
+    return { kind: 'unbroken', text: this.text(text).text };
   }
 
   private addCharacters(count: number): void {

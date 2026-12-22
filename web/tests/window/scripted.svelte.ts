@@ -122,7 +122,7 @@ export class ScriptedBoard implements Board {
   }
 
   get newest(): number {
-    return Math.max(...this.items.map(({ item }) => item));
+    return Math.max(0, ...this.items.map(({ item }) => item));
   }
 
   list(source: Source, words: string): List {
@@ -158,6 +158,9 @@ export class ScriptedBoard implements Board {
       more() {},
       get news() {
         return all().filter(isNews).length;
+      },
+      get newRows() {
+        return all().filter(isNews).map(toRow);
       },
       isNew: ({ listed }) => isNews(listed),
       opened,
@@ -195,6 +198,10 @@ export class ScriptedBoard implements Board {
       case 'topics':
         await this.#answered.promise;
         return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
+      case 'feed': {
+        const rows = this.#found(call.source, '').map((item) => this.#toRow(item));
+        return { type: 'feed', rows: rows.slice(0, 50), next: null };
+      }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
         const balance = ({ votes }: Item) => votes.up - votes.down;

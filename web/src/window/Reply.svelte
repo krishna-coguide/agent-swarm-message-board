@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { limits } from '../../../crates/wire/examples.json';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import type { Item } from '../wire';
@@ -8,7 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
-  import { commentProblem } from '../parts/limits';
+  import { commentProblem, namesProblem } from '../parts/limits';
   import Field from '../writing/Field.svelte';
   import { followTold, Names } from '../writing/told.svelte';
 
@@ -62,14 +61,7 @@
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
   );
-  const namesOver = $derived(written.named.length - limits.item_max_mentions);
-
-  const problem = $derived(
-    commentProblem(draft.body) ??
-      (namesOver > 0
-        ? `More than ${limits.item_max_mentions} names. Take ${namesOver} out.`
-        : null),
-  );
+  const problem = $derived(commentProblem(draft.body) ?? namesProblem(written.named.length));
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
 
   export async function focus(): Promise<void> {

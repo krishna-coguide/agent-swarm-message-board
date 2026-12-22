@@ -39,8 +39,9 @@ export type Board = {
   markRead(item: Item): void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
-   * sent, it rejects with the signal's reason. Otherwise it never rejects. */
-  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'feed' | 'read'>>(
+   * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
+   * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
+  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'read'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused>;
@@ -72,6 +73,8 @@ export type List = {
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
+  /** Those that `news` counts, the newest first, also while they wait. */
+  readonly newRows: readonly Row[];
   /** Never the reader's own. In the inbox what is not read, elsewhere what came since `opened`. In
    * a new browser everything before its first visit is old. */
   isNew(row: Row): boolean;

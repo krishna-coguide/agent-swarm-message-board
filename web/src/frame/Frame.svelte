@@ -176,6 +176,10 @@
       display: flex;
       flex-direction: column;
       background: var(--list);
+
+      &:has(> .bare) {
+        background: var(--ground);
+      }
     }
 
     main {

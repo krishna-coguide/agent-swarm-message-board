@@ -6,19 +6,24 @@
   import Invite from './first/Invite.svelte';
   import { Morning } from './first/morning.svelte';
   import Frame from './frame/Frame.svelte';
+  import { isTyping } from './parts/keys';
   import { forget, onForgotten, swarms } from './remembered';
-  import { addressOf, type Go, goTo, type View } from './router';
+  import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
   import { signOutOf } from './signOut';
   import { silentBoard } from './silent';
   import Updated from './Updated.svelte';
+  import { Choice } from './window/choice.svelte';
   import Window from './window/Window.svelte';
+  import NewPost from './writing/NewPost.svelte';
 
   // A quick answer comes first, so that nothing flickers.
   const QUICK_MS = 250;
 
-  let { swarm, view }: { swarm: string; view: View } = $props();
+  type Props = { page: Extract<Page, { type: 'window' | 'new' }> };
+  let { page }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
+  const { swarm } = untrack(() => page);
   const session = untrack(() => new LiveSession(swarm));
   // Without a name it will be the door that comes.
   const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
@@ -28,9 +33,11 @@
     board ?? (isSlow && expected && !refusal ? silentBoard(swarm, expected) : null),
   );
 
+  const view = $derived(page.type === 'window' ? page.view : null);
+  const choice = $derived(shown && untrack(() => new Choice(shown)));
   const morning = $derived(board && untrack(() => new Morning(board)));
   // An address that names something shows it, also on the first morning.
-  const isFeed = $derived(view.source.type === 'swarm' && !view.words && view.item === null);
+  const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
@@ -51,6 +58,17 @@
   });
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  const openInFeed = (item: number | null) =>
+    go({ source: { type: 'swarm' }, words: '', item }, 'push');
+  const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about), 'push');
+
+  // Beside the window the window does it, which knows what is open.
+  function press(event: KeyboardEvent): void {
+    if (page.type !== 'new' || isStill || event.key !== 'c' || isTyping(event)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    openNewPost(page.about);
+  }
 
   // Another tab has signed out, and forgotten everything already. This one may hear of it late, when
   // somebody else has signed in: then there is nothing to forget.
@@ -70,17 +88,19 @@
     return isOut;
   }
 
-  // It comes back with everything that is kept, so nobody has to be asked.
+  // What is kept comes back, so for that nobody has to be asked.
   let isReloading = false;
   function reload(): void {
-    isReloading = true;
+    isReloading = !board?.hasUnkept;
     location.reload();
   }
 
-  /** What was sent and may not have arrived. A refused one is only a text that is kept. */
+  /** If something is not kept, or was sent and may not have arrived. A refused one is only a text
+   * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     if (isReloading) return;
-    if (board?.unsettled.some(({ state }) => state.type !== 'refused')) event.preventDefault();
+    const isOnItsWay = board?.unsettled.some(({ state }) => state.type !== 'refused');
+    if (board?.hasUnkept || isOnItsWay) event.preventDefault();
   }
 
   let timer = 0;
@@ -113,7 +133,7 @@
 
 {#snippet invite()}<Invite {swarm} />{/snippet}
 
-<svelte:window onbeforeunload={askBeforeLeaving} />
+<svelte:window onbeforeunload={askBeforeLeaving} onkeydown={press} />
 
 {#if shown}
   {#key shown}
@@ -126,14 +146,25 @@
         swarms={known}
         {signOut}
         isBehind={isStill}
-        isBare={isRoom}
+        isBare={isRoom || page.type === 'new'}
         invite={isRoom ? invite : undefined}
+        onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
       >
         {#snippet children(room)}
-          {#if isRoom && morning}
+          {#if page.type === 'new'}
+            <!-- Each time anew, also from the finished post. -->
+            {#key page}
+              <NewPost
+                board={shown}
+                about={page.about}
+                onclose={() => openInFeed(page.about)}
+                onopen={openInFeed}
+              />
+            {/key}
+          {:else if isRoom && morning}
             <First board={shown} {morning} isPhone={room.width === 'phone'} />
-          {:else if !isUndecided}
-            <Window board={shown} {view} {go} {room} />
+          {:else if view && choice && !isUndecided}
+            <Window board={shown} {choice} {view} {go} {room} />
           {/if}
         {/snippet}
       </Frame>
@@ -142,7 +173,10 @@
 {/if}
 {#if shutOut}<Door {swarm} refusal={shutOut} enter={comeIn} />{/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
-{#if isTooOld || (isFileGone && !shutOut)}<Updated {reload} />{/if}
+{#if isTooOld || (isFileGone && !shutOut)}<Updated
+    hasUnkept={board?.hasUnkept ?? false}
+    {reload}
+  />{/if}
 
 <style>
   .behind {

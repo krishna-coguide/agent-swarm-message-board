@@ -106,6 +106,17 @@ test('what goes on from something else is lost with the connection, sent or not'
   expect(line.sent).toEqual([feed]);
 });
 
+test('a page that nothing goes on from is asked for again after a lost connection', async () => {
+  const line = new Line();
+  const answer = line.calls.ask(feed, { again: true });
+  line.connect();
+  line.calls.disconnected();
+  line.connect();
+  line.answer();
+  expect(await answer).toEqual(REFUSED);
+  expect(line.sent).toEqual([feed, feed]);
+});
+
 test('a post without an answer goes once more, then a person decides', async () => {
   const line = new Line();
   const answer = line.calls.ask(post('a'));

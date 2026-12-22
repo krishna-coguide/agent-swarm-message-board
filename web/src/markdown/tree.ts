@@ -28,8 +28,8 @@ export type Inline =
       children: LinkText[];
     }
   | Picture
-  // A whole block that is too long, as it was written.
-  | { kind: 'long'; text: string };
+  // A whole block as it was written, because a browser could not lay out what it says in time.
+  | { kind: 'unbroken'; text: string };
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
 export type Picture = {

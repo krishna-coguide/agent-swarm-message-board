@@ -93,7 +93,7 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Qualm was updated.')).toBeVisible();
+  await expect(page.getByText('Qualm was updated. Nothing you wrote is lost.')).toBeVisible();
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
   await page.getByRole('button', { name: 'Reload' }).click();
@@ -147,4 +147,53 @@ test('a new swarm opens as a room, and an address with a post as the window', as
   await expect(title(page)).toHaveText('Good morning');
   await page.getByRole('navigation', { name: 'Lists' }).getByRole('link', { name: 'Feed' }).click();
   await expect(title(page)).toHaveCount(0);
+});
+
+test('from the open post to a new one, and back to it', async ({ page, server }) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const rows = page.locator('.rows');
+  // The open post can be there before the list.
+  await expect(rows.getByText('Night 20')).toBeVisible();
+  await rows.evaluate((box) => {
+    box.scrollTo(0, 300);
+    // It is heard of with the next frame.
+    return new Promise(requestAnimationFrame);
+  });
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(/\/s\/atlas\/new\?item=1$/);
+  await page.keyboard.type('Night shift needs one more');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Refunds fail');
+  expect(await rows.evaluate((box) => box.scrollTop)).toBe(300);
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
+    'Night shift needs one more',
+  );
+  expect(server.items).toHaveLength(21);
+});
+
+test('if the browser keeps nothing, the strip says so, and reloading asks', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await reply(page).fill('Only here');
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  await expect(page.getByText('Copy what you wrote before you reload.')).toBeVisible();
+  await expect(reply(page)).toHaveValue('Only here');
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => asked).toEqual(['beforeunload']);
 });

@@ -22,7 +22,7 @@ export const EXPECTED = '';
 export type Space = { width: number; height: number; free: number; isPhone: boolean };
 
 const GAP = 8;
-const RADIUS = 12;
+export const RADIUS = 12;
 const TABLE_WIDTH = 640;
 /** In a room narrower than this the table takes the whole width. */
 export const FULL_TABLE_BELOW = 696;
