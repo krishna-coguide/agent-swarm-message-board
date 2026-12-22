@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { Server } from '../board/server';
+import { changePassword, Server } from '../board/server';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -51,6 +51,39 @@ test('the key changes while somebody writes: nothing of the swarm stays behind t
   await expect(reply(page)).toHaveValue('Since noon, and');
   await expect(page).toHaveTitle('Qualm');
   expect(new URL(page.url()).search).toBe('?item=1');
+});
+
+test('sent away for a moment, she finds the post she read and its place, and that of the list', async ({
+  page,
+  server,
+}) => {
+  const post = server.items[4] as Item;
+  post.body = 'And so on.\n\n'.repeat(90);
+  await page.goto('/s/atlas/?item=5');
+  // From here on the address does not say which post is open.
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+  await expect(title(page)).toHaveText('Night 4');
+  const open = page.getByRole('region', { name: 'Open post' });
+  const list = page.getByRole('region', { name: 'Feed' }).locator('.rows');
+  const text = open.locator('.scroll');
+  // It is heard of with the next frame.
+  const scroll = (box: HTMLElement) => {
+    box.scrollTo({ top: 300, behavior: 'instant' });
+    return new Promise(requestAnimationFrame);
+  };
+  await expect(open.getByText('And so on.')).toHaveCount(90);
+  await list.evaluate(scroll);
+  await text.evaluate(scroll);
+
+  const change = await changePassword(page, 'atlas');
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByText(/Refunds fail|Night \d/)).toHaveCount(0);
+  server.refusal = null;
+  await change.end();
+  await expect(title(page)).toHaveText('Night 4');
+  await expect.poll(() => text.evaluate((box) => box.scrollTop)).toBe(300);
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(300);
 });
 
 test('a file that goes while its post is open says so once somebody wants it', async ({

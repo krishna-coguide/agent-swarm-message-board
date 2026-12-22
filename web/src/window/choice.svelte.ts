@@ -16,27 +16,35 @@ export const bestKeyOf = ({ source }: View) => `best ${source.type}`;
 
 export const keyOf = ({ source, words }: View) => JSON.stringify([source, words]);
 
+/** Where she was. It outlives the rows, which leave the page when the server sends her away: only
+ * numbers of posts, how far she had scrolled, and the lists she had open. */
+export type Place = {
+  /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
+   * read by now. */
+  lastOpen: number | null;
+  /** How far each list was scrolled when it was left. */
+  readonly places: Record<string, number>;
+  /** As `Columns` says. */
+  readonly kept: { whole: string[]; key: string | null; top: number };
+};
+
+export const noPlace = (): Place => ({
+  lastOpen: null,
+  places: {},
+  kept: { whole: [], key: null, top: 0 },
+});
+
 /** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
  * itself: nothing may move under the hand of somebody who reads. One for each board, so it is still
  * there when somebody comes back from another page. */
 export class Choice {
   readonly #board: Board;
-  /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
-   * read by now. */
-  lastOpen: number | null = null;
+  readonly #place: Place;
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
   readonly #names: Names;
   /** The members whose names begin with a word of this search. */
   #members = $state.raw<Record<string, string[]>>({});
-  /** How far each list was scrolled when it was left. */
-  readonly places: Record<string, number> = {};
-  /** As `Columns` says. */
-  readonly kept: { whole: string[]; key: string | null; top: number } = {
-    whole: [],
-    key: null,
-    top: 0,
-  };
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -62,11 +70,28 @@ export class Choice {
     return ranked && hasRows ? untrack(() => this.#leads(ranked)) : null;
   });
 
-  constructor(board: Board) {
+  constructor(board: Board, place: Place = noPlace()) {
     this.#board = board;
+    this.#place = place;
     this.#names = new Names((call, signal) => board.ask(call, signal));
     // What the board looks at while it asks must not make this anew.
     untrack(() => void this.again());
+  }
+
+  get lastOpen(): number | null {
+    return this.#place.lastOpen;
+  }
+
+  set lastOpen(item: number | null) {
+    this.#place.lastOpen = item;
+  }
+
+  get places(): Place['places'] {
+    return this.#place.places;
+  }
+
+  get kept(): Place['kept'] {
+    return this.#place.kept;
   }
 
   get beforeSearch(): number | null {

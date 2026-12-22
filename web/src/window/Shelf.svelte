@@ -42,6 +42,7 @@
     box?.scrollTo(0, 0);
   }
 
+  /** Only with the rows: the blanks before them are not high enough. */
   const atItsPlace = (key: string): Attachment<HTMLElement> =>
     function place(box) {
       box.scrollTop = places[key] ?? 0;
@@ -87,7 +88,7 @@
     </header>
   {/if}
   {#key place}
-    <div class="rows" bind:this={box} {@attach atItsPlace(place)}>
+    <div class="rows" bind:this={box} {@attach children && atItsPlace(place)}>
       {#if children}
         {@render children()}
         {#if end !== null}

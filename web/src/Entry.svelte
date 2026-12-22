@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { LiveSession } from './board/session.svelte';
   import Door from './door/Door.svelte';
   import { whoIsHere } from './door/doors';
@@ -13,6 +14,7 @@
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
+  import { noPlace, type Place } from './window/choice.svelte';
 
   type Props = {
     page: Exclude<Page, { type: 'unknown' }>;
@@ -83,6 +85,14 @@
   let isLate = $state(false);
 
   let isFileGone = $state(false);
+
+  /** By name. The window goes when the server sends her away and while the door shows a password. */
+  const places = new SvelteMap<string, Place>();
+  function placeOf(name: string): Place {
+    const known = places.get(name) ?? noPlace();
+    places.set(name, known);
+    return known;
+  }
 
   function isBareFeed({ source, words, item }: View): boolean {
     return source.type === 'swarm' && !words && item === null;
@@ -261,7 +271,15 @@
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
 {#if isIn && session && !shutOut && !asked && place.type !== 'door'}
   <div class={{ over: seat }}>
-    <Swarm page={place} {session} {morning} {renewing} {seat} uncover={() => (seat = null)} />
+    <Swarm
+      page={place}
+      {session}
+      {morning}
+      {renewing}
+      {placeOf}
+      {seat}
+      uncover={() => (seat = null)}
+    />
   </div>
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
