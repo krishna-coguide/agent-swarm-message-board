@@ -263,9 +263,8 @@ export class Post {
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
-    if (token.type === 'image') {
-      if (url.protocol !== 'https:') children.unshift(this.text('image: '));
-      else if (token.text.trim() === '') children.push(this.text(NO_DESCRIPTION));
+    if (token.type === 'image' && token.text.trim() === '') {
+      children.push(this.text(NO_DESCRIPTION));
     }
     return { kind: 'link', isLong, children, ...this.readPlace(token, url) };
   }
