@@ -98,7 +98,7 @@
     </h2>
   {/if}
   <div class="under">
-    <Under {row} {isLarge}>
+    <Under {row} {isLarge} {round}>
       {#if up || down}
         <span class="votes">
           <span class="spoken">{sides}</span>
