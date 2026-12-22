@@ -221,6 +221,29 @@ test('no answer: the same join goes out again, and leaving asks first', async ({
   expect(server.sent[2]).toEqual(server.sent[0]);
 });
 
+test('the look for the server fails while a join is on its way: its answer still counts', async ({
+  page,
+  server,
+}) => {
+  let isSent = () => {};
+  const sent = new Promise<void>((resolve) => (isSent = resolve));
+  await page.route('**/index.html', async (route) => {
+    await sent;
+    await route.fulfill({ status: 503 });
+  });
+  await page.route('**/s/atlas/join', async (route) => {
+    const looked = page.waitForResponse('**/index.html');
+    isSent();
+    await looked;
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    server.cookie = welcome('dana');
+    await route.fulfill(welcome('dana'));
+  });
+  await page.goto('/s/atlas/enter');
+  await join(page, 'dana');
+  await expect(qualm(page)).toHaveText('I made this for you alone, dana.');
+});
+
 test('starting over without an answer: another name gets another password, the key stays', async ({
   page,
   server,
