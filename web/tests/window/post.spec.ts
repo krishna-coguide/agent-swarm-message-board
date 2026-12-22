@@ -103,6 +103,36 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test('a link in a post to another site opens a new tab, and one to this site stays in this tab', async ({
+  dana,
+  page,
+  context,
+}) => {
+  await context.route('https://example.org/', (route) => route.fulfill({ body: 'June' }));
+  await dana.open();
+  const { origin } = new URL(page.url());
+  const body = `[ours](${origin}/s/platform/?item=${CHECKOUT}) and [theirs](https://example.org/)`;
+  await page.evaluate(
+    ({ item, body }) => {
+      const post = window.board.items.find((known) => known.item === item);
+      if (post) post.body = body;
+    },
+    { item: MARCH, body },
+  );
+  await dana.goTo(MARCH);
+  await dana.post.getByRole('link', { name: 'theirs' }).click();
+  await expect
+    .poll(() => context.pages().map((tab) => tab.url()))
+    .toContain('https://example.org/');
+  await expect(dana.title).toHaveText(/^Can we promise the export/);
+
+  const started = await page.evaluate(() => performance.timeOrigin);
+  await dana.post.getByRole('link', { name: 'ours' }).click();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(started);
+  expect(context.pages()).toHaveLength(2);
+});
+
 test('if the field goes away while she writes, the rest of her word is no single keys', async ({
   dana,
   page,
