@@ -41,9 +41,10 @@ function inBlock(block: Block): string {
 }
 
 // Marks can stand in the middle of a word, so nothing comes between.
-const inLine = (inlines: Inline[]): string => inlines.map(inPhrase).join('');
+export const inLine = (inlines: Inline[], withTitles = false): string =>
+  inlines.map((inline) => inPhrase(inline, withTitles)).join('');
 
-function inPhrase(inline: Inline): string {
+function inPhrase(inline: Inline, withTitles: boolean): string {
   switch (inline.kind) {
     case 'text':
     case 'code':
@@ -53,7 +54,13 @@ function inPhrase(inline: Inline): string {
       return `@${inline.name}`;
     case 'break':
       return ' ';
+    case 'link':
+      return inLine(inline.children, withTitles) + (withTitles ? inline.title : '');
     default:
-      return inLine(inline.children);
+      return inLine(inline.children, withTitles);
   }
 }
+
+/** More than a third are signs and spaces: `-----` or `a - a`, but no prose in any language. */
+export const isLoose = (words: string) =>
+  (words.match(/[^\p{L}\p{M}\p{N}]/gu)?.length ?? 0) * 3 > words.length;

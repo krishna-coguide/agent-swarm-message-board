@@ -74,7 +74,7 @@
   {#if files.length}<Attached files={files.map(({ name }) => ({ name, sentence: '' }))} />{/if}
 {/snippet}
 
-<Safe>
+<Safe data-opened={isOpened || null}>
   <!-- Not the source while it is read: many long ones at once freeze the page. -->
   {#await reading}
     {@render waiting?.()}

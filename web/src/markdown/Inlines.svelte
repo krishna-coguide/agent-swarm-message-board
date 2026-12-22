@@ -33,7 +33,12 @@
   {:else if inline.kind === 'link'}
     {#snippet text()}<span class="text"><Inlines inlines={inline.children} /></span>{/snippet}
     {#snippet site()}<span class="site">({inline.site})</span>{/snippet}
-    <a href={inline.address} title={inline.address} rel="noopener noreferrer">
+    <a
+      class={{ beside: around.isOpened && !inline.hidden }}
+      href={inline.address}
+      title={inline.address}
+      rel="noopener noreferrer"
+    >
       {#if inline.isLong && !around.isOpened}
         {@render site()} {@render text()}
       {:else}
@@ -59,7 +64,8 @@
     white-space: pre-wrap;
   }
 
-  a:has(+ mark) {
+  /* Its address. `:has(+ mark)` would be asked anew of all links with every one that is drawn. */
+  .beside {
     margin-right: 5px;
   }
 

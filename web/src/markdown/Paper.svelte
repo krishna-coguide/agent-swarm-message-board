@@ -141,7 +141,7 @@
   }
 </script>
 
-<Safe aria-busy={!isWhole} {@attach drawn}>
+<Safe aria-busy={!isWhole} data-opened={isOpened || null} {@attach drawn}>
   <!-- Each has a box of its own, or a browser lays out all of the text again with every step. -->
   {#each steps as step, at (at)}
     <div class="step">

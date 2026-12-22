@@ -5,6 +5,7 @@
   import Picture from './Picture.svelte';
   import type { Taking as Became } from '../board/takings.svelte';
   import Row from './Row.svelte';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import { getOwner, inPieces, isReadable, lineOf, type Shown } from './shown';
   import Taking from './Taking.svelte';
@@ -62,7 +63,7 @@
 {#snippet one(it: Shown, isSmall = false, extras?: Snippet)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
-      {#if it.sentence}<p>{it.sentence}</p>{/if}
+      {#if it.sentence}<p class={{ loose: isLoose(it.sentence) }}>{it.sentence}</p>{/if}
       <p class="small">{lineOf(it.file)}</p>
       <Taking file={it.file} />
     </div>
@@ -80,7 +81,9 @@
       {extras}
     />
   {:else}
-    {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
+    {#if it.sentence}
+      <p class={{ above: true, loose: isLoose(it.sentence) }}>{it.sentence}</p>
+    {/if}
     <Row
       address={it.address}
       name={it.file.name}
