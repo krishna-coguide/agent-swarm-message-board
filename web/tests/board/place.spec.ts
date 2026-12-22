@@ -133,6 +133,7 @@ test('what cannot be read to its end goes as it is, and that is said', async ({ 
     [whole.subarray(0, whole.length - 60), 'photo_may_tell'],
     [box('heic'), 'photo_may_tell'],
     [box('crx '), 'photo_may_tell'],
+    [Buffer.concat([big(12, 4), text('JXL '), text(PLACE)]), 'photo_may_tell'],
     [box('qt  '), 'film_may_tell'],
     [box('mp42'), 'film_may_tell'],
     [Buffer.concat([big(24, 4), text('moov'), text(PLACE)]), 'film_may_tell'],

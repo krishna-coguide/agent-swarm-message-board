@@ -50,6 +50,8 @@ function kindOf(file: Uint8Array): keyof typeof CUTS | 'photo' | 'film' | null {
   if (['II*\0', 'MM\0*'].includes(textAt(file, 0))) return 'photo';
   // Films from before there was a brand.
   if (['moov', 'mdat', 'wide'].includes(textAt(file, 4))) return 'film';
+  // JPEG XL.
+  if (textAt(file, 4) === 'JXL ') return 'photo';
   if (textAt(file, 4) !== 'ftyp') return null;
   const brand = textAt(file, 8);
   if (brand.startsWith('M4A')) return null;

@@ -63,7 +63,8 @@
     unfinished: field?.unfinished() ?? null,
   }));
   const told = $derived(
-    [post.author, ...written.told].filter(
+    // Whom she answers first. The author of the post hears of every comment.
+    [answered, post.author, ...written.told].filter(
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
   );
@@ -185,6 +186,7 @@
       type="button"
       class="see"
       aria-label={isReading ? 'Write' : 'Read it'}
+      disabled={uploads.adding.length > 0}
       onclick={() => (isReading ? focus() : (isReading = true))}
     >
       <Icon name={isReading ? 'pen' : 'eye'} size={18} />
@@ -326,13 +328,13 @@
   .add {
     color: var(--text-3);
 
-    &:hover {
+    &:hover:enabled {
       background: var(--on);
       color: var(--text-1);
     }
   }
 
-  .see {
+  .see:enabled {
     color: var(--text-2);
   }
 

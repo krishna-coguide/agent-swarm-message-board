@@ -62,7 +62,8 @@ export class Uplink {
   async bring(hashes: readonly string[]): Promise<boolean> {
     if (!hashes.every((file) => this.source(file))) return false;
     for (const file of hashes) {
-      const upload = new Upload('', null, { name: '', size: 0, file }, this.source(file));
+      const sent = { name: '', size: 0, file, kind: null, remarks: [] };
+      const upload = new Upload('', null, sent, this.source(file));
       await upload.begin(this, () => {});
       if (upload.stage !== 'there' || upload.hash !== file) return false;
     }
@@ -132,7 +133,7 @@ export class Upload {
   /** As it goes up, without the place. */
   size = $state.raw(0);
   sent = $state.raw(0);
-  /** As the server will say it. Null for one that came back with a draft. */
+  /** As the server will say it. Null for one that came back with a draft of an older page. */
   kind = $state.raw<Kept['kind'] | null>(null);
   /** To be said beside it before it is sent, in this order. */
   remarks = $state.raw<readonly Remark[]>([]);
@@ -154,7 +155,10 @@ export class Upload {
   ) {
     this.name = name;
     if ('source' in from) this.take(from);
-    else [this.size, this.hash, this.source] = [from.size, from.file, source];
+    else {
+      [this.size, this.hash, this.source] = [from.size, from.file, source];
+      [this.kind, this.first, this.remarks] = [from.kind, from.remarks, from.remarks];
+    }
   }
 
   /** Also another time, for one that is gone. */
@@ -205,7 +209,10 @@ export class Upload {
     const cut = own ? withoutPlace(new Uint8Array(own)) : null;
     if (this.source && !cut) return 'gone';
     if (cut) {
-      this.remarks = cut.remark ? [...this.first, cut.remark] : this.first;
+      const { remark } = cut;
+      this.remarks = remark
+        ? [remark, ...this.first.filter((other) => other !== remark)]
+        : this.first;
       this.size = cut.bytes.length;
       this.hash = await sha256(cut.bytes);
       if (this.source) uplink.keep(this.hash, this.source);
@@ -265,18 +272,15 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
-  /** Those that can be shown as the others will see them. One that came back with a draft is known only
-   * to the server until it is posted. */
+  /** Those that can be shown as the others will see them. */
   get shown(): Kept[] {
-    return this.list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
-      hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
-    );
+    return shownOf(this.list);
   }
 
   /** What goes with the post, and what the draft keeps. */
   get attached(): DraftFile[] {
-    return this.list.flatMap(({ upload: { name, size, hash } }) =>
-      hash ? [{ name, size, file: hash }] : [],
+    return this.list.flatMap(({ upload: { name, size, hash, kind, remarks } }) =>
+      hash ? [{ name, size, file: hash, kind, remarks }] : [],
     );
   }
 
@@ -365,8 +369,13 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
     upload.stage = 'there';
     return { upload, state: upload.stage };
   });
-  return { names: files.map(({ name }) => name), list, adding: [], shown: [] };
+  return { names: files.map(({ name }) => name), list, adding: [], shown: shownOf(list) };
 }
+
+const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[] =>
+  list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
+    hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
+  );
 
 function stateOf(upload: Upload, at: number): UploadState {
   if (upload.isWrong) return upload.stage as UploadState;
@@ -379,13 +388,15 @@ async function asSent(file: File): Promise<Chosen> {
   const { file: source, hasStopped } = await withoutAvif(file);
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
   const sight = await sightOf(source);
-  if (sight && sight !== 'too_large') return { source, kind: sight, remarks };
+  if (sight) {
+    if (sight.type === 'too_large') remarks.push('too_large');
+    return { source, kind: sight, remarks };
+  }
   const head = await source
     .slice(0, 12)
     .arrayBuffer()
     .catch(() => new ArrayBuffer());
-  if (sight) remarks.push(sight);
-  else if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
+  if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
     remarks.push('only_saved');
   return { source, kind: { type: source.name.endsWith('.md') ? 'markdown' : 'other' }, remarks };
 }

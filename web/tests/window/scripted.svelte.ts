@@ -82,6 +82,9 @@ export class ScriptedBoard implements Board {
   #lists: Record<string, List> = {};
   #threads: Record<number, ScriptedThread> = {};
 
+  /** Another object is an answer after the page was opened. */
+  talksWith = $state.raw<Data['talksWith']>();
+
   /** Set by a test: what becomes of the next things sent. */
   fate = $state<'stored' | 'silence' | Refusal>('stored');
   /** Set by a test: what stands in a gap is asked for and does not come. */
@@ -92,6 +95,7 @@ export class ScriptedBoard implements Board {
     this.me = data.me;
     this.uplink = new Uplink(data.swarm, data.me);
     this.items = data.items;
+    this.talksWith = data.talksWith;
     this.#waiting = new SvelteSet(data.waiting);
     this.#opened = { ...data.opened };
     this.#read = new SvelteSet(data.read);
@@ -182,7 +186,7 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
-    const { data } = this;
+    const talksWith = () => this.talksWith;
     const list: List = {
       get rows() {
         if (!isAnswered()) return null;
@@ -193,7 +197,7 @@ export class ScriptedBoard implements Board {
       },
       get talksWith() {
         if (!isAnswered() || source.type !== 'author') return null;
-        return data.talksWith?.[source.name] ?? null;
+        return talksWith()?.[source.name] ?? null;
       },
       get waiting() {
         const { length } = waiting();
