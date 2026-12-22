@@ -40,7 +40,14 @@
     last = page;
     return visits;
   });
+
+  /** A file that is dropped where nobody takes it would open in place of the page. */
+  function keepPage(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  }
 </script>
+
+<svelte:window ondragover={keepPage} ondrop={keepPage} />
 
 {#key visit}
   <Entry {page} onfound={(swarm) => (found = swarm)} />

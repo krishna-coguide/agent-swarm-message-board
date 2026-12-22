@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Seek};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
@@ -72,7 +72,7 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   place INTEGER NOT NULL, -- among the files of its item, from 1
   sha256 TEXT NOT NULL, name TEXT NOT NULL,
   size INTEGER NOT NULL, -- bytes
-  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  kind TEXT NOT NULL, -- 'picture', 'too_large', 'markdown' or 'other'
   width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
   moves INTEGER, -- 1 or 0, NULL unless it is a picture
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
@@ -179,12 +179,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
-    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
     // Not once Turso has it open: closing the file would end Turso's lock on it.
-    // ponytail: helps while the file fits in memory.
-    File::open(path)
-        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+    let file = File::open(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    read_ahead(&file)
+        .await
         .map_err(|error| format!("cannot read {shown}: {error}"))?;
+    drop(file);
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
@@ -211,6 +211,19 @@ fn steps_done(version: i64) -> Result<usize, String> {
         Some(_) => Err("was made by a newer QUALM: update this one first".into()),
         None => Err("was made by another version of QUALM, and this one cannot read it".into()),
     };
+}
+
+/// Reads the whole file, so that the system has it in memory. Turso reads single pages, which takes a
+/// cold disk half a minute where this takes a second.
+// ponytail: helps while the file fits in memory. Beyond that a search needs an index.
+pub async fn read_ahead(file: &File) -> io::Result<()> {
+    const PIECE: usize = 1 << 20;
+    let mut piece = vec![0; PIECE];
+    for place in (0..file.metadata()?.len()).step_by(PIECE) {
+        file.read_at(&mut piece, place)?;
+        yield_now().await;
+    }
+    return Ok(());
 }
 
 /// All steps in one transaction: whatever interrupts it, the file is still one for the program that
@@ -356,7 +369,7 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// Rows after which a long read lets others go on. Turso never does so by itself.
-const ROWS_AT_ONCE: usize = 20;
+pub const ROWS_AT_ONCE: usize = 20;
 
 /// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
 /// transaction. After a failed commit it is of no more use.
@@ -754,6 +767,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(8)?,
+                topics: Vec::new(),
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
@@ -896,18 +910,23 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
-    let post = match &found.kind {
+    found.topics = topics(connection, swarm, item, &found.kind).await?;
+    return Ok(Some(found));
+}
+
+/// For a comment, those of its post.
+pub async fn topics(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    kind: &Kind,
+) -> Result<Vec<String>, Fault> {
+    let post = match kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
     };
-    found.topics = all(
-        connection,
-        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(post)),
-        |row| row.get(0),
-    )
-    .await?;
-    return Ok(Some(found));
+    let sql = "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic";
+    return all(connection, sql, (swarm, to_sql(post)), |row| row.get(0)).await;
 }
 
 #[cfg(test)]

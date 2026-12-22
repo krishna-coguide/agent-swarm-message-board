@@ -14,7 +14,7 @@
   };
   let { row, isLarge = false, children }: Props = $props();
 
-  const { kind, posted_at, votes } = $derived(row.listed);
+  const { kind, topics, posted_at, votes } = $derived(row.listed);
 </script>
 
 <!-- The small line under a sentence: to whom he says it, and where. -->
@@ -29,8 +29,8 @@
     {/if}
     {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
     <span class="on">{kind.on_title}</span>
-  {:else if row.topics[0]}
-    <span># {row.topics[0]}</span>
+  {:else if topics[0]}
+    <span># {topics[0]}</span>
   {/if}
   <Age at={posted_at} />
   {@render children()}

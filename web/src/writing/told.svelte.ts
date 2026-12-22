@@ -7,10 +7,13 @@ import { readText } from './marks';
 const isName = (name: string) =>
   /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= LIMITS.name_max_chars;
 
-/** Who there is in the swarm, as far as somebody has asked. Each name is asked for once. */
+const ASK_AGAIN_MS = 5000;
+
+/** Who there is in the swarm, as far as somebody has asked. */
 export class Names {
   readonly #exists = new SvelteMap<string, boolean>();
-  #asked: string[] = [];
+  /** When each was asked for last. Never again while no answer has come. */
+  readonly #asked: Record<string, number> = {};
 
   constructor(private readonly ask: Board['ask']) {}
 
@@ -30,10 +33,15 @@ export class Names {
     return answer.names;
   };
 
+  /** Whoever is not here yet may join while she writes, so only a yes holds. */
   askFor(name: string): void {
-    if (this.exists(name) !== undefined || this.#asked.includes(name)) return;
-    this.#asked.push(name);
-    this.find(name).catch(() => (this.#asked = this.#asked.filter((other) => other !== name)));
+    const isFresh = Date.now() - (this.#asked[name] ?? 0) < ASK_AGAIN_MS;
+    if (!isName(name) || this.exists(name) || isFresh) return;
+    this.#asked[name] = Infinity;
+    this.find(name).then(
+      () => (this.#asked[name] = Date.now()),
+      () => (this.#asked[name] = 0),
+    );
   }
 }
 

@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Draft } from '../board/board';
   import { LIMITS } from '../board/contract';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import Asked from './Asked.svelte';
   import Text from './Text.svelte';
+  import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { findUnheard } from './marks';
@@ -30,7 +32,7 @@
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** Whom it will tell, and who had asked. */
-    onsent: (sent: PostSent, told: string[], asker: string | null) => void;
+    onsent: (sent: PostSent, asker: string | null) => void;
   };
   let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
 
@@ -127,11 +129,20 @@
       ? `More than ${LIMITS.post_max_topics} topics. Take one away.`
       : null,
   );
+  const uploads = $derived(sent?.uploads ?? board.uploads(null));
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
+  );
+  /** Somebody has put one in all the same. */
+  let isFileRefused = $state(false);
+
   /** What stands at the thumb on a phone, where the page has no room for it. */
   const offer = $derived.by(() => {
     if (!isPhone || isLocked) return null;
     const name = field?.offered();
     if (name) return { bird: name, words: name, take: () => field?.takeOffer() };
+    const takeOut = field?.takesOut();
+    if (takeOut) return { bird: null, words: 'Take out', take: takeOut, isPlain: true };
     const isAtRest = left === null && thrownAway === null;
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
@@ -142,12 +153,14 @@
       sent: sent?.state ?? null,
       isLeft: left !== null,
       isThrownAway: thrownAway !== null,
-      isOffline: board.offlineSince !== null,
+      isOffline: board.offlineSince !== null && !isComing,
       problem:
         titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
-        topicProblem,
+        topicProblem ??
+        (isFileRefused ? 'This server takes no files.' : null) ??
+        filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,
@@ -179,6 +192,7 @@
     carried = null;
     left = null;
     thrownAway = null;
+    isFileRefused = false;
     if (sent) {
       const { length } = sent.call.body;
       takeBack(sent);
@@ -194,6 +208,13 @@
     draft.about = sentAbout ?? about;
   }
 
+  function addFiles(chosen: File[], at?: number): void {
+    // One that was refused is a draft again.
+    flushSync(() => change({}));
+    if (board.takesFiles) void field?.enclose(chosen, at);
+    else isFileRefused = true;
+  }
+
   function add(name: string): void {
     change({ topics: [...text.topics, name] });
   }
@@ -207,7 +228,7 @@
     if (!asked) return;
     const { item, author } = asked;
     change({ about: item, topics: [...new Set([...text.topics, ...asked.topics])] });
-    if (!who.named.includes(author)) tell(author);
+    if (!who.named.includes(author)) void tell(author);
     if (text.title === '') title?.focus();
   }
 
@@ -223,21 +244,27 @@
     else field?.focus();
   });
 
-  /** Where nothing stands the text goes on. */
-  function intoText(event: MouseEvent): void {
-    const { target } = event;
-    if (reading || (target as Element).closest('button, input, textarea, [role="option"]')) return;
-    event.preventDefault();
-    field?.focus();
-  }
-
   function wake(): void {
     left = null;
     field?.focus();
   }
 
+  async function read(): Promise<void> {
+    left = null;
+    if (reading) await write();
+    else reading = true;
+  }
+
+  /** The field is there again only after the text that was read has gone. */
+  async function write(): Promise<void> {
+    reading = false;
+    await tick();
+    field?.focus();
+  }
+
   /** Where the name stands in the text already, only the `@` is missing. */
-  function tell(name: string): void {
+  async function tell(name: string): Promise<void> {
+    if (reading) await write();
     const place = findUnheard(text.body, [name]);
     if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
     else field?.insert(0, `@${name}, `);
@@ -254,9 +281,8 @@
   }
 
   function sendOut(call: PostSent['call']): void {
-    const { told } = who;
     const sent = board.send(call, null);
-    if (isPost(sent)) onsent(sent, told, asked?.author ?? null);
+    if (isPost(sent)) onsent(sent, asked?.author ?? null);
   }
 
   function sendDraft(): void {
@@ -269,9 +295,10 @@
       body,
       topics: [...topics],
       new_topics: [...new_topics],
-      files: [],
+      files: board.uploads(null).attached,
     });
     Object.assign(draft, NOTHING);
+    board.uploads(null).startAnew();
   }
 
   /** The refused text goes out by itself, whatever has been written in the draft meanwhile. It is
@@ -322,8 +349,17 @@
   <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
 {/snippet}
 
+<!-- While she reads there is no field that hears it. -->
+<svelte:window
+  onkeydown={(event) => {
+    const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+    if (reading && isSend && !event.defaultPrevented) send();
+  }}
+/>
+
 <div
   class={{ write: true, answers: asked }}
+  data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
 >
@@ -345,7 +381,7 @@
       </div>
     </div>
   {/if}
-  <div class="card" data-part="card">
+  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
@@ -365,13 +401,11 @@
     <!-- On a phone it goes on under the step. -->
     <div
       class={{ page: true, asked }}
-      role="none"
       style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
-      onmousedown={intoText}
     >
       <!-- There she goes up with her words. -->
       {#if asked && isPhone}{@render small()}{/if}
-      <div class="title" data-part="title">
+      <div class="title" data-part="title" {@attach intoWords(() => title?.focus())}>
         <Title
           bind:this={title}
           bind:text={() => text.title, (title) => change({ title })}
@@ -386,6 +420,10 @@
         <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
+          {uploads}
+          swarm={board.swarm}
+          onfiles={addFiles}
+          isOffline={board.offlineSince !== null}
           label="Text"
           placeholder={text.title.trim() && !isLocked ? 'Write the rest' : ''}
           note={left}
@@ -411,6 +449,7 @@
           isFirst={isFirst && onclose !== null}
           {isLocked}
           onadd={add}
+          onfiles={board.takesFiles ? addFiles : undefined}
           onremove={remove}
           onenter={() => field?.focus()}
           onsend={send}
@@ -424,11 +463,9 @@
         swarm={board.swarm}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
+        hasFiles={uploads.list.length > 0}
         {reading}
-        onread={() => {
-          left = null;
-          reading = !reading;
-        }}
+        onread={read}
         ontell={tell}
         onpost={send}
         onretry={retry}

@@ -1,7 +1,7 @@
 import { expect, test } from './writer';
 
-const HOURS = { name: 'hours.png', words: '' };
-const TABLE = { name: 'october.csv', words: null };
+const HOURS = 'hours.png';
+const TABLE = 'october.csv';
 const PICTURE = '![25 hours, \\[sic\\]](<hours.png>)';
 
 test('a picture between her lines: undo and redo bring back every letter', async ({ writer }) => {
@@ -27,8 +27,9 @@ test('a picture between her lines: undo and redo bring back every letter', async
   await page.keyboard.press('End');
   await page.keyboard.type(' Why?');
   await isStep(`One hour\n\n${PICTURE}\n\n comes twice. Why?`);
-  await page.getByRole('button', { name: 'Take out' }).click();
-  await isStep('One hour comes twice. Why?');
+  await page.getByRole('button', { name: 'Take out hours.png' }).click();
+  // Nothing that she has written goes with it.
+  await isStep('One hour\n\n25 hours, [sic]\n\n comes twice. Why?');
 
   for (const text of states.toReversed().slice(1)) expect(await writer.undo()).toBe(text);
   for (const text of states.slice(1)) {
@@ -48,14 +49,14 @@ test('all of it can be marked, cut and put back, and the file is a file again', 
   const whole = 'Look:\n\n[october.csv](<october.csv>)\n\nAnd?';
   expect(await writer.text()).toBe(whole);
   await page.keyboard.press('Control+a');
-  await expect(page.getByRole('figure')).toHaveClass(/marked/);
+  await expect(page.getByRole('group')).toHaveClass(/marked/);
   await page.keyboard.press('Control+x');
   expect(await writer.text()).toBe('');
-  await expect(page.getByRole('figure')).toHaveCount(0);
+  await expect(page.getByRole('group')).toHaveCount(0);
   await page.keyboard.type('See. ');
   await page.keyboard.press('Control+v');
   expect(await writer.text()).toBe(`See. ${whole}`);
-  await expect(page.getByRole('figure')).toHaveCount(1);
+  await expect(page.getByRole('group')).toHaveCount(1);
 
   // Only the file, from the end of what stands above it.
   await page.getByRole('textbox', { name: 'Text', exact: true }).press('End');
@@ -65,7 +66,7 @@ test('all of it can be marked, cut and put back, and the file is a file again', 
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Control+v');
   expect(await writer.text()).toBe('See. Look:\n\nAnd?\n\n[october.csv](<october.csv>)');
-  await expect(page.getByRole('figure')).toHaveCount(1);
+  await expect(page.getByRole('group')).toHaveCount(1);
 });
 
 test('a caret that moves on takes nothing with it', async ({ writer }) => {

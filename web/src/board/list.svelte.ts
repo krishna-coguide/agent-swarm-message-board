@@ -209,14 +209,14 @@ function newestOf({ shown, waiting }: Rows<Held>): Held[] {
   return [...waiting, ...(Array.isArray(shown) ? shown : [])].sort((a, b) => b.item - a.item);
 }
 
-function isAbout(source: Source, { listed, topics }: Row, isForInbox: boolean): boolean {
+function isAbout(source: Source, { listed }: Row, isForInbox: boolean): boolean {
   switch (source.type) {
     case 'swarm':
       return true;
     case 'inbox':
       return isForInbox;
     case 'topic':
-      return topics.includes(source.name);
+      return listed.topics.includes(source.name);
     case 'author':
       return listed.author === source.name;
   }

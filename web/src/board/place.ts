@@ -4,7 +4,13 @@ export type Remark =
   | 'photo_may_tell'
   | 'film_may_tell'
   /** A photo that moved has lost its film. */
-  | 'film_lost';
+  | 'film_lost'
+  /** It moves here, and does not once it is posted. */
+  | 'stands_still'
+  /** A picture, but of a kind that the others can only save. */
+  | 'only_saved'
+  /** The same, for its width and height. */
+  | 'too_large';
 
 type Cut = { bytes: Uint8Array; remark: Remark | null };
 
@@ -33,12 +39,17 @@ const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffse
 const textAt = (bytes: Uint8Array, at: number, length = 4) =>
   String.fromCharCode(...bytes.subarray(at, at + length));
 
+/** By its first twelve bytes: a photo of a kind that the server does not show. */
+export const isOtherPhoto = (head: Uint8Array) => kindOf(head) === 'photo';
+
 function kindOf(file: Uint8Array): keyof typeof CUTS | 'photo' | 'film' | null {
   if (file[0] === 0xff && file[1] === 0xd8) return 'jpeg';
   if (textAt(file, 0, 8) === '\x89PNG\r\n\x1a\n') return 'png';
   if (textAt(file, 0) === 'RIFF' && textAt(file, 8) === 'WEBP') return 'webp';
   // Raw photos of cameras and phones.
   if (['II*\0', 'MM\0*'].includes(textAt(file, 0))) return 'photo';
+  // Films from before there was a brand.
+  if (['moov', 'mdat', 'wide'].includes(textAt(file, 4))) return 'film';
   if (textAt(file, 4) !== 'ftyp') return null;
   const brand = textAt(file, 8);
   if (brand.startsWith('M4A')) return null;

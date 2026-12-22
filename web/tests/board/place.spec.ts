@@ -1,6 +1,6 @@
 import { crc32 } from 'node:zlib';
 import { expect, type Page, test } from '@playwright/test';
-import { withoutPlace } from '../../src/writing/place';
+import { withoutPlace } from '../../src/board/place';
 
 const PLACE = '52.5200N 13.4050E';
 const TURNED = { width: 16, height: 24 };
@@ -135,6 +135,7 @@ test('what cannot be read to its end goes as it is, and that is said', async ({ 
     [box('crx '), 'photo_may_tell'],
     [box('qt  '), 'film_may_tell'],
     [box('mp42'), 'film_may_tell'],
+    [Buffer.concat([big(24, 4), text('moov'), text(PLACE)]), 'film_may_tell'],
     [text('II*\0'), 'photo_may_tell'],
     [text('hour,count\n'), null],
     [Buffer.alloc(0), null],

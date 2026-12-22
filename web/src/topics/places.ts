@@ -69,7 +69,7 @@ function newsOf(
   const rows = new Map(
     following.lists.flatMap(({ newRows }) => newRows.map((row) => [row.listed.item, row])),
   );
-  const placeOf = ({ topics }: Row) =>
+  const placeOf = ({ listed: { topics } }: Row) =>
     following.topics.find((name) => topics.includes(name)) ?? topics[0] ?? '';
   const isFull = (topic: string) =>
     following.lists[following.topics.indexOf(topic)]?.news === 'many';
