@@ -901,17 +901,65 @@ test('a second post ends the room: the window opens with it, and the next letter
   const room = page.getByRole('region', { name: 'First morning' });
   await room.getByRole('textbox').first().click();
   server.store('moss', null, 'The nightly run is red', ['build']);
+  server.speaking = ['moss'];
   await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
   await page.clock.fastForward(4000);
   await expect(room.getByText('The nightly run is red')).toBeVisible();
   await page.clock.fastForward(4000);
   await expect(title(page)).toHaveText('The nightly run is red');
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
+  // Whoever has posted is seen at the left as well, under the new topic.
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: /^build, 1 name/ })).toBeVisible();
   await page.keyboard.type('u');
   await expect(reply(page)).toHaveValue('u');
-  // Where they talk now, as whenever the feed opens.
-  const lists = page.getByRole('navigation', { name: 'Lists' });
-  await expect(lists.getByRole('link', { name: /^build/ })).toBeVisible();
+});
+
+test('who speaks in the last moment before the window comes moves nobody at the left', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  server.store('moss', null, 'The nightly run is red', ['build']);
+  server.speaking = ['moss', 'heron'];
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  const asked = () => server.calls.filter(({ type }) => type === 'topics').length;
+  const before = asked();
+  await page.clock.fastForward(4000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await expect.poll(asked).toBe(before + 1);
+  server.speaking = ['pip', 'moss', 'heron'];
+  await page.clock.fastForward(4000);
+  await expect(title(page)).toHaveText('The nightly run is red');
+  // Everybody is flying to his place there.
+  await page.clock.runFor(1000);
+  await expect(page.getByRole('link', { name: /^build, 2 names/ })).toBeVisible();
+  expect(asked()).toBe(before + 1);
+});
+
+test('what the picture of the room leaves free can be pressed while everybody goes home', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room).toBeVisible();
+  server.store('moss', null, 'The nightly run is red');
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  while (await room.count()) await page.clock.runFor(10);
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/inbox$/);
 });
 
 /** The room ends while the focus is there. */
@@ -1012,6 +1060,36 @@ test('her picture under a second post of her own opens large, and the room stays
   await expect(large).toHaveCount(0);
   await page.clock.fastForward(7000);
   await expect(title(page)).toHaveText('The nightly run is red');
+});
+
+test('on the phone nobody flies once she has answered the title, and the list takes the focus and no held key', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('dana', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  server.store('moss', null, 'The nightly run is red').body = '';
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('I look.');
+  await page.keyboard.press('Control+Enter');
+  await expect(room.getByText('I look.')).toBeVisible();
+  await room.getByRole('button', { name: 'Let others in' }).focus();
+  await page.keyboard.down('c');
+  await page.clock.pauseAt(Date.now() + 60_000);
+  const feed = page.getByRole('heading', { name: 'Feed', level: 1 });
+  while (!(await feed.count())) await page.clock.runFor(10);
+  // On the way home there would be two.
+  await expect(page.getByText('The nightly run is red', { exact: true })).toHaveCount(1);
+  await expect(feed).toBeFocused();
+  await page.keyboard.down('c');
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
 });
 
 test('who answers while she writes is heard after her own words', async ({ page }) => {
