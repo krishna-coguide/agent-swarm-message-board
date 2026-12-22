@@ -6,7 +6,7 @@ import {
   lettersOf,
   planOf,
   postOf,
-  silentHours,
+  silenceOf,
   spokenSince,
 } from '../../src/topics/places';
 import type { Row, Topic } from '../../src/wire';
@@ -147,9 +147,10 @@ test('where somebody else has spoken since', () => {
 });
 
 test('how long nobody has spoken', () => {
-  expect(silentHours(SILENT, NOW)).toBe(8);
-  expect(silentHours([topic('api', 1, 1)], NOW)).toBe(0);
-  expect(silentHours([], NOW)).toBe(null);
+  expect(silenceOf(SILENT, NOW)).toBe('8 hours');
+  expect(silenceOf(SILENT, NOW + 155 * 3_600)).toBe('6 days');
+  expect(silenceOf([topic('api', 1, 1)], NOW)).toBe(null);
+  expect(silenceOf([], NOW)).toBe(null);
 });
 
 test('typing finds the exact name first, then those that begin so', () => {
