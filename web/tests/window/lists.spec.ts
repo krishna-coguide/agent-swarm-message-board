@@ -221,6 +221,23 @@ test('a search without a connection says when it starts', async ({ dana, page })
   await expect(dana.list.locator('mark').first()).toHaveText('token');
 });
 
+test('beside an open sentence the others of its author stand under one name', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await dana.link(/^dana$/).click();
+  await expect(page).toHaveURL(/\/by\/dana$/);
+  await page.evaluate(
+    (item) => void navigation.navigate(`/s/platform/by/tern-lead?item=${item}`),
+    CHECKOUT,
+  );
+  const rows = dana.list.locator('a[data-item]');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('tern-lead');
+  await expect(rows.filter({ hasText: 'tern-lead' })).toHaveCount(0);
+  await expect(dana.list.locator('a[aria-current]')).toHaveText(/^\s*Checkout failed/);
+});
+
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');

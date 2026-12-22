@@ -173,6 +173,7 @@
 
   let field = $state<Find>();
   const own = $derived(width === 'phone' ? undefined : finding);
+  const herself = $derived({ type: 'author', name: board.me } as const);
 
   const searched = $derived(view?.words ?? '');
 
@@ -306,13 +307,17 @@
   </div>
   {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
-    <Bird name={board.me} size={24} />
-    {#if !isStrip}<span class="name">{board.me}</span><Menu
-        swarm={board.swarm}
-        me={board.me}
-        {signOut}
-        {onkeys}
-      />{/if}
+    <a
+      class="herself"
+      href={hrefOf(herself)}
+      aria-label={board.me}
+      aria-current={isHere(herself) ? 'page' : undefined}
+      onclick={fold}
+    >
+      <Bird name={board.me} size={24} />
+      {#if !isStrip}<span class="name">{board.me}</span>{/if}
+    </a>
+    {#if !isStrip}<Menu swarm={board.swarm} me={board.me} {signOut} {onkeys} />{/if}
   </div>
 </nav>
 
@@ -423,7 +428,7 @@
   }
 
   .link .name,
-  .me .name {
+  .herself .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -457,6 +462,15 @@
     padding: 12px 4px 0 8px;
     color: var(--text-1);
     font-weight: 500;
+  }
+
+  .herself {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    border-radius: 8px;
+    text-decoration: none;
   }
 
   /* Over the list. The post stays as it is. */

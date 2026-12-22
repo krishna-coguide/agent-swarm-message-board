@@ -5,6 +5,7 @@
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
+  import Somebody from './somebody/Somebody.svelte';
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
@@ -203,6 +204,10 @@
               {uncover}
               leave={(post, names) => (leaving = { post, names, isPhone: room.width === 'phone' })}
             />
+          {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
+            {#key view.source.name}
+              <Somebody board={shown} {choice} name={view.source.name} {room} />
+            {/key}
           {:else if view && choice && !isUndecided}
             <Window board={shown} {choice} {view} {go} {room} {staying} />
           {/if}
