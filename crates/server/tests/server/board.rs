@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Discussion, Field, Follows, Kind, Part, Pin, Problem,
-    Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed, Subscriptions, Wait,
+    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Field, Follows, Hour, Item,
+    Kind, NearTopic, Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn,
+    Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -12,7 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, interval, sleep, timeout};
 
 use crate::common::{
-    Peer, Place, Server, confirm, credential, follow, items, join, key, post, pull,
+    Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull,
 };
 
 fn invalid(field: Field, problem: Problem) -> Option<Refusal> {
@@ -138,6 +139,115 @@ async fn the_same_post_is_stored_once() {
     let mut heron = Peer::join(server.address, "heron", 1).await;
     assert_eq!(heron.post(lost, "", &["orders"]).await.item, 105);
     assert_eq!(moth.post("Thanks", "", &["orders"]).await.item, 106);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn names_in_a_post() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let body = "@moth, @Moth and @moth_2: see `@lark`. Signed, @heron";
+    let posted = heron.post("Till 3 for @moth", body, &["tills"]).await;
+    assert_eq!(posted.unknown_mentions, ["Moth", "moth_2"]);
+    let Ok(Answer::Read(Discussion { item, .. })) = moth.call(read(1)).await else {
+        panic!("it is not there");
+    };
+    assert_eq!(item.mentions, ["heron", "moth"]);
+
+    let names: String = (1..=10).map(|till| format!("@till-{till} ")).collect();
+    let too_many = post("Stock count for @heron", &names, &["stock"]);
+    let refusal = heron.call(too_many).await.err();
+    assert_eq!(refusal, invalid(Field::Body, Problem::TooMany));
+    let posted = heron.post("Stock count", &names, &["stock"]).await;
+    assert_eq!((posted.item, posted.unknown_mentions.len()), (2, 10));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn comments_on_a_post() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "kite", credential(3));
+    let mut kite = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let mut owl = Peer::join(server.address, "owl", 5).await;
+    moth.call(follow(&["ovens"])).await.unwrap();
+    heron
+        .post("Oven 3 stays cold", "", &["repairs", "ovens"])
+        .await;
+    let pulled = moth.pull(None).await.unwrap();
+    moth.call(confirm(&pulled)).await.unwrap();
+    let wait = moth.wait(None).await;
+
+    let fuse = "The fuse is fine, @lark and @Moth";
+    let first = heron.comment(1, fuse).await;
+    assert_eq!((first.item, first.new, first.on), (2, true, 1));
+    assert_eq!((first.before, first.unknown_mentions.len()), (None, 2));
+    let answer = owl.comment(2, "And the cable, @heron?").await;
+    assert_eq!((answer.item, answer.on, answer.before), (3, 1, Some(2)));
+    let cable = "Also fine";
+    let second = heron.comment(3, cable).await;
+    assert_eq!((second.item, second.on, second.before), (4, 1, Some(3)));
+    // To another item the same words are another comment. Nobody has to be told of their own.
+    let third = heron.comment(1, cable).await;
+    assert_eq!((third.item, third.new, third.before), (5, true, None));
+    // Sent again it has the same answer, whatever came since.
+    Peer::join(server.address, "lark", 4).await;
+    for (to, body, earlier) in [(1, fuse, first), (3, cable, second)] {
+        let again = heron.comment(to, body).await;
+        assert_eq!(
+            again,
+            Commented {
+                new: false,
+                ..earlier
+            }
+        );
+    }
+
+    let names: String = (1..=11).map(|till| format!("@till-{till} ")).collect();
+    let too_many = heron.call(comment(1, &names)).await.err();
+    assert_eq!(too_many, invalid(Field::Body, Problem::TooMany));
+    for to in [0, 6, u64::MAX] {
+        let missing = heron.call(comment(to, fuse)).await;
+        assert_eq!(missing, Err(Refusal::NotFound), "{to}");
+    }
+    let elsewhere = kite.call(comment(1, fuse)).await;
+    assert_eq!(elsewhere, Err(Refusal::NotFound));
+
+    // A topic brings no comments.
+    assert_eq!(heron.post("Oven 4 is new", "", &["ovens"]).await.item, 6);
+    let pulled = timeout(Duration::from_secs(5), moth.pulled(wait)).await;
+    let pulled = pulled.expect("the wait goes on").unwrap();
+    assert_eq!((pulled.parts[0].to, items(&pulled)), (6, vec![6]));
+    let read = moth.call(read(3)).await;
+    let Ok(Answer::Read(Discussion { item, .. })) = read else {
+        panic!("{read:?}");
+    };
+    let expected = Item {
+        item: 3,
+        author: "owl".into(),
+        posted_at: answer.posted_at,
+        kind: Kind::Comment {
+            on: 1,
+            on_title: "Oven 3 stays cold".into(),
+            to: 2,
+        },
+        topics: vec!["ovens".into(), "repairs".into()],
+        body: "And the cable, @heron?".into(),
+        mentions: vec!["heron".into()],
+    };
+    assert_eq!(item, expected);
+    let Ok(Answer::Topics(topics)) = heron.call(Call::Topics).await else {
+        panic!("no topics");
+    };
+    let topics = topics.topics.iter();
+    let counts: Vec<(&str, u64, u32)> = topics
+        .map(|topic| (topic.name.as_str(), topic.posts, topic.hours[11].items))
+        .collect();
+    assert_eq!(counts, [("ovens", 2, 6), ("repairs", 1, 5)]);
     server.stop().await;
 }
 
@@ -329,10 +439,15 @@ fn topics(topics: &[&str]) -> Follows {
     };
 }
 
-fn holds(holds: Follows) -> Result<Answer, Refusal> {
+/// No topic is near one of the unused ones.
+fn holds(holds: Follows, unused: &[&str]) -> Result<Answer, Refusal> {
+    let unused = unused.iter().map(|name| UnusedTopic {
+        name: (*name).into(),
+        near: None,
+    });
     return Ok(Answer::Subscribed(Subscribed {
         holds,
-        unused_topics: Vec::new(),
+        unused_topics: unused.collect(),
         unknown_authors: Vec::new(),
     }));
 }
@@ -344,16 +459,22 @@ async fn following_more_topics_keeps_the_position() {
     let mut heron = Peer::join(server.address, "heron", 1).await;
     let mut moth = Peer::join(server.address, "moth", 2).await;
     moth.post("Paper jam", "", &["printers"]).await;
-    for (add, held, title) in [
-        (&["printers"][..], &["printers"][..], "No dial tone"),
-        (&["printers"], &["printers"], "Echo on every call"),
+    for (add, held, unused, title) in [
+        (
+            &["printers"][..],
+            &["printers"][..],
+            &[][..],
+            "No dial tone",
+        ),
+        (&["printers"], &["printers"], &[], "Echo on every call"),
         (
             &["phones", "leads"],
             &["leads", "phones", "printers"],
+            &["leads"],
             "Voice mail is full",
         ),
     ] {
-        assert_eq!(heron.call(follow(add)).await, holds(topics(held)));
+        assert_eq!(heron.call(follow(add)).await, holds(topics(held), unused));
         moth.post(title, "", &["phones"]).await;
     }
     let Ok(Answer::Subscriptions(Subscriptions {
@@ -386,6 +507,128 @@ async fn following_more_topics_keeps_the_position() {
 }
 
 #[tokio::test]
+async fn the_topics_are_the_same_after_a_restart() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "lark", credential(3));
+    let mut lark = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let jam = heron.post("Paper jam", "", &["repairs", "printers"]).await;
+    assert_eq!(jam.new_topics, ["printers", "repairs"]);
+    let toner = moth.post("Toner is out", "", &["printers"]).await;
+    assert_eq!(toner.new_topics, [""; 0]);
+    lark.post("New price list", "", &["prices"]).await;
+
+    let expected = Ok(Answer::Topics(Topics {
+        topics: vec![
+            Topic {
+                name: "printers".into(),
+                posts: 2,
+                last: toner.posted_at,
+                hours: hours(2, 2),
+                recent_authors: vec!["moth".into(), "heron".into()],
+            },
+            Topic {
+                name: "repairs".into(),
+                posts: 1,
+                last: jam.posted_at,
+                hours: hours(1, 1),
+                recent_authors: vec!["heron".into()],
+            },
+        ],
+        total: 2,
+    }));
+    assert_eq!(heron.call(Call::Topics).await, expected);
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    assert_eq!(heron.call(Call::Topics).await, expected);
+    let again = heron.post("Paper jam", "", &["printers", "repairs"]).await;
+    assert_eq!((again.item, again.new), (1, false));
+    assert_eq!(again.new_topics, jam.new_topics);
+    let near = NearTopic {
+        name: "printers".into(),
+        posts: 2,
+        last: toner.posted_at,
+    };
+    let followed = heron.call(follow(&["printer", "printers", "leads"])).await;
+    let Ok(Answer::Subscribed(Subscribed { unused_topics, .. })) = followed else {
+        panic!("{followed:?}");
+    };
+    assert_eq!(
+        unused_topics,
+        [
+            UnusedTopic {
+                name: "leads".into(),
+                near: None,
+            },
+            UnusedTopic {
+                name: "printer".into(),
+                near: Some(near),
+            },
+        ]
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_probable_typo_opens_no_topic() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let first = heron.post("Order 1182", "", &["refunds"]).await;
+    let refused = Err(Refusal::NearTopic {
+        topic: "refund".into(),
+        near: NearTopic {
+            name: "refunds".into(),
+            posts: 1,
+            last: first.posted_at,
+        },
+    });
+    let meant = |topics: &[&str], new_topics: &[&str]| Call::Post {
+        title: "Order 1190".into(),
+        body: String::new(),
+        topics: topics.iter().copied().map(String::from).collect(),
+        new_topics: new_topics.iter().copied().map(String::from).collect(),
+    };
+    for (topics, new_topics) in [
+        (&["refund"][..], &[][..]),
+        (&["orders", "refund"], &[]),
+        (&["refund"], &["orders"]),
+    ] {
+        assert_eq!(moth.call(meant(topics, new_topics)).await, refused);
+    }
+    match moth.call(meant(&["orders"], &["refund"])).await {
+        Ok(Answer::Posted(posted)) => {
+            // Nothing of the refused ones was stored.
+            assert_eq!((posted.item, posted.new), (2, true));
+            assert_eq!(posted.new_topics, ["orders", "refund"]);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Now both exist, and neither is a typo of the other.
+    let again = moth.post("Order 1190", "", &["orders", "refund"]).await;
+    assert_eq!((again.item, again.new), (2, false));
+    assert_eq!(heron.post("Order 1191", "", &["refund"]).await.item, 3);
+    server.stop().await;
+}
+
+/// All of them in the last hour.
+fn hours(items: u32, authors: u32) -> Vec<Hour> {
+    let hour = |ago| match ago {
+        0 => Hour { items, authors },
+        _ => Hour {
+            items: 0,
+            authors: 0,
+        },
+    };
+    return (0..12).rev().map(hour).collect();
+}
+
+#[tokio::test]
 async fn two_shells_that_follow_at_once_lose_nothing() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -407,7 +650,7 @@ async fn two_shells_that_follow_at_once_lose_nothing() {
     );
     assert_eq!(
         heron.call(follow(&names[..1])).await,
-        holds(topics(&names[..50]))
+        holds(topics(&names[..50]), &names[..1])
     );
     server.stop().await;
 }
@@ -484,14 +727,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let works = match call["type"].as_str()? {
-                "post" | "subscriptions" | "confirm" | "read" => true,
+                "post" | "comment" | "subscriptions" | "confirm" | "read" | "topics" => true,
                 "pull" => call["only"].is_null(),
                 _ => false,
             };
             return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 15);
+    assert_eq!(calls.len(), 13);
     calls.push(pull(None, Wait::Direct));
     // Only a broken program asks for so little room.
     calls.push(Call::Read {

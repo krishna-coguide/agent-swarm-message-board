@@ -162,6 +162,10 @@ async fn a_restored_backup_has_all_that_was_answered_before_it_began() {
         from = seen[seen.len() - 1];
     }
     assert_eq!(from, new.item);
+    let Ok(Answer::Topics(counted)) = heron.call(Call::Topics).await else {
+        panic!("no topics");
+    };
+    assert_eq!(counted.topics[0].posts, new.item);
     program.stop();
 }
 
