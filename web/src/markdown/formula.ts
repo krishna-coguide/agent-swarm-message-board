@@ -287,6 +287,8 @@ function settingsOf(type: string, attributes: Record<string, unknown>): Sign['se
     const value = attributes[name];
     if (value !== undefined && rule.test(String(value))) settings[name] = String(value);
   }
+  // WebKit leaves out about every third line that is thinner, and 163 stands above 3980.
+  if (type === 'mfrac') settings.linethickness ??= '1px';
   if (type === 'mspace')
     for (const name of ['width', 'height'] as const) {
       const value = String(attributes[name]);

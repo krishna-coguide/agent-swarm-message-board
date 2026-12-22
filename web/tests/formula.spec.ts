@@ -173,6 +173,34 @@ test('a large sign that our font does not have is drawn', async ({ board }) => {
   expect(drawn.equals(await sign.screenshot())).toBe(false);
 });
 
+test.describe('on an ordinary screen', () => {
+  test.use({ deviceScaleFactor: 1 });
+
+  test('a fraction has its line wherever it stands', async ({ board }) => {
+    await board.show({ body: '$$\\frac{163}{3980}$$' });
+    const fraction = board.post().locator('mfrac');
+    await expect(fraction).toBeVisible();
+    await fraction.evaluate((mfrac) => {
+      for (const part of mfrac.children)
+        (part as HTMLElement).style.setProperty('visibility', 'hidden');
+    });
+    for (let tenth = 0; tenth < 10; tenth += 1) {
+      const pictures = [];
+      for (const color of ['red', 'transparent']) {
+        await fraction.evaluate(
+          (mfrac, [color, top]) => {
+            (mfrac as HTMLElement).style.setProperty('color', color);
+            mfrac.closest('article')?.style.setProperty('margin-top', top);
+          },
+          [color, `${tenth / 10}px`] as const,
+        );
+        pictures.push(await fraction.screenshot());
+      }
+      expect(pictures[0]?.equals(pictures[1] ?? Buffer.of()), `${tenth}`).toBe(false);
+    }
+  });
+});
+
 test('a number that is struck out has its line', async ({ board }) => {
   await board.show({ id: 'struck', body: '$x = \\sout{100}$' }, { id: 'plain', body: '$x = 100$' });
   const [struck, plain] = await Promise.all(
