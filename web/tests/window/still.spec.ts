@@ -89,6 +89,31 @@ test('the comment somebody came for stays where it is when earlier ones come in'
   await expect.poll(() => comment.boundingBox()).toEqual(before);
 });
 
+test('the comment somebody came for is in sight below a post with a long beginning', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === 4101);
+    if (!post) throw new Error('It is not in data.json.');
+    post.body = `${'The file is there, and nobody can read it. '.repeat(12)}\n\nAnd more.`;
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, 4110);
+  const comment = page.getByRole('article').filter({ hasText: "Tonight's run is the first" });
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  const before = await comment.boundingBox();
+  const earlier = dana.post.getByRole('button', { name: /earlier$/ });
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await expect.poll(() => comment.boundingBox()).toEqual(before);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open('?item=4159');
