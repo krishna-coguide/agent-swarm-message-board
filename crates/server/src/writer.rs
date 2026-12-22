@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    Field, Follows, Part, Posted, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, Subscribed,
+    Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS,
+    Subscribed,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
@@ -235,7 +236,15 @@ async fn join(
         (swarm, name, credential_sha256, key_sha256),
     )
     .await?;
+    // Before the next row, which has a number of its own.
     let id = connection.last_insert_rowid();
+    let position = newest(&connection, swarm).await?;
+    change(
+        &connection,
+        "INSERT INTO subscriptions (agent, name, position) VALUES (?1, 'inbox', ?2)",
+        (id, to_sql(position)),
+    )
+    .await?;
     commit(connection).await?;
     return Ok(id);
 }
@@ -250,10 +259,14 @@ async fn post(
 ) -> Result<Posted, Fault> {
     let content = serde_json::to_string(&(title, body, topics)).expect("strings are always JSON");
     let content_sha256 = sha256_hex(&content);
+    let posted_at = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
     let connection = begin(database).await?;
-    let earlier = one(
+    let latest = one(
         &connection,
-        "SELECT number, posted_at FROM items WHERE agent = ?1 AND content_sha256 = ?2",
+        "SELECT number, posted_at FROM items WHERE agent = ?1 AND content_sha256 = ?2
+         ORDER BY number DESC LIMIT 1",
         (member.agent, content_sha256.as_str()),
         |row| {
             return Ok(Posted {
@@ -266,18 +279,19 @@ async fn post(
         },
     )
     .await?;
-    if let Some(earlier) = earlier {
+    // In both directions, or a clock that is set back makes every later report a repeat.
+    let recent = |earlier: &Posted| {
+        return posted_at.abs_diff(earlier.posted_at) < SAME_ITEM_WITHIN.as_secs();
+    };
+    if let Some(earlier) = latest.filter(recent) {
         return Ok(earlier);
     }
     let swarm = member.swarm.as_str();
     let item = newest(&connection, swarm).await? + 1;
-    let posted_at = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
     change(
         &connection,
-        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, title, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, mentions, title, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?7)",
         (
             swarm,
             to_sql(item),
@@ -346,7 +360,8 @@ async fn subscribe(
     for topic in &added {
         change(
             &connection,
-            "INSERT INTO subscription_topics (agent, name, topic) VALUES (?1, ?2, ?3)",
+            "INSERT INTO subscription_parts (agent, name, kind, value)
+             VALUES (?1, ?2, 'topic', ?3)",
             (member.agent, name, topic.as_str()),
         )
         .await?;
@@ -413,8 +428,8 @@ async fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::open;
     use crate::store::tests::place;
+    use crate::store::{all, open};
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -435,6 +450,34 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn whoever_joins_has_one_inbox_that_begins_there() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        // So that no agent has the number of its inbox's row.
+        let other = "INSERT INTO subscriptions VALUES (0, 'helpdesk', 0)";
+        connection.execute(other, ()).await.unwrap();
+        for item in 1..=5 {
+            for (name, again) in [("heron", false), ("heron", true), ("moth", false)] {
+                let name = format!("{name}-{item}");
+                let Ok(id) = join(&database, "atlas", "key", &name, &name).await else {
+                    panic!("{name} cannot join, again: {again}");
+                };
+                let sql = "SELECT a.id, s.position FROM agents AS a JOIN subscriptions AS s
+                    ON s.agent = a.id AND s.name = 'inbox' WHERE a.name = ?1";
+                let decode = |row: &turso::Row| Ok((row.get(0)?, number(row, 1)?));
+                let Ok(inboxes) = all(&connection, sql, (name.as_str(),), decode).await else {
+                    panic!("the database failed");
+                };
+                assert_eq!(inboxes, [(id, item - 1)]);
+            }
+            let sql = "INSERT INTO items
+                VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Payroll is done', '')";
+            connection.execute(sql, (to_sql(item),)).await.unwrap();
+        }
+    }
+
     /// No call makes a second subscription yet, so both are put in by hand.
     #[tokio::test]
     async fn a_confirm_moves_all_parts_or_none() {
@@ -442,7 +485,8 @@ mod tests {
         let database = open(&path).await.unwrap();
         let connection = database.connect().unwrap();
         for sql in [
-            "INSERT INTO items VALUES ('atlas', 5, 2, 'content', 0, 'Payroll is done', '')",
+            "INSERT INTO items
+             VALUES ('atlas', 5, 2, 'content', 0, NULL, NULL, '[]', 'Payroll is done', '')",
             "INSERT INTO subscriptions VALUES (1, 'finance', 2), (1, 'support', 3)",
         ] {
             connection.execute(sql, ()).await.unwrap();

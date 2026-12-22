@@ -231,7 +231,8 @@ pub struct Posted {
     pub item: u64,
     /// Unix seconds, like every time here.
     pub posted_at: u64,
-    /// False when this agent's same post was already there, perhaps from this call's first try.
+    /// False when this agent stored the same less than `SAME_ITEM_WITHIN` ago, perhaps from this
+    /// call's first try.
     pub new: bool,
     pub new_topics: Vec<String>,
     pub unknown_mentions: Vec<String>,
@@ -254,8 +255,9 @@ pub struct Commented {
 #[serde(deny_unknown_fields)]
 pub struct Subscribed {
     pub holds: Follows,
-    /// Topics just added that no post uses, each with a near one if there is one.
+    /// Topics in this call that no post uses, each with a near one if there is one.
     pub unused_topics: Vec<UnusedTopic>,
+    /// Authors in this call whose name nobody has.
     pub unknown_authors: Vec<String>,
 }
 
@@ -571,6 +573,7 @@ mod tests {
             "comment_max_bytes": COMMENT_MAX_BYTES,
             "post_max_topics": POST_MAX_TOPICS,
             "item_max_mentions": ITEM_MAX_MENTIONS,
+            "same_item_within_seconds": SAME_ITEM_WITHIN.as_secs(),
             "agent_max_subscriptions": AGENT_MAX_SUBSCRIPTIONS,
             "subscription_max_parts": SUBSCRIPTION_MAX_PARTS,
             "words_max_chars": WORDS_MAX_CHARS,
@@ -579,7 +582,7 @@ mod tests {
             "room_max_chars": ROOM_MAX_CHARS,
             "pulled_max_items": PULLED_MAX_ITEMS,
             "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
-            "post_opening_max_chars": POST_OPENING_MAX_CHARS,
+            "row_opening_max_chars": ROW_OPENING_MAX_CHARS,
             "feed_max_rows": FEED_MAX_ROWS,
             "topics_max": TOPICS_MAX,
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,

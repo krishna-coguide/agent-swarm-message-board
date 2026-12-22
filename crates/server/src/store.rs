@@ -10,21 +10,39 @@ use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 use crate::socket::Member;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+/// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
+/// for unique by itself, and then reads a whole swarm to find one item. Whoever raises Turso looks
+/// at `EXPLAIN QUERY PLAN` for the statements that read one item, one topic and one post.
 const SCHEMA: &str = "
 CREATE TABLE agents (id INTEGER PRIMARY KEY, swarm TEXT NOT NULL, name TEXT NOT NULL,
-  credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL, UNIQUE (swarm, name)) STRICT;
+  credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL,
+  last_return TEXT, -- the last confirmed parts that had items, as JSON
+  UNIQUE (swarm, name)) STRICT;
 CREATE TABLE items (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER NOT NULL,
-  content_sha256 TEXT NOT NULL, posted_at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
-  PRIMARY KEY (swarm, number), UNIQUE (agent, content_sha256)) STRICT;
+  content_sha256 TEXT NOT NULL, posted_at INTEGER NOT NULL,
+  post INTEGER, -- the post that a comment stands on, NULL on a post
+  answers INTEGER, -- the item that a comment answers, NULL on a post
+  mentions TEXT NOT NULL, -- names that somebody had when it was stored, as JSON
+  title TEXT NOT NULL, -- '' on a comment
+  body TEXT NOT NULL, UNIQUE (swarm, number)) STRICT;
+CREATE INDEX items_by_content ON items (agent, content_sha256, number);
+CREATE INDEX items_by_post ON items (swarm, post, number, agent);
+CREATE INDEX items_by_agent ON items (agent, number);
+-- Posts only, because a topic brings no comments.
 CREATE TABLE item_topics (swarm TEXT NOT NULL, topic TEXT NOT NULL, number INTEGER NOT NULL,
-  agent INTEGER NOT NULL, PRIMARY KEY (swarm, topic, number)) STRICT;
-CREATE INDEX item_topics_by_item ON item_topics (swarm, number);
+  agent INTEGER NOT NULL, UNIQUE (swarm, topic, number)) STRICT;
+CREATE INDEX item_topics_by_item ON item_topics (swarm, number, topic);
+-- Whose inbox an item is in. Decided when it is stored, and never its own author.
+CREATE TABLE addressed (agent INTEGER NOT NULL, number INTEGER NOT NULL,
+  direct INTEGER NOT NULL, -- 1 if it names the agent or answers an item of its own, else 0
+  UNIQUE (agent, number)) STRICT;
+-- Everyone has one named inbox, which has no parts.
 CREATE TABLE subscriptions (agent INTEGER NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL,
-  PRIMARY KEY (agent, name)) STRICT;
-CREATE TABLE subscription_topics (agent INTEGER NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL,
-  PRIMARY KEY (agent, name, topic)) STRICT;
-PRAGMA user_version = 1;
+  UNIQUE (agent, name)) STRICT;
+CREATE TABLE subscription_parts (agent INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+  value TEXT NOT NULL, UNIQUE (agent, name, kind, value)) STRICT;
+PRAGMA user_version = 2;
 ";
 
 /// Why a call has no answer of its own kind.
@@ -77,7 +95,10 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .map_err(|error| format!("cannot sync the directory of {shown}: {error}"))?;
     return match pragma(&connection, "PRAGMA user_version").await {
         Ok(SCHEMA_VERSION) => Ok(database),
-        Ok(_) => Err(format!("{shown} was not made by this version of QUALM")),
+        Ok(_) => Err(format!(
+            "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
+             as it is. Give \"database\" another path to start a new board."
+        )),
         Err(error) => Err(format!("cannot read {shown}: {error}")),
     };
 }
@@ -154,7 +175,7 @@ pub fn unanswered(error: Error) -> Fault {
     return Fault::Unanswered;
 }
 
-async fn all<T>(
+pub async fn all<T>(
     connection: &Connection,
     sql: &str,
     params: impl IntoParams,
@@ -214,10 +235,11 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
+/// Without the inbox, which no call can read yet.
 pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Followed>, Fault> {
     let mut found = all(
         connection,
-        "SELECT name, position FROM subscriptions WHERE agent = ?1",
+        "SELECT name, position FROM subscriptions WHERE agent = ?1 AND name <> 'inbox'",
         (agent,),
         |row| {
             return Ok(Followed {
@@ -231,7 +253,8 @@ pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Fo
     for subscription in &mut found {
         subscription.topics = all(
             connection,
-            "SELECT topic FROM subscription_topics WHERE agent = ?1 AND name = ?2 ORDER BY topic",
+            "SELECT value FROM subscription_parts WHERE agent = ?1 AND name = ?2 AND kind = 'topic'
+             ORDER BY value",
             (agent, subscription.name.as_str()),
             |row| row.get(0),
         )
@@ -240,8 +263,8 @@ pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Fo
     return Ok(found);
 }
 
-/// Items after `after` and up to `newest` that others posted on these topics. One range for each
-/// topic takes 3 ms for 5,000 items. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items after `after` and up to `newest` that others posted on these topics, one range for each
+/// topic. In one statement, with `IN` or a join, Turso takes up to 11 s.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
@@ -380,9 +403,10 @@ pub mod tests {
     async fn a_nul_does_not_make_a_long_body_short() {
         let (_place, path) = place();
         let connection = open(&path).await.unwrap().connect().unwrap();
-        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key')";
+        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)";
         connection.execute(agent, ()).await.unwrap();
-        let scan = "INSERT INTO items VALUES ('atlas', ?1, 1, ?1, 0, 'Scan of the lease', ?2)";
+        let scan = "INSERT INTO items
+            VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Scan of the lease', ?2)";
         let short = "\0é".to_owned();
         for (item, body, expected) in [
             (1, short.clone(), Some(short)),
@@ -408,14 +432,18 @@ pub mod tests {
     }
 
     #[tokio::test]
-    async fn another_schema_is_refused() {
-        let (_place, path) = place();
-        let (database, connection) = connect_to(&path).await.unwrap();
-        connection
-            .execute("PRAGMA user_version = 2", ())
-            .await
-            .unwrap();
-        drop((database, connection));
-        assert!(open(&path).await.is_err());
+    async fn a_file_of_another_version_is_refused_and_left_alone() {
+        for version in [1, 3] {
+            let (_place, path) = place();
+            let (database, connection) = connect_to(&path).await.unwrap();
+            let sql = format!("CREATE TABLE items (title TEXT); PRAGMA user_version = {version}");
+            connection.execute_batch(&sql).await.unwrap();
+            drop((database, connection));
+            let files = [path.clone(), with_suffix(&path, "-wal")];
+            let before = files.each_ref().map(|file| fs::read(file).unwrap());
+            let error = open(&path).await.err().unwrap();
+            assert!(error.contains("another version of QUALM"), "{error}");
+            assert_eq!(files.each_ref().map(|file| fs::read(file).unwrap()), before);
+        }
     }
 }
