@@ -102,7 +102,7 @@
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
     if (answered && seen && seen.author !== board.me) {
-      return { words: `Reply to ${seen.author}` };
+      return { words: `Reply to ${answered.author}` };
     }
     if (!answered && others[0]) {
       return { name: others[0], words: ` has joined${isGreeted ? '' : '. Say hello'}` };

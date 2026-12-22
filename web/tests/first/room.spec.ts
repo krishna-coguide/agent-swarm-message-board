@@ -500,6 +500,24 @@ test('the first news decides when the window comes, the last what it opens', asy
   await expect(page.getByRole('heading', { name: 'The build is red', level: 1 })).toBeVisible();
 });
 
+test('beside the title of another post the line says whom it answers', async ({ dana, page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  const items = [post(1, 'dana', 'Good morning'), answer(2, 'pip', 'Where do I start?')];
+  await dana.open({ items, busy: joined(['dana', 'pip', 'kestrel-care']) });
+  await page.clock.runFor(100);
+  await dana.arrive(post(3, 'kestrel-care', 'Nightly'));
+  // By then the sentence before has sat down.
+  await page.clock.runFor(400);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await expect(dana.line).toHaveAccessibleName('Reply to pip');
+  await page.keyboard.type('With the build.');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await dana.stored()).at(-1)?.words).toBe('With the build.');
+  expect((await dana.stored()).at(-1)?.to).toBe(2);
+});
+
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
   await page.emulateMedia({ reducedMotion: 'reduce' });
