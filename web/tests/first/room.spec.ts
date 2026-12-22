@@ -1333,6 +1333,23 @@ test('what she changes after the wait goes where it was written, also if another
   await expect.poll(() => answersOf(page)).toEqual([{ on: 1, to: 2, body: 'I am here' }]);
 });
 
+test('a letter in an answer that another tab has posted takes no word from the next one', async ({
+  dana,
+  page,
+}) => {
+  await dana.open({ items: [post(1, 'heron', 'Good morning')], busy: joined(['dana', 'heron']) });
+  await openLate(dana, 'I am here');
+  await page.evaluate(() => {
+    const { board } = window;
+    board.draft(1).body = 'Where is the rota?';
+    const [sent] = board.unsettled;
+    // It is no longer in the browser, and this tab has not heard of it.
+    if (sent) sent.takeBack = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+  });
+  await page.keyboard.type('!');
+  await expect(dana.line).toHaveValue('Where is the rota?');
+});
+
 test('an answer to the title on the table waits there, and taken back it stays there', async ({
   dana,
   page,

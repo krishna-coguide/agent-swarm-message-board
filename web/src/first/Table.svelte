@@ -313,9 +313,14 @@
     const before = line;
     const letter = sent;
     regain();
-    // What was begun elsewhere meanwhile stands below it now.
-    const isBack = sent !== letter && draft.body.startsWith(before);
-    const rest = isBack ? draft.body.slice(before.length) : '';
+    let rest = '';
+    if (sent !== letter) {
+      draft.look();
+      // Another tab has posted it or thrown it away. What stands there now is another text.
+      if (!draft.body.startsWith(before)) return;
+      // What was begun elsewhere meanwhile stands below it now.
+      rest = draft.body.slice(before.length);
+    }
     begin();
     draft.body = next ? next + rest : rest.trimStart();
     if (rest) void keepCaret();

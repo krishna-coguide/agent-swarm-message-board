@@ -233,6 +233,8 @@
   function set(next: string): void {
     text = next;
     keepFiles();
+    // Another tab has posted it or thrown it away, and another text stands there: no way leads back.
+    if (uploads !== filesOfSteps && !text.startsWith(next)) hearOfText();
   }
 
   function keepFiles(): void {

@@ -495,6 +495,62 @@ test('the row of a new post that waits stays while the page tries it again, and 
   await expect(row).toHaveCount(1);
 });
 
+for (const [where, becomes] of [
+  ['Text', 'posted'],
+  ['Title', 'posted'],
+  ['Text', 'a draft again'],
+] as const)
+  test(`a letter in the ${where} of what has waited, ${becomes} in another tab: no word of the next post is lost`, async ({
+    page,
+    server,
+  }) => {
+    await page.goto('/s/atlas/new?topic=release');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    const head = page.getByRole('textbox', { name: 'Title' });
+    const body = page.getByRole('textbox', { name: 'Text' });
+    await head.fill('Day 21');
+    await body.fill('All went well.');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.keyboard.press('c');
+    await expect(head).toHaveValue('');
+    await head.fill('Restores');
+    await body.fill('Nobody has tried one since May.');
+    await page.reload();
+    await expect(page.getByText('Not posted yet.')).toBeVisible();
+    await expect(head).toHaveValue('Day 21');
+    // This tab has not heard of it.
+    await page.evaluate((isDraft) => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.includes('/sent/')) localStorage.removeItem(key);
+        if (!isDraft || !key.endsWith('/draft/new')) continue;
+        const text = JSON.parse(localStorage.getItem(key) ?? '');
+        const below = `All went well.\n\n${text.title}\n\n${text.body}`;
+        const changedAt = text.changedAt + 1;
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...text, title: 'Day 21', body: below, changedAt }),
+        );
+      }
+    }, becomes === 'a draft again');
+    const field = where === 'Title' ? head : body;
+    await field.press('End');
+    await field.press('!');
+    if (becomes === 'posted') {
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+      await field.press('Control+z');
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+    } else {
+      await expect(head).toHaveValue('Day 21');
+      await expect(body).toHaveValue(
+        'All went well.!\n\nRestores\n\nNobody has tried one since May.',
+      );
+    }
+  });
+
 for (const [what, isLate] of [
   ['Take back while it waits', false],
   ['a letter after the wait', true],

@@ -219,10 +219,14 @@
     thrown = null;
     isFileRefused = false;
     if (sent) {
-      const { length } = sent.call.body;
+      const hers = sent.call;
       sent.takeBack();
+      draft.look();
+      // Another tab has posted it or thrown it away. What stands there now is another text.
+      if (draft.title !== hers.title || !draft.body.startsWith(hers.body)) return;
       // What was written in the draft meanwhile stands below it now.
-      if (body !== undefined) changed = { ...changed, body: body + draft.body.slice(length) };
+      if (body !== undefined)
+        changed = { ...changed, body: body + draft.body.slice(hers.body.length) };
     }
     Object.assign(draft, changed);
   }
