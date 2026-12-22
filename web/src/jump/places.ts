@@ -1,0 +1,99 @@
+import type { Topic } from '../wire';
+
+/** Somewhere to go. */
+export type Place = {
+  /** `feed` is one of her own, `all` the Feed, and `topics` the page of all topics. */
+  readonly kind: 'topic' | 'member' | 'feed' | 'swarm' | 'inbox' | 'all' | 'topics';
+  readonly name: string;
+  readonly swarm: string;
+};
+
+/** What the page knows without asking. Each list in the order in which it is read. */
+export type Known = {
+  /** As it stands in the side: what she follows, then her swarms. */
+  readonly hers: readonly Place[];
+  /** Those that every swarm has, and her own. */
+  readonly pages: readonly Place[];
+  readonly topics: readonly TopicIn[];
+};
+
+export type TopicIn = Pick<Topic, 'name' | 'posts'> & { readonly swarm: string };
+
+/** How well a name fits, the best first. A later part begins after a hyphen or a space. */
+const FITS = ['exact', 'begins', 'later', 'contains'] as const;
+type Fit = (typeof FITS)[number];
+
+export const lettersOf = (typed: string) => typed.trim().toLowerCase();
+
+function fitOf(name: string, letters: string): Fit | null {
+  const small = name.toLowerCase();
+  if (!letters || !small.includes(letters)) return null;
+  if (small === letters) return 'exact';
+  if (small.startsWith(letters)) return 'begins';
+  return small.includes(`-${letters}`) || small.includes(` ${letters}`) ? 'later' : 'contains';
+}
+
+export const isSame = (a: Place, b: Place) =>
+  a.kind === b.kind && a.name === b.name && a.swarm === b.swarm;
+
+/** Where the letters can lead in the open swarm, the first one first. The same letters lead to the
+ * same place for a year: neither who is talking counts nor what she opened last. */
+export function places(typed: string, { hers, pages, topics }: Known): Place[] {
+  const letters = lettersOf(typed);
+  const others = topics
+    .toSorted(byPosts)
+    .map(asPlace)
+    .filter((topic) => !hers.some((place) => isSame(place, topic)));
+  const found = [hers, pages, others].flatMap((group) =>
+    group
+      .flatMap((place) => {
+        const fit = fitOf(place.name, letters);
+        return fit ? [{ place, fit }] : [];
+      })
+      .sort((a, b) => FITS.indexOf(a.fit) - FITS.indexOf(b.fit)),
+  );
+  const those = (...fits: Fit[]) => found.filter(({ fit }) => fits.includes(fit));
+  const first = [...those('exact'), ...those('begins', 'later')];
+  // Nobody types two letters from the middle of a name, unless it is the only one.
+  const isEnough = letters.length < 3 && first.length > 0;
+  const rest = isEnough ? [] : those('contains').filter(({ place }) => !pages.includes(place));
+  return [...first, ...rest].map(({ place }) => place);
+}
+
+/** The one topic of another swarm that fits best. */
+export function elsewhere(typed: string, topics: readonly TopicIn[]): Place | null {
+  return places(typed, { hers: [], pages: [], topics })[0] ?? null;
+}
+
+/** At most so many, below the places. */
+const MEMBERS = 3;
+
+/** Those who stand below the places. `names` is what the server knows by the beginning of a name, in its
+ * order. Whom she follows and who found no room among those shown stands here, or he is nowhere. She
+ * herself does not. */
+export function members(
+  typed: string,
+  me: Place,
+  names: readonly string[],
+  found: readonly Place[],
+  shown: readonly Place[],
+): Place[] {
+  const cut = found.filter(({ kind }) => kind === 'member').filter((one) => !shown.includes(one));
+  const others = names
+    .map((name): Place => ({ kind: 'member', name, swarm: me.swarm }))
+    .filter((member) => !found.some((place) => isSame(place, member)));
+  const all = [...cut, ...others].filter((member) => !isSame(member, me));
+  return exactFirst(typed, all).slice(0, MEMBERS);
+}
+
+export function exactFirst(typed: string, all: readonly Place[]): Place[] {
+  const isExact = ({ name }: Place) => fitOf(name, lettersOf(typed)) === 'exact';
+  return [...all.filter(isExact), ...all.filter((place) => !isExact(place))];
+}
+
+const asPlace = ({ name, swarm }: TopicIn): Place => ({ kind: 'topic', name, swarm });
+
+const byPosts = (a: TopicIn, b: TopicIn) =>
+  b.posts - a.posts || byText(a.name, b.name) || byText(a.swarm, b.swarm);
+
+const byText = (a: string, b: string) => (a < b ? -1 : Number(a > b));
