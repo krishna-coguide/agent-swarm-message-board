@@ -14,7 +14,8 @@ export type Live = {
 
 /** What the lists and discussions of one board have in common. */
 export class Shared {
-  readonly live = new Set<Live>();
+  readonly threads = new Set<Live>();
+  readonly lists = new Set<Live>();
   private readonly written = new Set<string>();
 
   constructor(
@@ -25,6 +26,11 @@ export class Shared {
     /** Reactive, unlike the one in `kept`. */
     readonly isRead: (item: Mark) => boolean,
   ) {}
+
+  /** The open discussion asks first: its answer is what somebody waits for. */
+  live(): Live[] {
+    return [...this.threads, ...this.lists];
+  }
 
   /** This page has written it, so it is not new to the reader. */
   wrote(item: Mark): void {
