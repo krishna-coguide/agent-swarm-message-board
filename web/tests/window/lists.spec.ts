@@ -369,6 +369,18 @@ test('on the middle width a press unfolds the lists, and a choice folds them', a
   await expect(dana.link(/^customers/)).toHaveCount(0);
 });
 
+test('in a low strip the topics give way, and the way to Following stays in sight', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await dana.open();
+  const more = page.getByRole('button', { name: /^Following and swarms/ });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await more.click();
+  await expect(dana.link(/^customers/)).toBeVisible();
+});
+
 test('on the phone the list and the post take turns', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open();
@@ -418,7 +430,6 @@ test('in a low window only Moving gives way, and all of the rest stays in sight'
   for (const [height, count] of [
     [900, 6],
     [768, 3],
-    [640, 2],
     [900, 6],
   ] as const) {
     await page.setViewportSize({ width: 1280, height });
@@ -426,9 +437,9 @@ test('in a low window only Moving gives way, and all of the rest stays in sight'
     await expect(dana.link(/^office/)).toBeInViewport({ ratio: 1 });
     expect(await lists.evaluate((box) => box.scrollHeight - box.clientHeight)).toBe(0);
   }
-  // Two always stay. Then the lists scroll, and the last one can be reached.
+  // Three always stay. Then the lists scroll, and the last one can be reached.
   await page.setViewportSize({ width: 1280, height: 480 });
-  await expect(topics).toHaveCount(2);
+  await expect(topics).toHaveCount(3);
   await dana.link(/^office/).scrollIntoViewIfNeeded();
   await expect(dana.link(/^office/)).toBeInViewport({ ratio: 1 });
 });

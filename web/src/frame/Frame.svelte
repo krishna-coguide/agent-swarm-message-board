@@ -139,6 +139,8 @@
 
   function press(event: KeyboardEvent) {
     if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    // A large picture lies over the page.
+    if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
