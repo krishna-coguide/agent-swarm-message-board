@@ -281,7 +281,7 @@
     },
   ]}
 >
-  <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
+  <div class="copy" data-part="text" aria-hidden="true" bind:this={copy} {@attach compare}>
     {#each lines as { key, pieces } (key)}
       <div class={{ hangs: pieces[0]?.look === 'edge' }}>
         {#each pieces as piece, place (place)}<span class={lookOf(piece)}>{piece.text}</span>{/each}
