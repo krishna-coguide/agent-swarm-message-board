@@ -37,6 +37,7 @@ export const silentBoard = (
   takesFiles: false,
   topics: null,
   busy: null,
+  feeds: null,
   following: null,
   newsAround: () => null,
   unsettled: [],

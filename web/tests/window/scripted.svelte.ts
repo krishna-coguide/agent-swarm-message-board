@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
 import { Post } from '../../src/markdown/post';
@@ -83,6 +83,10 @@ export class ScriptedBoard implements Board {
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
+  /** She has none with a name here. */
+  get feeds(): ReadonlyMap<string, Follows> | null {
+    return this.following && new SvelteMap([['following', this.following]]);
+  }
 
   items = $state<Item[]>([]);
   #waiting: SvelteSet<number>;
