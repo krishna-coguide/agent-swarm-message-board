@@ -1104,7 +1104,9 @@ test.describe('its files', () => {
     test(`two tabs write at the same moment, ${last} last: her later words, their place, and every swarm that has the file`, async ({
       page,
       swarms,
+      browserName,
     }) => {
+      test.skip(browserName !== 'chromium', 'Elsewhere the held request does not hold the page.');
       const other = await another(page, swarms);
       const gone = Promise.withResolvers<boolean>();
       swarms.support.onCall = ({ type }) => type !== 'send_part' || gone.promise;

@@ -117,11 +117,6 @@
   const canAdd = $derived(!isFull && !isLocked && board !== null && !place?.word);
 
   let width = $state(0);
-  /** Her name has no room beside the topics. */
-  let isApart = $derived.by(() => {
-    void [width, chosen, place, canAdd];
-    return false;
-  });
   /** How high it was at this width while she was let in. */
   let stood = { width: 0, height: 0 };
   /** A swarm shuts by itself, and her text below may not move by it: what goes leaves its room, and the
@@ -148,11 +143,6 @@
     // Let in again, nobody knows at once whether she is the first.
     if (word || !board?.topics) line.style.minHeight = `${room}px`;
     else stood.height = line.clientHeight;
-    const all = [
-      ...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .next, .spoken, [hidden])'),
-    ];
-    if (!isApart && place?.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1)
-      isApart = true;
   };
 
   /** What was said there last tells whether it is the right one. */
@@ -281,7 +271,7 @@
   {#if place}
     <span class="place"><Icon name="swarm" size={12} />{place.swarm}</span>
     {#if place.word}<span class="why">{place.word}</span>{/if}
-    {#if place.as}<span class={{ apart: isApart }}>as {place.as}</span>{/if}
+    {#if place.as}<span>as {place.as}</span>{/if}
   {/if}
   {#if isOpen && canAdd}
     <span class="word">
@@ -379,11 +369,6 @@
     display: flex;
     align-items: center;
     gap: 5px;
-  }
-
-  .apart {
-    flex-basis: 100%;
-    order: 1;
   }
 
   .placed > .first {

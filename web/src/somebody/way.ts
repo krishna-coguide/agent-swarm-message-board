@@ -19,14 +19,17 @@ export function wayBack(
   const isSeveral = swarms().length > 1;
   const toFeed = {
     label: swarm === null ? 'Feed' : nameIn(swarm, feed, isSeveral),
-    go: () => goTo(swarm === null ? besideAll(null) : addressOf(swarm, feed), 'push'),
+    go: () => goTo(swarm === null ? besideAll('') : addressOf(swarm, feed), 'push'),
   };
   if (!('navigation' in window)) return toFeed;
   const here = navigation.currentEntry?.index ?? 0;
   for (const entry of navigation.entries().slice(0, here).reverse()) {
     const page = pageAt(new URL(entry.url ?? location.href));
     const go = () => returnTo(entry);
-    if (page.type === 'all' && isSeveral) return { label: page.open ? 'Post' : 'Feed', go };
+    if (page.type === 'all' && isSeveral) {
+      const label = page.words ? 'Results' : 'Feed';
+      return { label: page.open ? 'Post' : label, go };
+    }
     if (!('swarm' in page) || page.swarm === null) continue;
     if (swarm !== null && page.swarm !== swarm) continue;
     if (page.type === 'topics') return { label: 'All topics', go };

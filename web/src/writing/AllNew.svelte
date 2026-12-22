@@ -20,7 +20,7 @@
   let { together, me, room, open, sent }: Props = $props();
 
   const askedIn = $derived(together.boards.find(({ swarm }) => swarm === open?.swarm) ?? null);
-  const toFeed = () => goTo(besideAll(null), 'push');
+  const toFeed = () => goTo(besideAll(''), 'push');
 
   function press(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -41,7 +41,7 @@
   width={room.width}
   onclose={() => wayBack(null).go()}
   onfeed={toFeed}
-  onopen={(item, { swarm }) => goTo(besideAll(swarm, item), 'push')}
+  onopen={(item, { swarm }) => goTo(besideAll('', swarm, item), 'push')}
   ondoor={(swarm) =>
     goTo(addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null }), 'push')}
   onsit={(name, topics, board) => room.moving.sit(board, name, topics)}

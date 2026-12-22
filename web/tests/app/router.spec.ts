@@ -78,19 +78,21 @@ test('with several swarms the feed is a page of all of them, and says of what is
   const into = (address: string) =>
     wayInto(new URL(address, 'http://localhost'), 'atlas', ['atlas', 'support']);
   const stays: [string, object][] = [
-    ['/', { type: 'all', open: null }],
-    ['/?item=52', { type: 'all', open: null }],
-    [besideAll('support', 52), { type: 'all', open: { swarm: 'support', item: 52 } }],
-    ['/?in=support&item=52&file=2', { type: 'all', open: { swarm: 'support', item: 52 }, file: 2 }],
+    ['/', { words: '', open: null }],
+    ['/?item=52', { words: '', open: null }],
+    [besideAll('', 'support', 52), { words: '', open: { swarm: 'support', item: 52 } }],
+    ['/?in=support&item=52&file=2', { words: '', open: { swarm: 'support', item: 52 }, file: 2 }],
+    [besideAll('50% off'), { words: '50% off', open: null }],
+    [besideAll('late', 'support', 52), { words: 'late', open: { swarm: 'support', item: 52 } }],
   ];
   for (const [address, page] of stays) {
     expect(into(address), address).toBe(null);
-    expect(at(address), address).toEqual(page);
+    expect(at(address), address).toEqual({ type: 'all', ...page });
   }
   expect(into('/?in=support')).toBe('/s/support/');
   // That one is not hers, and its door says so.
   expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
-  expect(into('/?words=late')).toBe('/s/atlas/?words=late');
+  expect(into('/?words=late&in=support')).toBe('/s/support/?words=late');
   expect(into('/inbox')).toBe('/s/atlas/inbox');
 });
 

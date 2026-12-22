@@ -7,9 +7,10 @@
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
+  import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
   import { isMarked, type Remembered, swarms } from './remembered';
-  import { type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
+  import { besideAll, type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllWindow from './window/AllWindow.svelte';
@@ -69,16 +70,11 @@
   /** As the browser remembers it: while the page loads `at` is whoever is let in first. */
   const me = $derived(remembered.find(({ swarm }) => swarm === last)?.name ?? at?.me ?? '');
   const boardOf = (swarm: string) => boards.find((board) => board.swarm === swarm);
-  const known = $derived(
-    remembered.map(({ swarm: name }) => ({
-      name,
-      news: boardOf(name)?.list(FEED.source, '').news ?? 0,
-    })),
-  );
+  const newsIn = (swarm: string) => boardOf(swarm)?.list(FEED.source, '').news ?? 0;
+  const known = $derived(swarmsOf(remembered, together, newsIn));
 
-  // A search still leads into the swarm she was in last.
-  const go: Go = ({ words }, history) =>
-    goTo(words ? `/?${new URLSearchParams({ words })}` : '/', history);
+  const view = $derived(page.type === 'all' ? { ...FEED, words: page.words } : null);
+  const go: Go = ({ words }, history) => goTo(besideAll(words), history);
   /** Whoever presses a row in the side sees what its number counted. */
   function enter(address: URL): void {
     const next = pageAt(address);
@@ -132,8 +128,7 @@
     {boards}
     {at}
     isCommon
-    view={isWriting ? null : FEED}
-    cameBy={isWriting ? FEED : null}
+    {view}
     isBare={isWriting}
     {go}
     onenter={enter}
@@ -148,7 +143,15 @@
           <AllNew {together} {me} {room} open={page.open} sent={page.sent} />
         {/key}
       {:else}
-        <AllWindow {together} {common} {at} {room} open={page.open} file={page.file} />
+        <AllWindow
+          {together}
+          {common}
+          {at}
+          {room}
+          words={page.words}
+          open={page.open}
+          file={page.file}
+        />
       {/if}
     {/snippet}
   </Frame>

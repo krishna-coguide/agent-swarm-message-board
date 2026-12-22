@@ -82,7 +82,7 @@ test('while the swarm of the address is late nothing else opens in its place', a
   await expect(title(page)).toHaveText('Promises');
 });
 
-test('her name and a search are of the swarm she was in last here, whatever another tab opens', async ({
+test('her name is of the swarm she was in last here, whatever another tab opens', async ({
   page,
   swarms: { support },
 }) => {
@@ -96,8 +96,6 @@ test('her name and a search are of the swarm she was in last here, whatever anot
   await page.goBack();
   await expect(page).toHaveURL('/');
   await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
-  await page.evaluate(() => void navigation.navigate('/?words=late'));
-  await expect(page).toHaveURL('/s/platform/?words=late');
 });
 
 test('the feed is lit and no swarm, and New post knows only what is open', async ({
@@ -119,7 +117,6 @@ test('the feed is lit and no swarm, and New post knows only what is open', async
   await page.keyboard.press('Escape');
   await page.keyboard.press('c');
   await expect(page).toHaveURL('/new?in=support&item=1');
-  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
 });
 
 test('from one swarm the feed leads back to all, and lets in what waits there', async ({
@@ -308,6 +305,70 @@ test('somebody else signs in there: what she has thrown away under the open post
   }).toPass();
   await expect(title(page)).toHaveText('Promises');
   await expect(page.getByRole('button', { name: 'Bring it back' })).toHaveCount(0);
+});
+
+test('a swarm that nobody hears says so in place of its number, also behind her bird', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/s/support/');
+  await expect(title(page)).toHaveText('Promises');
+  await lists(page).getByRole('link', { name: 'platform' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  store(support, 'Meanwhile', 3);
+  const inSide = lists(page).getByRole('link', { name: /^support/ });
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+  await support.cut();
+  await expect(inSide).toHaveAccessibleName('support, no connection');
+  await expect(inSide).toHaveText('support no connection');
+  await waitOnce(page);
+  await expect(inSide).toHaveAccessibleName('support, 1 new');
+
+  support.turnOut({ code: 'key_changed' });
+  await expect(inSide).toHaveAccessibleName('support, new key');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(
+    lists(page).getByRole('button', { name: 'Following and swarms, support: new key' }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^dana/ }).click();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers.getByRole('link', { name: 'support, new key' })).toBeVisible();
+
+  await platform.cut();
+  await expect(hers.getByRole('link', { name: 'platform, no connection' })).toBeVisible();
+});
+
+test('what stands in the side of a swarm that nobody hears goes one step darker, and nothing else', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['refunds'], T + 1);
+  support.store('heron', null, 'Promises', ['promises'], T + 2);
+  for (const server of [platform, support]) server.speaking = ['heron'];
+  support.followedTopics = ['answers'];
+  await page.goto('/');
+  const link = (name: RegExp) => lists(page).getByRole('link', { name });
+  const colours = () =>
+    Promise.all(
+      [/^refunds/, /^platform/, /^promises/, /^answers/, /^support/].map((name) =>
+        link(name).evaluate((row) => getComputedStyle(row).color),
+      ),
+    );
+  await expect(link(/^answers/)).toBeVisible();
+  await expect(link(/^promises/)).toBeVisible();
+  await expect(link(/^refunds/)).toBeVisible();
+  const [as] = await colours();
+  expect(await colours()).toEqual([as, as, as, as, as]);
+  await support.cut();
+  await expect(link(/^support, no connection/)).toBeVisible();
+  const [, , quiet] = await colours();
+  expect(quiet).not.toBe(as);
+  expect(await colours()).toEqual([as, as, quiet, quiet, quiet]);
+  await waitOnce(page);
+  await expect.poll(colours).toEqual([as, as, as, as, as]);
 });
 
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
@@ -565,4 +626,25 @@ test('another tab signs moss in where a swarm closes: signing out of all clears 
     'anywhere/his',
     'of/support/moss/draft/new',
   ]);
+});
+
+test('without room the reply leaves out the swarm, whole, and still says it to who listens', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.store('dana', null, 'Hers', ['talk'], T);
+  support.store('mail-desk', null, 'Promises', ['talk'], T + 1);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const shown = page.locator('section.post form .asks');
+  for (const [item, said, asks] of [
+    [1, 'Reply in support', 'Reply in support'],
+    [2, 'Reply to mail-desk in support', 'Reply to mail-desk'],
+  ] as const) {
+    await page.goto(`/?in=support&item=${item}`);
+    await expect(page.getByRole('textbox', { name: said, exact: true })).toBeVisible();
+    await expect(shown).toHaveText(asks);
+    expect(await shown.evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(false);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(shown).toHaveText('Reply to mail-desk in support');
 });

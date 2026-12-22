@@ -74,7 +74,7 @@
 <div class="page" data-width={width}>
   {#if isList}
     <section aria-label="Feed">
-      <button onclick={() => common.letIn()}>
+      <button onclick={() => common.letIn('')}>
         {together.list({ type: 'swarm' }, '').waiting} new
       </button>
       {#each standing.rows as one (one.swarm)}

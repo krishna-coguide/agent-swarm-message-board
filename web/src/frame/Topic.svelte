@@ -25,10 +25,23 @@
     isWide: boolean;
     /** In the strip, where the birds stand above the name. */
     isSmall: boolean;
+    /** Nobody hears of its swarm now. */
+    isQuiet: boolean;
     onclick: () => void;
   };
-  let { topic, href, isLit, birds, joined, voices, rest, isWide, isSmall, onclick }: Props =
-    $props();
+  let {
+    topic,
+    href,
+    isLit,
+    birds,
+    joined,
+    voices,
+    rest,
+    isWide,
+    isSmall,
+    isQuiet,
+    onclick,
+  }: Props = $props();
 
   const names = $derived(`${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`);
   const last = $derived(topic.recent_authors.slice(0, Math.min(voices, 3)).join(', '));
@@ -65,7 +78,13 @@
 </script>
 
 <a
-  class={{ topic: true, wide: isWide && !isSmall, small: isSmall, ringed: said?.isByKey }}
+  class={{
+    topic: true,
+    wide: isWide && !isSmall,
+    small: isSmall,
+    ringed: said?.isByKey,
+    quiet: isQuiet,
+  }}
   {href}
   aria-current={isLit ? 'page' : undefined}
   aria-label="{topic.name}, {names}, last {last}"
@@ -147,6 +166,14 @@
       background: var(--hover);
       color: var(--text-1);
     }
+  }
+
+  /* As the other rows in Side.svelte. */
+  .quiet:not(:hover, .ringed, [aria-current]) {
+    --clear: 55%;
+    --haze: var(--ground);
+
+    color: var(--text-3);
   }
 
   .line {

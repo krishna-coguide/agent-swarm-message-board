@@ -168,7 +168,11 @@ async function meanwhile(page: Page, act: () => Promise<void>): Promise<void> {
 }
 
 for (const last of ['the hash of a file', 'her words'] as const) {
-  test(`what two tabs write at the same moment is all kept, ${last} last`, async ({ tabs }) => {
+  test(`what two tabs write at the same moment is all kept, ${last} last`, async ({
+    tabs,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Elsewhere the held request does not hold the page.');
     const { server, one, other } = tabs;
     const gone = Promise.withResolvers<boolean>();
     server.onCall = ({ type }) => type !== 'send_part' || gone.promise;

@@ -17,8 +17,17 @@
     isAmongNames?: boolean;
     /** So many letters at its beginning are what was searched. */
     letters?: number;
+    /** Several swarms were searched, and it says which one it is in. */
+    isPlaced?: boolean;
   };
-  let { swarm, source, rating = null, isAmongNames = false, letters = 0 }: Props = $props();
+  let {
+    swarm,
+    source,
+    rating = null,
+    isAmongNames = false,
+    letters = 0,
+    isPlaced = false,
+  }: Props = $props();
 </script>
 
 <!-- A topic or a member among what was found. -->
@@ -33,7 +42,13 @@
       {#if letters}<mark>{source.name.slice(0, letters)}</mark>{/if}{source.name.slice(letters)}
     </b>
     {#if !isAmongNames}
-      <span class="what">{source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} /></span>
+      <span class="what">
+        {source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} />{#if isPlaced}
+          <span class="swarm">
+            <Icon name="swarm" size={12} /><span class="spoken">in </span>{swarm}
+          </span>
+        {/if}
+      </span>
     {/if}
   </span>
 </a>
@@ -85,6 +100,12 @@
     display: flex;
     gap: 9px;
     margin-top: 3px;
+  }
+
+  .swarm {
+    display: flex;
+    gap: 4px;
+    align-items: center;
   }
 
   mark {

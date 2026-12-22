@@ -51,6 +51,8 @@ export class Server {
   elsewhere: Partial<Follows> | null = null;
   /** By the number of the post. */
   readonly ranks = new Map<number, number>();
+  /** Who is found by the beginning of a name. */
+  members: string[] = [];
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -177,8 +179,11 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before } = call;
-        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
+        const { before, words } = call;
+        const sought = words?.toLowerCase().split(/\s+/) ?? [];
+        const all = this.rowsOf(call.source)
+          .filter(({ item }) => item < (before ?? Infinity))
+          .filter(({ body }) => sought.every((word) => body.toLowerCase().includes(word)));
         const rows = all.slice(-this.mostRows).reverse();
         return {
           type: 'feed',
@@ -280,7 +285,7 @@ export class Server {
         return { type: 'topics', topics, total: topics.length };
       }
       case 'names':
-        return { type: 'names', names: [] };
+        return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
       case 'swap':
         return { type: 'swapped' };
       case 'swarm':
