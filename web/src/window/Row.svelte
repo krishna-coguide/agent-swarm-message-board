@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
+  import { unturned } from '../markdown/hidden';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
@@ -75,7 +76,8 @@
     const all = isFurtherDown && texts?.find((text) => firstIn(text, sought) >= 0);
     // The one line of a post has room for a dozen letters in the narrowest list.
     const before = kind.type === 'post' ? 5 : undefined;
-    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), sought, before), words);
+    const found = fromFirstFound(all || (listed.opening ?? ''), sought, before);
+    return piecesOf(unturned(found), words);
   });
   /** To the end of the first word that is marked, and of those that follow directly. */
   const upTo = $derived.by(() => {

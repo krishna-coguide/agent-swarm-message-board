@@ -113,5 +113,5 @@ test('a file past the bounds is given back', async ({ page }) => {
 test('what nobody can see in a file stands there as its code', async ({ page }) => {
   await show(page, 'Pay \u202e001\u202c\u{e0049} now.');
   await isWhole(page);
-  await expect(paper(page)).toHaveText('Pay U+202E001\u202cU+E0049 now.');
+  await expect(paper(page)).toHaveText('Pay U+202E001U+E0049 now.');
 });

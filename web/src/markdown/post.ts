@@ -10,7 +10,7 @@ import {
   MAX_DEPTH,
   PAPER_TIMES,
 } from './bounds';
-import { hiddenIn, withoutHidden } from './hidden';
+import { hiddenIn, isRightToLeft, unturned, withoutHidden } from './hidden';
 import { type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
@@ -115,13 +115,13 @@ export class Post {
       case 'def':
         return [this.readWritten(token.raw)];
       case 'text':
-        return [{ kind: 'line', children: this.readInlines(token.tokens ?? [token]) }];
+        return [{ kind: 'line', children: this.readWords(token.tokens ?? [token]) }];
       case 'checkbox':
-        return [{ kind: 'line', children: this.readInlines([token]) }];
+        return [{ kind: 'line', children: this.readWords([token]) }];
       case 'paragraph':
         return this.readParagraph(token.tokens);
       case 'heading':
-        return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
+        return [{ kind: 'heading', level: token.depth, children: this.readWords(token.tokens) }];
       case 'blockquote':
         return [{ kind: 'quote', children: this.readBlocks(token.tokens) }];
       case 'hr':
@@ -142,7 +142,7 @@ export class Post {
     const standing = tokens.filter((token) => token.type !== 'br' && token.raw.trim() !== '');
     const isAlone = (token: Token) => isPicture(token) || this.fileOf(token) !== undefined;
     if (!standing.length || !standing.every(isAlone)) {
-      return [{ kind: 'paragraph', children: this.readInlines(tokens) }];
+      return [{ kind: 'paragraph', children: this.readWords(tokens) }];
     }
     const blocks: Block[] = [];
     for (const token of standing as (Tokens.Link | Tokens.Image)[]) {
@@ -159,7 +159,7 @@ export class Post {
           files: [{ name, sentence: this.readSentence(token, name), hidden: hiddenOf(token) }],
         });
       } else {
-        blocks.push({ kind: 'paragraph', children: this.readInlines([token]) });
+        blocks.push({ kind: 'paragraph', children: this.readWords([token]) });
       }
     }
     return blocks;
@@ -191,7 +191,7 @@ export class Post {
   private readWritten(raw: string): Block {
     return {
       kind: 'written',
-      children: isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw),
+      children: settled(isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw)),
     };
   }
 
@@ -210,7 +210,7 @@ export class Post {
 
   private readTable(token: Tokens.Table): Block {
     const readRow = (cells: Tokens.TableCell[]): Cell[] =>
-      cells.map((cell) => ({ align: cell.align, children: this.readInlines(cell.tokens) }));
+      cells.map((cell) => ({ align: cell.align, children: this.readWords(cell.tokens) }));
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
@@ -237,6 +237,11 @@ export class Post {
         }),
       ),
     );
+  }
+
+  /** All of a paragraph, a heading or a cell. */
+  private readWords(tokens: Token[]): Inline[] {
+    return settled(this.readInlines(tokens));
   }
 
   private readInlines(tokens: Token[]): Inline[] {
@@ -459,6 +464,24 @@ function withFilesJoined(blocks: Block[]): Block[] {
   }
   return result;
 }
+
+/** Says how each text is drawn, which hangs on the whole paragraph. */
+function settled(paragraph: Inline[]): Inline[] {
+  const texts = textsIn(paragraph);
+  const isNeeded = texts.some(({ text }) => isRightToLeft(text));
+  for (const written of texts) {
+    const drawn = unturned(written.text, isNeeded);
+    if (drawn !== written.text) written.drawn = drawn;
+  }
+  return paragraph;
+}
+
+/** Without code, which is copied as it is. */
+const textsIn = (nodes: Inline[]): Extract<Inline, { kind: 'text' | 'unbroken' }>[] =>
+  nodes.flatMap((node) => {
+    if (node.kind === 'text' || node.kind === 'unbroken') return [node];
+    return 'children' in node ? textsIn(node.children) : [];
+  });
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.
 function joined<Node extends Inline | CodePart>(nodes: Node[]): Node[] {
