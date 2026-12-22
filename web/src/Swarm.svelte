@@ -157,6 +157,7 @@
               <NewPost
                 board={shown}
                 about={page.about}
+                width={room.width}
                 onclose={() => openInFeed(page.about)}
                 onopen={openInFeed}
               />
