@@ -23,6 +23,7 @@
     isOutdated: boolean;
     hasUnkept: boolean;
     reading: boolean;
+    isPhone: boolean;
     /** False while something is still missing in it. */
     canRead: boolean;
     onread: () => void;
@@ -46,6 +47,7 @@
     isOutdated,
     hasUnkept,
     reading,
+    isPhone,
     canRead,
     onread,
     ontell,
@@ -187,11 +189,12 @@
       <button
         onmousedown={keepFocus}
         type="button"
-        class="read sign"
+        class={{ read: true, sign: true, lit: reading }}
         disabled={!canRead}
         onclick={onread}
       >
-        <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
+        <!-- On a phone "New post" with its pen stands right below. -->
+        <Icon name={reading && !isPhone ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
     {const isRetry = $derived(canRetry || foot.says === 'unconfirmed')}
@@ -427,7 +430,10 @@
     .sign {
       width: 44px;
       padding: 0 13px;
-      background: none;
+
+      &:not(.lit) {
+        background: none;
+      }
     }
   }
 </style>

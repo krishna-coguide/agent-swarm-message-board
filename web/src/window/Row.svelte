@@ -6,6 +6,7 @@
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
   import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
   import { whole } from './whole';
@@ -131,7 +132,7 @@
           {@render marked(kind.type === 'post' ? inTitle : opening)}
         {:else}
           {#each parts as part, index (index)}
-            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+            {#if index % 2}<span class="you">{part}</span>{:else}<WholeNames text={part} />{/if}
           {/each}
         {/if}
       </span>
@@ -260,18 +261,27 @@
     color: var(--text-1);
   }
 
+  .said .title {
+    overflow: hidden;
+    max-height: 2lh;
+
+    > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+  }
+
   /* As high before the words around what was found are there as with them. */
   .further.said .title {
-    display: -webkit-box;
-    overflow: hidden;
-    height: 40px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    height: 2lh;
   }
 
   .you {
     color: var(--you-text);
+    white-space: nowrap;
   }
 
   .facts {
@@ -410,10 +420,6 @@
     .title {
       font-size: 15.5px;
       line-height: 21px;
-    }
-
-    .further.said .title {
-      height: 42px;
     }
   }
 </style>

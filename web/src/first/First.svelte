@@ -14,6 +14,8 @@
     board: Board;
     morning: Morning;
     isPhone: boolean;
+    /** What the keyboard of a phone covers below the room. */
+    covered?: number;
     /** For the very first one who comes from the door: the room grows out of her seat there. */
     from?: Seat | null;
     /** The door, which stands under the room until then, is not seen any more. */
@@ -21,14 +23,18 @@
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
   };
-  let { board, morning, isPhone, from = null, uncover, leave }: Props = $props();
+  let { board, morning, isPhone, covered = 0, from = null, uncover, leave }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
+  // On the phone that has room for one line of what was said.
+  const SAID_HEIGHT = 85;
 
   let room = $state<HTMLElement>();
   let width = $state(0);
   let height = $state(0);
+  /** Of what was said, on the table. */
+  let above = $state(0);
 
   const speakers = $derived([
     ...(morning.on === null ? [] : morning.said.map(({ author }) => author)),
@@ -38,7 +44,8 @@
     if (isPhone) return TABLE.phone;
     return speakers.length ? TABLE.said : TABLE.empty;
   });
-  const space = $derived({ width, height, free: height - taken, isPhone });
+  const more = $derived(isPhone ? Math.max(0, above - SAID_HEIGHT) : 0);
+  const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
   /** From three on the table is as long as the room. */
   const isLong = $derived(!isPhone && morning.birds.length > 2);
 
@@ -166,7 +173,7 @@
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
-    <Table {board} {morning} {width} {isPhone} />
+    <Table {board} {morning} {width} {isPhone} bind:above />
   {/if}
 </section>
 

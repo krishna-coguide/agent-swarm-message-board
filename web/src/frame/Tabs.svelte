@@ -12,7 +12,7 @@
     /** What is hers lies over the page. */
     isUnfolded: boolean;
   };
-  let { board, view, isTopics, isUnfolded = $bindable() }: Props = $props();
+  let { board, view, isTopics, isUnfolded }: Props = $props();
 
   const news = $derived(board.list({ type: 'inbox' }, '').news);
   const isHere = (type: Source['type']) =>
@@ -25,7 +25,6 @@
     href={addressOf(board.swarm, { source, words: '', item: null })}
     aria-label={isDotted ? `${name}, something new` : name}
     aria-current={isHere(source.type) ? 'page' : undefined}
-    onclick={() => (isUnfolded = false)}
   >
     <Icon name={icon} size={23} />
   </a>
@@ -41,7 +40,6 @@
     href={topicsOf(board.swarm)}
     aria-label="Topics"
     aria-current={isTopics && !isUnfolded ? 'page' : undefined}
-    onclick={() => (isUnfolded = false)}
   >
     <Icon name="hash" size={23} />
   </a>

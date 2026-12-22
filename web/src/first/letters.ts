@@ -1,3 +1,5 @@
+import { createSubscriber } from 'svelte/reactivity';
+
 type Letters = { size: number; line: number; track: number };
 
 const WINDOW: Letters[] = [
@@ -15,14 +17,21 @@ const PHONE: Letters[] = [
 /** The widest the table gets in a window. */
 const TABLE_PX = 640;
 
+/** Until its own typeface is there a sentence is measured in another one. */
+const followTypeface = createSubscriber((update) => {
+  document.fonts.addEventListener('loadingdone', update);
+  return () => document.fonts.removeEventListener('loadingdone', update);
+});
+
 /** How large a sentence stands on the table: as large as it stays on one line. One that has to break
  * is smaller, and a very long one the smallest. */
 export function lettersFor(words: string, room: { width: number; isPhone: boolean }): Letters {
+  followTypeface();
   const sizes = room.isPhone ? PHONE : WINDOW;
   const line = room.isPhone ? room.width - 40 : Math.min(room.width, TABLE_PX) - 64;
   const [small, middle] = sizes.toReversed() as [Letters, Letters];
   const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= line);
-  return fitting ?? ([...words].length <= 60 ? middle : small);
+  return fitting ?? ([...words].length <= (room.isPhone ? 120 : 60) ? middle : small);
 }
 
 function widthOf(words: string, { size, track }: Letters): number {

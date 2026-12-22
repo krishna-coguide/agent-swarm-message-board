@@ -105,6 +105,7 @@
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
   {letIn}
+  kept={choice.kept}
 >
   {#snippet list(isTouched)}
     <List

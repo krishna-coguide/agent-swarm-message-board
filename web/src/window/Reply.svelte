@@ -231,13 +231,13 @@
   {#if draft.body && !left && !isAsSent}
     <button
       type="button"
-      class="see"
+      class={{ see: true, lit: isPhone && isReading }}
       aria-label={isReading ? 'Write' : 'Read it'}
       disabled={uploads.adding.length > 0}
       onmousedown={keepCaret}
       onclick={() => (isReading ? focus() : (isReading = true))}
     >
-      <Icon name={isReading ? 'pen' : 'eye'} size={18} />
+      <Icon name={isReading && !isPhone ? 'pen' : 'eye'} size={18} />
     </button>
   {/if}
   {#if board.takesFiles && !left}
@@ -392,6 +392,11 @@
 
   .see:enabled {
     color: var(--text-2);
+
+    &.lit {
+      background: var(--on);
+      color: var(--text-1);
+    }
   }
 
   /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */

@@ -18,8 +18,17 @@ export type Place = {
 /** Stands in `names` for a bird that has not come yet. */
 export const EXPECTED = '';
 
-/** `free` is how much of the height the table leaves. */
-export type Space = { width: number; height: number; free: number; isPhone: boolean };
+export type Space = {
+  width: number;
+  height: number;
+  /** How much of the height the table leaves. */
+  free: number;
+  isPhone: boolean;
+  /** What a sentence on more than one line takes of that. */
+  more: number;
+  /** What the keyboard covers below the room. */
+  covered: number;
+};
 
 export const GAP = 8;
 export const RADIUS = 12;
@@ -42,6 +51,10 @@ const ROWS = [
 const TABLE_HEIGHT = 248;
 /** How far the wall reaches down behind the round corners of the table. */
 const TABLE_CORNER = 36;
+/** On the phone the bar below the room, which goes while the keyboard is there. */
+const TABS_HEIGHT = 62;
+/** With less than this above the table whoever speaks is there alone. */
+const LEAST_FOR_ALL = 340;
 
 /** Where up to ten birds stand, in the order of `names`: hers first, then as they came. `speakers` is
  * who has spoken, one after the other. */
@@ -67,13 +80,16 @@ function seatsOf(names: string[], speakers: string[]): number[] {
 }
 
 function seated(names: string[], space: Space, seats: number[]): Place[] {
-  const { width, isPhone } = space;
+  const { width, isPhone, more, covered } = space;
   const free = isPhone ? space.free : space.height - TABLE_HEIGHT;
+  const isAlone = isPhone && (covered > 0 || free < LEAST_FOR_ALL);
   // In a high room he sits right above his sentence, in a wide one at the left, and the others have
   // the rest.
   const isAbove = isPhone || free > width;
   const small = Math.round(((free - 2 * GAP) / 3) * 0.94);
   const top = isAbove ? Math.round(free * 0.511) : 0;
+  // Then the others wait above the room.
+  const hidden = isAlone ? top + GAP : 0;
   const large = isAbove ? width : Math.max(width - 3 * (small + GAP), Math.round(width * 0.44));
   const start = isAbove ? 0 : large + GAP;
   const end = isAbove ? top - GAP : free;
@@ -88,27 +104,30 @@ function seated(names: string[], space: Space, seats: number[]): Place[] {
   const forHead = narrowest - (isPhone ? 24 : narrowest > 400 ? 80 : 32);
 
   const places: Place[] = [];
-  const sit = (seat: number, tile: Tile, across: number, over: number) => {
+  const sit = (seat: number, tile: Tile, across: number, over: number, seen = tile.height) => {
     const at = seats.indexOf(seat);
     const name = names[at] ?? '';
     const unit = Math.min(
       isAbove ? Infinity : halfUnit(space),
       across / spanOf(name),
-      tile.height / (crestOf(name) + over),
+      seen / (crestOf(name) + over),
     );
     const isLeft = isAbove && tile.x + tile.width / 2 <= width / 2 + 1;
     const place = whole(name, tile, unit, seat === 0 || isLeft ? 'right' : 'left');
-    const isAtTable = tile.y + tile.height > free - 1;
+    const isAtTable = seat === 0 || tile.y + tile.height > free - 1;
     places[at] = { ...place, height: tile.height + (isAtTable ? TABLE_CORNER : 0) };
   };
   const air = isPhone ? 12 : !isAbove && width < 800 ? 24 : 40;
-  const largest = { x: 0, y: top, width: large, height: free - top };
-  sit(0, largest, large - 2 * air, isPhone ? 9.4 : 10);
+  const y = isAlone ? 0 : top;
+  const largest = { x: 0, y, width: large, height: free - more - y };
+  // His head is never larger than it was before the keyboard came.
+  const most = covered > 0 ? (free + covered - TABS_HEIGHT) * 0.489 : Infinity;
+  sit(0, largest, large - 2 * air, isPhone ? 9.4 : 10, Math.min(largest.height, most));
   for (const [row, inRow] of rows.entries()) {
     const tileWidth = widthIn(inRow.length);
     for (const [column, seat] of inRow.entries()) {
       const x = start + column * (tileWidth + GAP);
-      const tile = { x, y: row * (height + GAP), width: tileWidth, height };
+      const tile = { x, y: row * (height + GAP) - hidden, width: tileWidth, height };
       sit(seat, tile, forHead, !isPhone && tileWidth > 400 ? 11 : 10);
     }
   }

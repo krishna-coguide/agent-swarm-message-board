@@ -49,6 +49,9 @@
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
+    /** How far it was scrolled when she left it. */
+    top: number;
+    onscrolled: (top: number) => void;
   };
   let {
     board,
@@ -61,6 +64,8 @@
     covered,
     onunfold,
     ontouch,
+    top,
+    onscrolled,
   }: Props = $props();
 
   // What stays in sight when a page is turned.
@@ -185,15 +190,15 @@
   const held: (() => void)[] = [];
   let unread: Item[] = [];
   function read(seen: Item): void {
-    if (isInInbox) held.push(board.holdRead(seen));
-    else if (isUsed) board.markRead(seen);
+    if (isInInbox || isUsed) held.push(board.holdRead(seen));
     else unread.push(seen);
   }
   $effect(() => {
-    if (isUsed) for (const seen of unread.splice(0)) board.markRead(seen);
+    if (isUsed) for (const seen of unread.splice(0)) held.push(board.holdRead(seen));
   });
   $effect(() => {
-    if (!isInInbox) return;
+    // Another list is left too, with the same post open.
+    void isInInbox;
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
@@ -377,6 +382,20 @@
     newest.focus({ preventScroll: true });
   });
 
+  /** Before its text is drawn it is too low to be scrolled there. */
+  const atItsPlace: Attachment = (comments) => {
+    const box = comments.parentElement;
+    const wanted = untrack(() => (isComment ? 0 : top));
+    if (!box || wanted === 0) return;
+    const watcher = new ResizeObserver(() => {
+      if (box.querySelector('.first, .markdown:empty')) return;
+      box.scrollTo({ top: wanted, behavior: 'instant' });
+      watcher.disconnect();
+    });
+    for (const child of box.children) if (child !== room) watcher.observe(child);
+    return () => watcher.disconnect();
+  };
+
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
     const settle = () => {
@@ -446,7 +465,10 @@
   data-key="Space"
   class={{ scroll: true, under: isLine, held: isHeld, trying: isComment && !isTried }}
   bind:this={scroll}
-  onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
+  onscroll={() => {
+    scrolled = scroll?.scrollTop ?? 0;
+    onscrolled(scrolled);
+  }}
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
@@ -514,6 +536,7 @@
     <div
       class="comments"
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
+      {@attach atItsPlace}
       {@attach isComment && triesRoom}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}

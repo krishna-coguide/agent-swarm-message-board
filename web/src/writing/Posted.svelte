@@ -9,6 +9,7 @@
   import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { isTyping } from '../parts/keys';
   import WholeNames from '../parts/WholeNames.svelte';
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
@@ -141,6 +142,13 @@
     isSaid = true;
   }
 
+  function press(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented || isTyping(event)) return;
+    if (document.querySelector(':popover-open')) return;
+    event.preventDefault();
+    onfeed();
+  }
+
   const isInSight = (element: HTMLElement) =>
     element.getBoundingClientRect().bottom < page.getBoundingClientRect().bottom;
 
@@ -178,6 +186,8 @@
   onpointerdown={() => (isTouched = true)}
   onwheel={() => (isTouched = true)}
 />
+<!-- Before the window hears it, which would go one more step back from an empty topic. -->
+<svelte:document onkeydown={press} />
 
 <div class={['posted', size, { arriving: isArriving }]} bind:this={page}>
   <span class="me" bind:this={me}>
@@ -549,7 +559,7 @@
       left: 18px;
       height: 44px;
       border-radius: 11px;
-      text-align: center;
+      justify-content: center;
     }
 
     .scroll {

@@ -122,7 +122,7 @@ async function loadMore<T extends Named>(list: Rows<T>, ask: AskPage<T>): Promis
 }
 
 function letIn<T extends Named>(list: Rows<T>): void {
-  if (!Array.isArray(list.shown)) return;
+  if (!Array.isArray(list.shown) || list.waiting.length === 0) return;
   list.shown = inOrder([...list.shown, ...list.waiting]);
   list.waiting = [];
 }

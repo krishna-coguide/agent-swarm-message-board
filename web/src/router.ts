@@ -13,7 +13,7 @@ export type View = {
 
 export type Page =
   /** Without a swarm at the server's bare address. */
-  | { type: 'door'; swarm: string | null }
+  | { type: 'door'; swarm: string | null; isBack?: boolean }
   /** `file` says which file of the open item is read in its place, from 1. */
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
@@ -48,6 +48,9 @@ function numberIn(url: URL, name: string): number | null {
   return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
 }
 
+/** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
+export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
@@ -73,7 +76,10 @@ export function pageAt(address: URL): Page {
     };
   }
   const door = DOOR.exec(url.pathname);
-  if (door) return { type: 'door', swarm: door.groups?.swarm ?? null };
+  if (door) {
+    const isBack = url.searchParams.has('back') || undefined;
+    return { type: 'door', swarm: door.groups?.swarm ?? null, isBack };
+  }
   const lost = `${url.host}${url.pathname}${url.search}`;
   const swarm = IN_SWARM.exec(url.pathname)?.groups?.swarm;
   return swarm ? lostIn(swarm, lost) : { type: 'unknown', lost };
@@ -136,6 +142,9 @@ export function followLinks(show: (url: URL) => void): () => void {
   const follow = (event: NavigateEvent) => {
     if (!event.canIntercept || event.downloadRequest !== null || event.formData) return;
     if (event.navigationType === 'reload') return;
+    // Something was laid over the page or taken away, and the page stays as it is.
+    const { sameDocument, url } = event.destination;
+    if (sameDocument && url === location.href) return;
     event.intercept({
       focusReset: 'manual',
       scroll: 'manual',
