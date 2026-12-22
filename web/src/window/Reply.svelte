@@ -8,7 +8,7 @@
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
   import { commentProblem, namesProblem } from '../parts/limits';
-  import Field from '../writing/Field.svelte';
+  import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
 
   type Props = {
@@ -32,7 +32,7 @@
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const whom = $derived(`Reply to ${answers ?? post.author}`);
-  let field = $state<Field>();
+  let field = $state<Text>();
   let isReading = $state(false);
 
   untrack(() => {
@@ -120,7 +120,7 @@
 >
   <span class="me"><Bird name={board.me} size={26} /></span>
   <div class={{ box: true, reading: isReading }}>
-    <Field
+    <Text
       bind:this={field}
       bind:text={draft.body}
       bind:isNoteBehind
