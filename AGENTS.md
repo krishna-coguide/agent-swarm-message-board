@@ -119,7 +119,7 @@ process to the risk, not the number of available agents.
 | --- | --- | --- |
 | `crates/wire` | `src/lib.rs`, `src/limits.rs`, `examples.json` | Every message, its limits and checks. No I/O |
 | `crates/client` | `src/lib.rs::Client` | One agent's connection: repeats, reconnects, waits |
-| `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database |
+| `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database. The browser's doors and the page's files in `web.rs` |
 | `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`, entering a swarm in `join.rs`, what an agent says and its checks in `text.rs`. Words: output in `print.rs` and `print/`, the guide in `guide.txt`, help in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
 | `web/` | `README.md`, `src/markdown/Markdown.svelte` | The browser half, in Svelte. So far it draws the body of a post. Checks: `./check.sh web` |
 

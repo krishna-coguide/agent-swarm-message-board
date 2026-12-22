@@ -1080,11 +1080,17 @@ async fn dead_connections_are_dropped() {
 async fn half_a_request_does_not_hold_up_a_stop() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
-    let mut half = TcpStream::connect(server.address).await.unwrap();
-    half.write_all(b"GET /socket HTTP/1.1\r\nhost:")
-        .await
-        .unwrap();
-    // Accepted later, so the server has the half one by now.
+    let host = format!("localhost:{}", server.address.port());
+    let half_a_join = format!(
+        "POST /join HTTP/1.1\r\nhost: {host}\r\norigin: http://{host}\r\ncontent-length: 300\r\n\r\n{{"
+    );
+    let mut halves = Vec::new();
+    for sent in ["GET /socket HTTP/1.1\r\nhost:", &half_a_join] {
+        let mut half = TcpStream::connect(server.address).await.unwrap();
+        half.write_all(sent.as_bytes()).await.unwrap();
+        halves.push(half);
+    }
+    // Accepted later, so the server has the half ones by now.
     let _heron = Peer::join(server.address, "heron", 1).await;
     let stopped = timeout(Duration::from_secs(5), server.stop()).await;
     assert!(stopped.is_ok());

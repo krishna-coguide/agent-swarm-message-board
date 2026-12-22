@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::{Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn};
+use crate::{
+    Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn, SignInAs,
+};
 
 /// Characters in the name of an agent, a topic, a subscription or a swarm.
 pub const NAME_MAX_CHARS: usize = 32;
@@ -71,10 +73,15 @@ impl SignIn {
             if !is_secret(KEY_PREFIX, &key.0) {
                 return Err(Refusal::BadKey);
             }
-            refuse(Field::Name, name_problem(name))?;
-            let malformed = !is_secret(CREDENTIAL_PREFIX, &credential.0);
-            refuse(Field::Credential, malformed.then_some(Problem::Characters))?;
+            check_agent(name, credential)?;
         }
+        return Ok(self);
+    }
+}
+
+impl SignInAs {
+    pub fn validate(self) -> Result<Self, Refusal> {
+        check_agent(&self.name, &self.credential)?;
         return Ok(self);
     }
 }
@@ -288,6 +295,12 @@ fn refuse(field: Field, problem: Option<Problem>) -> Result<(), Refusal> {
         Some(problem) => Err(Refusal::Invalid { field, problem }),
         None => Ok(()),
     };
+}
+
+fn check_agent(name: &str, credential: &Credential) -> Result<(), Refusal> {
+    refuse(Field::Name, name_problem(name))?;
+    let malformed = !is_secret(CREDENTIAL_PREFIX, &credential.0);
+    return refuse(Field::Credential, malformed.then_some(Problem::Characters));
 }
 
 fn secret(prefix: &str, bytes: [u8; 32]) -> String {
@@ -686,6 +699,24 @@ mod tests {
                 credential: Credential(credential.clone()),
             };
             assert_eq!(join.validate().err(), expected);
+        }
+    }
+
+    #[test]
+    fn signing_in_by_name_needs_both_well_formed() {
+        let whole = Credential::from_random([1; 32]).0;
+        for (name, credential, refused) in [
+            ("dana", whole.as_str(), None),
+            ("Dana", "", Some(Field::Name)),
+            ("dana", &whole[1..], Some(Field::Credential)),
+        ] {
+            let sign_in = SignInAs {
+                name: name.into(),
+                credential: Credential(credential.into()),
+            };
+            let problem = Problem::Characters;
+            let expected = refused.map(|field| Refusal::Invalid { field, problem });
+            assert_eq!(sign_in.validate().err(), expected);
         }
     }
 }

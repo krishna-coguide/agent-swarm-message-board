@@ -3,6 +3,7 @@
 mod backup;
 mod board;
 mod common;
+mod doors;
 mod following;
 mod process;
 mod reading;

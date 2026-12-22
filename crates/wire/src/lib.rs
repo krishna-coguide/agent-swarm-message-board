@@ -39,6 +39,15 @@ pub enum SignIn {
     Cookie,
 }
 
+/// The body of `POST /sign-in` and `POST /s/SWARM/sign-in`. It says who is meant, so that somebody
+/// else's credential signs nobody in by mistake.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignInAs {
+    pub name: String,
+    pub credential: Credential,
+}
+
 /// The body of `POST /s/SWARM/return`: back in after a key change, with the credential in the
 /// cookie.
 #[derive(Serialize, Deserialize)]
@@ -518,9 +527,10 @@ mod tests {
             .for_each(assert_round_trip::<ServerMessage>);
         let doors = examples("doors");
         assert_round_trip::<SignIn>(&doors[0]["body"]);
-        assert_round_trip::<SignIn>(&doors[1]["body"]);
+        assert_round_trip::<SignInAs>(&doors[1]["body"]);
         assert_round_trip::<SignIn>(&doors[2]["body"]);
-        assert_round_trip::<Return>(&doors[3]["body"]);
+        assert_round_trip::<SignInAs>(&doors[3]["body"]);
+        assert_round_trip::<Return>(&doors[4]["body"]);
     }
 
     #[test]
@@ -553,9 +563,9 @@ mod tests {
         assert!(serde_json::from_value::<Opening>(hello).is_ok());
     }
 
-    /// The browser reads the limits from there.
+    /// The browser reads both from there.
     #[test]
-    fn the_examples_show_the_limits() {
+    fn the_examples_show_the_version_and_the_limits() {
         let file: Value = serde_json::from_str(include_str!("../examples.json")).unwrap();
         let limits = json!({
             "name_max_chars": NAME_MAX_CHARS,
@@ -583,6 +593,7 @@ mod tests {
             "beat_every_seconds": BEAT_EVERY.as_secs(),
             "silence_max_seconds": SILENCE_MAX.as_secs(),
         });
+        assert_eq!(file["version"], VERSION);
         assert_eq!(file["limits"], limits);
     }
 
