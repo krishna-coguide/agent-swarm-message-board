@@ -6,8 +6,8 @@ use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use qualm_wire::{
-    Answer, BEAT_EVERY, Call, ClientMessage, MESSAGE_MAX_BYTES, OPENING_MAX, Opening, Refusal,
-    SILENCE_MAX, ServerMessage, SignIn, VERSION,
+    BEAT_EVERY, Call, ClientMessage, MESSAGE_MAX_BYTES, OPENING_MAX, Opening, Refusal, SILENCE_MAX,
+    ServerMessage, SignIn, VERSION,
 };
 use tokio::select;
 use tokio::sync::{broadcast, mpsc};
@@ -17,9 +17,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use turso::Database;
 
-use crate::pull::pull;
+use crate::calls::answer;
 use crate::sha256_hex;
-use crate::store::{Fault, agent, connect, item, subscriptions};
+use crate::store::{Fault, agent, connect};
 use crate::writer::{News, Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
@@ -255,63 +255,6 @@ async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
                 name,
                 news: room.news.clone(),
             })
-        }
-    };
-}
-
-async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
-    return match call.validate().map_err(Fault::Refused)? {
-        Call::Post {
-            title,
-            body,
-            topics,
-        } => written(&context.writes, |reply| Write::Post {
-            member: member.clone(),
-            title,
-            body,
-            topics,
-            reply,
-        })
-        .await
-        .map(Answer::Posted),
-        Call::Subscribe { name, topics } => written(&context.writes, |reply| Write::Subscribe {
-            member: member.clone(),
-            name,
-            topics,
-            reply,
-        })
-        .await
-        .map(|()| Answer::Subscribed),
-        Call::Subscriptions => {
-            let connection = connect(&context.database)?;
-            let subscriptions = subscriptions(&connection, member.agent).await?;
-            Ok(Answer::Subscriptions { subscriptions })
-        }
-        Call::Pull { after, wait } => {
-            let part = pull(&context.database, member, context.run, after, wait).await?;
-            Ok(Answer::Pulled { parts: vec![part] })
-        }
-        Call::Confirm {
-            subscription,
-            run,
-            from,
-            to,
-        } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            name: subscription,
-            same_run: run == context.run,
-            from,
-            to,
-            reply,
-        })
-        .await
-        .map(|()| Answer::Confirmed),
-        Call::Read { item: number } => {
-            let connection = connect(&context.database)?;
-            let found = item(&connection, &member.swarm, number).await?;
-            found
-                .map(Answer::Item)
-                .ok_or(Fault::Refused(Refusal::NotFound))
         }
     };
 }
