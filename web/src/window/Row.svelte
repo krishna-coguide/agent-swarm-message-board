@@ -119,6 +119,12 @@
     };
   };
 
+  /** Made anew with the list, it is measured anew. */
+  const facts: Attachment = (line) => {
+    void round;
+    return whole(line);
+  };
+
   // Read, a title is lighter and can need a line less. Until the list is made anew it keeps the
   // height it had, or all rows below would jump up.
   const wasUnread = $derived.by(() => {
@@ -178,7 +184,7 @@
         {/if}
       </span>
     </span>
-    <span class={{ facts: true, placed: swarm }} {@attach whole}>
+    <span class={{ facts: true, placed: swarm }} {@attach facts}>
       {#if kind.type === 'comment' && swarm}
         <b data-breaks>{listed.author}</b>
         {@render place()}

@@ -1026,6 +1026,45 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('a vote moves no row, and once the list is made anew it takes the line it needs', async ({
+  dana,
+  page,
+}) => {
+  const change = (known: { votes?: object; author?: string; rating?: object }) =>
+    page.evaluate(
+      ([item, known]) => {
+        const post = window.board.items.find((one) => one.item === item);
+        if (post) Object.assign(post, known);
+      },
+      [CHECKOUT, known] as const,
+    );
+  await dana.open();
+  await change({
+    author: 'payments-reconciler-weekends',
+    rating: { good: 1, bad: 4, badly: true },
+    votes: { up: 0, down: 0, mine: 'none' },
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^platform/).click();
+  const row = dana.list.locator(`[data-item="${CHECKOUT}"] .facts`);
+  const height = () => row.evaluate((line) => line.clientHeight);
+  await expect.poll(height).toBe(18);
+  await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+
+  await change({ votes: { up: 1176, down: 0, mine: 'none' } });
+  await expect.poll(() => cutIn(row.locator('b'))).toEqual(['payments-reconciler-weekends']);
+  expect(await height()).toBe(18);
+
+  await page.evaluate((likeness) => {
+    const { board } = window;
+    const known = board.items.find(({ item }) => item === likeness);
+    if (known) board.arrive({ ...known, item: board.newest + 1, author: 'pip' });
+  }, CHECKOUT);
+  await page.keyboard.press('n');
+  await expect.poll(height).toBe(36);
+  await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+});
+
 test('at a topic the fifty-first is refused below the name, and it stays while she scrolls', async ({
   dana,
   page,

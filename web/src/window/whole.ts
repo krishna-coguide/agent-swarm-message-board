@@ -66,10 +66,11 @@ const byWidth = new ResizeObserver((entries) => {
   if (document.fonts.status === 'loading') void document.fonts.ready.then(() => measure(lines));
 });
 
-/** A part gets tighter also when only a number beside it grows. */
+/** A part gets tighter also when only a number beside it grows. On which line it stands stays as it is,
+ * or the rows below would move under her hand. */
 const byWords = new MutationObserver((changes) => {
   const lines = changes.map(({ target }) => lineAround(target));
-  measure([...new Set(lines)].filter((line) => line !== undefined));
+  fit([...new Set(lines)].filter((line) => line !== undefined));
 });
 
 const watched = new WeakSet<Node>();
@@ -84,7 +85,7 @@ function lineAround(node: Node | null): Element | undefined {
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
  * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
  * `name` as well if even that is too much. It gets `low` if a part with `data-stays` has no room beside
- * the one with `data-above`. */
+ * the one with `data-above`. All of that is decided when the line is made and at a new width. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);
