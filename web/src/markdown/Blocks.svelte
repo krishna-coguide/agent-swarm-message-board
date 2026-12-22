@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import Code from './Code.svelte';
   import Inlines from './Inlines.svelte';
@@ -28,6 +29,8 @@
     <div class="pictures">
       {#each block.pictures as picture (picture)}<Picture {picture} />{/each}
     </div>
+  {:else if block.kind === 'files'}
+    <Attached files={block.files} />
   {:else if block.kind === 'line'}
     <Inlines inlines={block.children} />
   {:else if block.kind === 'written'}

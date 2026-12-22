@@ -14,7 +14,8 @@ let lastAnswer: Promise<unknown> = Promise.resolve();
 export function read(question: Question, left: AbortSignal): Promise<Block[] | undefined> {
   // One worker reads one post at a time.
   const answer = lastAnswer.then(() => (left.aborted ? undefined : ask(question)));
-  lastAnswer = answer;
+  // Nothing of a post is kept here once it is read.
+  lastAnswer = answer.then(() => undefined);
   return answer;
 }
 
@@ -45,6 +46,7 @@ function ask(question: Question): Promise<Block[] | undefined> {
       } else if (data === 'done') {
         clearTimeout(net);
         resolve(blocks);
+        blocks = undefined;
       } else {
         blocks = data;
       }

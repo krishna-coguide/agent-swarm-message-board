@@ -1,0 +1,12 @@
+import { createContext } from 'svelte';
+import type { File } from '../wire';
+
+/** What a post stands in. The tree has only names: where each leads, and whether a file is still
+ * there, is looked up when it is drawn. */
+export type Around = {
+  /** Null where nothing leads anywhere, as in a preview. */
+  readonly swarm: string | null;
+  readonly files: readonly File[];
+};
+
+export const [getAround, setAround] = createContext<Around>();

@@ -46,7 +46,7 @@ export class Heard {
         one && isOthers(one.item)
           ? one.item
           : await this.#lastFrom('from' in last ? last.from : post, isOthers);
-      return found && { ...found, words: await plainOf(found.body, this.left) };
+      return found && { ...found, words: await plainOf(found, this.left) };
     });
   }
 
