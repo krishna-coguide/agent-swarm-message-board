@@ -76,7 +76,13 @@
     {@render head()}
   {:else}
     <header>
-      <h1 tabindex="-1" style:width={nameWidth === null ? null : `${nameWidth + 1}px`}>{name}</h1>
+      <h1
+        tabindex="-1"
+        class={{ broken: nameWidth !== null }}
+        style:width={nameWidth === null ? null : `${nameWidth + 1}px`}
+      >
+        {name}
+      </h1>
       {@render beside()}
     </header>
   {/if}
@@ -136,6 +142,10 @@
     height: auto;
     min-height: 60px;
     padding-block: 9px;
+  }
+
+  header:has(> :global(.room)) h1:not(.broken) {
+    flex: none;
   }
 
   header:has(> :global(.room)) h1 {
@@ -285,6 +295,10 @@
       height: 58px;
       min-height: 0;
       padding-block: 6px 0;
+    }
+
+    header:has(> :global(.room)) h1:not(.broken) {
+      flex: 0 1 auto;
     }
 
     header:has(> :global(.room)) h1 {
