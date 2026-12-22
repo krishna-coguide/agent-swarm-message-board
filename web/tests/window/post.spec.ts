@@ -925,6 +925,32 @@ test('what she has written takes the offer to follow away from the start, but no
   await expect(offer).toHaveCount(0);
 });
 
+test('what she has just sent has its words all the time while it is stored', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${BACKUP}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('Thank you, all of you.');
+  await page.keyboard.press('Control+Enter');
+  const said = dana.post.getByText('Thank you, all of you.');
+  await expect(said).toBeVisible();
+  await page.evaluate(() => {
+    const seen = new Set<boolean>();
+    new MutationObserver(() =>
+      seen.add(document.body.innerText.includes('Thank you, all of you.')),
+    ).observe(document.body, { childList: true, subtree: true });
+    Object.assign(window, { seen });
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  const stored = dana.post.getByRole('article', { name: 'Comment by dana' });
+  await expect(stored.locator('.markdown > p:not(.first)')).toHaveText('Thank you, all of you.');
+  expect(
+    await page.evaluate(() => [...(window as unknown as { seen: Set<boolean> }).seen]),
+  ).toEqual([true]);
+});
+
 test('the fifty-first and the first beside twenty feeds are refused with a word', async ({
   dana,
   page,

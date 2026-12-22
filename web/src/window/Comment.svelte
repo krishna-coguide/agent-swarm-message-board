@@ -30,7 +30,8 @@
     light?: { above: boolean; below: boolean } | null;
     /** Only what its row knows is here, not its text. */
     isAwaited?: boolean;
-    /** She has just written it, and nothing of it is folded away under her eyes. */
+    /** She has just written it: nothing of it is folded away under her eyes, and her words stand there
+     * from the start. */
     isJustSent?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
@@ -150,7 +151,7 @@
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
-      {opening}
+      opening={isJustSent ? comment.body : opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
