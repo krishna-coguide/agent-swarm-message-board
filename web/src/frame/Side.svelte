@@ -247,7 +247,11 @@
   {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <Bird name={board.me} size={24} />
-    {#if !isStrip}<span class="name">{board.me}</span><Menu me={board.me} {signOut} />{/if}
+    {#if !isStrip}<span class="name">{board.me}</span><Menu
+        swarm={board.swarm}
+        me={board.me}
+        {signOut}
+      />{/if}
   </div>
 </nav>
 

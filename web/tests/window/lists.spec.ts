@@ -122,7 +122,7 @@ test('only beside the first morning the side has New post and lets others in', a
   page,
 }) => {
   const side = page.getByRole('navigation', { name: 'Lists' });
-  const both = [side.getByRole('button', { name: 'New post' }), side.getByText('Let others in')];
+  const both = [side.getByRole('button', { name: 'New post' }), side.locator('.invite')];
   await page.setViewportSize({ width: 800, height: 700 });
   await dana.open('?morning');
   for (const it of both) await expect(it).toBeInViewport({ ratio: 1 });
@@ -171,4 +171,17 @@ test('a long name takes the room of the faces beside it', async ({ dana, page })
   const faces = topic.locator('.crowd svg');
   await expect(faces.first()).toBeInViewport({ ratio: 1 });
   await expect(faces.nth(1)).not.toBeInViewport();
+});
+
+test('the menu says how others come in, and gives the focus back', async ({ dana, page }) => {
+  await dana.open();
+  const gear = page.getByRole('button', { name: 'Settings' });
+  await gear.click();
+  await page.getByRole('button', { name: 'Let others in' }).click();
+  await expect(page.getByRole('heading', { name: 'Let others in' })).toBeVisible();
+  await expect(page.getByText('qualm join NAME')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  await expect(gear).toBeFocused();
 });
