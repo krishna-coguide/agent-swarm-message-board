@@ -156,7 +156,7 @@ export class Upload {
     this.name = name;
     if ('source' in from) this.take(from);
     else {
-      [this.size, this.hash, this.source] = [from.size, from.file, source];
+      [this.size, this.hash, this.source] = [from.size, from.file || null, source];
       [this.kind, this.first, this.remarks] = [from.kind, from.remarks, from.remarks];
     }
   }
@@ -277,11 +277,12 @@ export class Uploads {
     return shownOf(this.list);
   }
 
-  /** What goes with the post, and what the draft keeps. */
+  /** What goes with the post once all are there, and what the draft keeps. Also those that were not
+   * read yet or are in the way: left out, their lines would come back as words, and go out as words. */
   get attached(): DraftFile[] {
-    return this.list.flatMap(({ upload: { name, size, hash, kind, remarks } }) =>
-      hash ? [{ name, size, file: hash, kind, remarks }] : [],
-    );
+    return this.list.map(({ upload: { name, size, hash, kind, remarks } }) => {
+      return { name, size, file: hash ?? '', kind, remarks };
+    });
   }
 
   /** Gives the files back under the names they have in this text. They go up once it has their lines. */
