@@ -417,13 +417,34 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.write(TITLE, 'March is', 'design');
   await poster.page.getByRole('link', { name: 'Feed' }).click();
   await poster.page.goBack();
-  await poster.button('Throw it away').click();
+  // Held down, it goes on into the title, from there into the text, and makes lines.
+  await poster.button('Throw it away').focus();
+  await poster.page.keyboard.down('Enter');
+  await expect(poster.title).toBeFocused();
   await expect(poster.title).toHaveValue('');
-  await expect(poster.text).toHaveValue('');
+  await poster.page.keyboard.down('Enter');
+  await expect(poster.text).toBeFocused();
+  await poster.page.keyboard.down('Enter');
+  await poster.page.keyboard.up('Enter');
+  await expect(poster.text).toHaveValue('\n');
   await poster.button('Bring it back').click();
   await expect(poster.title).toHaveValue(TITLE);
   await expect(poster.text).toHaveValue('March is');
   await expect(poster.button('Take #design away')).toBeVisible();
+
+  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.goBack();
+  await poster.button('Throw it away').click();
+  await poster.page.evaluate(() => (window.board.takesFiles = false));
+  await poster.text.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['x'], 'plot.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await poster.says('This server takes no files.');
+  await expect(poster.button('Bring it back')).toBeVisible();
+  await poster.add('accounts');
+  await expect(poster.button('Bring it back')).toBeHidden();
 });
 
 test('one undo takes back a run of typing', async ({ poster }) => {

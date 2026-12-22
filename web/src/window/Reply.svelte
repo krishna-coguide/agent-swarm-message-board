@@ -73,7 +73,7 @@
   let thrown = $state.raw<{ body: string; to: number | null } | null>(null);
   // Another tab may have emptied it since, or written something new.
   const left = $derived(draft.body ? stopped : null);
-  const thrownAway = $derived(draft.body ? null : thrown);
+  const thrownAway = $derived(draft.body.trim() ? null : thrown);
   // Does the note fit behind the last word? If not, it stands below.
   let isNoteBehind = $state(true);
 
@@ -283,7 +283,8 @@
       reading={isReading}
       ontouch={() => {
         touch();
-        thrown = null;
+        // One Enter too many has only made a line, and is no reason to lose what was thrown away.
+        if (draft.body.trim()) thrown = null;
         isFileRefused = false;
       }}
       onsend={send}
@@ -355,7 +356,8 @@
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
   {:else if thrownAway}
-    <p class="foot">
+    <p class="foot" role="status">
+      {#if isFileRefused}<b>This server takes no files.</b>{/if}
       Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
     </p>
   {:else if problem}

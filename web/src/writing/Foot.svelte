@@ -122,6 +122,7 @@
         <b>Nobody has seen this.</b>
         {#if !hasFiles}Only this browser has it.{/if}
       {:else if foot.says === 'thrown away'}
+        {#if foot.isFileRefused}<b>This server takes no files.</b>{/if}
         <b>Thrown away.</b>
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.

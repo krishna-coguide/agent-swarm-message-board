@@ -62,15 +62,40 @@ test('a text that was left is woken by the first press and sent by the second', 
 
 test('what was thrown away comes back until something new is written', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  const back = dana.post.getByRole('button', { name: 'Bring it back' });
+  const throwAway = async () => {
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('j');
+    await page.keyboard.press('k');
+    await dana.post.getByRole('button', { name: 'Throw it away' }).press('Enter');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+  };
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('j');
-  await page.keyboard.press('k');
-  await dana.post.getByRole('button', { name: 'Throw it away' }).click();
-  await expect(dana.post.getByRole('textbox')).toHaveValue('');
-  await dana.post.getByRole('button', { name: 'Bring it back' }).click();
-  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+  await throwAway();
+  // Pressed once too often, it only makes a line.
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('\n');
+  await back.click();
+  await expect(field).toHaveValue(HALF);
+
+  await throwAway();
+  // A picture that cannot come is no reason to lose them either, and she hears why it does not.
+  await page.evaluate(() => (window.board.takesFiles = false));
+  await field.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['x'], 'plot.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(dana.post.getByText('This server takes no files.')).toBeVisible();
+  await expect(back).toBeVisible();
+  await page.keyboard.type('N');
+  await expect(back).toBeHidden();
+  await page.keyboard.press('Backspace');
+  await expect(field).toHaveValue('');
+  await expect(back).toBeHidden();
 });
 
 test('a comment that is not confirmed is said so, and posted once', async ({ dana, page }) => {
