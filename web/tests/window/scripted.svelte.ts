@@ -10,7 +10,6 @@ import type {
   Row,
   Source,
   Topic,
-  Vote,
   Votes,
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
@@ -36,8 +35,6 @@ export type Data = {
   payments: { post: Item; comments: number }[];
   /** Names that have written nothing. */
   joined?: string[];
-  /** On which side of somebody's rating the reader is counted. */
-  mine?: Record<string, Vote>;
 };
 
 export const DATA = data as unknown as Data;
@@ -175,9 +172,7 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
-    const mine = source.type === 'author' ? (this.data.mine?.[source.name] ?? 'none') : null;
     const list: List = {
-      mine,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';
@@ -238,7 +233,7 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null, mine: null };
+        return { type: 'feed', rows, next: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
@@ -260,7 +255,7 @@ export class ScriptedBoard implements Board {
         const page = rows.slice(start, start + PAGE);
         const last = rows.length > start + PAGE ? page.at(-1) : undefined;
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
-        return { type: 'ranked', rows: page, next, mine: null };
+        return { type: 'ranked', rows: page, next };
       }
       case 'names': {
         const names = this.items

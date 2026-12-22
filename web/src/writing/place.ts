@@ -1,0 +1,204 @@
+/** What has to be said beside the file before it is sent. */
+export type Remark =
+  /** It went as it is, and may say where it was taken. */
+  | 'photo_may_tell'
+  | 'film_may_tell'
+  /** A photo that moved has lost its film. */
+  | 'film_lost';
+
+type Cut = { bytes: Uint8Array; remark: Remark | null };
+
+/** The file without what a camera writes beside the picture: where it was taken, with what and when.
+ * That is cut out and nothing is drawn anew, so every pixel stays as it was. What cannot be read to
+ * its end stays as it is, and the remark says so. */
+export function withoutPlace(file: Uint8Array): Cut {
+  const kind = kindOf(file);
+  switch (kind) {
+    case 'jpeg':
+    case 'png':
+    case 'webp':
+      return CUTS[kind](file) ?? { bytes: file, remark: 'photo_may_tell' };
+    case 'photo':
+      return { bytes: file, remark: 'photo_may_tell' };
+    case 'film':
+      return { bytes: file, remark: 'film_may_tell' };
+    case null:
+      return { bytes: file, remark: null };
+  }
+}
+
+const CUTS = { jpeg: cutJpeg, png: cutPng, webp: cutWebp };
+
+const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+const textAt = (bytes: Uint8Array, at: number, length = 4) =>
+  String.fromCharCode(...bytes.subarray(at, at + length));
+
+function kindOf(file: Uint8Array): keyof typeof CUTS | 'photo' | 'film' | null {
+  if (file[0] === 0xff && file[1] === 0xd8) return 'jpeg';
+  if (textAt(file, 0, 8) === '\x89PNG\r\n\x1a\n') return 'png';
+  if (textAt(file, 0) === 'RIFF' && textAt(file, 8) === 'WEBP') return 'webp';
+  // Raw photos of cameras and phones.
+  if (['II*\0', 'MM\0*'].includes(textAt(file, 0))) return 'photo';
+  if (textAt(file, 4) !== 'ftyp') return null;
+  const brand = textAt(file, 8);
+  if (brand.startsWith('M4A')) return null;
+  return /^(?:hei|hev|mif|msf|avi|crx)/.test(brand) ? 'photo' : 'film';
+}
+
+function joined(parts: Uint8Array[]): Uint8Array {
+  const whole = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.length;
+  }
+  return whole;
+}
+
+/** Null if it does not go on to its end as a JPEG does. */
+function cutJpeg(file: Uint8Array): Cut | null {
+  const view = viewOf(file);
+  const parts: Uint8Array[] = [];
+  let turn: number | null = null;
+  let at = 2;
+  while (at + 2 <= file.length) {
+    if (file[at] !== 0xff) return null;
+    const marker = view.getUint8(at + 1);
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    // Whatever comes after the end is dropped: phones put a second picture or a film there.
+    if (marker === 0xd9) {
+      const [start, end] = [file.subarray(0, 2), file.subarray(at, at + 2)];
+      return {
+        bytes: joined([start, exifWith(turn ?? 1), ...parts, end]),
+        remark: hasFilm(file.subarray(at + 2)) ? 'film_lost' : null,
+      };
+    }
+    if (at + 4 > file.length) return null;
+    let end = at + 2 + view.getUint16(at + 2);
+    if (end < at + 4 || end > file.length) return null;
+    const isExif = marker === 0xe1 && textAt(file, at + 4, 6) === 'Exif\0\0';
+    if (isExif) turn ??= turnIn(file.subarray(at + 10, end));
+    if (marker === 0xda) {
+      end = endOfScan(file, end);
+      if (end < 0) return null;
+    }
+    if (belongsToJpeg(marker, textAt(file, at + 4, 12))) parts.push(file.subarray(at, end));
+    at = end;
+  }
+  return null;
+}
+
+/** Other things than a film can stand behind a photo, such as a second picture. */
+function hasFilm(rest: Uint8Array): boolean {
+  for (let at = rest.indexOf(0x66); at >= 0; at = rest.indexOf(0x66, at + 1)) {
+    if (at >= 4 && kindOf(rest.subarray(at - 4, at + 8)) === 'film') return true;
+  }
+  return false;
+}
+
+/** What is needed to draw it, and its colours. */
+function belongsToJpeg(marker: number, name: string): boolean {
+  if (marker === 0xe2) return name === 'ICC_PROFILE\0';
+  if (marker === 0xee) return name.startsWith('Adobe');
+  return (marker >= 0xc0 && marker <= 0xcf) || (marker >= 0xda && marker <= 0xdd);
+}
+
+/** In the picture itself 0xff stands before a 0, or before a mark to begin again at. */
+function endOfScan(file: Uint8Array, start: number): number {
+  let at = file.indexOf(0xff, start);
+  while (at >= 0) {
+    const next = file[at + 1] ?? 0;
+    if (next !== 0 && next !== 0xff && (next < 0xd0 || next > 0xd7)) return at;
+    at = file.indexOf(0xff, at + 1);
+  }
+  return -1;
+}
+
+const TURN = 0x0112;
+
+/** How the photo has to be turned to stand upright, from 1 to 8. 1 is upright. */
+function turnIn(tiff: Uint8Array): number {
+  const view = viewOf(tiff);
+  const isLittle = tiff[0] === 0x49;
+  if (tiff.length < 8) return 1;
+  const list = view.getUint32(4, isLittle);
+  if (list + 2 > tiff.length) return 1;
+  const last = Math.min(
+    list + 2 + 12 * view.getUint16(list, isLittle),
+    list + 2 + 12 * Math.floor((tiff.length - list - 2) / 12),
+  );
+  for (let entry = list + 2; entry < last; entry += 12) {
+    if (view.getUint16(entry, isLittle) !== TURN) continue;
+    const turn = view.getUint16(entry + 8, isLittle);
+    return turn >= 1 && turn <= 8 ? turn : 1;
+  }
+  return 1;
+}
+
+/** The turn alone, or nothing for a photo that stands upright by itself. */
+function exifWith(turn: number): Uint8Array {
+  if (turn === 1) return new Uint8Array();
+  const exif = new Uint8Array(36);
+  const view = viewOf(exif);
+  view.setUint16(0, 0xffe1);
+  view.setUint16(2, 34);
+  exif.set(new TextEncoder().encode('Exif\0\0MM\0*'), 4);
+  // One list with one entry: a short number.
+  view.setUint32(14, 8);
+  view.setUint16(18, 1);
+  view.setUint16(20, TURN);
+  view.setUint16(22, 3);
+  view.setUint32(24, 1);
+  view.setUint16(28, turn);
+  return exif;
+}
+
+// Lists of what stays and not of what goes, or something nobody has thought of goes along.
+const PNG_PIECES = new Set([
+  ...['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'acTL', 'fcTL', 'fdAT'],
+  ...['gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'mDCV', 'cLLI', 'sBIT', 'pHYs'],
+]);
+const WEBP_PIECES = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+
+function cutPng(file: Uint8Array): Cut | null {
+  const view = viewOf(file);
+  const parts = [file.subarray(0, 8)];
+  let at = 8;
+  while (at + 12 <= file.length) {
+    const end = at + 12 + view.getUint32(at);
+    if (end > file.length) return null;
+    const name = textAt(file, at + 4);
+    if (PNG_PIECES.has(name)) parts.push(file.subarray(at, end));
+    if (name === 'IEND') return { bytes: joined(parts), remark: null };
+    at = end;
+  }
+  return null;
+}
+
+function cutWebp(file: Uint8Array): Cut | null {
+  const view = viewOf(file);
+  const last = 8 + view.getUint32(4, true);
+  if (last > file.length) return null;
+  const parts = [file.subarray(0, 12)];
+  let at = 12;
+  while (at + 8 <= last) {
+    const length = view.getUint32(at + 4, true);
+    const end = at + 8 + length + (length % 2);
+    if (end > last) return null;
+    const name = textAt(file, at);
+    if (WEBP_PIECES.has(name)) {
+      const part = file.slice(at, end);
+      // It says beforehand what the file has. EXIF and XMP it has no longer.
+      if (name === 'VP8X') part[8] = (part[8] ?? 0) & ~0b1100;
+      parts.push(part);
+    }
+    at = end;
+  }
+  if (at !== last || parts.length === 1) return null;
+  const bytes = joined(parts);
+  viewOf(bytes).setUint32(4, bytes.length - 8, true);
+  return { bytes, remark: null };
+}

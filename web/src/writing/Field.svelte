@@ -3,6 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Body from '../parts/Body.svelte';
+  import { History, type Kind } from './history';
   import { type Line, linesOf, type Look, lookBefore, type Piece, readText } from './marks';
 
   type Props = {
@@ -137,24 +138,88 @@
     field.focus({ preventScroll: true });
   }
 
-  /** Puts words into the text, but not while it is only read: a hidden field takes none. What is
-   * being written goes on where it was. */
+  /** Puts words into the text, but not while it is only read. What is being written goes on where it
+   * was. */
   export function insert(at: number, words: string): void {
     const { selectionStart, selectionEnd } = field;
-    replace(at, at, words);
     const moved = (place: number) => (place < at ? place : place + words.length);
-    field.setSelectionRange(moved(selectionStart), moved(selectionEnd));
+    replace(at, at, words, moved(selectionStart), moved(selectionEnd));
   }
 
-  function replace(from: number, to: number, words: string): void {
+  function replace(from: number, to: number, words: string, start: number, end = start): void {
+    if (reading || isLocked) return;
     focus();
-    field.setSelectionRange(from, to);
-    // Outdated, but nothing else keeps what was typed before within reach of Ctrl+Z.
-    document.execCommand('insertText', false, words);
+    remember();
+    field.setRangeText(words, from, to);
+    field.setSelectionRange(start, end);
+    write(field.value);
+  }
+
+  // Undo is our own from the first letter on: the browser's forgets everything as soon as the text is
+  // changed by anybody but its keyboard.
+  type Moment = { text: string; start: number; end: number };
+  const moment = (): Moment => ({
+    text: field.value,
+    start: field.selectionStart,
+    end: field.selectionEnd,
+  });
+  let steps = new History<Moment>({ text: '', start: 0, end: 0 });
+  // After a rest one goes on with another thought.
+  const REST_MS = 1000;
+  let typedAt = 0;
+  let kind: Kind = 'other';
+  let isNewLine = false;
+
+  /** Just before something changes: where the caret stands now, and whether the text is still the one
+   * that is known. If it was sent, thrown away or brought back, there is no way behind that. */
+  function remember(): void {
+    const now = moment();
+    const { text, start, end } = steps.now;
+    if (now.text !== text) steps = new History(now);
+    else if (now.start !== start || now.end !== end) steps.moved(now);
+    kind = 'other';
+    isNewLine = false;
+  }
+
+  function onbeforeinput(event: InputEvent): void {
+    const { inputType, isComposing } = event;
+    if (inputType === 'historyUndo' || inputType === 'historyRedo') {
+      event.preventDefault();
+      go(inputType === 'historyUndo' ? 'back' : 'forth');
+      return;
+    }
+    if (isComposing) return;
+    remember();
+    isNewLine = inputType === 'insertLineBreak';
+    if (isNewLine || inputType === 'insertText') kind = 'typed';
+    else if (/^delete(Content|Word)/.test(inputType)) kind = 'deleted';
+  }
+
+  function record(): void {
+    if (field.value === steps.now.text) return;
+    const at = performance.now();
+    steps.did(moment(), kind, isNewLine || at - typedAt > REST_MS);
+    typedAt = at;
+  }
+
+  function go(way: 'back' | 'forth'): void {
+    if (isLocked || isComposing || field.value !== steps.now.text) return;
+    const there = steps[way]();
+    if (!there) return;
+    field.value = there.text;
+    field.setSelectionRange(there.start, there.end);
+    write(there.text);
   }
 
   function take(name: string): void {
-    if (caret !== null && start !== null) replace(caret - start.length, caret, name);
+    if (caret === null || start === null) return;
+    const from = caret - start.length;
+    replace(from, caret, name, from + name.length);
+  }
+
+  /** On a keyboard without Latin letters the one that a Latin keyboard has in that place. */
+  function letterOf({ key, code }: KeyboardEvent): string {
+    return /^[a-z]$/i.test(key) ? key.toLowerCase() : code.replace(/^Key/, '').toLowerCase();
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -162,6 +227,13 @@
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       onsend();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      /^[zy]$/.test(letterOf(event))
+    ) {
+      event.preventDefault();
+      go(event.shiftKey || letterOf(event) === 'y' ? 'forth' : 'back');
     } else if (offer && event.key === 'Tab' && !event.shiftKey) {
       event.preventDefault();
       take(offer);
@@ -173,6 +245,7 @@
 
   // Text and caret in one step. In two, the offer would be taken away and made anew at each letter.
   function write(next: string): void {
+    if (!isComposing) record();
     text = next;
     refusedOffer = null;
     followCaret();
@@ -296,9 +369,17 @@
     placeholder={label}
     aria-label={label}
     {onkeydown}
+    {onbeforeinput}
     onblur={followCaret}
-    oncompositionstart={() => (isComposing = true)}
-    oncompositionend={() => (isComposing = false)}
+    oncompositionstart={() => {
+      remember();
+      isComposing = true;
+    }}
+    oncompositionend={() => {
+      isComposing = false;
+      kind = 'typed';
+      record();
+    }}
     {@attach (field) => field.setSelectionRange(field.value.length, field.value.length)}></textarea>
   {#if reading}
     <div class="read"><Body body={text} mentions={read.names.filter(known)} /></div>
