@@ -737,6 +737,7 @@ class ScriptedSent implements Sent {
   readonly id = crypto.randomUUID();
   readonly whom: string | null;
   readonly at = Date.now();
+  readonly written = this.at;
   readonly by: string;
   readonly from = null;
   readonly uploads: Sent['uploads'];

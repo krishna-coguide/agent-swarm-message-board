@@ -353,6 +353,8 @@ export type Sent = {
   readonly from: string | null;
   /** The name it was sent under. */
   readonly by: string;
+  /** When she pressed, in ms. The same through every try. */
+  readonly written: number;
   /** In ms. Of a refused one, when it was refused. */
   readonly at: number;
   readonly state:
