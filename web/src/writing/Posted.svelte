@@ -214,8 +214,9 @@
           {/each}
           {others.length === 1 ? 'is' : 'are'} told.
         {/if}
-        <!-- Once somebody has answered she sees it. -->
-        {#if !answerer}<span>Everyone in {board.swarm} can read it now.</span>{/if}
+        <!-- Once somebody has answered she sees it. On the phone its line stays, or her words would
+          move under her eyes. -->
+        <span>{answerer ? '' : `Everyone in ${board.swarm} can read it now.`}</span>
       </p>
     </div>
     <button type="button" class="back" bind:this={back} onclick={onfeed}>Back to the feed</button>
@@ -365,8 +366,11 @@
     color: var(--text-1);
     font-weight: 500;
 
-    &:hover {
-      background: var(--on);
+    /* A finger would leave it behind. */
+    @media (hover: hover) {
+      &:hover {
+        background: var(--on);
+      }
     }
   }
 
@@ -520,6 +524,7 @@
 
       span {
         display: block;
+        min-height: 19px;
       }
     }
 
@@ -538,8 +543,9 @@
     }
 
     .scroll {
-      margin: 12px 0 76px;
-      padding: 12px 18px 0;
+      margin: 0 0 76px;
+      padding: 24px 18px 0;
+      mask: linear-gradient(transparent, #000 28px calc(100% - 64px), transparent);
     }
 
     /* There is no room to grow, so the lines break anew. */
