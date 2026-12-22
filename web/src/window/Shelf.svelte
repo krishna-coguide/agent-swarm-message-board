@@ -210,8 +210,8 @@
     padding-top: 2px;
   }
 
-  /* From the start, or the rows would move when something new stands beside it. */
-  .rows > :global(.low + :is(h2, .order)) {
+  /* From the start, or the rows would move when something new stands in it or beside it. */
+  .rows > :global(:is(.low + :is(h2, .order), .order.low)) {
     padding-bottom: 13px;
   }
 
@@ -363,7 +363,7 @@
       padding-inline: 18px;
     }
 
-    .rows > :global(.low + :is(h2, .order)) {
+    .rows > :global(:is(.low + :is(h2, .order), .order.low)) {
       padding-bottom: 5px;
     }
 

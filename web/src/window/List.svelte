@@ -141,7 +141,8 @@
   const morePx = $derived(isPhone ? 8 : 0);
   const arrowPx = $derived(56 + morePx);
   const newPx = $derived(80 + morePx);
-  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
+  const manyPx = $derived(92 + morePx);
+  const freshPx = $derived(list.waiting === 'many' ? manyPx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
@@ -164,6 +165,9 @@
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - bellPx < signPx + arrowPx;
   });
+  /** The line below the head keeps 8 free above the rows. Not only once so many are new, or the rows would
+   * move then. */
+  const isLow = $derived(left < newPostPx + manyPx);
   /** Wider than what is new, and in the same place. */
   const OFFLINE_PX = 188;
   const isOfflineBelow = $derived(isFeed && (isFreshBelow || left < newPostPx + OFFLINE_PX));
@@ -436,7 +440,7 @@
   {#if !hasOrders && isFreshBelow && groups?.length}
     <div class="order alone">{@render fresh()}</div>
   {:else if best && hasOrders}
-    <div class="order" role="group" aria-label="Order">
+    <div class={{ order: true, low: isLow && !isFeed }} role="group" aria-label="Order">
       <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
       <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
         Best
@@ -449,7 +453,7 @@
 <!-- What has no room in the head of a swarm, at the end of the first line below it. -->
 {#snippet corner()}
   {#if isOfflineBelow}
-    <div class={{ corner: true, low: isFreshBelow }}>
+    <div class={{ corner: true, low: isLow }}>
       {#if isFreshBelow}{@render fresh()}{/if}
       <Offline {board} />
     </div>

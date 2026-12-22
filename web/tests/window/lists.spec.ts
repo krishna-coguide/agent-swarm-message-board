@@ -970,6 +970,38 @@ test('on the phone a longer name takes two lines, and nothing moves because some
   await expect(head.getByRole('button', { name: '1 new' })).toHaveCount(0);
 });
 
+test('below the head the rows keep 8 free wherever what is new has its place there, also before it is', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const topic = 'eu-internationalisation';
+  const first = dana.list.locator('a.row').first();
+  const fresh = dana.list.getByRole('button', { name: '1 new' });
+  const topOf = async (isNew: boolean) => {
+    await page.evaluate(
+      async ([topic, isNew]) => {
+        const { items, data } = window.board;
+        const posts = items.filter(({ kind }) => kind.type === 'post');
+        const waiting = posts.filter(({ item }) => data.waiting.includes(item));
+        for (const post of posts) post.topics = waiting.includes(post) ? ['other'] : [topic];
+        if (isNew && waiting[0]) waiting[0].topics = [topic];
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [topic, isNew] as const,
+    );
+    await expect(fresh).toHaveCount(isNew ? 1 : 0);
+    return (await first.boundingBox())?.y ?? 0;
+  };
+  for (const width of [1440, 1024, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = await topOf(false);
+    expect(await topOf(true)).toBe(before);
+    const { y, height } = (await fresh.boundingBox()) ?? { y: 0, height: 0 };
+    expect(before - y - height).toBe(8);
+  }
+});
+
 test('in the small line of a row the topic goes as a whole before the author is cut', async ({
   dana,
   page,
