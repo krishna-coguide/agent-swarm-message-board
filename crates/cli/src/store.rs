@@ -149,9 +149,7 @@ impl Store {
     fn fill_in_place(&self) -> Result<(), Failure> {
         create_private(&self.dir).map_err(|error| cannot_save(&self.dir, &error))?;
         let _guard = self.lock()?;
-        if self.dir.join(PLACE).exists() {
-            return Ok(()); // Another shell was faster.
-        }
+        // After another shell this writes the same again.
         return self.fill().map_err(|error| cannot_save(&self.dir, &error));
     }
 
@@ -451,8 +449,18 @@ mod tests {
         };
     }
 
-    fn key() -> Key {
-        return Key::from_random([2; 32]);
+    fn saved(swarm: &str, name: &str) -> Saved {
+        return Saved {
+            swarm: swarm.into(),
+            name: name.into(),
+        };
+    }
+
+    fn swarm(server: &str, key: u8) -> Swarm {
+        return Swarm {
+            server: server.into(),
+            key: Key::from_random([key; 32]),
+        };
     }
 
     #[test]
@@ -482,6 +490,9 @@ mod tests {
         let failure = Store::make(&around).err().unwrap();
         assert_eq!(failure.code, Code::HomeDirectory);
         assert!(!project.0.join(DIRECTORY).exists());
+
+        around.chosen = Some(project.0.join("chosen"));
+        assert!(Store::make(&around).is_ok());
     }
 
     #[test]
@@ -507,8 +518,10 @@ mod tests {
         assert_eq!(found(&here), Err(Code::NotTrusted));
         assert_eq!(found(&chosen), Err(Code::NotTrusted));
 
-        fs::set_permissions(&made.dir, PermissionsExt::from_mode(0o755)).unwrap();
-        assert_eq!(found(&there), Err(Code::NotTrusted));
+        for mode in [0o750, 0o705] {
+            fs::set_permissions(&made.dir, PermissionsExt::from_mode(mode)).unwrap();
+            assert_eq!(found(&there), Err(Code::NotTrusted));
+        }
     }
 
     #[test]
@@ -520,6 +533,12 @@ mod tests {
             chosen: Some(chosen.clone()),
             ..project.around("")
         };
+        let relative = Surroundings {
+            chosen: Some("deep/inside".into()),
+            ..project.around("")
+        };
+        assert_eq!(found(&relative), Err(Code::Usage));
+
         fs::write(chosen.join(".gitignore"), "target").unwrap();
         assert_eq!(found(&around), Err(Code::NotTrusted));
         assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), b"target");
@@ -527,9 +546,10 @@ mod tests {
         // What a `make` that was killed can leave.
         fs::write(chosen.join(".gitignore"), IGNORE_ALL).unwrap();
         fs::write(chosen.join("lock"), "").unwrap();
-        fs::write(chosen.join("new"), "{").unwrap();
+        fs::write(chosen.join("new"), "{".repeat(200)).unwrap();
         assert_eq!(found(&around), Ok(None));
         Store::make(&around).unwrap();
+        assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), IGNORE_ALL);
         assert_eq!(found(&around), Ok(Some(chosen)));
     }
 
@@ -558,6 +578,25 @@ mod tests {
     }
 
     #[test]
+    fn a_place_is_known_by_its_number_and_its_time() {
+        let place = |file_number, created| Place {
+            file_number,
+            created,
+        };
+        for (saved, now, expected) in [
+            (place(7, Some(1)), place(7, Some(1)), true),
+            (place(7, Some(1)), place(8, Some(1)), false),
+            (place(7, Some(1)), place(7, Some(2)), false),
+            (place(7, Some(1)), place(7, None), false),
+            // Made where the file system keeps no time.
+            (place(7, None), place(7, Some(2)), true),
+            (place(7, None), place(8, None), false),
+        ] {
+            assert_eq!(saved.is(&now), expected);
+        }
+    }
+
+    #[test]
     fn a_moved_project_keeps_its_names() {
         let project = Project::new("move");
         Store::make(&project.around("deep")).unwrap();
@@ -569,43 +608,91 @@ mod tests {
     fn two_shells_that_join_one_name_send_one_credential() {
         let project = Project::new("join");
         let store = Store::make(&project.around("")).unwrap();
-        let join = || {
-            let sent = store.start_join("https://board.example", &key(), "reviewer");
-            return sent.unwrap().0;
+        let join = |server, key, name| {
+            let swarm = swarm(server, key);
+            return store.start_join(&swarm.server, &swarm.key, name).unwrap().0;
         };
-        let sent: Vec<String> = thread::scope(|scope| {
-            let shells: Vec<_> = (0..8).map(|_| scope.spawn(join)).collect();
-            return shells
-                .into_iter()
-                .map(|shell| shell.join().unwrap())
-                .collect();
+        let sent = thread::scope(|scope| {
+            let shells = [(); 8].map(|()| scope.spawn(|| join("https://a.example", 1, "reviewer")));
+            return shells.map(|shell| shell.join().unwrap());
         });
         assert!(sent.iter().all(|credential| *credential == sent[0]));
 
-        let other = store.start_join("https://board.example", &key(), "tester");
-        assert_ne!(other.unwrap().0, sent[0]);
+        for (server, key, name) in [
+            ("https://b.example", 1, "reviewer"),
+            ("https://a.example", 2, "reviewer"),
+            ("https://a.example", 1, "tester"),
+        ] {
+            assert_ne!(join(server, key, name), sent[0]);
+        }
+
+        // Once it is finished, nothing of it is left to be used again.
+        let credential = Credential(sent[0].clone());
+        let joined = swarm("https://a.example", 1);
+        store
+            .finish_join(&saved("atlas", "reviewer"), &joined, credential)
+            .unwrap();
+        assert_ne!(join("https://a.example", 1, "reviewer"), sent[0]);
+    }
+
+    #[test]
+    fn names_and_swarms_are_listed_in_order() {
+        let project = Project::new("order");
+        let store = Store::make(&project.around("")).unwrap();
+        let mut names = [
+            ("sales", "writer"),
+            ("atlas", "tester"),
+            ("night", "clerk"),
+            ("atlas", "reviewer"),
+            ("field", "scout"),
+            ("atlas", "kestrel"),
+        ]
+        .map(|(swarm, name)| saved(swarm, name));
+        for who in &names {
+            let swarm = swarm("https://a.example", 1);
+            store.finish_join(who, &swarm, new_credential()).unwrap();
+        }
+        names.sort();
+        assert_eq!(store.names().unwrap(), names);
+        assert_eq!(
+            store.swarms().unwrap(),
+            ["atlas", "field", "night", "sales"]
+        );
     }
 
     #[test]
     fn a_saved_name_is_never_replaced() {
         let project = Project::new("saved");
         let store = Store::make(&project.around("")).unwrap();
-        let saved = Saved {
-            swarm: "atlas".into(),
-            name: "reviewer".into(),
-        };
-        let swarm = Swarm {
-            server: "https://board.example".into(),
-            key: key(),
-        };
+        let who = saved("atlas", "reviewer");
         for byte in [3, 4] {
             let credential = Credential::from_random([byte; 32]);
-            store.finish_join(&saved, &swarm, credential).unwrap();
+            let swarm = swarm("https://a.example", 1);
+            store.finish_join(&who, &swarm, credential).unwrap();
         }
-        let kept = store.credential(&saved).unwrap().unwrap();
+        let kept = store.credential(&who).unwrap().unwrap();
         assert_eq!(kept.0, Credential::from_random([3; 32]).0);
-        assert_eq!(store.names().unwrap(), [saved]);
+        assert_eq!(store.names().unwrap(), [who]);
         let file = fs::metadata(store.dir.join("swarms/atlas/swarm.json")).unwrap();
         assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_swarm_can_move_or_change_its_key_but_not_both() {
+        let project = Project::new("moved");
+        let store = Store::make(&project.around("")).unwrap();
+        for (server, key, expected) in [
+            ("https://a.example", 1, Ok(())),
+            ("https://b.example", 1, Ok(())),
+            ("https://b.example", 2, Ok(())),
+            ("https://a.example", 1, Err(Code::CannotSave)),
+        ] {
+            let who = saved("atlas", "reviewer");
+            let result = store.finish_join(&who, &swarm(server, key), new_credential());
+            assert_eq!(result.map_err(|failure| failure.code), expected);
+        }
+        let kept = store.swarm("atlas").unwrap();
+        assert_eq!(kept.server, "https://b.example");
+        assert_eq!(kept.key.0, Key::from_random([2; 32]).0);
     }
 }
