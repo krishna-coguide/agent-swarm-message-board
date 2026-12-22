@@ -42,20 +42,24 @@
         <span class="lost">
           Not posted. {reasonOf(refusal, board.swarm, sent)}
         </span>
-        {#if refusal.code === 'over_limit'}
-          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-            Retry
-          </button>
-        {/if}
-        <button type="button" onclick={ontakeback}>Change it</button>
-        <button type="button" onclick={onthrowaway}>Throw it away</button>
+        <span class="ways">
+          {#if refusal.code === 'over_limit'}
+            <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+              Retry
+            </button>
+          {/if}
+          <button type="button" onclick={ontakeback}>Change it</button>
+          <button type="button" onclick={onthrowaway}>Throw it away</button>
+        </span>
       {:else if sent.by !== board.me}
         <span class="lost">Not confirmed as {sent.by}</span>
       {:else}
         <span class="lost">Not confirmed. Retrying is safe</span>
-        <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-          Retry
-        </button>
+        <span class="ways">
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Retry
+          </button>
+        </span>
       {/if}
     </header>
     <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
@@ -133,8 +137,9 @@
     font-weight: 500;
   }
 
-  /* The first of them. */
-  span + button {
+  .ways {
+    display: flex;
+    gap: 8px;
     margin-left: auto;
   }
 
@@ -157,8 +162,9 @@
   }
 
   /* What became of it has a line of its own, and what can be done stays beside the name. On the phone
-   * always. */
-  .long {
+   * and in a narrow window always. */
+  .long,
+  :global(:is([data-width='phone'], [data-width='narrow'])) header {
     flex-wrap: wrap;
     height: auto;
     min-height: 20px;
@@ -180,24 +186,6 @@
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;
-    }
-
-    header {
-      flex-wrap: wrap;
-      height: auto;
-      min-height: 20px;
-      row-gap: 0;
-    }
-
-    .lost {
-      order: 1;
-      width: 100%;
-      line-height: 20px;
-      white-space: normal;
-    }
-
-    .lost + button {
-      margin-left: auto;
     }
   }
 </style>
