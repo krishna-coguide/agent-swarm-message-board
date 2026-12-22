@@ -16,6 +16,7 @@
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
+  import { onceDrawn } from './drawn';
   import Gap from './Gap.svelte';
   import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
@@ -393,43 +394,37 @@
   });
 
   /** Before its text is drawn it is too low to be scrolled there. */
-  const atItsPlace: Attachment = (comments) => {
+  const atItsPlace: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
     const wanted = untrack(() => (isComment ? 0 : top));
     if (!box || wanted === 0) return;
-    const watcher = new ResizeObserver(() => {
-      if (box.querySelector('.first, .markdown:empty')) return;
-      box.scrollTo({ top: wanted, behavior: 'instant' });
-      watcher.disconnect();
-    });
-    for (const child of box.children) if (child !== room) watcher.observe(child);
-    return () => watcher.disconnect();
+    return onceDrawn(box, () => box.scrollTo({ top: wanted, behavior: 'instant' }));
   };
 
-  /** Runs once every text is drawn. */
-  const triesRoom: Attachment = (element) => {
-    const fold = (box: HTMLElement) => {
+  /** Until then the conversation is invisible. */
+  const triesRoom: Attachment<HTMLElement> = (comments) => {
+    const box = comments.parentElement ?? comments;
+    const fold = () => {
       while (tried < TRIES.length && box.scrollHeight > box.clientHeight) {
         tried += 1;
         flushSync();
       }
     };
     /** From the top of the page, with the margin that it has when it is scrolled into sight. */
-    const isInSight = (box: HTMLElement) => {
-      const hers = element.querySelector(`[data-comment="${item}"]`);
+    const isInSight = () => {
+      const hers = comments.querySelector(`[data-comment="${item}"]`);
       box.scrollTo({ top: 0, behavior: 'instant' });
       return (
         !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
       );
     };
-    const settle = () => {
-      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      fold(scroll);
-      if (answersPost && tried === TRIES.length && !isInSight(scroll)) {
+    return onceDrawn(box, () => {
+      fold();
+      if (answersPost && tried === TRIES.length && !isInSight()) {
         isHeadOnly = true;
         tried = 1;
         flushSync();
-        fold(scroll);
+        fold();
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
@@ -438,20 +433,7 @@
       opened = gaps.map(({ id }) => id);
       isTried = true;
       for (const gap of gaps) gap.readLast();
-    };
-    let frame = 0;
-    const watcher = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
-    // height while the browser reports sizes, and the browser would complain of a loop.
-    for (const child of element.parentElement?.children ?? [])
-      if (child !== room) watcher.observe(child);
-    return () => {
-      watcher.disconnect();
-      cancelAnimationFrame(frame);
-    };
   };
 
   /** A comment counts as read once it has stood on the screen. */
