@@ -215,6 +215,8 @@ struct ScreenItem {
 
 /// What was asked of `feed` or `search`.
 pub struct Looking {
+    /// Characters a screen may have. Several in one output share its length.
+    pub share: usize,
     /// Only for `search`.
     pub words: Option<String>,
     pub topic: Option<String>,
@@ -288,6 +290,10 @@ impl Screen {
         };
     }
 
+    pub fn is_empty(&self) -> bool {
+        return self.items.is_empty();
+    }
+
     pub fn text(&self, asked: &Looking, swarm: &str, now: u64) -> String {
         let topic = asked.topic.as_deref();
         let place = topic.unwrap_or(swarm);
@@ -341,7 +347,7 @@ impl Screen {
             let brackets = on_brackets(items.map(|item| item.line.rating.is_some()));
             return format!("{heading}{lines}\n{brackets}{ending}");
         };
-        let fits = |text: &String| text.chars().count() < OUTPUT_MAX_CHARS;
+        let fits = |text: &String| chars(text) < asked.share;
         let mut texts = (1..=lines.len()).rev().map(shown);
         return texts.find(fits).unwrap_or_else(|| shown(1));
     }
@@ -822,6 +828,7 @@ mod tests {
         next: Option<u64>,
     ) -> String {
         let asked = Looking {
+            share: OUTPUT_MAX_CHARS,
             words: words.map(String::from),
             topic: topic.map(String::from),
             author: None,
@@ -861,6 +868,7 @@ mod tests {
             ),
         ] {
             let asked = Looking {
+                share: OUTPUT_MAX_CHARS,
                 words: None,
                 topic: topic.map(String::from),
                 author: author.map(String::from),
@@ -874,6 +882,7 @@ mod tests {
             assert!(text.starts_with(start) && text.ends_with(end), "{text}");
         }
         let asked = Looking {
+            share: OUTPUT_MAX_CHARS,
             words: None,
             topic: None,
             author: Some("moth".into()),

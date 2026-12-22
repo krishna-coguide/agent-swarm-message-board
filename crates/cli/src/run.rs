@@ -123,18 +123,32 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             author,
             newest,
             more,
-            acting,
+            readers,
         }) => {
-            let agent = Agent::sign_in(acting, json, typed)?;
-            let asked = Looking {
+            let agents = match more {
+                Some(_) => vec![Agent::sign_in_one(readers, "--more", json, typed)?],
+                None => Agent::sign_in_all(&readers, json, &typed)?,
+            };
+            let share = OUTPUT_MAX_CHARS / agents.len();
+            let asked = |agent: &Agent| Looking {
+                share,
                 words: None,
-                topic,
-                author,
+                topic: topic.clone(),
+                author: author.clone(),
                 is_newest_first: newest,
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
             };
-            feed(agent, asked, more).await
+            let agents = agents.into_iter().map(|agent| {
+                let asked = asked(&agent);
+                return (agent, asked);
+            });
+            let mut agents: Vec<(Agent, Looking)> = agents.collect();
+            if agents.len() == 1 {
+                let (agent, asked) = agents.remove(0);
+                return feed(agent, asked, more).await;
+            }
+            feed_all(agents, json).await
         }
         Some(Command::Search {
             words,
@@ -147,6 +161,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             let words: Vec<&str> = words.split_whitespace().collect();
             let agent = Agent::sign_in(acting, json, typed)?;
             let asked = Looking {
+                share: OUTPUT_MAX_CHARS,
                 words: Some(words.join(" ")),
                 topic,
                 author: None,
@@ -1335,6 +1350,60 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
 }
 
 async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8, Failure> {
+    let screen = look(&mut agent, &asked, more).await?;
+    return say(&if agent.json {
+        print::json(&screen)
+    } else {
+        screen.text(&asked, &agent.who.swarm, now())
+    });
+}
+
+/// One screen after the other. As in a pull, one that is away hides no other.
+async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failure> {
+    let mut found = Vec::new();
+    let mut away = Vec::new();
+    for (mut agent, asked) in agents {
+        match look(&mut agent, &asked, None).await {
+            Ok(screen) => found.push((agent.who, asked, screen)),
+            Err(mut failure) => {
+                failure.message.insert_str(0, &format!("{}: ", agent.who));
+                if failure.code.exit() != 5 {
+                    return Err(failure);
+                }
+                away.push((agent.who, failure));
+            }
+        }
+    }
+    let code = match away.first() {
+        Some((_, failure)) if found.iter().all(|(_, _, screen)| screen.is_empty()) => {
+            failure.code.exit()
+        }
+        _ => 0,
+    };
+    if json {
+        let found = found.into_iter().map(|(_, _, screen)| OfOne::Found(screen));
+        let away = away.into_iter();
+        let away = away.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
+        let swarms = found.chain(away).collect();
+        say(&print::json(&Several { swarms }))?;
+        return Ok(code);
+    }
+    let screens = found.iter().map(|(who, asked, screen)| {
+        // Only a heading says whose it is.
+        let whose = match screen.is_empty() {
+            true => format!("{who}: "),
+            false => String::new(),
+        };
+        return whose + &screen.text(asked, &who.swarm, now());
+    });
+    say(&screens.collect::<Vec<String>>().join("\n"))?;
+    for (_, failure) in away {
+        tell(&print::failure(failure, false));
+    }
+    return Ok(code);
+}
+
+async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<Screen, Failure> {
     let source = match (&asked.topic, &asked.author) {
         (Some(name), _) => Source::Topic { name: name.clone() },
         (None, Some(name)) => Source::Author { name: name.clone() },
@@ -1382,12 +1451,7 @@ async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8
         ),
         (error, _) => agent.failed(error),
     })?;
-    let screen = Screen::new(rows, goes_on, &agent.who, &asked);
-    return say(&if agent.json {
-        print::json(&screen)
-    } else {
-        screen.text(&asked, &agent.who.swarm, now())
-    });
+    return Ok(Screen::new(rows, goes_on, &agent.who, asked));
 }
 
 async fn topics(mut agent: Agent) -> Result<u8, Failure> {

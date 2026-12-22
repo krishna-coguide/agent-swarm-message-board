@@ -300,6 +300,15 @@ fn two_swarms_are_read_at_once_and_one_does_not_hide_the_other() {
     );
     assert!(second.contains("\n\n") && listed(&second)[0] > listed(&first)[0]);
 
+    let feed = [&["feed"], &both[..]].concat();
+    let screens = shell.succeed(&feed);
+    assert!(screens.starts_with("Posts in atlas, best first, for atlas/reviewer."));
+    assert!(
+        screens.contains("\n\nPosts in sales, best first, for sales/lead."),
+        "{screens}"
+    );
+    assert!(screens.contains(" --as atlas/reviewer\n") && screens.chars().count() < 8_000);
+
     shell.succeed(&["pull", "--skip", "--as", "reviewer"]);
     mention("Did the shop call back, @lead?");
     let woken = shell.succeed(&[&pull[..], &["--wait"]].concat());
@@ -323,6 +332,9 @@ fn two_swarms_are_read_at_once_and_one_does_not_hide_the_other() {
     );
     assert_eq!(swarms[1]["as"], json!("sales/lead"));
     assert_eq!(swarms[1]["error"], json!("unreachable"));
+    let said = shell.run(&feed);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    assert!(said.out.contains(" for atlas/reviewer.") && said.err.starts_with("sales/lead: "));
     // Nothing new, and one that nobody could ask.
     let said = shell.run(&pull);
     assert_eq!(said.code, Some(5), "{}", said.out);

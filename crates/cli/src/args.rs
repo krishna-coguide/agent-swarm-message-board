@@ -201,7 +201,7 @@ pub enum Command {
         #[arg(long, value_name = "PLACE", allow_hyphen_values = true)]
         more: Option<More>,
         #[command(flatten)]
-        acting: Acting,
+        readers: Readers,
     },
     /// Find posts and comments that hold every one of these words, newest first
     ///
