@@ -1,10 +1,14 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import Markdown from '../markdown/Markdown.svelte';
+  import type { File } from '../wire';
 
   type Props = {
     body: string;
     mentions: string[];
+    /** Without it neither names nor files lead anywhere. */
+    swarm?: string | null;
+    files?: readonly File[];
     /** The first words, if they stood here before the text came. They stay until it is drawn. */
     opening?: string;
     /** Shows a long text only as far as its second section, or its second block. */
@@ -12,7 +16,15 @@
     /** The browser's own search has found something in what is folded. */
     onfound?: () => void;
   };
-  let { body, mentions, opening = '', folded = null, onfound }: Props = $props();
+  let {
+    body,
+    mentions,
+    swarm = null,
+    files = [],
+    opening = '',
+    folded = null,
+    onfound,
+  }: Props = $props();
 
   const HEADING = ':is(h1, h2, h3, h4, h5, h6)';
   // A section begins at a heading that does not stand directly under another one.
@@ -46,7 +58,7 @@
 </script>
 
 <div class="body" {@attach folded && fold(FOLDED[folded])}>
-  <Markdown {body} {mentions}>
+  <Markdown {body} {mentions} {swarm} {files}>
     {#snippet waiting()}{#if opening}<p>{opening}</p>{/if}{/snippet}
   </Markdown>
 </div>

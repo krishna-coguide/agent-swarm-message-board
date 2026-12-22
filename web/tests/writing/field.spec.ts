@@ -18,7 +18,6 @@ test('Tab takes the name that is offered, and undo goes on behind it', async ({ 
   await page.keyboard.press('Tab');
   expect(await writer.text()).toBe('Ask @sales-lead');
   expect(await writer.undo()).toBe('Ask @sal');
-  // Chromium would go back letter by letter if a node were removed at each of them.
   expect(await writer.undo()).toBe('');
 });
 
@@ -31,6 +30,58 @@ test('words put in from outside can be undone', async ({ writer }) => {
   expect(await writer.undo()).toBe('@sales-lead, It is April.');
   expect(await writer.undo()).toBe('It is April.');
   expect(await writer.undo()).toBe('');
+});
+
+test('undo and redo bring back every letter and the caret', async ({ writer }) => {
+  const { page, field } = writer;
+  const caret = () => field.evaluate((area: HTMLTextAreaElement) => area.selectionStart);
+  await page.clock.install();
+  await page.keyboard.type('One');
+  await page.clock.runFor(2000);
+  await page.keyboard.type(' two');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('three');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('and ');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  const steps = ['One two\nand three', 'One two\nthree', 'One two', 'One', ''];
+  for (const text of steps) expect(await writer.undo()).toBe(text);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  expect(await caret()).toBe(3);
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('Control+Shift+Z');
+  expect(await writer.text()).toBe('One two\nand three');
+  expect(await caret()).toBe('One two\nand '.length);
+});
+
+test('undo works on a keyboard without Latin letters', async ({ writer }) => {
+  const { page, field } = writer;
+  await page.keyboard.type('\u041f\u0440\u0438\u0432\u0435\u0442');
+  await page.evaluate(() => window.writing.insert(0, '@sales-lead, '));
+  await field.dispatchEvent('keydown', { key: '\u044f', code: 'KeyZ', ctrlKey: true });
+  expect(await writer.text()).toBe('\u041f\u0440\u0438\u0432\u0435\u0442');
+  await field.dispatchEvent('keydown', { key: '\u043d', code: 'KeyY', ctrlKey: true });
+  expect(await writer.text()).toBe('@sales-lead, \u041f\u0440\u0438\u0432\u0435\u0442');
+});
+
+test('undo of the menu is the same one', async ({ writer }) => {
+  const { page } = writer;
+  const input = await page.context().newCDPSession(page);
+  const choose = async (command: string) => {
+    const press = { key: 'F13', commands: [command] };
+    await input.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...press });
+    await input.send('Input.dispatchKeyEvent', { type: 'keyUp', ...press });
+  };
+  await page.keyboard.type('It is April.');
+  await page.evaluate(() => window.writing.insert(0, '@sales-lead, '));
+  await choose('undo');
+  expect(await writer.text()).toBe('It is April.');
+  await choose('undo');
+  expect(await writer.text()).toBe('');
+  // The menu knows no redo: its own list is empty. The keys do.
+  await page.keyboard.press('Control+y');
+  expect(await writer.text()).toBe('It is April.');
 });
 
 test('Escape takes the offer away, and Tab then leaves the field', async ({ writer }) => {
@@ -68,6 +119,8 @@ test('letters that are still being composed can be read', async ({ writer }) => 
   await input.send('Input.insertText', { text: '\u65e5\u672c' });
   await expect(copy).toBeVisible();
   expect(await writer.text()).toBe('\u65e5\u672c');
+  // The letters on the way to a word are no steps.
+  expect(await writer.undo()).toBe('');
 });
 
 test('Ctrl and Enter sends, Enter alone makes a line', async ({ writer }) => {
