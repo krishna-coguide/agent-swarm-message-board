@@ -6,7 +6,7 @@
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
   import { onForgotten } from './remembered';
-  import { addressOf, goTo, type Page, type View } from './router';
+  import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
 
@@ -97,7 +97,7 @@
     if (!open) return;
     return onForgotten(open.swarm, () => {
       open.close();
-      goTo('/enter', 'replace');
+      goTo(signInAt(open.swarm), 'replace');
     });
   });
 
@@ -129,7 +129,14 @@
     inert={!isBehind}
     style:top={isBehind ? null : `${-scrolled}px`}
   >
-    <Door swarm={page.swarm} refusal={shutOut} {isFirst} joined={letIn} {enter} />
+    <Door
+      swarm={page.swarm}
+      refusal={shutOut}
+      isBack={page.type === 'door' && page.isBack}
+      {isFirst}
+      joined={letIn}
+      {enter}
+    />
   </div>
 {/if}
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->

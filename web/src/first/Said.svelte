@@ -26,8 +26,6 @@
   };
   let { swarm, now, before, addressee, joined, isBegun, width, isPhone }: Props = $props();
 
-  // With more the table would cut off the beaks.
-  const MOST_HEIGHT = 174;
   const REST_HEIGHT = 28;
   // Longer than this it is no sentence any more.
   const SENTENCE_CHARS = 120;
@@ -39,6 +37,9 @@
     words.split(/\n\s*(?:\n|[-+*>#`|]|\d+[.)])/, 1)[0]?.replaceAll(/[*_`]/g, '') ?? '',
   );
   const letters = $derived(lettersFor(first, { width, isPhone }));
+  // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
+  const most = $derived(isPhone ? 3 * letters.line : 174);
+  const mostCut = $derived(isPhone ? most : most - REST_HEIGHT);
   const rest = $derived(addressOf(swarm, { source: { type: 'swarm' }, words: '', item: now.item }));
 
   const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
@@ -72,14 +73,14 @@
   const measure: Attachment<HTMLElement> = (text) => {
     const watch = new ResizeObserver(() => {
       const { top, height } = text.getBoundingClientRect();
-      if (height <= MOST_HEIGHT) {
+      if (height <= most) {
         cut = null;
         return;
       }
       const lines = document.createRange();
       lines.selectNodeContents(text);
       const ends = [...lines.getClientRects()].map(({ bottom }) => bottom - top);
-      cut = Math.max(0, ...ends.filter((end) => end <= MOST_HEIGHT - REST_HEIGHT));
+      cut = Math.max(0, ...ends.filter((end) => end <= mostCut));
     });
     watch.observe(text);
     return () => watch.disconnect();
@@ -239,6 +240,11 @@
     .words {
       min-height: 37px;
       margin-top: -3px;
+
+      > div > p,
+      :global(.markdown > p:first-child) {
+        text-wrap: balance;
+      }
 
       &.alone {
         margin-top: 4px;

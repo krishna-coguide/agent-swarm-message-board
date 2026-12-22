@@ -278,6 +278,7 @@
     if (left !== null) wake();
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
+    else if (foot.says === 'no topic') topicRow?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -482,6 +483,7 @@
         isOutdated={board.isOutdated}
         hasUnkept={board.hasUnkept}
         {reading}
+        {isPhone}
         canRead={uploads.adding.length === 0}
         onread={read}
         ontell={tell}

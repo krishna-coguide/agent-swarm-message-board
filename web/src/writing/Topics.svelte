@@ -135,6 +135,11 @@
     return true;
   }
 
+  export function focus(): void {
+    isOpen = true;
+    line?.focus();
+  }
+
   function take(name: string): void {
     onadd(name);
     leave();

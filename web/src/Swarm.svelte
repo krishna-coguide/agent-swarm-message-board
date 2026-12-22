@@ -22,6 +22,7 @@
     newPostIn,
     type Page,
     pageAt,
+    signInAt,
     topicIn,
     type View,
   } from './router';
@@ -216,7 +217,7 @@
       // First, or something could be written down once more after it was forgotten.
       session.close();
       forget({ swarm, name });
-      goTo('/enter', 'replace');
+      goTo(signInAt(swarm), 'replace');
     }
     return isOut;
   }
@@ -274,6 +275,7 @@
               board={shown}
               {morning}
               isPhone={room.width === 'phone'}
+              covered={room.covered}
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}

@@ -224,18 +224,30 @@ const ROWS: { size: number; near: number; spots: [number, number][] }[] = [
   },
 ];
 
+// The height of the wall. In a low window it gives way until all of the button is in sight.
+const TALL = 396;
+const LOW = 334;
+
 export function narrowHall(width: number, height: number, kept: boolean): Hall {
-  const top = height - 112;
+  const tight = Math.min(1, Math.max(0, (TALL - height) / (TALL - LOW)));
+  const closer = 1 - 0.08 * tight;
+  const top = height - 112 + 6 * tight;
+  // Further in the arch is higher.
+  const host = 82 + 24 * tight;
   const invite = invitation();
   const guests: Guest[] = [];
   let seat: Spot = { x: 0, y: 0, size: 0 };
-  for (const { size, near, spots } of ROWS) {
-    for (const [aside, y] of spots) {
+  for (const row of ROWS) {
+    const { near } = row;
+    const size = row.size * closer;
+    for (const [aside, high] of row.spots) {
+      const up = high * closer;
+      const y = up - 8 * tight;
       for (const side of aside ? [1, -1] : [1]) {
         const x = width / 2 + side * aside * ((width - 34) / 356);
         if (x < size * 0.1 || x > width - size * 0.1) continue;
         // Here stands the word Qualm.
-        if (y - size / 2 < 46 && x - size / 2 < 112) continue;
+        if (up - size / 2 < 46 && x - size / 2 < 112) continue;
         if (near === 1 && aside === 48 && side === 1) {
           seat = { x, y, size };
           if (!kept) continue;
@@ -274,18 +286,18 @@ export function narrowHall(width: number, height: number, kept: boolean): Hall {
     zoom: 1,
     guests,
     seat,
-    host: { x: width - 82, y: top - 42, size: 52 },
-    kept: { x: width - 144, y: top - 42, size: 52 },
-    door: { x: 50, y: top + 16, size: 92 },
+    host: { x: width - host, y: top - 42, size: 52 },
+    kept: { x: width - host - 62, y: top - 42, size: 52 },
+    door: { x: 50, y: height - 96, size: 92 },
     called: { x: 158, width: width - 206, letters: 26 },
     speech: {
       side: 'right',
-      x: kept ? 184 : 120,
+      x: host + (kept ? 102 : 38),
       y: top - 75,
       height: 66,
-      width: width - (kept ? 230 : 180),
+      width: width - host - (kept ? 148 : 98),
     },
-    drop: 88,
+    drop: 88 - 20 * tight,
     wall: `M-2 ${floor}H${width + 2}`,
     way:
       `M-2 ${floor}H${left - foot}A${foot} ${foot} 0 0 0 ${left} ${height - foot}V${top + edge}` +

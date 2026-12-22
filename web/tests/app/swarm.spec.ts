@@ -88,7 +88,8 @@ test('signing out in one tab ends the other one too, and nothing is left', async
   await context.route('**/s/atlas/sign-out', (route) => route.fulfill({ status: 204 }));
   await askToSignOut(page);
   for (const tab of [page, other]) {
-    await expect(tab).toHaveURL(/\/enter$/);
+    await expect(tab.getByRole('heading', { name: /What is your name\?/ })).toBeVisible();
+    await expect(tab.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('');
     await expect(title(tab)).toHaveCount(0);
   }
   expect(await other.evaluate(() => Object.keys(localStorage))).toEqual([]);
