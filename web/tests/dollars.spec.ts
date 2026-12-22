@@ -189,12 +189,22 @@ test('no command puts a sign of its own between two numbers', () => {
   const nothing = ['{}', '{{}}', '{\\,}', '{\\text{}}', '{\\operatorname{}}'];
   const accents = ['dot', 'bar', 'tilde', 'vec', 'hat', 'widehat', 'overbrace', 'overrightarrow'];
   const over = accents.flatMap((name) => nothing.map((empty) => `5\\${name}${empty}3`));
+  const strokes = ['cancel', 'bcancel', 'xcancel', 'sout'].flatMap((name) =>
+    [...nothing, '{~}', '{\\text{  }}'].map((empty) => `5\\${name}${empty}3`),
+  );
+  const roots = [...nothing, '{~}'].flatMap((empty) => [`5\\sqrt${empty}3`, `5\\sqrt[3]${empty}3`]);
   const fractions = ['5\\sfrac{}{}3', '5\\sfrac{}{3}', '5\\sfrac{1}{}3'];
-  expect([...over, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual([]);
+  expect([...over, ...strokes, ...roots, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual(
+    [],
+  );
   const honest = [
     '5\\dot{x}3',
     '{}^{-}3',
     '\\cancelto{3}{2}',
+    '\\cancel{x}',
+    '\\sqrt{x}',
+    '\\sqrt[3]{x}',
+    '\\sout{100}',
     '5\\overset{n}{}3',
     '\\xrightarrow{}',
   ];

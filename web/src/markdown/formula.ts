@@ -224,18 +224,18 @@ class Signs {
           });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
-    // Over nothing the dot of an accent would stand between two digits, and nobody has written 5.3.
-    // What somebody has put above nothing comes in a row of its own.
-    if (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign))
-      throw new RangeError('an accent over nothing');
-    // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
-    if (
-      type === 'mn' &&
-      drawn.some((part) => typeof part === 'string' && /^\u2044|\u2044$/.test(part))
-    )
-      throw new RangeError('a fraction of nothing');
+    // A sign that a command draws needs something it belongs to. Between 5 and 3 an accent of
+    // nothing would read 5.3, the stroke 5-3, the root 5,3 and the slash of `\sfrac` 5/3.
+    const isOnNothing =
+      // What somebody has put above nothing comes in a row of its own.
+      (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign)) ||
+      (isEmpty && (type === 'msqrt' || looksOf(node).some((look) => look.startsWith('strike')))) ||
+      (type === 'mroot' && !hasSign(drawn[0])) ||
+      // A slash that somebody has written stands by itself.
+      (type === 'mn' && drawn.some((part) => /^\u2044|\u2044$/.test(wordsOf([part]))));
+    if (isOnNothing) throw new RangeError('a sign of nothing');
     if (isEmpty && type === 'mi') return [];
-    if (isEmpty && isCounted && type !== 'mroot') return drawn;
+    if (isEmpty && isCounted) return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
     // Of a sign that can stretch WebKit draws only the first character, and "does not follow" would
     // read "follows".
