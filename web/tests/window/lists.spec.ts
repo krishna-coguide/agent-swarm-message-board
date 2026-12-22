@@ -778,6 +778,11 @@ test('a comment she came for is read, and not the post it stands under', async (
   await page.getByRole('textbox', { name: 'Search' }).fill('lock');
   await dana.list.locator('[data-item="4152"]').click();
   await expect(dana.post.locator('[data-comment="4152"]')).toBeInViewport();
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  // What is in sight is heard of with the next frames.
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+  });
   await dana.link(/^Inbox/).click();
   const isRead = (item: number) =>
     page.evaluate((id) => {
