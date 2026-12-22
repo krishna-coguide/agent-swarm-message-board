@@ -402,3 +402,47 @@ test('no room in the browser for the new sentence: closing the page would lose i
   expect(await unkept()).toBe(null);
   expect(sent(server)).toEqual([]);
 });
+
+const hearFeeds = (page: Page) =>
+  page.evaluate(async () => void (await window.session.board?.ask({ type: 'subscriptions' })));
+
+test('ended elsewhere before she opened its sentence: it comes back with what it held last', async ({
+  page,
+  server,
+}) => {
+  server.feeds.set('morning', about('releases', 'pricing'));
+  await hearFeeds(page);
+  server.feeds.delete('morning');
+  server.feeds.set('evening', about('refunds'));
+  await hearFeeds(page);
+  await visit(page, 'morning');
+  expect(await line(page)).toBe('morning has ended. The posts stay.');
+  await press(page, 'bringBack');
+  await expect.poll(() => line(page)).toBe('morning is back, from now on.');
+  expect(topicsOf(server, 'morning')).toEqual(['releases', 'pricing']);
+  expect(sent(server)).toEqual(['subscribe']);
+});
+
+test('somebody has made another one of that name meanwhile: hers does not go over it', async ({
+  page,
+  server,
+}) => {
+  server.feeds.delete('morning');
+  server.feeds.set('evening', about('refunds'));
+  await hearFeeds(page);
+  await visit(page, 'morning');
+  server.feeds.set('morning', about('customers'));
+  await press(page, 'bringBack');
+  await expect.poll(() => isOnItsWay(page)).toBe(false);
+  expect(topicsOf(server, 'morning')).toEqual(['customers']);
+  expect(sent(server)).toEqual([]);
+});
+
+test('one that this page has never heard of has no sentence', async ({ page, server }) => {
+  server.feeds.set('evening', about('refunds'));
+  const isThere = () =>
+    page.evaluate(() => (window.session.mine?.presses.of('evening') ?? null) !== null);
+  expect(await isThere()).toBe(false);
+  await hearFeeds(page);
+  expect(await isThere()).toBe(true);
+});

@@ -171,6 +171,8 @@ export type Board = {
   readonly busy: Answers['swarm'] | null;
   /** All her subscriptions by name, `following` among them, as last heard. Null until they are known. */
   readonly feeds: ReadonlyMap<string, Follows> | null;
+  /** What one of them held last, also once it has ended. Null if this page has never heard of it. */
+  lastHeld(feed: string): Follows | null;
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
   /** Of a comment on a post that she follows: what others have said there and is new to her as in the

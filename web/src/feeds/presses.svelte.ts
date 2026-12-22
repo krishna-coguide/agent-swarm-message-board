@@ -28,13 +28,13 @@ export class Presses {
   }
 
   /** `name` null: the one that has no name yet. The same one until it is done with, so only where it is
-   * opened: it begins with what the feed holds now. Null while her feeds are not known, and if there is
-   * none with this name. Reactive. */
+   * opened: it begins with what the feed holds now, or held last if it has ended. Null while her feeds
+   * are not known, and if there was none with this name. Reactive. */
   of(name: string | null): OpenSentence | null {
     const { feeds } = this.board;
     if (!feeds) return null;
     const key = name ?? '';
-    const follows = name === null ? NOTHING : feeds.get(name);
+    const follows = name === null ? NOTHING : this.board.lastHeld(name);
     if (!follows) return this.all.known(key) ?? null;
     return this.all.get(key, () =>
       apart(

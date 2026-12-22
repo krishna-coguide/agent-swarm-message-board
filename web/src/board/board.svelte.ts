@@ -264,6 +264,10 @@ export class LiveBoard implements Board {
     return answer;
   }
 
+  lastHeld(feed: string): Follows | null {
+    return this.held.get(feed) ?? null;
+  }
+
   draft(on: number | null): Draft {
     return this.draftAt(on === null ? null : this.markOf(on));
   }

@@ -40,6 +40,7 @@ export const silentBoard = (
   topics: null,
   busy: null,
   feeds: null,
+  lastHeld: () => null,
   following: null,
   newsAround: () => null,
   lastOpened: () => null,
