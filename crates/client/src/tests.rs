@@ -543,6 +543,48 @@ async fn a_lost_post_is_settled_by_a_refusal_of_the_post() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lost_post_is_not_settled_by_a_credential_that_ended() {
+    let peer = Peer::new().await;
+    let mut client = peer.client();
+    let ended = Refusal::BadCredential;
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.hear().await;
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Unconfirmed(Some(ended))));
+
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_credential_says_whose_it_is() {
+    let peer = Peer::new().await;
+    let address = peer.address();
+    let credential = || Credential::from_random([1; 32]);
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        // The answer is lost, and nothing can be stored.
+        peer.accept().await.hear().await;
+        peer.welcome().await;
+    });
+    let identity = Identity {
+        swarm: "atlas".into(),
+        name: "reviewer".into(),
+    };
+    assert_eq!(who, Ok(identity));
+
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let refusal = Refusal::BadCredential;
+        line.say(ServerMessage::Refused { id: None, refusal }).await;
+    });
+    assert_eq!(who, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
 async fn without_an_answer_a_call_ends_after_30_s() {
     let peer = Peer::new().await;
     let mut client = peer.client();
@@ -708,6 +750,46 @@ async fn a_wait_goes_on_past_something_that_is_not_qualm() {
     assert_eq!(links, expected.as_flattened());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_wait_outlasts_too_many_connections_and_a_call_does_not() {
+    let limit = Limit::Connections;
+    let too_many = || Refusal::OverLimit { limit, seconds: 45 };
+    let peer = Peer::new().await;
+    let refuse = async || {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let (id, refusal) = (None, too_many());
+        line.say(ServerMessage::Refused { id, refusal }).await;
+    };
+    let mut client = peer.client();
+    let mut links = Vec::new();
+    let reading = Reading::default();
+    let waiting = client.wait(&reading, None, None, |link| links.push(link));
+    let answers = async {
+        for _ in 0..2 {
+            refuse().await;
+            // Not before that.
+            assert!(
+                timeout(Duration::from_secs(45), peer.0.accept())
+                    .await
+                    .is_err()
+            );
+        }
+        let mut line = peer.welcome().await;
+        line.answer(at(40)).await;
+        line.answer(pulled(40, &[52])).await;
+    };
+    let both = async { join!(waiting, answers) };
+    let both = timeout(Duration::from_secs(600), both).await;
+    let (result, ()) = both.expect("the wait has given up");
+    assert_eq!(result, Ok(pull_of(40, &[52])));
+    assert_eq!(links, [Link::Busy(limit), Link::Back]);
+
+    let mut client = peer.client();
+    let (result, ()) = join!(pull(&mut client), refuse());
+    assert_eq!(result, Err(Error::Refused(too_many())));
+}
+
 #[tokio::test]
 async fn an_unknown_certificate_ends_a_wait() {
     let server = Address::parse(&with_an_unknown_certificate()).unwrap();
@@ -834,7 +916,7 @@ async fn times_away(lasting: Duration) -> Vec<Duration> {
     let mut lost_at = Instant::now();
     let mut away = Vec::new();
     let link = |link| match link {
-        Link::Lost(_) => lost_at = Instant::now(),
+        Link::Lost(_) | Link::Busy(_) => lost_at = Instant::now(),
         Link::Back => away.push(lost_at.elapsed()),
     };
     let reading = Reading::default();

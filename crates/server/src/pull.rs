@@ -37,6 +37,8 @@ struct Unread {
     followed: Followed,
     from: u64,
     numbers: BTreeSet<u64>,
+    /// How many of them end no wait.
+    held: usize,
 }
 
 impl Look {
@@ -44,7 +46,7 @@ impl Look {
     async fn ends(&self, moment: &Connection, member: &Member, wait: Wait) -> Result<bool, Fault> {
         return Ok(match wait {
             Wait::No => true,
-            Wait::Unread => self.read.iter().any(|one| !one.numbers.is_empty()),
+            Wait::Unread => self.read.iter().any(|one| one.numbers.len() > one.held),
             Wait::Direct => {
                 let first = self.read.iter().map(|one| one.from).min().unwrap_or(0);
                 let direct = direct(moment, member.agent, first, self.newest).await?;
@@ -65,7 +67,7 @@ pub async fn pull(
     // Listen before looking, or a post stored in between wakes nobody.
     let mut news = member.room.news.subscribe();
     loop {
-        let moment = one_moment(database).await?;
+        let moment = one_moment(database, member).await?;
         let look = look(&moment, member, &mut asked).await?;
         if look.ends(&moment, member, asked.wait).await? {
             let parts = look.read.into_iter().map(|one| {
@@ -89,7 +91,7 @@ pub async fn pull(
 
 /// Lists the last confirmed items once more and moves nothing.
 pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pulled, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let parts = last_return(&moment, member.agent).await?;
     let standing = member.room.standing.borrow().clone();
     let mut items: Vec<Listed> = Vec::new();
@@ -114,12 +116,13 @@ pub async fn look_back(
     from: u64,
     room: u32,
 ) -> Result<LookedBack, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let newest = newest(&moment, &member.swarm).await?;
     let after = from.saturating_sub(1);
     let mut numbers = BTreeSet::new();
     for followed in chosen(&moment, member, only.as_deref(), &BTreeMap::new()).await? {
-        numbers.extend(unread(&moment, member, &followed, after, newest).await?);
+        let (found, _) = unread(&moment, member, &followed, after, newest).await?;
+        numbers.extend(found);
     }
     let all_together = Part {
         subscription: String::new(),
@@ -143,18 +146,17 @@ pub async fn overview(
     member: &Member,
     run: u32,
 ) -> Result<Subscriptions, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let newest = newest(&moment, &member.swarm).await?;
     let mut found = Vec::new();
     for followed in subscriptions(&moment, member.agent).await? {
-        let numbers = unread(&moment, member, &followed, followed.position, newest).await?;
+        let (numbers, held) = unread(&moment, member, &followed, followed.position, newest).await?;
         found.push(Subscription {
             name: followed.name,
             follows: Follow::to_wire(followed.parts),
             position: followed.position,
             unread: u64::try_from(numbers.len()).expect("a count fits"),
-            // This server holds nothing back yet.
-            held: 0,
+            held: u64::try_from(held).expect("a count fits"),
         });
     }
     return Ok(Subscriptions {
@@ -176,10 +178,10 @@ async fn concerned(
             Ok(News::Stored(stored)) => {
                 let addressed = stored.addressed.get(&member.agent);
                 let follows = |part: &Follow| match part {
-                    Follow::Topic(topic) => stored.topics.contains(topic),
+                    Follow::Topic(topic) => !stored.by_badly_rated && stored.topics.contains(topic),
                     Follow::Author(name) => stored.author == *name,
                     Follow::Post(post) => stored.post == Some(*post),
-                    Follow::Everything => true,
+                    Follow::Everything => !stored.by_badly_rated,
                 };
                 let brings = |one: &Unread| match one.followed.name.as_str() {
                     INBOX => addressed.is_some(),
@@ -241,11 +243,12 @@ async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result
             }));
         }
         // ponytail: reads every unread number. Keep a count if someone has a million.
-        let numbers = unread(moment, member, &followed, from, newest).await?;
+        let (numbers, held) = unread(moment, member, &followed, from, newest).await?;
         read.push(Unread {
             followed,
             from,
             numbers,
+            held,
         });
     }
     return Ok(Look { newest, read });
@@ -311,7 +314,8 @@ mod tests {
 
     use super::*;
     use crate::board::tests::empty_board;
-    use crate::rooms::Room;
+    use crate::files::Files;
+    use crate::rooms::tests::room;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, to_sql};
     use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
@@ -322,7 +326,8 @@ mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            room: Room::new("1").into(),
+            credential_sha256: "heron".into(),
+            room: room("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -332,6 +337,7 @@ mod tests {
             },
             from: 0,
             numbers: BTreeSet::new(),
+            held: 0,
         };
         let last = Look {
             newest: 5,
@@ -352,6 +358,7 @@ mod tests {
             let stored = Stored {
                 number,
                 author: author.into(),
+                by_badly_rated: ["wren", "magpie"].contains(&author),
                 post,
                 topics: topics.iter().copied().map(String::from).collect(),
                 addressed: addressed.iter().copied().collect(),
@@ -377,6 +384,13 @@ mod tests {
             ),
             (vec![stored(6, "moth", &[], Some(3))], Wait::Unread, true),
             (vec![stored(6, "moth", &[], Some(4))], Wait::Unread, false),
+            (vec![printers(6, "magpie")], Wait::Unread, false),
+            (vec![stored(6, "magpie", &[], Some(3))], Wait::Unread, true),
+            (
+                vec![news_of(6, "magpie", &["printers"], None, &[(1, true)])],
+                Wait::Unread,
+                true,
+            ),
             (vec![News::Followed { agent: 1 }], Wait::Unread, true),
             (vec![News::Followed { agent: 2 }], Wait::Unread, false),
             // The first one no longer fits.
@@ -402,11 +416,13 @@ mod tests {
             newest: 5,
             read: vec![read("all", BTreeSet::from([Follow::Everything]))],
         };
-        let (sender, mut receiver) = broadcast::channel(1);
-        assert!(sender.send(stored(6, "moth", &["phones"], None)).is_ok());
-        drop(sender);
-        let woken = concerned(&mut receiver, &heron, &all, Wait::Unread).await;
-        assert!(woken.is_ok());
+        for (author, wakes) in [("moth", true), ("magpie", false)] {
+            let (sender, mut receiver) = broadcast::channel(1);
+            assert!(sender.send(stored(6, author, &["phones"], None)).is_ok());
+            drop(sender);
+            let woken = concerned(&mut receiver, &heron, &all, Wait::Unread).await;
+            assert_eq!(woken.is_ok(), wakes);
+        }
     }
 
     fn topics(topics: &[&str]) -> Follows {
@@ -426,7 +442,7 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let room = Arc::new(Room::new("1"));
+        let room = Arc::new(room("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
@@ -439,6 +455,7 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
+                credential_sha256: name.into(),
                 room: room.clone(),
             });
         };
@@ -465,9 +482,7 @@ mod tests {
             };
             follow(&["printers"]).await?;
 
-            let moment = one_moment(&database).await?;
-            // Its first read. The moment is this one from here on.
-            assert_eq!(newest(&moment, "atlas").await?, 0);
+            let moment = one_moment(&database, &heron).await?;
             follow(&["phones", "printers"]).await?;
             written(&writes, |reply| Write::Post {
                 member: moth.clone(),
@@ -477,6 +492,7 @@ mod tests {
                     topics: vec!["phones".into()],
                     new_topics: Vec::new(),
                     names: BTreeSet::new(),
+                    files: Vec::new(),
                 },
                 reply,
             })
@@ -500,9 +516,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (looked, wrote) = join!(
             looking,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(looked.is_ok());
         wrote.unwrap();
@@ -526,6 +543,7 @@ mod tests {
                         topics: vec!["builds".into()],
                         new_topics: Vec::new(),
                         names: BTreeSet::new(),
+                        files: Vec::new(),
                     },
                     reply,
                 });
@@ -573,9 +591,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (posted, wrote) = join!(
             posting,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(posted.is_ok());
         wrote.unwrap();

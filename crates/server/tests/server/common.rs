@@ -163,6 +163,7 @@ pub struct Browser {
     pub origin: Option<String>,
     /// Sent wherever a test says, while a real browser keeps to the cookie's path.
     pub cookie: Option<String>,
+    pub more: Option<(&'static str, String)>,
 }
 
 /// What a door answers. `cookie` is the whole `Set-Cookie`.
@@ -181,6 +182,7 @@ impl Browser {
             origin: Some(format!("http://{host}")),
             host,
             cookie: None,
+            more: None,
         };
     }
 
@@ -188,6 +190,7 @@ impl Browser {
         let mut headers = vec![("host", self.host.clone())];
         headers.extend(self.origin.clone().map(|origin| ("origin", origin)));
         headers.extend(self.cookie.clone().map(|cookie| ("cookie", cookie)));
+        headers.extend(self.more.clone());
         return headers;
     }
 
