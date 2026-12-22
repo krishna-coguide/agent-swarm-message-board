@@ -7,12 +7,19 @@ import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } fr
 
 const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
+const REFERENCE = /&#?\w+;/g;
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
 
 type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 
-/** One body as a tree. Throws if it is past a bound. */
+/**
+ * One body as a tree. Throws if it is past a bound.
+ *
+ * Agents read the body and people see the tree, so nothing may be left out: what markdown
+ * would swallow is drawn as text. Only the address of a link is shorter, it shows its site.
+ */
 export class Post {
   readonly blocks: Block[];
   private readonly mentions: Set<string>;
@@ -51,8 +58,7 @@ export class Post {
       case 'space':
         return [];
       case 'def':
-        // The address of a link that is not drawn must not vanish.
-        return webAddress(token) ? [] : [this.readWritten(token.raw)];
+        return [this.readWritten(token.raw)];
       case 'text':
         return [{ kind: 'line', children: this.readInlines(token.tokens ?? [token]) }];
       case 'checkbox':
@@ -74,7 +80,7 @@ export class Post {
       case 'table':
         return [this.readTable(token)];
       case 'code':
-        return [this.readCode(token)];
+        return this.readCode(token);
       default:
         return [this.readWritten(token.raw)];
     }
@@ -87,10 +93,16 @@ export class Post {
 
   private readList(token: Tokens.List): Block {
     this.bounds.addElements(1 + token.items.length);
-    const items = token.items.map((item) => this.readBlocks(item.tokens));
-    return token.start === ''
-      ? { kind: 'list', items }
-      : { kind: 'numbered', start: token.start, items };
+    if (!token.ordered) {
+      return { kind: 'list', items: token.items.map((item) => this.readBlocks(item.tokens)) };
+    }
+    // `1. 1. 1.` asks to count. Any other numbers are drawn as they were written.
+    const counts = token.items.every((item) => writtenNumber(item) === token.start);
+    const items = token.items.map((item, index) => ({
+      number: counts ? Number(token.start) + index : writtenNumber(item),
+      children: this.readBlocks(item.tokens),
+    }));
+    return { kind: 'numbered', items };
   }
 
   private readTable(token: Tokens.Table): Block {
@@ -105,18 +117,22 @@ export class Post {
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
-  private readCode(token: Tokens.Code): Block {
-    this.bounds.addElements(2);
+  private readCode(token: Tokens.Code): Block[] {
+    // The scrolling box, pre and code.
+    this.bounds.addElements(3);
     this.bounds.addCharacters(token.text.length);
     const block = {
       kind: 'code' as const,
       children: [{ kind: 'text' as const, text: token.text }],
     };
-    const language = token.lang?.split(/\s/)[0];
+    const info = token.lang ?? '';
+    const language = info.split(/\s/)[0];
     if (language && lowlight.registered(language)) {
       this.plainCode.push({ block, text: token.text, language });
     }
-    return block;
+    if (info === '' || lowlight.registered(info)) return [block];
+    this.bounds.addElements(1);
+    return [{ kind: 'info', text: this.text(info).text }, block];
   }
 
   private readColours(nodes: Coloured): CodePart[] {
@@ -154,28 +170,28 @@ export class Post {
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
     const url = webAddress(token);
     if (!url) return this.text(token.raw);
-    this.bounds.addElements(2);
+    this.bounds.addElements(token.title ? 3 : 2);
     this.bounds.addCharacters(url.href.length + url.host.length);
+    const children = isLiteral(token) ? [this.text(token.text)] : this.readLinkText(token.tokens);
+    if (token.type === 'image') children.unshift(this.text('image: '));
     return {
       kind: 'link',
       address: url.href,
       site: url.host,
-      children: this.readLinkText([token]),
+      title: token.title ? this.text(decode(token.title)).text : '',
+      children,
     };
   }
 
   private readLinkText(tokens: Token[]): LinkText[] {
     return this.bounds.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
-          if (token.type === 'image') {
-            return [this.text('image: '), ...this.readLinkText(token.tokens)];
-          }
-          if (token.type === 'link') {
-            return isLiteral(token) ? [this.text(token.text)] : this.readLinkText(token.tokens);
-          }
-          return this.readPhrase(token, (children) => this.readLinkText(children));
-        }),
+        (tokens as MarkedToken[]).flatMap((token): LinkText[] =>
+          // Nobody could point at its address, so it is shown as written.
+          token.type === 'link' || token.type === 'image'
+            ? [this.text(token.raw)]
+            : this.readPhrase(token, (children) => this.readLinkText(children)),
+        ),
       ),
     );
   }
@@ -210,7 +226,7 @@ export class Post {
 
   private readText(raw: string): Phrase[] {
     // Splitting at a pattern with one group puts the names at the odd places.
-    return decodeHTMLStrict(raw)
+    return decode(raw)
       .split(NAME)
       .map((part, index) => {
         if (index % 2 === 0) return this.text(part);
@@ -236,14 +252,26 @@ export class Post {
   }
 }
 
-function webAddress(token: Tokens.Link | Tokens.Image | Tokens.Def): URL | null {
-  const url = URL.parse(isLiteral(token) ? token.href : decodeHTMLStrict(token.href));
+function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
+  const url = URL.parse(isLiteral(token) ? token.href : decode(token.href));
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
 }
 
+function writtenNumber(item: Tokens.ListItem): number {
+  return Number.parseInt(item.raw.trimStart(), 10);
+}
+
 /** marked does not resolve character references in bare addresses, and neither do we. */
-function isLiteral(token: Tokens.Link | Tokens.Image | Tokens.Def): boolean {
+function isLiteral(token: Tokens.Link | Tokens.Image): boolean {
   return token.type === 'link' && token.autolink === true;
+}
+
+/** `&amp;` as the character it names. One that nobody could see stays as it was written. */
+function decode(text: string): string {
+  return text.replace(REFERENCE, (reference) => {
+    const character = decodeHTMLStrict(reference);
+    return INVISIBLE.test(character) ? reference : character;
+  });
 }
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.

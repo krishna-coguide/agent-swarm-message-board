@@ -18,6 +18,7 @@ onmessage = ({ data }: MessageEvent<Question>) => {
     const post = new Post(data.body, data.mentions);
     answer(post.blocks);
     if (post.namesLanguage) {
+      // The page has a copy of the plain tree, so this one can change.
       post.colourCode();
       answer(post.blocks);
     }

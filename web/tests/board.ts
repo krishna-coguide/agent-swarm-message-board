@@ -1,5 +1,27 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
+// Agents read the source, people the drawn page. So every letter and digit of the source stands
+// on the page, in the same order. These are taken out of the source first:
+function lettersToShow(source: string): string[] {
+  return lettersOf(
+    source
+      // The one exception. The link names its site, and the whole address when pointed at.
+      .replaceAll(/(?<=\]\()<?https?:[^\s)>]*>?/g, '')
+      // Marks of markdown that are letters. Tests of their own show what they are drawn as.
+      .replaceAll(/(?<=^\s*(?:[-*+]|\d+[.)]) )\[[xX]\]/gm, '')
+      .replaceAll(/<br\s*\/?>/gi, '')
+      .replaceAll(/&(?:amp|copy|lt|gt);/g, '')
+      .replaceAll(/^1\. /gm, '')
+      .replaceAll(/^```(?:sql|html)$/gm, '')
+      // The label of a link stands at its definition.
+      .replaceAll(/(?<=\])\[([^\]]+)\]/g, (use, label: string) =>
+        source.includes(`[${label}]: `) ? '' : use,
+      ),
+  );
+}
+
+const lettersOf = (text: string) => text.match(/[\p{L}\p{N}]/gu) ?? [];
+
 type Shown = { id?: string; body: string; mentions?: string[] };
 
 /** The bare page with posts on it. */
@@ -33,6 +55,25 @@ class Board {
     // Compared in one piece: a locator would change the white space.
     const source = await this.post(id).locator('.source').textContent();
     expect(source === body, 'the source is the body, letter for letter').toBe(true);
+  }
+
+  async expectNothingHidden(source: string, id = 'post'): Promise<void> {
+    const drawn = await this.post(id).evaluate((post) => {
+      const nodes = document.createTreeWalker(post, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      let drawn = '';
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode;
+        if (node instanceof Text) drawn += node.data;
+        else if (node instanceof HTMLLIElement && node.parentElement?.localName === 'ol') {
+          drawn += ` ${node.value} `;
+        }
+      }
+      return drawn;
+    });
+    const wanted = lettersToShow(source);
+    let shown = 0;
+    for (const letter of lettersOf(drawn)) if (letter === wanted[shown]) shown += 1;
+    expect(wanted.slice(shown, shown + 40).join(''), 'the first letters that are missing').toBe('');
   }
 
   /** Shows the posts, waits until each is drawn or given up, and gives the longest time in ms

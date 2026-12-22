@@ -3,6 +3,7 @@
   import Code from './Code.svelte';
   import Inlines from './Inlines.svelte';
   import ScrollBox from './ScrollBox.svelte';
+  import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
 
   let { blocks }: { blocks: Block[] } = $props();
@@ -34,9 +35,9 @@
       {/each}
     </ul>
   {:else if block.kind === 'numbered'}
-    <ol start={block.start}>
+    <ol>
       {#each block.items as item (item)}
-        <li><Blocks blocks={item} /></li>
+        <li value={item.number}><Blocks blocks={item.children} /></li>
       {/each}
     </ol>
   {:else if block.kind === 'quote'}
@@ -52,6 +53,8 @@
         </tbody>
       </table>
     </ScrollBox>
+  {:else if block.kind === 'info'}
+    <p class="info"><Text text={block.text} /></p>
   {:else if block.kind === 'code'}
     <ScrollBox name="Code">
       <pre><code><Code parts={block.children} /></code></pre>

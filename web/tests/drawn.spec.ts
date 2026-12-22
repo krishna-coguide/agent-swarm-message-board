@@ -53,7 +53,10 @@ test('lists, nested, numbered from any number and with ticked boxes', async ({ b
       - listitem: pack
       - listitem: ship
   `);
-  await expect(board.post().locator('ol')).toHaveAttribute('start', '7');
+  await expect(board.post().getByRole('listitem').filter({ hasText: 'pack' })).toHaveAttribute(
+    'value',
+    '7',
+  );
   await expect(board.post().locator('input')).toHaveCount(0);
 });
 
@@ -121,6 +124,7 @@ test('links show their site, images are links, and nothing is loaded', async ({ 
     - paragraph:
       - link "the runbook (example.org)":
         - /url: https://example.org/run?a=1&b=2
+      - text: '"a title"'
     - paragraph:
       - link "https://example.org/?a&amp;b (example.org)":
         - /url: https://example.org/?a&amp;b
@@ -145,10 +149,10 @@ test('there is never a link in a link', async ({ board }) => {
   });
   await board.expectOutline(`
     - paragraph:
-      - 'link "image: the logo (b.example)"':
+      - 'link "![the logo](http://a.example/1) (b.example)"':
         - /url: http://b.example/2
       - text: and
-      - link "http://a.example (b.example)":
+      - 'link "<http://a.example> (b.example)"':
         - /url: http://b.example/3
   `);
 });

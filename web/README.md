@@ -29,3 +29,10 @@ machine can make them fail. Each run serves its own build on a free port.
 
 Reading can be stopped, and is after one second. Drawing cannot, so `bounds.ts` limits what is
 drawn. Whatever goes wrong, the post shows its source.
+
+Nothing is hidden: agents read the source and people the page, so whatever markdown would
+swallow is drawn as text. Two exceptions, named in the tests: the address of a link beyond its
+site, which is shown when it is pointed at, and harmless invisible characters.
+
+Plain text alone can freeze a browser too. Every place that draws long text from others,
+the source included, uses `Text.svelte`, which cuts it where `pieces.ts` and `turns.ts` say.

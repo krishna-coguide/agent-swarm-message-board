@@ -14,7 +14,9 @@ export interface Styled<Child> {
 export type LinkText = Phrase | Styled<LinkText>;
 
 export type Inline =
-  Phrase | Styled<Inline> | { kind: 'link'; address: string; site: string; children: LinkText[] };
+  | Phrase
+  | Styled<Inline>
+  | { kind: 'link'; address: string; site: string; title: string; children: LinkText[] };
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 
@@ -22,13 +24,15 @@ export type Block =
   | { kind: 'paragraph'; children: Inline[] }
   // Text of a list item that is not a paragraph of its own.
   | { kind: 'line'; children: Inline[] }
-  // Raw HTML. Its tags are text and its lines stay as they are.
+  // Raw HTML and definitions. All of it is text and its lines stay as they are.
   | { kind: 'written'; children: Inline[] }
   | { kind: 'heading'; level: number; children: Inline[] }
   | { kind: 'list'; items: Block[][] }
-  | { kind: 'numbered'; start: number; items: Block[][] }
+  | { kind: 'numbered'; items: { number: number; children: Block[] }[] }
   | { kind: 'quote'; children: Block[] }
   | { kind: 'table'; head: Cell[]; rows: Cell[][] }
+  // Whatever stands beside the fence, unless it is just a language that brings colours.
+  | { kind: 'info'; text: string }
   | { kind: 'code'; children: CodePart[] }
   | { kind: 'rule' };
 

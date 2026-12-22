@@ -47,6 +47,16 @@ test('an ordinary post after one that cannot be read is drawn within 2 seconds',
   await expect(board.post('ordinary').locator('strong')).toHaveText('noon', { timeout: 2000 });
 });
 
+test('tables that ask for millions of cells are given up before they are made', async ({
+  board,
+}) => {
+  const body = SHOWS_SOURCE['a table that asks for 128 million cells'];
+  const ids = ['1', '2', '3', '4', '5', '6'];
+  await board.show(...ids.map((id) => ({ id, body })));
+  // The stop alone would need a second for each, and by then the browser holds gigabytes.
+  await expect(board.couldNotDraw('6')).toBeVisible({ timeout: 3000 });
+});
+
 test('a post that is given up leaves the rest of the page as it is', async ({ board }) => {
   await board.show(
     { id: 'before', body: ORDINARY },

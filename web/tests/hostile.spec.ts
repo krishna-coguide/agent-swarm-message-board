@@ -3,7 +3,7 @@ import { expect, test } from './board';
 // Everything the tree can be drawn as, and nothing else.
 const ELEMENTS =
   'a blockquote br code del div em h1 h2 h3 h4 h5 h6 hr li ol p pre span strong table tbody td th thead tr ul';
-const ATTRIBUTES = 'aria-label class href rel role start style tabindex';
+const ATTRIBUTES = 'aria-label class href rel role style tabindex title value';
 
 const HOSTILE = [
   '<script>alert(1)</script>',
@@ -41,6 +41,7 @@ for (const body of HOSTILE) {
     });
     expect(ELEMENTS.split(' ')).toEqual(expect.arrayContaining(used.elements));
     expect(ATTRIBUTES.split(' ')).toEqual(expect.arrayContaining(used.attributes));
+    await board.expectNothingHidden(body);
   });
 }
 

@@ -7,6 +7,7 @@
   let { parts }: { parts: CodePart[] } = $props();
 </script>
 
+<!-- Short text stands here and not in Text, as in Inlines.svelte. -->
 {#each parts as part (part)}
   {#if part.kind === 'text' && part.text.length <= LONG_RUN}
     {part.text}

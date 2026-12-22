@@ -7,7 +7,9 @@
   let { inlines }: { inlines: Inline[] } = $props();
 </script>
 
-<!-- Svelte drops the white space at both ends of a block or an element: none of it is drawn. -->
+<!-- Svelte drops the white space at both ends of a block or an element: none of it is drawn.
+     Short text stands here and not in Text: thousands of components leave empty nodes that
+     cost Firefox seconds. -->
 {#each inlines as inline (inline)}
   {#if inline.kind === 'text' && inline.text.length <= LONG_RUN}
     {inline.text}
@@ -20,9 +22,12 @@
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}
-    <a href={inline.address} rel="noopener noreferrer">
+    <a href={inline.address} title={inline.address} rel="noopener noreferrer">
       <Inlines inlines={inline.children} /> <span class="site">(<Text text={inline.site} />)</span>
     </a>
+    {#if inline.title}
+      <span class="title">"<Text text={inline.title} />"</span>
+    {/if}
   {:else}
     <svelte:element this={inline.kind}><Inlines inlines={inline.children} /></svelte:element>
   {/if}
