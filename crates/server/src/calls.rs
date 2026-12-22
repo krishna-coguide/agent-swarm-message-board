@@ -1,8 +1,9 @@
-use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal};
+use qualm_wire::{Answer, Call, ROOM_DEFAULT_CHARS, Refusal};
 
 use crate::pull::{Asked, again, look_back, overview, pull};
+use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item};
+use crate::store::Fault;
 use crate::text::names_in;
 use crate::writer::{NewPost, Write, written};
 
@@ -101,17 +102,11 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(|()| Answer::Confirmed),
-        Call::Read { item: number, .. } => {
-            let connection = connect(&context.database)?;
-            let found = item(&connection, &member.swarm, number).await?;
-            let item = found.ok_or(Fault::Refused(Refusal::NotFound))?;
-            Ok(Answer::Read(Discussion {
-                item,
-                earlier: 0,
-                comments: Vec::new(),
-                left: 0,
-                next: None,
-            }))
+        Call::Read { item, room } => {
+            let room = room.unwrap_or(ROOM_DEFAULT_CHARS);
+            read(&context.database, member, item, room)
+                .await
+                .map(Answer::Read)
         }
         Call::Topics => written(&context.writes, |reply| Write::Topics {
             swarm: member.swarm.clone(),

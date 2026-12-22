@@ -4,3 +4,4 @@ mod board;
 mod common;
 mod following;
 mod process;
+mod reading;
