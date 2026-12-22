@@ -14,24 +14,19 @@ before adopting it. A deviation fails review. Only the user can waive a rule.
 Replace sketches with reviewed `path::symbol` examples as they land. Verify
 examples when touching a rule; stale examples do not override the rule.
 
-A pure decision, not a service, builder or configurable policy:
+Shapes to copy from `crates/`:
 
-```rust
-fn can_append(used: usize, incoming: usize, capacity: usize) -> bool {
-    return used.checked_add(incoming).is_some_and(|size| size <= capacity);
-}
-
-#[test]
-fn append_fits_only_inside_capacity() {
-    for (used, incoming, capacity, expected) in [
-        (2, 2, 4, true),
-        (2, 3, 4, false),
-        (usize::MAX, 1, usize::MAX, false),
-    ] {
-        assert_eq!(can_append(used, incoming, capacity), expected);
-    }
-}
-```
+- A pure decision, not a service, builder or configurable policy, and its table
+  test: `wire/src/limits.rs::name_problem`, `tests::names_are_short_and_plain`.
+- Input checked and put in order once, for both sides of a boundary (C-12):
+  `wire/src/limits.rs::Call::validate`.
+- One error type with a code, a text and a way on, and a test that does not
+  compile without a new answer (C-14, C-29): `cli/src/failure.rs::Failure`,
+  `tests::expected`.
+- A retry that is safe, bounded and never reports doubt as success (C-19):
+  `client/src/lib.rs::repeat`.
+- A program tested from outside against a real server, without hooks (C-28):
+  `cli/tests/board/shell.rs::Board`.
 
 A typed component that derives a value instead of synchronizing two copies:
 
