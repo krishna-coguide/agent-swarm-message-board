@@ -397,7 +397,9 @@ test('once she scrolls up, nothing takes her to the end of what she has sent', a
   const place = () => dana.post.locator('.scroll').evaluate((box) => box.scrollTop);
   await expect.poll(place).toBeGreaterThan(60);
   const end = await place();
-  await dana.post.getByRole('article').last().hover();
+  const { x, y } = (await dana.post.locator('.scroll').boundingBox()) as { x: number; y: number };
+  // Unlike `hover`, which scrolls by itself if it does not get there at once.
+  await page.mouse.move(x + 80, y + 80);
   await page.mouse.wheel(0, -60);
   await expect.poll(place).toBe(end - 60);
   await letTextsCome(page);
