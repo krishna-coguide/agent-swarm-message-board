@@ -79,7 +79,7 @@
     if (!isLoaded) return [];
     return untrack(() =>
       rowsOf(list)
-        .filter(list.isNew)
+        .filter((row) => list.isNew(row))
         .map(({ listed }) => listed.item),
     );
   });

@@ -2,7 +2,6 @@ import type { Board, List, Thread } from './board/board';
 
 const LIST: List = {
   rows: null,
-  mine: null,
   waiting: 0,
   hasMore: false,
   letIn: () => {},
@@ -20,6 +19,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   swarm,
   me,
   offlineSince: null,
+  takesFiles: false,
   topics: null,
   busy: null,
   following: null,

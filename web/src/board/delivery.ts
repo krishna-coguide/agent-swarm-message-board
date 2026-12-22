@@ -1,4 +1,4 @@
-import type { Answers, Item, Refusal } from '../wire';
+import type { Answers, Attached, Item, Refusal } from '../wire';
 import type { Refused, Sent } from './board';
 import type { Calls } from './calls';
 import type { LIMITS } from './contract';
@@ -87,7 +87,7 @@ export class Delivery {
     const { signal } = this.control;
     const clock = setTimeout(() => this.control.abort(), until - Date.now());
     const reply = await this.calls
-      .ask(this.letter.call, { signal, until })
+      .ask(toSend(this.letter.call), { signal, until })
       .catch(() => 'lost' as const);
     clearTimeout(clock);
     if (reply === 'lost') this.changed({ type: 'unconfirmed', refusal: this.refusal });
@@ -124,9 +124,12 @@ export class Delivery {
     return null;
   }
 
-  private became({ kind, body, topics }: Item): boolean {
+  private became({ kind, body, topics, files }: Item): boolean {
     const { call } = this.letter;
+    const isSame = ({ file, name }: Attached, index: number) =>
+      file === files[index]?.file && name === files[index].name;
     if (body !== call.body) return false;
+    if (files.length !== call.files.length || !call.files.every(isSame)) return false;
     if (call.type === 'comment') return kind.type === 'comment' && kind.to === call.to;
     const wanted = new Set([...call.topics, ...call.new_topics]);
     return (
@@ -136,6 +139,11 @@ export class Delivery {
       topics.every((topic) => wanted.has(topic))
     );
   }
+}
+
+/** The server knows the sizes itself. */
+function toSend(call: Sent['call']) {
+  return { ...call, files: call.files.map(({ file, name }) => ({ file, name })) };
 }
 
 function answerFor({ item, posted_at, kind }: Item) {

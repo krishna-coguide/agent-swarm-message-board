@@ -208,18 +208,18 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     type: word('feed'),
     rows: listOf(isRow),
     next: orNull(isCount),
-    mine: orNull(isVote),
   }),
   ranked: object({
     type: word('ranked'),
     rows: listOf(object({ row: isRow, rank: isInteger })),
     next: orNull(isPlace),
-    mine: orNull(isVote),
   }),
   vote: object({ type: word('voted'), ...votes }),
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
   swarm: object({ type: word('swarm'), names: isCount, recent_names: isNames }),
   names: object({ type: word('names'), names: isNames }),
+  send_part: object({ type: word('has'), has: isCount }),
+  take_back: object({ type: word('taken_back') }),
 };
 
 export const isRefusal = oneOf<'code', Refusal>('code', {

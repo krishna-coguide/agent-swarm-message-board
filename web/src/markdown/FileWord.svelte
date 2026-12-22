@@ -1,0 +1,32 @@
+<script lang="ts">
+  import { addressOf } from '../files/shown';
+  import { getAround } from './around';
+  import Inlines from './Inlines.svelte';
+  import type { Inline } from './tree';
+
+  let { word }: { word: Extract<Inline, { kind: 'file' }> } = $props();
+
+  const around = getAround();
+  const file = $derived(around.files.find(({ name }) => name === word.name));
+  const isPicture = $derived(file?.kind.type === 'picture');
+</script>
+
+<!-- As a link names its site: words alone could call a program a report. A picture shows itself. -->
+{#snippet words()}
+  <Inlines inlines={word.children} />
+  {#if !word.isNamed && !isPicture}<bdi class="site">({word.name})</bdi>{/if}
+{/snippet}
+
+<!-- A file that has gone leaves its words. The router would take any other link for a page. -->
+{#if around.swarm && file?.state === 'there'}
+  <a
+    href={addressOf(around.swarm, file)}
+    target={isPicture ? '_blank' : undefined}
+    rel={isPicture ? 'noopener' : undefined}
+    download={isPicture ? undefined : word.name}
+  >
+    {@render words()}
+  </a>
+{:else}
+  {@render words()}
+{/if}

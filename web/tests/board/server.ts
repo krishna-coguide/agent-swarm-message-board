@@ -125,7 +125,6 @@ export class Server {
           type: 'feed',
           rows: rows.reverse().map((item) => this.row(item)),
           next: null,
-          mine: call.source.type === 'author' ? 'up' : null,
         };
       }
       case 'read': {
@@ -174,7 +173,7 @@ export class Server {
       }
       case 'ranked': {
         const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
-        return { type: 'ranked', rows, next: null, mine: null };
+        return { type: 'ranked', rows, next: null };
       }
       case 'subscriptions':
         return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };

@@ -29,7 +29,7 @@ async function write(page: Page, text: string): Promise<void> {
 }
 
 test('what others write waits, what is written here does not', async ({ page, server }) => {
-  await expect(page.getByText('Of heron: 2, her side: up')).toBeVisible();
+  await expect(page.getByText('Of heron: 2')).toBeVisible();
   server.store('heron', null, 'Night shift');
   server.store('heron', 1, 'Fixed');
   await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
