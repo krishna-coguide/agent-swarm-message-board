@@ -3,8 +3,7 @@
   import type { Source } from '../wire';
 
   /** What the head of a list says. */
-  export function nameOf({ source, words, lost }: View): string {
-    if (lost) return 'Nothing at this address';
+  export function nameOf({ source, words }: View): string {
     if (words) return 'Results';
     switch (source.type) {
       case 'swarm':
@@ -43,6 +42,7 @@
   import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
   import Head from '../somebody/Head.svelte';
+  import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
@@ -199,7 +199,7 @@
 {#snippet beside()}
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
-    <Follow {board} source={view.source} />
+    <Follow {board} source={view.source} look="word" />
   {/if}
   {@render fresh()}
   <Offline {board} />
@@ -214,7 +214,7 @@
 
 {#snippet ofAuthor()}
   {#if author}
-    <Head {board} name={author} href={addressOf(board.swarm, { ...view, item: null })} />
+    <Head {board} name={author} {open} href={addressOf(board.swarm, { ...view, item: null })} />
     <div class="above">{@render fresh()}</div>
   {/if}
 {/snippet}
@@ -234,7 +234,6 @@
 />
 
 {#snippet rows()}
-  {#if view.lost}<p>{view.lost}</p>{/if}
   {#if isOffline}
     <p>The search starts when the connection is back</p>
   {:else if groups}
@@ -260,20 +259,27 @@
     {#each groups as { name, rows } (name)}
       {#if name}<h2>{name}</h2>{/if}
       {#each rows as row (row.listed.item)}
-        <Row
-          {row}
-          href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-          me={board.me}
-          words={apart ? name : view.words}
-          draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-          isOpen={row.listed.item === open}
-          isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
-          isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
-          hasTopic={view.source.type !== 'topic'}
-          hasAuthor={!author}
-          text={texts.of(row.listed.item)}
-          onneed={() => texts.want(row.listed.item)}
-        />
+        {#if author}
+          <Line
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            isOpen={row.listed.item === open}
+          />
+        {:else}
+          <Row
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            me={board.me}
+            words={apart ? name : view.words}
+            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
+            isOpen={row.listed.item === open}
+            isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+            isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            hasTopic={view.source.type !== 'topic'}
+            text={texts.of(row.listed.item)}
+            onneed={() => texts.want(row.listed.item)}
+          />
+        {/if}
       {/each}
     {:else}
       {#if !apart}

@@ -468,13 +468,20 @@ test('an empty place says what is missing, and takes nothing else away', async (
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
   await go('/s/platform/psot/412');
-  const name = dana.list.getByRole('heading', { level: 1 });
-  await expect(name).toHaveText('Nothing at this address');
-  await expect(dana.list.getByText('/s/platform/psot/412')).toBeVisible();
-  await expect(dana.link(/^Feed/)).toHaveAttribute('aria-current', 'page');
-  await expect(dana.title).toHaveText(/^Checkout failed/);
+  // Nothing is open, or she would take it for what was meant.
+  await expect(dana.title).toHaveText('Nothing at this address');
+  await expect(dana.post.getByText('/s/platform/psot/412')).toBeVisible();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Feed');
+  await expect(dana.list.locator('[aria-current]')).toHaveCount(0);
   await dana.link(/^Feed/).click();
-  await expect(name).toHaveText('Feed');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await go('/s/platform/topic/refunds?item=41855');
+  await expect(dana.title).toHaveText('There is no post 41855');
+  await expect(dana.post.getByText('/s/platform/topic/refunds?item=41855')).toBeVisible();
+  await expect(dana.post.getByRole('textbox')).toHaveCount(0);
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
+  await page.keyboard.press('j');
+  await expect(dana.title).toHaveText(/^Refunds take/);
 
   await page.evaluate(() => {
     const { board } = window;

@@ -15,10 +15,8 @@
     view: View;
     go: Go;
     room: Room;
-    /** Who sits at the field of this post, on the way out of the first morning. */
-    staying?: { post: number; names: string[] } | null;
   };
-  let { board, choice, view, go, room, staying = null }: Props = $props();
+  let { board, choice, view, go, room }: Props = $props();
   const { width, moving } = $derived(room);
 
   const FEED = { type: 'swarm' } as const;
@@ -58,7 +56,8 @@
       return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
     });
   });
-  const open = $derived(view.item ?? (width === 'phone' ? null : first));
+  // Beside an address that leads nowhere she would take it for what was meant.
+  const open = $derived(view.item ?? (width === 'phone' || view.lost ? null : first));
   $effect(() => {
     if (open !== null) choice.lastOpen = open;
   });
@@ -84,13 +83,13 @@
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open }}
+  lost={view.lost}
   closed={addressOf(board.swarm, { ...view, item: null })}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
   {isInbox}
   newPost={newPostIn(board.swarm, open, emptyTopicIn(board, view))}
   letIn={() => listed?.letIn()}
-  staying={staying?.post === open ? staying.names : []}
 >
   {#snippet list(isTouched)}
     <List bind:this={listed} {board} {choice} {view} {open} {isTouched} {onletin} />

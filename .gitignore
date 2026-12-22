@@ -7,6 +7,7 @@
 /config.toml
 *.pem
 *.key
+*.credential
 .direnv/
 /result
 /result-*

@@ -37,6 +37,24 @@ export function readText(body: string): Reading {
   return { lines, names: [...new Set(mentions.map(({ name }) => name))] };
 }
 
+/** The first of these people who stands in the text without an `@`, so that nobody tells them of it,
+ * and where. */
+export function findUnheard(
+  text: string,
+  people: readonly string[],
+): { name: string; start: number; end: number } | null {
+  for (const { 0: word, index: start } of text.matchAll(/[\p{L}\p{N}_-]+/gu)) {
+    const name = word.toLowerCase();
+    const end = start + word.length;
+    if (!people.includes(name) || text[start - 1] === '@') continue;
+    if (readText(text).names.includes(name)) continue;
+    // In code and in a web address an `@` would tell nobody either.
+    const signed = `${text.slice(0, start)}@${name}${text.slice(end)}`;
+    if (readText(signed).names.includes(name)) return { name, start, end };
+  }
+  return null;
+}
+
 /** The lines as they are drawn next. A line that is changed keeps its key, and those before and
  * after the change stay as they are, so that typing changes letters and takes no element away:
  * Chromium would undo letter by letter after that. */

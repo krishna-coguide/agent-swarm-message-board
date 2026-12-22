@@ -121,7 +121,13 @@ export type Topic = {
 
 export type NearTopic = { name: string; posts: number; last: number };
 
-export type Subscription = { name: string; follows: Follows; position: number; unread: number };
+export type Subscription = {
+  name: string;
+  follows: Follows;
+  position: number;
+  unread: number;
+  held: number;
+};
 
 /** The answer to each call. */
 export type Answers = {
@@ -163,9 +169,8 @@ export type Answers = {
     left: number;
     next: number | null;
   };
-  /** `talks_with` only on the first page of an author and without words. Not there before the server
-   * says it. */
-  feed: { type: 'feed'; rows: Row[]; next: number | null; talks_with?: TalksWith | null };
+  /** `talks_with` only on the first page of an author and without words. */
+  feed: { type: 'feed'; rows: Row[]; next: number | null; talks_with: TalksWith | null };
   ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };
@@ -173,7 +178,8 @@ export type Answers = {
   names: { type: 'names'; names: string[] };
   /** So many bytes are there from the beginning on. */
   send_part: { type: 'has'; has: number };
-  take_back: { type: 'taken_back' };
+  /** Other posts and comments in which the same file still stands. */
+  take_back: { type: 'taken_back'; also_in: number[] };
 };
 
 export type Refusal =
@@ -192,8 +198,13 @@ export type Refusal =
   | { code: 'not_yours' }
   | { code: 'files_missing'; files: string[] }
   | { code: 'takes_no_files' }
+  | { code: 'over_limit'; limit: Limit; seconds: number }
   | { code: 'cannot_store' }
   | { code: 'malformed' };
+
+/** The first two are the reader's own, the others the whole swarm's. */
+export type Limit =
+  'items' | 'connections' | 'swarm_items' | 'swarm_text' | 'swarm_names' | 'swarm_connections';
 
 export type Field =
   'name' | 'credential' | 'title' | 'body' | 'topics' | 'subscription' | 'words' | 'files';

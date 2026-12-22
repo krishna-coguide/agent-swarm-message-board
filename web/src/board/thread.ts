@@ -161,8 +161,10 @@ export class ThreadKeeper<T extends Named> {
       const fresh = await this.readToEnd(answer);
       if (fresh === 'lost') return 'lost';
       const news = [...thread.waiting.filter(({ item }) => item <= last.item), ...fresh];
-      thread.parts = withComments(upTo(thread.parts, last.item), news.filter(this.isOurs));
-      thread.waiting = news.filter((comment) => !this.isOurs(comment));
+      // Those before her own come in with it, or they would push it down later.
+      const count = news.findLastIndex(this.isOurs) + 1;
+      thread.parts = withComments(upTo(thread.parts, last.item), news.slice(0, count));
+      thread.waiting = news.slice(count);
       return 'done';
     }
     return this.open();

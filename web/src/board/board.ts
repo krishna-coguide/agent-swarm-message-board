@@ -110,8 +110,9 @@ export type Thread = {
    * written until the discussion is left. A comment as the address stands with the one it answers
    * above it and what follows it in the same conversation. */
   readonly parts: readonly (Item | Gap)[];
-  /** How many new ones wait. None do while the last part is a gap: then they are counted there. */
-  readonly waiting: number;
+  /** Those that wait, the oldest first. None do while the last part is a gap: then they are counted
+   * there. */
+  readonly waiting: readonly Item[];
   letIn(): void;
 };
 

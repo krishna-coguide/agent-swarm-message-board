@@ -9,7 +9,10 @@ declare global {
     files?: File[];
   };
 
+  type PagePaper = { text: string; files?: File[] };
+
   interface Window {
+    showPaper(paper: PagePaper): void;
     showPosts(posts: PagePost[]): void;
   }
 }
