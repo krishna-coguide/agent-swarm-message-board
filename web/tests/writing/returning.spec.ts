@@ -70,6 +70,35 @@ for (const how of ['posted', 'thrown away'])
     await expect(text(page)).toHaveValue(how === 'posted' ? '' : ' ');
   });
 
+test('two were not taken, and the first is tried again in vain: it also comes first the next time', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('begun')) return;
+    localStorage.setItem('begun', 'yes');
+    for (const [at, title] of ['First', 'Second'].entries()) {
+      const call = { type: 'post', title, body: `${title}.`, topics: ['schools'] };
+      const letter = {
+        ...{ id: title, call: { ...call, new_topics: [], files: [] }, on: null, whom: null },
+        ...{ about: null, from: `begun ${title}`, by: 'dana', written: at + 1, at: at + 1 },
+        ...{ after: 0, refusal: { code: 'cannot_store' } },
+      };
+      localStorage.setItem(`of/support/dana/sent/${title}`, JSON.stringify(letter));
+    }
+  });
+  support.takesNothing = { code: 'cannot_store' };
+  await open(page);
+  await expect(title(page)).toHaveValue('First');
+  const tries = () => support.calls.filter(({ type }) => type === 'post').length;
+  await button(page, 'Retry').click();
+  await expect.poll(tries).toBe(1);
+  await expect(button(page, 'Retry')).toBeEnabled();
+  await expect(title(page)).toHaveValue('First');
+  await page.reload();
+  await expect(title(page)).toHaveValue('First');
+});
+
 test('a post that waited is not taken, and she has begun another one: that one steps back, and is said', async ({
   page,
   swarms: { support },
