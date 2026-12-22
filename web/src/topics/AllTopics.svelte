@@ -12,6 +12,7 @@
   import { isTyping } from '../parts/keys';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { liesOver } from '../parts/over';
   import { addressOf, pageAt } from '../router';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -129,7 +130,7 @@
   // the history knows which it was.
   onMount(() => {
     const open = () => {
-      if (pageAt(new URL(location.href)).type !== 'topics') return;
+      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
       topics.open(window.navigation?.currentEntry?.id, room.moving);
     };
     open();

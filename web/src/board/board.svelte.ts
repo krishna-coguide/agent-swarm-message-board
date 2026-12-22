@@ -1,4 +1,4 @@
-import { createSubscriber, SvelteSet } from 'svelte/reactivity';
+import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, List, Refused, Sent, Thread } from './board';
@@ -47,8 +47,6 @@ export class LiveBoard implements Board {
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
 
-  /** Read, and still lying open. */
-  private readonly held = new SvelteSet<string>();
   private marksChanged = () => {};
   private readonly watchMarks = createSubscriber((update) => {
     this.marksChanged = update;
@@ -72,7 +70,7 @@ export class LiveBoard implements Board {
     this.uplink = uplink;
     this.shared = new Shared(calls, items, kept, me, (item) => {
       this.watchMarks();
-      return !this.held.has(keyOf(item)) && kept.isRead(item);
+      return kept.isRead(item);
     });
     this.post = {
       calls,
@@ -138,11 +136,12 @@ export class LiveBoard implements Board {
     const mark = { item, posted_at };
     if (this.kept.isRead(mark)) return () => {};
     const name = keyOf(mark);
-    this.held.add(name);
+    this.shared.held.add(name);
     const kept = new AbortController();
     const keep = (): void => {
       if (document.visibilityState === 'hidden' || !navigator.userActivation.hasBeenActive) return;
       this.kept.markRead(mark);
+      this.marksChanged();
       kept.abort();
     };
     for (const sign of ['click', 'keydown', 'visibilitychange'])
@@ -151,7 +150,7 @@ export class LiveBoard implements Board {
     return () => {
       if (!kept.signal.aborted) keep();
       kept.abort();
-      this.held.delete(name);
+      this.shared.held.delete(name);
     };
   }
 
