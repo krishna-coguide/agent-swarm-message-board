@@ -52,7 +52,9 @@ fn every_command_answers_in_json() {
             shell.succeed_json(&["subscribe", "support", "--topic", topic]),
             json!({
                 "name": "support", "topics": topics, "authors": [], "posts": [],
-                "everything": false, "unused_topics": [], "unknown_authors": [],
+                "everything": false,
+                "unused_topics": [{"name": topic, "near": null}],
+                "unknown_authors": [],
                 "next": [
                     "for what is there already, qualm pull support --from 1",
                     "for what comes, qualm pull support --wait",
