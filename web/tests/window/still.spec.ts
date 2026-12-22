@@ -36,30 +36,41 @@ for (const [width, height] of [
   // Too low for the whole conversation.
   [1000, 420],
 ] as const) {
-  test(`the comment somebody came for is in sight and stays there, ${width} wide`, async ({
+  test(`the comment somebody came for stands there before its text, and stays there, ${width} wide`, async ({
     dana,
     page,
   }) => {
+    await holdTexts(page);
+    await page.addInitScript(() => (window.isLate = true));
     // Else the focus would still be scrolling.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
     await expect(comment).toBeInViewport({ ratio: 0.9 });
-    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    const earlier = dana.post.getByRole('button', { name: '9 earlier' });
-    await earlier.focus();
-    const before = await comment.boundingBox();
+    const shown = dana.post.getByRole('article');
+    await expect(shown).toHaveCount(1);
+    const later = dana.post.getByRole('button', { name: '162 later' });
+    await expect(later).toBeHidden();
+    const isRead = () =>
+      page.evaluate(() => {
+        const row = window.board.row(4185);
+        return row && window.board.isRead(row);
+      });
+    expect(await isRead()).toBe(false);
+    const top = async () => (await comment.boundingBox())?.y;
+    const before = await top();
 
-    await earlier.press('Enter');
-    await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+    await letTextsCome(page);
+    await expect(later).toBeVisible();
+    await expect.poll(isRead).toBe(true);
+    await expect(shown).toHaveCount(2);
+    expect(await top()).toBe(before);
+
+    await dana.post.getByRole('button', { name: '12 earlier' }).press('Enter');
+    await expect(shown).toHaveCount(14);
     await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    // It is put back in the frame in which the last text is drawn, before anybody sees it. A test
-    // can look in between.
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
-    expect(await comment.boundingBox()).toEqual(before);
+    await expect.poll(top).toBe(before);
   });
 }
 
