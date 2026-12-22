@@ -295,8 +295,9 @@ async fn join_server(
     return join_anew(store, server, &key, name).await;
 }
 
-/// The saved key goes first. So a key in the environment that belongs to another swarm cannot put
-/// the name in the wrong room.
+/// The saved key goes first, and only a name that is saved here is sent with another one. So a key
+/// in the environment that belongs to another swarm cannot put a new name in the wrong room, which
+/// nobody could undo.
 async fn join_saved(
     store: &Store,
     swarm: Option<&str>,
@@ -328,33 +329,32 @@ async fn join_saved(
         swarm: id,
         name: name.into(),
     };
-    let result = join_as(store, &server, &swarm.key, &who).await;
-    let Err(failure) = result else {
-        return result;
+    let Some(credential) = store.credential(&who)? else {
+        return match join_anew(store, &server, &swarm.key, name).await {
+            Err(failure) if failure.code == Code::BadKey => Err(Failure::new(
+                Code::BadKey,
+                format!("The key saved here no longer opens {}.", who.swarm),
+                format!(
+                    "ask for the present key, set QUALM_KEY to it, then qualm join {name} --server {}",
+                    print::quoted(&swarm.server)
+                ),
+            )),
+            result => result,
+        };
     };
-    if failure.code != Code::BadKey {
-        return Err(failure);
+    let copy = Credential(credential.0.clone());
+    match enter(store, &server, &swarm.key, name, copy).await {
+        Err(failure) if failure.code == Code::BadKey => {}
+        result => return Ok((result?, false)),
     }
     let Some(key) = given_key(prompt)? else {
-        let message = "The saved key does not open this swarm any more.";
-        return Err(Failure::new(failure.code, message, failure.next));
+        return Err(join_failed(
+            Error::Refused(Refusal::KeyChanged),
+            &who.to_string(),
+        ));
     };
-    return join_as(store, &server, &key, &who).await;
-}
-
-async fn join_as(
-    store: &Store,
-    server: &Address,
-    key: &Key,
-    who: &Saved,
-) -> Result<(Saved, bool), Failure> {
-    return match store.credential(who)? {
-        Some(credential) => {
-            let who = enter(store, server, key, &who.name, credential).await?;
-            Ok((who, false))
-        }
-        None => join_anew(store, server, key, &who.name).await,
-    };
+    let who = enter(store, &server, &key, name, credential).await?;
+    return Ok((who, false));
 }
 
 async fn join_anew(
