@@ -12,6 +12,23 @@ export const notAtOnce: Attachment<HTMLElement> = (element) => {
   element.animate({ pointerEvents: ['none', 'none'] }, DOUBLE_MS);
 };
 
+/** Further away than a hand moves between the two. */
+const ELSEWHERE_PX = 24;
+
+/** For a press that brings something under the pointer: the second one of a double press is for nothing
+ * of it, takes nothing and leaves the caret where the first has put it. */
+export function onlyOnce(first: MouseEvent): void {
+  const swallow = (event: MouseEvent) => {
+    const away = Math.hypot(event.clientX - first.clientX, event.clientY - first.clientY);
+    if (away > ELSEWHERE_PX) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const signal = AbortSignal.timeout(DOUBLE_MS);
+  window.addEventListener('mousedown', swallow, { capture: true, signal });
+  window.addEventListener('click', swallow, { capture: true, signal });
+}
+
 /** On the button that sends: a double click is one press too, and as `onmousedown` it does not take the
  * caret out of the field again. */
 export function onlyFirst(event: MouseEvent): void {

@@ -74,6 +74,23 @@ test('without a topic Ctrl Enter leads to where one is missing', async ({ poster
   expect(await poster.sent()).toEqual([]);
 });
 
+test('a double press on "Topic" chooses none and leaves her in its line', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March');
+  await poster.button('Topic').hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  await expect(line).toBeFocused();
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.keyboard.type('design');
+  await expect(line).toHaveValue('design');
+  await expect(poster.button(/^Take #/)).toHaveCount(0);
+  await expect(poster.text).toHaveValue('March');
+});
+
 test('a typed topic is never left out in silence', async ({ poster }) => {
   const { page } = poster;
   await poster.open();
@@ -228,13 +245,12 @@ test('a topic is called empty only if nobody has spoken in it', async ({ poster 
 test('a post that asks her nothing only offers its topics', async ({ poster }) => {
   await poster.open(OTHER);
   await expect(poster.button('Write about this')).toBeHidden();
+  await poster.write(TITLE, '', 'design');
+  await poster.says('Tell somebody with @');
   await poster.button('Topic').click();
   const offered = poster.page.locator('.behind button');
   await expect(offered.first()).toHaveText('requests');
   await expect(offered.nth(1)).toHaveText('customers');
-  await poster.page.keyboard.press('Escape');
-  await poster.write(TITLE, '', 'design');
-  await poster.says('Tell somebody with @');
 });
 
 test('a post without an answer is locked, and Retry sends the same once more', async ({

@@ -7,6 +7,7 @@
   import { LIMITS } from '../board/contract';
   import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
+  import { onlyOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
@@ -291,7 +292,10 @@
       onfocus={({ currentTarget }) => {
         if (currentTarget.matches(':focus-visible')) isOpen = true;
       }}
-      onclick={() => (isOpen = true)}
+      onclick={(event) => {
+        isOpen = true;
+        onlyOnce(event);
+      }}
     >
       <Icon name="plus" size={15} />Topic
     </button>
