@@ -628,6 +628,9 @@
 
 <style>
   .table {
+    /* By night a little lighter than elsewhere: the ground is darker here. */
+    --line: light-dark(#00000012, #ffffff14);
+
     position: absolute;
     right: var(--table-side, calc(50% - 320px));
     bottom: 0;
@@ -900,7 +903,7 @@
     margin-left: auto;
     padding: 0 18px;
     border-radius: 10px;
-    background: var(--on);
+    background: var(--line);
     color: var(--text-3);
     font-weight: 600;
 
@@ -950,7 +953,7 @@
       grid-template-columns: 1fr auto auto;
       align-items: end;
       padding-top: 15px;
-      border-top: 1px solid var(--edge);
+      border-top: 1px solid var(--line);
     }
 
     .said {
@@ -994,7 +997,7 @@
     }
 
     .invitation {
-      margin-left: 4px;
+      margin-left: 5px;
       color: var(--text-3);
 
       b {
