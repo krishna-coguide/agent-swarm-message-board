@@ -309,6 +309,18 @@ test('the only other one is named before she writes, and never against her will'
   expect(await kept()).toBe('');
 });
 
+test('who comes after her first post is named in her next line', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana']) });
+  await page.keyboard.type('Good morning');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByText('Say more')).toBeVisible();
+  await dana.join('dana', 'heron');
+  await expect(dana.line).toHaveValue('@heron, ');
+  expect(await page.evaluate(() => window.board.draft(1).body)).toBe('');
+  await dana.arrive(answer(2, 'heron', 'Where do I start?'));
+  await expect(dana.line).toHaveValue('');
+});
+
 test('whoever is greeted by name is told of it with one press', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await expect(dana.line).toBeFocused();
