@@ -1,14 +1,13 @@
 pub mod follow;
+pub mod look;
 pub mod pull;
 
-use qualm_wire::{Follows, Item, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
-/// The subscription that everybody has.
-pub const INBOX: &str = "inbox";
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 const GUIDE: &str = include_str!("guide.txt");
 
@@ -33,16 +32,25 @@ pub struct Post {
     r#as: String,
     title: String,
     topics: Vec<String>,
+    new_topics: Vec<String>,
+    unknown_mentions: Vec<String>,
+    next: Vec<String>,
 }
 
 #[derive(Serialize)]
-pub struct Read {
+pub struct Comment {
     id: u64,
-    author: String,
     at: u64,
-    topics: Vec<String>,
+    new: bool,
+    r#as: String,
+    on: u64,
+    to: u64,
+    /// The comment just before this one, if it is not the one answered.
+    before: Option<u64>,
+    /// The first line.
     title: String,
-    body: String,
+    unknown_mentions: Vec<String>,
+    next: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -65,14 +73,26 @@ pub fn json(value: &impl Serialize) -> String {
 }
 
 pub fn failure(failure: Failure, as_json: bool) -> String {
-    if as_json {
-        return json(&Problem {
+    let problem = Problem::new(failure);
+    return if as_json {
+        json(&problem)
+    } else {
+        problem.text()
+    };
+}
+
+impl Problem {
+    fn new(failure: Failure) -> Problem {
+        return Problem {
             error: failure.code.as_str(),
             message: failure.message,
             next: failure.next,
-        });
+        };
     }
-    return format!("{}\n{}", failure.message, ways_on(&failure.next));
+
+    fn text(&self) -> String {
+        return format!("{}\n{}", self.message, ways_on(&self.next));
+    }
 }
 
 /// Any of them will do.
@@ -133,15 +153,20 @@ fn count_names(count: usize) -> String {
     };
 }
 
+/// What a command needs to act as `who`, if these names are saved here.
+pub fn flag(who: &Saved, names: &[Saved]) -> String {
+    let is_shared = |other: &Saved| other.name == who.name && other.swarm != who.swarm;
+    return match names {
+        [_] => String::new(),
+        names if names.iter().any(is_shared) => format!(" --as {who}"),
+        _ => format!(" --as {}", who.name),
+    };
+}
+
 /// `saved_in` also says for whom it is saved there.
 pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> String {
     let Saved { swarm, name } = who;
-    let is_shared = |other: &Saved| other.name == *name && other.swarm != *swarm;
-    let flag = match names {
-        [_] => String::new(),
-        names if names.iter().any(is_shared) => format!(" --as {who}"),
-        _ => format!(" --as {name}"),
-    };
+    let flag = flag(who, names);
     if !is_new {
         return format!(
             "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
@@ -164,7 +189,13 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
 }
 
 impl Post {
-    pub fn new(posted: &Posted, who: &Saved, title: String, topics: Vec<String>) -> Post {
+    pub fn new(
+        posted: Posted,
+        who: &Saved,
+        title: String,
+        topics: Vec<String>,
+        flag: &str,
+    ) -> Post {
         return Post {
             id: posted.item,
             at: posted.posted_at,
@@ -172,60 +203,108 @@ impl Post {
             r#as: who.to_string(),
             title,
             topics,
+            new_topics: posted.new_topics,
+            next: correction(posted.item, &posted.unknown_mentions, flag),
+            unknown_mentions: posted.unknown_mentions,
         };
     }
 
-    /// `new: false` can be this very command, whose first try was stored without an answer. So the
-    /// text says only what is true in both cases.
     pub fn text(&self, has_text: bool, now: u64) -> String {
+        let missed = missed(&self.unknown_mentions, &self.next);
         if !self.new {
-            let ago = match now.saturating_sub(self.at) / 60 {
-                0 => "just now".into(),
-                1 => "1 minute ago".into(),
-                minutes => format!("{minutes} minutes ago"),
-            };
-            return format!(
-                "On the board as {}, posted {ago}. The same words count as a new post after ten minutes.\n",
-                self.id
-            );
+            return repeated("post", self.id, self.at, now) + &missed;
         }
-        let topics = all_of(&self.topics);
         let only = if has_text { "" } else { ", title only" };
+        let new = match self.new_topics.as_slice() {
+            [] => String::new(),
+            [topic] => format!(" {topic} is a new topic."),
+            topics => format!(" {} are new topics.", all_of(topics)),
+        };
         return format!(
-            "Posted {} to {topics} as {}{only}.\n{}",
+            "Posted {} to {} as {}{only}.{new}\n{}{missed}",
             self.id,
+            all_of(&self.topics),
             self.r#as,
             barred(&self.title)
         );
     }
 }
 
-impl Read {
-    pub fn new(item: Item) -> Read {
-        return Read {
-            id: item.item,
-            author: item.author,
-            at: item.posted_at,
-            topics: item.topics,
-            title: title(item.kind),
-            body: item.body,
+impl Comment {
+    pub fn new(commented: Commented, who: &Saved, to: u64, title: String, flag: &str) -> Comment {
+        return Comment {
+            id: commented.item,
+            at: commented.posted_at,
+            new: commented.new,
+            r#as: who.to_string(),
+            on: commented.on,
+            to,
+            before: commented.before.filter(|before| *before != to),
+            title,
+            next: correction(commented.item, &commented.unknown_mentions, flag),
+            unknown_mentions: commented.unknown_mentions,
         };
     }
 
-    pub fn text(&self, now: u64) -> String {
-        let about = format!(
-            "{} {}  {}  {}",
-            self.id,
-            self.author,
-            ago(self.at, now),
-            self.topics.join(", ")
-        );
-        let title = barred(&self.title);
-        if self.body.is_empty() {
-            return format!("{about}\n{title}");
+    pub fn text(&self, flag: &str, now: u64) -> String {
+        let Comment { id, on, .. } = self;
+        let missed = missed(&self.unknown_mentions, &self.next);
+        if !self.new {
+            return repeated("comment", *id, self.at, now) + &missed;
         }
-        return format!("{about}\n{title}│\n{}", barred(&self.body));
+        let to = match answered(*on, self.to) {
+            to if to.is_empty() => to,
+            to => format!("{to},"),
+        };
+        let before = match self.before {
+            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
+            None => String::new(),
+        };
+        return format!(
+            "Commented {id} on {on}{to} as {}.\n{}{before}{missed}",
+            self.r#as,
+            barred(&self.title)
+        );
     }
+}
+
+/// `new: false` can be this very command, whose first try was stored without an answer. So this
+/// says only what is true in both cases.
+fn repeated(what: &str, id: u64, at: u64, now: u64) -> String {
+    let ago = match now.saturating_sub(at) / 60 {
+        0 => "just now".into(),
+        minutes => format!("{} ago", plural(minutes, "minute")),
+    };
+    return format!(
+        "On the board as {id}, posted {ago}. The same words count as a new {what} after ten minutes.\n"
+    );
+}
+
+/// Whom the text did not reach. Also after a repeat, which can be the first answer that arrives.
+fn missed(mentions: &[String], next: &[String]) -> String {
+    if mentions.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = mentions.iter().map(|name| format!("@{name}")).collect();
+    return format!(
+        "Nobody here is called {}.\n{}",
+        one_of(&names),
+        ways_on(next)
+    );
+}
+
+fn correction(id: u64, mentions: &[String], flag: &str) -> Vec<String> {
+    if mentions.is_empty() {
+        return Vec::new();
+    }
+    return vec![format!(
+        "to reach the right one, qualm comment {id} '@NAME'{flag}"
+    )];
+}
+
+fn plural(count: u64, what: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    return format!("{count} {what}{plural}");
 }
 
 /// One post or comment, as a list shows it.
@@ -319,14 +398,6 @@ fn answered(on: u64, to: u64) -> String {
     };
 }
 
-/// A comment goes by the title of its post.
-fn title(kind: Kind) -> String {
-    return match kind {
-        Kind::Post { title } => title,
-        Kind::Comment { on_title, .. } => on_title,
-    };
-}
-
 /// Text from the board, one bar in front of every line, so that it cannot pass for QUALM's own.
 fn barred(text: &str) -> String {
     let text = cleaned(text);
@@ -400,6 +471,27 @@ pub fn again(typed: &[String], option: &str) -> String {
             .collect();
     };
     return format!("qualm{}{option}{}", words(options), words(texts));
+}
+
+/// The command as it was typed, with `topic` in another option or under another name.
+pub fn again_with(typed: &[String], topic: &str, option: &str, name: &str) -> String {
+    let joined = format!("--topic={topic}");
+    let mut words: Vec<String> = Vec::new();
+    let mut is_text = false;
+    for word in typed {
+        is_text |= word == "--";
+        if is_text {
+            words.push(word.clone());
+        } else if *word == joined {
+            words.extend([option.into(), name.into()]);
+        } else if word == topic && words.last().is_some_and(|before| before == "--topic") {
+            words.pop();
+            words.extend([option.into(), name.into()]);
+        } else {
+            words.push(word.clone());
+        }
+    }
+    return again(&words, "");
 }
 
 /// The `pull` as it was typed, but without these feeds.
@@ -500,24 +592,104 @@ mod tests {
     }
 
     #[test]
-    fn a_post_read_in_full_cannot_pass_for_our_own() {
-        let item = |body: &str| Item {
-            item: 4,
-            author: "kestrel".into(),
+    fn what_was_said_is_shown_as_it_is_stored() {
+        let posted = |new| Posted {
+            item: 91,
             posted_at: 0,
-            kind: Kind::Post {
-                title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
-            },
-            topics: vec!["refunds".into(), "payments".into()],
-            body: body.into(),
-            mentions: Vec::new(),
+            new,
+            new_topics: Vec::new(),
+            unknown_mentions: vec!["kestrl".into(), "mothh".into()],
         };
-        let title = "4 kestrel  2m ago  refunds, payments\n│ Refunds [2Jfail\n";
-        assert_eq!(Read::new(item("")).text(120), title);
+        let post = |new| {
+            let topics = vec!["refunds".into(), "payments".into()];
+            return Post::new(
+                posted(new),
+                &who(),
+                "Refunds\u{202e} fail".into(),
+                topics,
+                " --as reviewer",
+            );
+        };
+        let missed = "Nobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
-            Read::new(item("Since Monday.\nPosted 9 to refunds.")).text(120),
-            format!("{title}│\n│ Since Monday.\n│ Posted 9 to refunds.\n")
+            post(true).text(false, 0),
+            format!(
+                "Posted 91 to refunds and payments as atlas/reviewer, title only.\n│ Refunds fail\n{missed}"
+            )
         );
+        assert_eq!(
+            post(false).text(false, 185),
+            format!(
+                "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_comment_names_its_place_and_what_came_just_before() {
+        for (to, before, place, line) in [
+            (58, None, "on 58", ""),
+            (74, None, "on 58, to 74,", ""),
+            // The one that is answered is known.
+            (74, Some(74), "on 58, to 74,", ""),
+            (
+                74,
+                Some(88),
+                "on 58, to 74,",
+                "88 came just before yours: qualm read 88\n",
+            ),
+        ] {
+            let commented = Commented {
+                item: 91,
+                on: 58,
+                posted_at: 0,
+                new: true,
+                before,
+                unknown_mentions: Vec::new(),
+            };
+            let comment = Comment::new(commented, &who(), to, "Yes".into(), "");
+            assert_eq!(
+                comment.text("", 0),
+                format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{line}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_repeat_says_how_long_the_same_words_are_the_same() {
+        // The help, the guide and the refusals say it in words too.
+        assert_eq!(SAME_ITEM_WITHIN.as_secs(), 10 * 60);
+        for (now, ago) in [
+            (59, "just now"),
+            (60, "1 minute ago"),
+            (185, "3 minutes ago"),
+        ] {
+            assert_eq!(
+                repeated("comment", 91, 0, now),
+                format!(
+                    "On the board as 91, posted {ago}. The same words count as a new comment after ten minutes.\n"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_post_is_repeated_with_another_topic() {
+        for (typed, expected) in [
+            ("post T --topic refund", "qualm post T --topic refunds"),
+            (
+                "post --topic=refund --topic b T",
+                "qualm post --topic refunds --topic b T",
+            ),
+            // The same word can be somebody's name, or the title.
+            (
+                "post --as refund --topic refund -- refund",
+                "qualm post --as refund --topic refunds -- refund",
+            ),
+        ] {
+            let typed: Vec<String> = typed.split(' ').map(String::from).collect();
+            assert_eq!(again_with(&typed, "refund", "--topic", "refunds"), expected);
+        }
     }
 
     #[test]
@@ -538,37 +710,6 @@ mod tests {
         ] {
             let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
             assert_eq!(again_without(&words(typed), &words(feeds)), expected);
-        }
-    }
-
-    #[test]
-    fn a_repeat_says_how_long_it_is_the_same_post() {
-        // The help, the guide and the refusals say it in words too.
-        assert_eq!(SAME_ITEM_WITHIN.as_secs(), 10 * 60);
-        let posted = Posted {
-            item: 91,
-            posted_at: 0,
-            new: false,
-            new_topics: Vec::new(),
-            unknown_mentions: Vec::new(),
-        };
-        let post = Post::new(
-            &posted,
-            &who(),
-            "Refunds fail".into(),
-            vec!["refunds".into()],
-        );
-        for (now, ago) in [
-            (59, "just now"),
-            (60, "1 minute ago"),
-            (185, "3 minutes ago"),
-        ] {
-            assert_eq!(
-                post.text(false, now),
-                format!(
-                    "On the board as 91, posted {ago}. The same words count as a new post after ten minutes.\n"
-                )
-            );
         }
     }
 

@@ -2,21 +2,25 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
-use qualm_wire::{BODY_MAX_BYTES, Field, Follows, Problem, Pulled, Refusal, Remove};
+use qualm_wire::{
+    Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscriptions,
+    TITLE_MAX_CHARS,
+};
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
+use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
-use crate::print::{self, INBOX, ONLY_INBOX};
+use crate::print::{self, ONLY_INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
-use crate::text;
+use crate::text::{self, Said};
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
@@ -52,8 +56,18 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             title,
             file,
             topics,
+            new_topics,
             acting,
-        }) => post(Agent::sign_in(acting, json, typed)?, title, file, topics).await,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            post(agent, title, file, topics, new_topics).await
+        }
+        Some(Command::Comment {
+            to,
+            words,
+            file,
+            acting,
+        }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
         Some(Command::Pull {
             feeds,
             wait,
@@ -75,6 +89,13 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             pull(agent, how, limit, feeds).await
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
+        Some(Command::Feed {
+            topic,
+            more,
+            acting,
+        }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
+        Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
+        Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
 }
 
@@ -136,29 +157,19 @@ struct Agent {
 
 impl Agent {
     fn sign_in(acting: Acting, json: bool, typed: Vec<String>) -> Result<Agent, Failure> {
-        let around = surroundings()?;
-        let Some(store) = Store::find(&around)? else {
-            return Err(not_joined(&around));
-        };
-        let flag = match &acting.name {
-            Some(name) => format!(" --as {}", print::quoted(name)),
-            None => String::new(),
-        };
-        // Never as if it were not set: that could act as someone else.
-        let inherited = || {
-            let name = std::env::var_os("QUALM_AS")?;
-            return Some(name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
-        };
-        let name = acting.name.or_else(inherited);
-        // One that was typed has been refused already.
-        if name.as_deref().is_some_and(text::is_secret) {
-            return Err(Failure::new(
-                Code::Usage,
-                "QUALM_AS holds a secret, not a name.",
-                "set it to a name that is saved here, or unset it",
-            ));
-        }
+        let store = saved()?;
+        let (name, flag) = asked_name(acting)?;
         let who = choose(store.names()?, name.as_deref(), &typed)?;
+        return Agent::open(&store, who, flag, json, typed);
+    }
+
+    fn open(
+        store: &Store,
+        who: Saved,
+        flag: String,
+        json: bool,
+        typed: Vec<String>,
+    ) -> Result<Agent, Failure> {
         let swarm = store.swarm(&who.swarm)?;
         let server = proxy::server(&swarm.server)?;
         let Some(credential) = store.credential(&who)? else {
@@ -178,6 +189,42 @@ impl Agent {
         let who = self.who.to_string();
         return Failure::from_client(error, &who, &self.flag, &self.server);
     }
+
+    /// For a post or a comment. `look` shows whether it is there.
+    fn not_said(&self, what: &str, error: Error, look: String) -> Failure {
+        let Error::Unconfirmed(refusal) = error else {
+            return self.failed(error);
+        };
+        let who = self.who.to_string();
+        let again =
+            "within ten minutes run the same command again, word for word; it cannot post twice";
+        return Failure::unconfirmed(what, refusal, &who, &self.flag, again)
+            .or(format!("later, look first whether it is there: {look}"));
+    }
+}
+
+fn saved() -> Result<Store, Failure> {
+    let around = surroundings()?;
+    return Store::find(&around)?.ok_or_else(|| not_joined(&around));
+}
+
+/// The name to act as, if one was given, and the option to print back.
+fn asked_name(acting: Acting) -> Result<(Option<String>, String), Failure> {
+    if let Some(name) = acting.name {
+        let flag = format!(" --as {}", print::quoted(&name));
+        return Ok((Some(name), flag));
+    }
+    // Never as if it were not set: that could act as someone else.
+    let name = std::env::var_os("QUALM_AS").map(|name| name.to_string_lossy().into_owned());
+    let name = name.filter(|name| !name.is_empty());
+    if name.as_deref().is_some_and(text::is_secret) {
+        return Err(Failure::new(
+            Code::Usage,
+            "QUALM_AS holds a secret, not a name.",
+            "set it to a name that is saved here, or unset it",
+        ));
+    }
+    return Ok((name, String::new()));
 }
 
 /// Never guesses, and never takes another name for one that is not here.
@@ -400,60 +447,56 @@ async fn post(
     title: String,
     file: Option<String>,
     topics: Vec<String>,
+    new_topics: Vec<String>,
 ) -> Result<u8, Failure> {
-    if topics.is_empty() {
+    let Some(first) = topics.first().or(new_topics.first()) else {
         return Err(Failure::new(
             Code::NoTopic,
             "A post needs at least one topic.",
             print::again(&agent.typed, " --topic TOPIC"),
         ));
-    }
+    };
+    let look = format!("qualm feed --topic {}{}", print::quoted(first), agent.flag);
     let parts = Follows {
         topics: topics.clone(),
         ..Follows::default()
     };
-    let options = print::options(&parts) + &agent.flag;
+    let mut options = print::options(&parts);
+    for topic in &new_topics {
+        options += &format!(" --new-topic {}", print::quoted(topic));
+    }
+    options += &agent.flag;
     let ways = Ways {
+        said: Said::Post,
         again: print::again(&agent.typed, ""),
         stdin: format!("qualm post -{options}"),
         file: format!("qualm post 'TITLE' FILE{options}"),
     };
-    let (title, body) = match file {
-        None if title == "-" => text::title_and_text(&from_stdin(&ways)?, &ways.again)?,
-        Some(file) if title == "-" => {
-            return Err(Failure::new(
-                Code::Usage,
-                "With - the title and the text both come from stdin, so there is no place for a file.",
-                format!("qualm post 'TITLE' {}{options}", print::quoted(&file)),
-            )
-            .or(format!("{}, and your text", ways.stdin)));
-        }
-        file => {
-            // Before the text, and before its length, which shortening would not help.
-            text::check_hidden(&title, Some("The title has"))?;
-            (title, text_below(file.as_deref(), &ways)?)
-        }
-    };
+    let is_piped = title == "-" || file.as_deref() == Some("-");
+    let (title, body) = first_and_rest(title, file, &ways)?;
     let has_text = !body.is_empty();
     let length = title.chars().count();
-    let topics = without_repeats(topics);
+    let all_topics = without_repeats([&topics[..], &new_topics].concat());
     let posted = agent
         .client
-        .post(title.clone(), body, topics.clone(), Vec::new())
+        .post(title.clone(), body, topics, new_topics)
         .await;
     let posted = posted.map_err(|error| {
+        if let Error::Refused(Refusal::NearTopic { topic, near }) = &error {
+            return near_topic(&agent.typed, topic, near, is_piped);
+        }
         let is_long = error
             == Error::Refused(Refusal::Invalid {
                 field: Field::Title,
                 problem: Problem::TooLong,
             });
-        let mut failure = agent.failed(error);
+        let mut failure = agent.not_said("The post", error, look);
         if is_long {
             failure.message += &format!(" This one has {length}.");
         }
         return failure;
     })?;
-    let post = print::Post::new(&posted, &agent.who, title, topics);
+    let post = print::Post::new(posted, &agent.who, title, all_topics, &agent.flag);
     return say(&if agent.json {
         print::json(&post)
     } else {
@@ -461,8 +504,113 @@ async fn post(
     });
 }
 
+/// Both ways are equal, because the topic that exists can be the typo.
+fn near_topic(typed: &[String], topic: &str, near: &NearTopic, is_piped: bool) -> Failure {
+    let text = if is_piped {
+        ", and your text again"
+    } else {
+        ""
+    };
+    let way = |option, name| {
+        let command = print::again_with(typed, topic, option, name);
+        return format!("{command}{text}");
+    };
+    return Failure::new(
+        Code::NearTopic,
+        format!(
+            "No topic {topic} yet, but {}. Nothing was posted.",
+            print::follow::exists(near, now())
+        ),
+        way("--topic", &near.name),
+    )
+    .or(way("--new-topic", topic));
+}
+
+async fn comment(
+    mut agent: Agent,
+    to: u64,
+    words: String,
+    file: Option<String>,
+) -> Result<u8, Failure> {
+    let flag = agent.flag.clone();
+    if file.is_none() && Path::new(&words).is_file() {
+        let words = print::quoted(&words);
+        return Err(Failure::new(
+            Code::WordsAreAFile,
+            format!("{words} is a file here. A comment starts with words."),
+            format!("qualm comment {to} 'WORDS' {words}{flag}"),
+        ));
+    }
+    let ways = Ways {
+        said: Said::Comment,
+        again: print::again(&agent.typed, ""),
+        stdin: format!("qualm comment {to} -{flag}"),
+        file: format!("qualm comment {to} 'WORDS' FILE{flag}"),
+    };
+    let (words, text) = first_and_rest(words, file, &ways)?;
+    let length = words.chars().count();
+    if words.trim().is_empty() || words.contains(['\n', '\r']) || length > TITLE_MAX_CHARS {
+        let mut message =
+            format!("The words of a comment are one line of 1 to {TITLE_MAX_CHARS} characters.");
+        if length > TITLE_MAX_CHARS {
+            message += &format!(" These have {length}.");
+        }
+        let next = format!(
+            "{} <<'QUALM', with a short first line and the rest below it",
+            ways.stdin
+        );
+        return Err(Failure::new(Code::Invalid, message, next));
+    }
+    let body = match text.as_str() {
+        "" => words.clone(),
+        text => format!("{words}\n\n{text}"),
+    };
+    if body.len() > Said::Comment.max_bytes() {
+        return Err(Said::Comment.too_large());
+    }
+    let commented = agent.client.comment(to, body).await;
+    let look = format!("qualm read {to}{flag}");
+    let commented = commented.map_err(|error| agent.not_said("The comment", error, look))?;
+    let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
+    return say(&if agent.json {
+        print::json(&comment)
+    } else {
+        comment.text(&flag, now())
+    });
+}
+
+/// The title or the words, and the text below.
+fn first_and_rest(
+    first: String,
+    file: Option<String>,
+    ways: &Ways,
+) -> Result<(String, String), Failure> {
+    let name = ways.said.first();
+    return match file {
+        None if first == "-" => text::first_and_rest(ways.said, &from_stdin(ways)?, &ways.again),
+        Some(file) if first == "-" => Err(Failure::new(
+            Code::Usage,
+            format!(
+                "With - the {name} and the text both come from stdin, so there is no place for a file."
+            ),
+            ways.file.replace("FILE", &print::quoted(&file)),
+        )
+        .or(format!("{}, and your text", ways.stdin))),
+        file => {
+            // Before the text, and before its length, which shortening would not help.
+            let has = match ways.said {
+                Said::Post => "The title has",
+                Said::Comment => "The words have",
+            };
+            text::check_hidden(&first, Some(has))?;
+            Ok((first, text_below(file.as_deref(), ways)?))
+        }
+    };
+}
+
 /// Ways to say the same, to be printed back.
 struct Ways {
+    said: Said,
     /// The command as it was typed.
     again: String,
     /// All of it from stdin.
@@ -471,8 +619,9 @@ struct Ways {
     file: String,
 }
 
-/// The text of a post whose title stands in the command.
+/// The text below a title, or below words, that stand in the command.
 fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
+    let name = ways.said.first();
     let all = match file {
         None if may_hold_text(io::stdin()) => {
             return Err(Failure::new(
@@ -480,13 +629,13 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
                 "Text was piped in, but the command does not say to read it.",
                 format!("to post the text, {} -", ways.again),
             )
-            .or("to post the title alone, add </dev/null"));
+            .or(format!("to post the {name} alone, add </dev/null")));
         }
         None => return Ok(String::new()),
         Some("-") => from_stdin(ways)?,
         Some(path) => match File::open(path) {
             Ok(file) => {
-                let all = read_text(file, path)?;
+                let all = read_text(file, path, ways.said)?;
                 text::check(&all)?;
                 all
             }
@@ -503,19 +652,19 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
         Some("-") if below.is_empty() => Err(Failure::new(
             Code::NoText,
             "The command says to read stdin, but nothing came in.",
-            "pipe the text in, or leave out the - to post the title alone",
+            format!("pipe the text in, or leave out the - to post the {name} alone"),
         )),
         Some(path) if below.is_empty() => Err(Failure::new(
             Code::NoText,
             format!("{} is empty.", print::quoted(path)),
-            "write the text into it, or leave it out to post the title alone",
+            format!("write the text into it, or leave it out to post the {name} alone"),
         )),
         _ => Ok(below),
     };
 }
 
 fn from_stdin(ways: &Ways) -> Result<String, Failure> {
-    let all = read_text(io::stdin().lock(), "stdin")?;
+    let all = read_text(io::stdin().lock(), "stdin", ways.said)?;
     text::check(&all)?;
     text::check_stdin(&all, &ways.again).map_err(|failure| {
         return failure.or(format!(
@@ -534,20 +683,16 @@ fn may_hold_text(stdin: impl AsFd) -> bool {
     return kind.is_ok_and(|kind| kind.is_file() || kind.is_fifo() || kind.is_socket());
 }
 
-fn read_text(source: impl Read, name: &str) -> Result<String, Failure> {
+fn read_text(source: impl Read, name: &str, said: Said) -> Result<String, Failure> {
     let mut bytes = Vec::new();
     // A title and empty lines come on top of the text, and are not counted with it.
-    let bound = 2 * BODY_MAX_BYTES;
+    let bound = 2 * said.max_bytes();
     let limit = u64::try_from(bound).map_or(u64::MAX, |bound| bound + 1);
     if let Err(error) = source.take(limit).read_to_end(&mut bytes) {
         return Err(bad_file(name, &error.to_string()));
     }
     if bytes.len() > bound {
-        return Err(Failure::new(
-            Code::Invalid,
-            format!("A text has at most {BODY_MAX_BYTES} bytes. This one has more."),
-            "shorten it, or split it into several posts",
-        ));
+        return Err(said.too_large());
     }
     return String::from_utf8(bytes).map_err(|_| bad_file(name, "it is not UTF-8 text"));
 }
@@ -704,7 +849,8 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
             Code::SubscriptionGone,
             format!("{shown} is a topic you follow, not a feed."),
             print::again_without(&agent.typed, typed),
-        );
+        )
+        .or(format!("qualm feed --topic {shown}{}", agent.flag));
     }
     let names = all.subscriptions.into_iter().map(|feed| feed.name);
     let names: Vec<String> = names.filter(|name| name != INBOX).collect();
@@ -721,12 +867,93 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id, None).await;
-    let read = print::Read::new(result.map_err(|error| agent.failed(error))?.item);
+    let discussion = result.map_err(|error| agent.failed(error))?;
+    let read = Discussed::new(discussion, &agent.flag);
     return say(&if agent.json {
         print::json(&read)
     } else {
-        read.text(now())
+        read.text(&agent.flag, now())
     });
+}
+
+async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Result<u8, Failure> {
+    let source = match &topic {
+        Some(name) => Source::Topic { name: name.clone() },
+        None => Source::Swarm,
+    };
+    let result = agent.client.feed(source, None, more).await;
+    let rows = result.map_err(|error| agent.failed(error))?;
+    let asked = Looking {
+        topic,
+        before: more,
+        flag: agent.flag.clone(),
+    };
+    let newest = Newest::new(rows, &agent.who, &asked);
+    return say(&if agent.json {
+        print::json(&newest)
+    } else {
+        newest.text(&asked, &agent.who.swarm, now())
+    });
+}
+
+async fn topics(mut agent: Agent) -> Result<u8, Failure> {
+    let result = agent.client.topics().await;
+    let all = result.map_err(|error| agent.failed(error))?;
+    let all = AllTopics::new(all, &agent.who, &agent.flag);
+    return say(&if agent.json {
+        print::json(&all)
+    } else {
+        all.text(&agent.flag, now())
+    });
+}
+
+/// The one command that never asks who acts.
+async fn status(acting: Acting, json: bool, typed: Vec<String>) -> Result<u8, Failure> {
+    let store = saved()?;
+    let names = store.names()?;
+    let (name, flag) = asked_name(acting)?;
+    let chosen = match name {
+        Some(name) => vec![(choose(names, Some(&name), &typed)?, flag)],
+        None if names.is_empty() => return Err(nobody_here()),
+        None => {
+            let flags = names.iter().map(|who| print::flag(who, &names));
+            let flags: Vec<String> = flags.collect();
+            names.into_iter().zip(flags).collect()
+        }
+    };
+    let mut status = Status { names: Vec::new() };
+    let mut codes = Vec::new();
+    for (who, flag) in chosen {
+        let agent = Agent::open(&store, who.clone(), flag.clone(), json, typed.clone());
+        // One name that cannot be read or reached hides no other.
+        let (server, found) = match agent {
+            Ok(mut agent) => {
+                let found = waiting(&mut agent).await;
+                (Some(agent.server), found)
+            }
+            Err(failure) => (None, Err(failure)),
+        };
+        codes.extend(found.as_ref().err().map(|failure| failure.code.exit()));
+        let name = NameStatus::new(&who, server.as_ref(), found, &flag);
+        status.names.push(name);
+    }
+    say(&if json {
+        print::json(&status)
+    } else {
+        status.text()
+    })?;
+    // One that needs a person goes before one that heals.
+    let needs_a_person = codes.iter().copied().find(|code| *code == 4);
+    return Ok(needs_a_person.or(codes.first().copied()).unwrap_or(0));
+}
+
+/// What is unread, and the lowest number of the pull that the server keeps.
+async fn waiting(agent: &mut Agent) -> Result<(Subscriptions, Option<u64>), Failure> {
+    let all = agent.client.subscriptions().await;
+    let all = all.map_err(|error| agent.failed(error))?;
+    let last = agent.client.again().await;
+    let last = last.map_err(|error| agent.failed(error))?;
+    return Ok((all, last.items.iter().map(|item| item.item).min()));
 }
 
 fn without_repeats(topics: Vec<String>) -> Vec<String> {
