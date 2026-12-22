@@ -55,7 +55,7 @@ export const listOf =
     Array.isArray(value) && value.every(check);
 
 /** One of the words in the table, which names each of them or does not compile. */
-const wordOf =
+export const wordOf =
   <T extends string>(table: Record<T, true>): Check<T> =>
   (value): value is T =>
     typeof value === 'string' && Object.hasOwn(table, value);
@@ -100,16 +100,17 @@ const isKind = oneOf<'type', Kind>('type', {
   post: object({ type: word('post'), title: isString }),
   comment: object({ type: word('comment'), on: isCount, on_title: isString, to: isCount }),
 });
+export const isFileKind = oneOf<'type', File['kind']>('type', {
+  picture: object({ type: word('picture'), width: isCount, height: isCount, moves: isBoolean }),
+  markdown: object({ type: word('markdown') }),
+  too_large: object({ type: word('too_large') }),
+  other: object({ type: word('other') }),
+});
 const isFile = object<File>({
   file: isString,
   name: isString,
   size: isCount,
-  kind: oneOf<'type', File['kind']>('type', {
-    picture: object({ type: word('picture'), width: isCount, height: isCount, moves: isBoolean }),
-    markdown: object({ type: word('markdown') }),
-    too_large: object({ type: word('too_large') }),
-    other: object({ type: word('other') }),
-  }),
+  kind: isFileKind,
   state: wordOf<File['state']>({ there: true, expired: true, taken_back: true }),
 });
 const isItem = object<Item>({

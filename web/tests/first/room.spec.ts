@@ -309,6 +309,33 @@ test('the only other one is named before she writes, and never against her will'
   expect(await kept()).toBe('');
 });
 
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`the table stays as high as it is while her answer waits, ${viewport.width}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await dana.open({ busy: joined(['dana', 'heron']) });
+    await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
+    await page.keyboard.type('I can take that');
+    const place = () => dana.room.locator('.table').boundingBox();
+    const before = await place();
+    await page.evaluate(() => (window.board.offlineSince = Date.now()));
+    await expect(page.getByText('No connection.')).toBeVisible();
+    expect(await place()).toEqual(before);
+    await page.evaluate(() => {
+      window.board.offlineSince = null;
+      window.board.fate = 'silence';
+    });
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Not confirmed.')).toBeVisible();
+    expect(await place()).toEqual(before);
+  });
+}
+
 test('who comes after her first post is named in her next line', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana']) });
   await page.keyboard.type('Good morning');
@@ -317,7 +344,11 @@ test('who comes after her first post is named in her next line', async ({ dana, 
   await dana.join('dana', 'heron');
   await expect(dana.line).toHaveValue('@heron, ');
   expect(await page.evaluate(() => window.board.draft(1).body)).toBe('');
-  await dana.arrive(answer(2, 'heron', 'Where do I start?'));
+  await expect(page.getByText('. Say hello')).toBeVisible();
+  await dana.arrive({ ...answer(3, 'dana', '@heron, look at this'), mentions: ['heron'] });
+  await expect(dana.line).toHaveValue('@heron, ');
+  await expect(page.getByText('. Say hello')).toBeHidden();
+  await dana.arrive(answer(4, 'heron', 'Where do I start?'));
   await expect(dana.line).toHaveValue('');
 });
 

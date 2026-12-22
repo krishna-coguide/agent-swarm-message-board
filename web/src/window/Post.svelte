@@ -263,7 +263,14 @@
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
-    if (scroll) scroll.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    const comments = scroll?.querySelector('.comments');
+    if (!scroll || !comments) return;
+    // It grows once more when its text is drawn.
+    const watcher = new ResizeObserver(() => {
+      scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+      if (!comments.querySelector('.markdown:empty')) watcher.disconnect();
+    });
+    watcher.observe(comments);
   }
 
   /** Runs once every text is drawn. */
@@ -306,9 +313,10 @@
     return () => watcher.disconnect();
   };
 
-  // On the phone the post covers the list the focus was in.
+  // On the phone the post covers the list the focus was in. Only when it opens: when the window gets
+  // narrow while she writes, her words go on into the field.
   const takeFocus = (heading: HTMLElement) => {
-    if (isCovering) heading.focus({ preventScroll: true });
+    if (untrack(() => isCovering)) heading.focus({ preventScroll: true });
   };
 </script>
 
@@ -317,6 +325,7 @@
     <Sending
       {board}
       {sent}
+      answers={sent.call.type === 'comment' ? authorOf(sent.call.to) : null}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
       onthrowaway={() => sent.throwAway()}

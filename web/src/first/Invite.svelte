@@ -13,7 +13,7 @@
 </button>
 <section {id} popover aria-labelledby="{id}-name">
   <h2 id="{id}-name">Let others in</h2>
-  <LetOthersIn {swarm} />
+  <LetOthersIn {swarm} isMorning />
 </section>
 
 <style>

@@ -9,7 +9,10 @@ test('a half written reply stays through all that happens around it', async ({ d
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
 
-  await dana.post.getByRole('button', { name: 'Agree', exact: true }).first().click();
+  await dana.post
+    .getByRole('button', { name: /^Agree/ })
+    .first()
+    .click();
   await expect(field).toHaveValue(HALF);
 
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
@@ -81,7 +84,7 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await page.keyboard.press('r');
   await page.keyboard.type('jkudn/?r ');
   await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
-  const good = dana.post.getByRole('button', { name: 'Agree', exact: true }).first();
+  const good = dana.post.getByRole('button', { name: /^Agree/ }).first();
   await expect(good).toHaveAttribute('aria-pressed', 'false');
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
@@ -352,4 +355,88 @@ test('a topic is followed at its name, and only the row she came by is lit', asy
   await follow.click();
   await expect(follow).toHaveText('Follow');
   await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
+});
+
+test('the window gets narrow while she writes, and her words go on into the field', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${numberOf('Checkout failed for 41 minutes')}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-width="phone"]')).toBeVisible();
+  await expect(field).toBeFocused();
+  await page.keyboard.type(' a word');
+  await expect(field).toHaveValue('Half a word');
+});
+
+test('a Markdown file is read in the place of its post, and Escape leads back to its row', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/s/platform/files/*', (route) =>
+    route.fulfill({ body: '# How the replay works\n\nEvery payment is read again.\n\n- once' }),
+  );
+  const DEPLOY = numberOf('Do not deploy');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'markdown' } as const;
+    const file = 'f'.repeat(32);
+    const files = [{ file, name: 'replay.md', size: 9_000, kind, state: 'there' }];
+    Object.assign(post, { body: 'What we found is in the file.', files });
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, DEPLOY);
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+
+  const row = dana.post.getByRole('link', { name: /replay\.md/ });
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await expect(dana.post.getByText('Every payment is read again.')).toBeVisible();
+  await expect(dana.post.getByRole('link', { name: 'Save' })).toHaveAttribute(
+    'download',
+    'replay.md',
+  );
+
+  // What comes in under it is not read.
+  const isRead = await page.evaluate(async (on) => {
+    const { board } = window;
+    const known = board.items.find(({ kind }) => kind.type === 'comment');
+    if (!known) throw new Error('No comment.');
+    const kind = { type: 'comment', on, on_title: '', to: on } as const;
+    const came = { ...known, item: board.newest + 1, author: 'pip', body: 'Please look.', kind };
+    board.arrive(came);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const row = board.row(came.item);
+    return row && board.isRead(row);
+  }, DEPLOY);
+  expect(isRead).toBe(false);
+
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await expect(row).toBeFocused();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+});
+
+test('a reply to a comment names whom it answers, before and after it is sent', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+  await page.keyboard.type('Does the lock hold at night?');
+  // The author of the post hears of every comment.
+  await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(sent.getByText('wren-2')).toBeVisible();
+  await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
 });

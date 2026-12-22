@@ -89,6 +89,8 @@ async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
         .with_max_level(Level::INFO)
         .with_writer(io::stderr)
         .with_ansi(false)
+        // Otherwise a line that cannot be written is reported with `eprintln!`, which panics then.
+        .log_internal_errors(false)
         .init();
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;

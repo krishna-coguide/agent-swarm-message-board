@@ -1,19 +1,23 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
+  import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
-  import type { Topic } from '../wire';
+  import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
+  import type { Topic } from '../wire';
 
   type Props = {
+    board: Board;
     chosen: string[];
-    /** Of the whole swarm. */
-    topics: Topic[];
     /** Those of the post that was open. */
     offeredFirst: string[];
     /** Nobody has said anything in those chosen. */
     isFirst: boolean;
     isLocked: boolean;
+    /** Whoever is around it shows the other names: see `offers`. */
+    isOfferOutside: boolean;
     onadd: (name: string) => void;
     onremove: (name: string) => void;
     /** Missing if the server takes no files. */
@@ -23,11 +27,12 @@
     onsend: () => void;
   };
   let {
+    board,
     chosen,
-    topics,
     offeredFirst,
     isFirst,
     isLocked,
+    isOfferOutside,
     onadd,
     onremove,
     onfiles,
@@ -35,65 +40,128 @@
     onsend,
   }: Props = $props();
 
-  let input = $state<HTMLInputElement>();
+  const MOST_MOVING = 6;
+  const MOST_TYPED = 5;
 
-  const MOST_OFFERED = 6;
+  let input = $state<HTMLInputElement>();
+  let line = $state<HTMLInputElement>();
+  let opener = $state<HTMLButtonElement>();
   const id = $props.id();
 
   let isOpen = $state(false);
+  /** The caret is in it. */
+  let isHere = $state(false);
   let typed = $state('');
-  /** The row that Enter takes. None is lit before something is typed or an arrow is pressed. */
+  /** She has taken the grey rest away: it is this word and no longer one. */
+  let isExact = $state(false);
+  /** Which of the names an arrow has put into her word. */
   let lit = $state<number | null>(null);
-  let opener = $state<HTMLButtonElement>();
 
   const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
-  const postsIn = (name: string) => topics.find((topic) => topic.name === name)?.posts;
-  const talkIn = ({ hours }: Topic) => hours.reduce((sum, { items }) => sum + items, 0);
-  const offered = $derived(
-    [
-      ...offeredFirst,
-      ...topics
-        .toSorted((a, b) => talkIn(b) - talkIn(a) || b.last - a.last)
-        .map(({ name }) => name)
-        .filter((name) => !offeredFirst.includes(name)),
-    ]
+  const topics = $derived(board.topics?.topics ?? []);
+  const voicesIn = ({ recent_authors }: Topic) => recent_authors.length;
+
+  /** What she comes from, what she follows, and where people are talking now. */
+  const near = $derived([
+    ...offeredFirst,
+    ...(board.following?.topics ?? []),
+    ...topics
+      .filter((topic) => voicesIn(topic) > 0)
+      .toSorted((a, b) => voicesIn(b) - voicesIn(a) || b.last - a.last)
+      .slice(0, MOST_MOVING)
+      .map(({ name }) => name),
+  ]);
+  const names = $derived.by(() => {
+    const others = topics.toSorted((a, b) => b.last - a.last).map(({ name }) => name);
+    return [...new Set(typed ? [...near, ...others] : near)]
       .filter((name) => name.startsWith(typed) && !chosen.includes(name))
-      // What is called exactly so stands first, however little is said there.
-      .toSorted((a, b) => Number(b === typed) - Number(a === typed))
-      .slice(0, MOST_OFFERED),
+      .toSorted((a, b) => Number(b === typed) - Number(a === typed));
+  });
+  /** The name that her word becomes. */
+  const taken = $derived.by(() => {
+    if (!isHere || isExact) return names.find((name) => name === typed) ?? null;
+    return names[lit ?? (typed ? 0 : -1)] ?? null;
+  });
+  const others = $derived(
+    isHere && !isExact
+      ? names.filter((name) => name !== taken).slice(0, typed ? MOST_TYPED - 1 : undefined)
+      : [],
   );
+  /** Certain only if the server has sent them all. */
   const isNew = $derived(
-    typed !== '' && !chosen.includes(typed) && !topics.some(({ name }) => name === typed),
+    isHere &&
+      typed !== '' &&
+      !taken &&
+      !chosen.includes(typed) &&
+      board.topics !== null &&
+      board.topics.total === topics.length,
   );
-  const rows = $derived(isNew ? [...offered, typed] : offered);
-  const current = $derived(lit ?? (typed ? 0 : null));
+  const only = $derived(
+    typed && taken && others.length === 0 ? topics.find(({ name }) => name === taken) : undefined,
+  );
+
+  /** What was said there last tells whether it is the right one. */
+  let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
+  const lastItem = $derived(only?.last_item);
+  $effect(() => {
+    if (lastItem === undefined) return;
+    const left = new AbortController();
+    const read = async (item: number) => {
+      const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
+      const answer = await board.ask(call, left.signal);
+      if (answer.type !== 'read') return;
+      const { author, kind } = answer.item;
+      const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
+      if (!left.signal.aborted) last = { item, author, words };
+    };
+    // Nothing stands there then.
+    read(lastItem).catch(() => {});
+    return () => left.abort();
+  });
 
   const nameOnly = namesOnly((name) => {
     typed = name;
+    isExact = false;
     lit = null;
   });
 
-  async function add(name: string): Promise<void> {
-    typed = '';
-    lit = null;
-    onadd(name);
-    await tick();
-    if (isFull) onenter();
+  /** The other names, on a phone above the keyboard. Null while she chooses nothing. */
+  export function offers(): { taken: string | null; others: string[]; take: typeof take } | null {
+    return isHere ? { taken: taken ?? (isNew ? typed : null), others, take } : null;
   }
 
-  /** What is typed and not taken yet, as Enter would. False if there is nothing. */
-  export function takeTyped(): boolean {
-    const name = typed && current !== null ? rows[current] : undefined;
-    if (name) void add(name);
-    return Boolean(name);
+  /** True if a word stands here that is no topic yet. It is not left out in silence. */
+  export function leadsBack(): boolean {
+    if (!isOpen || typed === '') return false;
+    line?.focus();
+    return true;
+  }
+
+  function take(name: string): void {
+    onadd(name);
+    leave();
+  }
+
+  function leave(): void {
+    typed = '';
+    [isOpen, isExact, lit] = [false, false, null];
+    onenter();
   }
 
   async function close(): Promise<void> {
-    isOpen = false;
     typed = '';
-    lit = null;
+    [isOpen, isExact, lit] = [false, false, null];
     await tick();
     opener?.focus();
+  }
+
+  /** On the event of the field, because the keyboard of a phone tells no key. */
+  function onbeforeinput(event: InputEvent): void {
+    if (event.inputType !== 'deleteContentBackward' || isExact) return;
+    const { selectionStart, selectionEnd } = event.currentTarget as HTMLInputElement;
+    if (selectionStart !== selectionEnd || !taken || taken === typed) return;
+    event.preventDefault();
+    [isExact, lit] = [true, null];
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -104,25 +172,30 @@
     does();
   }
 
-  function actionOf({ key, ctrlKey, metaKey }: KeyboardEvent): (() => void) | undefined {
+  function actionOf(event: KeyboardEvent): (() => void) | undefined {
+    const { key, ctrlKey, metaKey, shiftKey } = event;
     const step = { ArrowDown: 1, ArrowUp: -1 }[key];
-    if (step && rows.length > 0) {
-      const from = current ?? (step > 0 ? -1 : 0);
-      return () => (lit = (from + step + rows.length) % rows.length);
+    if (step && names.length > 0) {
+      const from = taken ? names.indexOf(taken) : step > 0 ? -1 : 0;
+      return () => {
+        lit = (from + step + names.length) % names.length;
+        isExact = false;
+      };
     }
     if (key === 'Escape') return () => void close();
     if (key === 'Backspace' && typed === '') {
-      const last = chosen.at(-1);
-      return last === undefined ? undefined : () => onremove(last);
+      if (lit !== null) return () => (lit = null);
+      const name = chosen.at(-1);
+      return name === undefined ? undefined : () => onremove(name);
     }
-    if (key !== 'Enter') return;
-    if (ctrlKey || metaKey) return onsend;
-    const name = current === null ? undefined : rows[current];
-    return name === undefined ? onenter : () => void add(name);
+    if (key === 'Enter' && (ctrlKey || metaKey)) return onsend;
+    const name = taken ?? (chosen.includes(typed) ? '' : typed);
+    if (key === 'Enter') return name ? () => take(name) : leave;
+    return key === 'Tab' && !shiftKey && name ? () => take(name) : undefined;
   }
 </script>
 
-<div>
+<div class={{ choosing: isHere }}>
   {#each chosen as name (name)}
     <button
       type="button"
@@ -135,50 +208,59 @@
     </button>
   {/each}
   {#if isOpen && !isFull && !isLocked}
-    <span class="field">
-      #<input
-        value={typed}
-        maxlength={LIMITS.name_max_chars}
-        role="combobox"
-        aria-label="Topic"
-        aria-expanded={rows.length > 0}
-        aria-controls="{id}-rows"
-        aria-activedescendant={current === null ? undefined : `${id}-${current}`}
-        autocapitalize="none"
-        autocomplete="off"
-        spellcheck="false"
-        {onkeydown}
-        onblur={() => (isOpen = false)}
-        {@attach (input) => input.focus({ preventScroll: true })}
-        {@attach nameOnly}
-      />
-      {#if rows.length > 0}
-        <!-- A press must not take the focus from the field, or the rows are gone before it counts. -->
-        <span
-          class="rows"
-          id="{id}-rows"
-          role="listbox"
-          aria-label="Topics"
-          tabindex="-1"
-          onmousedown={(event) => event.preventDefault()}
-        >
-          {#each rows as name, index (name)}
+    <span class="word">
+      #<span class="typed">
+        <span aria-hidden="true">{typed}</span><input
+          bind:this={line}
+          value={typed}
+          maxlength={LIMITS.name_max_chars}
+          role="combobox"
+          aria-label="Topic"
+          aria-autocomplete="inline"
+          aria-expanded={others.length > 0 && !isOfferOutside}
+          aria-controls="{id}-others"
+          autocapitalize="none"
+          autocomplete="off"
+          spellcheck="false"
+          {onkeydown}
+          {onbeforeinput}
+          onfocus={() => (isHere = true)}
+          onblur={() => {
+            isHere = false;
+            lit = null;
+            if (!typed) isOpen = false;
+          }}
+          {@attach (input) => input.focus({ preventScroll: true })}
+          {@attach nameOnly}
+        />
+      </span>{#if isHere && taken}<span class="rest" aria-hidden="true">
+          {taken.slice(typed.length)}
+        </span>{/if}
+      {#if only && voicesIn(only)}<span class="voices">{voicesIn(only)}</span>{/if}
+    </span>
+    {#if isHere}
+      <!-- As many as fit whole: the next line is out of sight. -->
+      <span class="behind" id="{id}-others">
+        {#if isNew}
+          <span class="note">Nobody has spoken here yet</span>
+        {:else if last && last.item === lastItem}
+          <span class="said"><Bird name={last.author} size={18} /><span>{last.words}</span></span>
+        {:else if !isOfferOutside}
+          {#each others as name (name)}
             <button
               type="button"
-              class={{ lit: index === current }}
-              id="{id}-{index}"
-              role="option"
-              aria-selected={index === current}
               tabindex="-1"
-              onclick={() => add(name)}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => take(name)}
             >
-              {#if isNew && index === rows.length - 1}<span>New topic</span>{/if}
-              #{name}
-              {#if postsIn(name)}<span>{postsIn(name)}</span>{/if}
+              {name}
             </button>
           {/each}
-        </span>
-      {/if}
+        {/if}
+      </span>
+    {/if}
+    <span class="spoken" role="status">
+      {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
     </span>
   {:else if !isFull && !isLocked}
     <button
@@ -191,7 +273,7 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
-  {#if onfiles && !isLocked}
+  {#if onfiles && !isLocked && !isHere}
     <!-- The caret stays in the text: there the file goes. -->
     <button
       type="button"
@@ -214,7 +296,9 @@
       }}
     />
   {/if}
-  {#if isFirst}<span class="first">Nobody has spoken here yet. You are the first.</span>{/if}
+  {#if isFirst && !isHere}
+    <span class="first">Nobody has spoken here yet. You are the first.</span>
+  {/if}
 </div>
 
 <style>
@@ -239,6 +323,11 @@
     }
   }
 
+  /* So that nobody takes them for offers. */
+  .choosing .chosen {
+    color: var(--text-1);
+  }
+
   .add {
     display: flex;
     align-items: center;
@@ -258,51 +347,78 @@
     margin: 4px 0 0;
   }
 
-  .field {
-    position: relative;
+  .word {
     display: flex;
-    font-weight: 500;
+    color: var(--text-1);
+    white-space: pre;
+  }
+
+  /* As wide as what is typed, and the caret behind it. */
+  .typed {
+    position: relative;
+
+    > span {
+      visibility: hidden;
+    }
   }
 
   input {
-    width: 160px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% + 3px);
     color: var(--text-1);
+    caret-color: var(--text-1);
 
     &:focus-visible {
       outline: 0;
     }
   }
 
-  .rows {
-    position: absolute;
-    z-index: 2;
-    top: 26px;
-    left: -10px;
-    display: grid;
-    min-width: 200px;
-    padding: 5px;
-    border-radius: 12px;
-    background: var(--field);
-    box-shadow:
-      inset 0 0 0 1px var(--edge-strong),
-      0 10px 30px #0003;
+  .typed:has(> span:empty) {
+    width: 2px;
+  }
+
+  .rest {
+    color: var(--text-2);
+  }
+
+  .voices {
+    margin-left: 5px;
+    color: var(--text-3);
+  }
+
+  .behind {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    min-width: 0;
+    height: 18px;
+    overflow: hidden;
 
     button {
-      padding: 6px 10px;
-      border-radius: 8px;
-      color: var(--text-1);
-      font-size: 14px;
-      line-height: 20px;
+      color: var(--text-2);
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  .word:has(.rest) + .behind button:not(:hover) {
+    color: var(--text-3);
+  }
+
+  .said {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
-    }
-
-    span {
-      color: var(--text-3);
-      font-weight: 400;
-    }
-
-    :is(.lit, button:hover) {
-      background: var(--on);
     }
   }
 </style>

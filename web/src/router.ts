@@ -14,7 +14,8 @@ export type View = {
 export type Page =
   /** Without a swarm at the server's bare address. */
   | { type: 'door'; swarm: string | null }
-  | { type: 'window'; swarm: string; view: View }
+  /** `file` says which file of the open item is read in its place, from 1. */
+  | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
   /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in, if
@@ -43,10 +44,14 @@ export function wholeOf(url: URL): URL {
   return whole;
 }
 
+function numberIn(url: URL, name: string): number | null {
+  const asked = url.searchParams.get(name);
+  return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
+}
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
-  const asked = url.searchParams.get('item');
-  const item = asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
+  const item = numberIn(url, 'item');
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
     const { swarm, topics } = beside;
@@ -65,6 +70,7 @@ export function pageAt(address: URL): Page {
         words: url.searchParams.get('words') ?? '',
         item,
       },
+      file: (item && numberIn(url, 'file')) ?? undefined,
     };
   }
   const door = DOOR.exec(url.pathname);

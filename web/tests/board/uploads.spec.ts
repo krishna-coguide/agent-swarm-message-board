@@ -168,11 +168,23 @@ test('a draft comes back: what is still there counts, and the rest is gone', asy
   await server.page.evaluate(
     (kept) => window.openUploads(kept),
     [
-      { name: 'here.txt', size: here.length, file: sha256(here) },
-      { name: 'gone.txt', size: 4, file: 'a'.repeat(64) },
+      {
+        name: 'here.heic',
+        size: here.length,
+        file: sha256(here),
+        kind: { type: 'other' as const },
+        remarks: ['photo_may_tell' as const],
+      },
+      { name: 'gone.txt', size: 4, file: 'a'.repeat(64), kind: null, remarks: [] },
     ],
   );
-  await expect.poll(() => server.states()).toBe('here.txt there, gone.txt gone');
+  await expect.poll(() => server.states()).toBe('here.heic there, gone.txt gone');
+  // The page does not have the file, and still says what it said before it was loaded anew.
+  const said = await server.page.evaluate(() => {
+    const { list, shown } = window.uploads;
+    return [list[0]?.upload.remarks, shown.map(({ name, kind }) => [name, kind.type])];
+  });
+  expect(said).toEqual([['photo_may_tell'], [['here.heic', 'other']]]);
   expect(server.parts.every(({ bytes }) => bytes === '')).toBe(true);
 });
 
@@ -193,7 +205,7 @@ test('a line cut and pasted back finds its file, and a new one gets another name
 test('one that is gone is added again under its name', async ({ server }) => {
   await server.page.evaluate(
     (kept) => window.openUploads(kept),
-    [{ name: 'gone.txt', size: 4, file: 'a'.repeat(64) }],
+    [{ name: 'gone.txt', size: 4, file: 'a'.repeat(64), kind: null, remarks: [] }],
   );
   await expect.poll(() => server.states()).toBe('gone.txt gone');
   await server.page.evaluate(() => {
@@ -227,7 +239,8 @@ test('a refused text comes back with its files, and none of the next one is lost
   await server.add({ 'image.png': 40 });
   await expect.poll(() => server.states()).toBe('image.png there');
   const own = await server.page.evaluate(() => window.uploads.attached[0]);
-  const kept = { name: 'image.png', size: first.length, file: sha256(first) };
+  const known = { kind: null, remarks: [] };
+  const kept = { name: 'image.png', size: first.length, file: sha256(first), ...known };
   const body = await server.page.evaluate((kept) => {
     window.draft.body = 'the next\n\n![a till](<image.png>)';
     window.uploads.giveWay(['image.png']);
@@ -319,7 +332,7 @@ test('a picture that the others can only save says so', async ({ server }) => {
     .poll(() => server.states())
     .toBe('a.svg there, b.heic there, d.gif there, c.csv there');
   const heic = await server.page.evaluate(() => window.uploads.list[1]?.upload.remarks);
-  expect(heic).toEqual(['only_saved', 'photo_may_tell']);
+  expect(heic).toEqual(['photo_may_tell', 'only_saved']);
 });
 
 test('a field that is only opened does not write over what another tab has kept', async ({

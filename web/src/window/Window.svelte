@@ -15,10 +15,12 @@
     view: View;
     go: Go;
     room: Room;
+    /** Which file of the open item is read in its place, from 1. */
+    file?: number;
     /** She came for a name that nobody has. */
     nobody?: string;
   };
-  let { board, choice, view, go, room, nobody }: Props = $props();
+  let { board, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
   let listed = $state<List>();
 
@@ -93,7 +95,7 @@
 <Columns
   {room}
   name={nameOf(view)}
-  open={open === null ? null : { board, item: open }}
+  open={open === null ? null : { board, item: open, file }}
   lost={view.lost}
   {nobody}
   closed={addressOf(board.swarm, { ...view, item: null })}

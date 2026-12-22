@@ -104,6 +104,7 @@
   }
 
   header {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -127,6 +128,21 @@
     white-space: nowrap;
   }
 
+  /* The name of a topic is never cut. With three lines the head grows. */
+  header:has(> :global(.room)) {
+    height: auto;
+    min-height: 60px;
+    padding-block: 9px;
+  }
+
+  header:has(> :global(.room)) h1 {
+    padding-block: 5.5px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    white-space: normal;
+  }
+
   .rows {
     /* Or what only a screen reader hears hangs out of it, and the whole page can be scrolled. */
     position: relative;
@@ -135,6 +151,12 @@
     padding: 0 0 24px 10px;
     box-shadow: inset -1px 0 var(--edge);
     scrollbar-width: none;
+  }
+
+  /* What is new is higher than its line there, and would be cut above. */
+  .rows:has(> :global(.order > .fresh)) {
+    margin-top: -3px;
+    padding-top: 3px;
   }
 
   .rows > :global(h2) {
@@ -209,7 +231,7 @@
 
   :global([data-width='middle']) {
     header {
-      padding: 0 14px 0 20px;
+      padding-inline: 20px 14px;
     }
 
     .rows {
@@ -223,7 +245,7 @@
 
   :global([data-width='narrow']) {
     header {
-      padding: 0 14px 0 18px;
+      padding-inline: 18px 14px;
     }
 
     .rows {
@@ -251,9 +273,21 @@
       padding-top: 8px;
     }
 
-    h1 {
+    header h1 {
       font-size: 24px;
       letter-spacing: -0.02em;
+    }
+
+    header:has(> :global(.room)) {
+      height: 58px;
+      min-height: 0;
+      padding-block: 6px 0;
+    }
+
+    header:has(> :global(.room)) h1 {
+      padding-block: 6px;
+      line-height: inherit;
+      white-space: nowrap;
     }
 
     .rows {

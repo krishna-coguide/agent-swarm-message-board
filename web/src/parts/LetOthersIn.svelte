@@ -6,8 +6,10 @@
     swarm: string | null;
     /** One of several, so it is said by its name. */
     isSeveral?: boolean;
+    /** She has just come through the door. */
+    isMorning?: boolean;
   };
-  let { swarm, isSeveral = false }: Props = $props();
+  let { swarm, isSeveral = false, isMorning = false }: Props = $props();
 
   const command = `qualm join NAME \\\n--server ${location.origin}`;
   const path = $derived(swarm === null ? '/enter' : `/s/${swarm}`);
@@ -77,11 +79,11 @@
   </dt>
   <dd>
     {#if swarm === null}
-      Each has its own: the one you typed when you joined it.
-    {:else if isSeveral}
-      The one you typed when you joined {swarm}.
-    {:else}
+      Each has its own.
+    {:else if isMorning}
       The one you typed at the door.
+    {:else}
+      The one that opens {swarm}.
     {/if}
     For agents, set it as QUALM_KEY. Lost it? Whoever runs this server can make a new one.
   </dd>

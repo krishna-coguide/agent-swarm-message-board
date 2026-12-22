@@ -82,6 +82,19 @@
   const hasOrders = $derived(best !== null && !best.isRefused && rowsOf(list).length > 1);
 
   const isLoaded = $derived(list.rows !== null);
+
+  // The name of a topic stands whole. First what is new goes down beside Newest and Best, then New
+  // post becomes its sign, but never because something new came.
+  const NEW_POST_PX = 112;
+  /** Of "200+ new", with the gap before it. */
+  const FRESH_PX = 92;
+  let roomWidth = $state(0);
+  let nameWidth = $state(0);
+  const isTopic = $derived(view.source.type === 'topic' && !view.words);
+  // Nothing is measured on the phone, where New post stands at the bottom.
+  const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - NEW_POST_PX : Infinity);
+  const isFreshBelow = $derived(hasOrders && left < FRESH_PX);
+  const isSign = $derived(left < (isLoaded && !hasOrders ? FRESH_PX : 0));
   // Changes when the list is opened and when new rows are let in, and only then.
   const wasNew = $derived.by((): number[] => {
     void [key, choice.round];
@@ -214,14 +227,19 @@
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     <Follow {board} source={view.source} look="word" />
+    <!-- As wide as it gets, also before she follows it. -->
+    <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
+      <span bind:clientWidth={nameWidth}><b>{view.source.name}</b><i>Following</i></span>
+    </div>
   {/if}
-  {@render fresh()}
+  {#if !isFreshBelow}{@render fresh()}{/if}
   <Offline {board} />
   <NewPostLink
     swarm={board.swarm}
     about={open}
     topic={emptyTopicIn(board, view)}
     isPale={!groups && !isWaiting}
+    {isSign}
   />
   {#if isFeed || isInbox}<Herself />{/if}
 {/snippet}
@@ -243,7 +261,7 @@
       onfocus={search.onfocus}
       onleave={search.leave}
     />
-    <NewPostLink swarm={board.swarm} about={open} isSmall />
+    <NewPostLink swarm={board.swarm} about={open} isSign />
   </div>
 {/snippet}
 
@@ -274,6 +292,7 @@
       <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
         Best
       </button>
+      {#if isFreshBelow}{@render fresh()}{/if}
     </div>
   {/if}
 {/snippet}
@@ -364,10 +383,52 @@
     }
   }
 
+  .room {
+    position: absolute;
+    inset: 0 18px auto 24px;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+
+    span {
+      display: block;
+      width: max-content;
+    }
+
+    b {
+      margin-right: 14px;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    i {
+      margin-right: 14px;
+      font-size: 12.5px;
+      font-style: normal;
+      font-weight: 500;
+    }
+  }
+
+  :global([data-width='middle']) .room,
+  :global([data-width='narrow']) .room {
+    inset-inline: 20px 14px;
+  }
+
+  :global([data-width='phone']) .room {
+    display: none;
+  }
+
+  /* Its right edge stands under that of New post. The line keeps its height. */
+  .order > :global(.fresh) {
+    margin-block: -5px;
+    margin-left: auto;
+  }
+
   .order {
     display: flex;
     gap: 16px;
-    padding: 2px 14px 5px;
+    padding: 2px 18px 5px 14px;
     color: var(--text-3);
     font-size: 12.5px;
     font-weight: 500;
@@ -396,11 +457,11 @@
   }
 
   :global([data-width='middle']) .order {
-    padding-left: 12px;
+    padding-inline: 12px 14px;
   }
 
   :global([data-width='narrow']) .order {
-    padding-left: 10px;
+    padding-inline: 10px 14px;
   }
 
   :global([data-width='phone']) .order {

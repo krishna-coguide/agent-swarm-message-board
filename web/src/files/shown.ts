@@ -18,6 +18,8 @@ export type FileOf<Type extends File['kind']['type']> = File & {
 /** The post or comment with the files, if whoever draws it has said so. */
 type Owner = {
   readonly author: string;
+  /** The address where the page shows this file, where there is a place for it. */
+  pageOf?: (file: File) => string;
   /** A file that did not come may be gone. */
   readAgain: () => void;
 };
@@ -25,6 +27,18 @@ type Owner = {
 const OWNER = Symbol('owner of files');
 export const setOwner = (owner: Owner) => setContext(OWNER, owner);
 export const getOwner = (): Owner | undefined => getContext(OWNER);
+
+/** Where a file is read in the place of its post, in the list that is open. */
+type Place = (item: number, file: number) => string;
+
+const PLACE = Symbol('place of files');
+export const setPlace = (place: Place) => setContext(PLACE, place);
+export const getPlace = (): Place | undefined => getContext(PLACE);
+
+/** What is longer is only to be saved. */
+const READ_MAX_BYTES = 1024 ** 2;
+export const isReadable = ({ kind, size, state }: File) =>
+  kind.type === 'markdown' && size <= READ_MAX_BYTES && state === 'there';
 
 export function addressOf(swarm: string, { file }: { file: string }): string {
   return `/s/${swarm}/files/${file}`;

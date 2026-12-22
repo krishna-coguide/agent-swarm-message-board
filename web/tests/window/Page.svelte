@@ -53,7 +53,14 @@
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >
-    {#snippet children(room)}<Window {board} {choice} view={page.view} {go} {room} />{/snippet}
+    {#snippet children(room)}<Window
+        {board}
+        {choice}
+        view={page.view}
+        file={page.file}
+        {go}
+        {room}
+      />{/snippet}
   </Frame>
 {/if}
 
