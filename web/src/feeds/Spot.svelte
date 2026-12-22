@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { notAtOnce } from '../parts/double';
+  import { letThrough, notAtOnce } from '../parts/double';
   import { pointsAt } from './pointsAt';
 
   /** A button whose word changes under her hand, and with it what a press does. The second press of a
@@ -23,6 +23,7 @@
   };
   let { word, isResting = false, isSaid = true, onpress, onpoint }: Props = $props();
 
+  type Pressed = MouseEvent & { currentTarget: HTMLElement };
   type Begun = { word: string; isSaid: boolean; isKey: boolean };
   /** How it stood when her pointer or a key went down, and has not come up yet. */
   let begun: Begun | null = null;
@@ -41,25 +42,31 @@
     onpoint?.(at !== null);
   }
 
-  function press({ detail }: MouseEvent): void {
+  function press({ detail, currentTarget }: Pressed): void {
     // A screen reader presses without either, as a key does, and what was begun before is not its own.
     const own = begun?.isKey === (detail === 0) ? begun : null;
     forget();
     if (isResting || (own && own.word !== word)) return;
     // The second one of a slow double click. A third one is meant.
-    if (detail !== 2) onpress(isSaid && (own?.isSaid ?? true));
+    if (detail === 2) return;
+    const wasSaid = isSaid && (own?.isSaid ?? true);
+    // The next press can do more than this one.
+    if (!wasSaid) letThrough(currentTarget);
+    onpress(wasSaid);
   }
 
   function hearKey(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    // Held down it presses again and again.
-    if (event.repeat) event.preventDefault();
-    else begin(true);
+    // What `notAtOnce` has stopped does not begin anything: held down, a key comes again and again.
+    if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' ')) begin(true);
   }
 
   const calm = (button: HTMLElement) => {
     void word;
     return notAtOnce(button);
+  };
+  /** Said by a press, here or beside it, and not because she has come to it. */
+  const calmOnceAsked = (button: HTMLElement) => {
+    if (isSaid && said !== word) letThrough(button);
   };
 </script>
 
@@ -82,6 +89,7 @@
     onclick={press}
     onkeydown={hearKey}
     {@attach calm}
+    {@attach calmOnceAsked}
   >
     {word}
   </button>

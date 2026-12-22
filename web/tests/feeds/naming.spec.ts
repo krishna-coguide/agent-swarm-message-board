@@ -12,6 +12,9 @@ async function open(page: Page, name: Case): Promise<void> {
 const lineOf = (page: Page) => page.locator('.small');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
+/** The half second is over. */
+const later = (page: Page) =>
+  page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
 const listAt = async (page: Page) => (await page.locator('.rows').boundingBox())?.y;
 
 const ENDS = 'morning ends. The posts stay. An agent of yours stops waiting for it.';
@@ -63,9 +66,11 @@ test('from the keyboard: it ends, comes back, and the focus stays', async ({ pag
   await page.keyboard.press('Tab');
   await expect(button(page, 'End this feed')).toBeFocused();
   await expect(lineOf(page)).toHaveText(ENDS);
+  await later(page);
   await page.keyboard.press('Enter');
   await expect(lineOf(page)).toHaveText('morning has ended. The posts stay.');
   await expect(button(page, 'Bring it back')).toBeFocused();
+  await later(page);
   await page.keyboard.press('Enter');
   await expect(lineOf(page)).toHaveText('morning is back, from now on.');
   await expect(button(page, 'End this feed')).toBeFocused();
@@ -136,11 +141,14 @@ test('nor does a key', async ({ page }) => {
   await open(page, 'morning');
   await page.evaluate(() => void window.opened.shaping.end('morning'));
   await button(page, 'Bring it back').focus();
+  await later(page);
   await page.keyboard.press('Enter');
   await expect(lineOf(page)).toHaveText('morning is back, from now on.');
+  await later(page);
   await page.keyboard.press('Enter');
   await expect(lineOf(page)).toHaveText(ENDS);
   expect(await pressed(page)).toEqual(['end', 'make']);
+  await later(page);
   await page.keyboard.press('Enter');
   await expect.poll(() => pressed(page)).toEqual(['end', 'make', 'end']);
 });

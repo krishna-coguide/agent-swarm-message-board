@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { notAtOnce } from '../parts/double';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { Follows } from '../wire';
@@ -78,8 +77,7 @@
         </span>
         <span class="sentence"><SmallSentence {follows} isShort /></span>
       </div>
-      <!-- The second one of two quick taps does not meet what the first has brought. -->
-      <div class="spot" {@attach meant === name && over !== name && notAtOnce}>
+      <div class="spot">
         <Spot
           word={isEnded ? 'Bring it back' : 'End it'}
           isResting={running !== null}

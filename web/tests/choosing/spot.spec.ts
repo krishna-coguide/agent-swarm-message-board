@@ -90,6 +90,8 @@ test('what was held down while the word changed is no press', async ({ page }) =
   await page.keyboard.down('Space');
   await change();
   await later(page);
+  // As the system repeats it.
+  await page.keyboard.down('Space');
   await page.keyboard.up('Space');
   await expect(spot).toHaveText('End it');
   await expect(pressed).toBeEmpty();
