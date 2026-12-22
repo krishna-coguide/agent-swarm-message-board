@@ -1,11 +1,25 @@
 import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
-import { isTooLong, MAX_CELLS } from './bounds';
+import { isUnbroken, MAX_CELLS } from './bounds';
 
-/** A mention, with the name as its group. */
-export const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
+// As `names_in_plain` of crates/server, which decides whom a text tells. Everything that follows the
+// sign belongs to the name, so `@Heron` and `@heron_ops` are names too, only nobody has them.
+const NAME = /(?<![\p{Alphabetic}\p{N}])@([\p{Alphabetic}\p{N}_-]+)/gu;
+const WORD = /\P{White_Space}+/gu;
 
-/** What stands in a paragraph, heading, cell or line of a list. A text that is too long is not read. */
-export type InlineToken = MarkedToken | { type: 'long'; raw: string };
+/** Every `@name` of a text without marks, and its place. */
+export function namesInPlain(text: string): { name: string; start: number; end: number }[] {
+  return Array.from(text.matchAll(WORD)).flatMap(({ 0: word, index: wordStart }) =>
+    // The rest is a web address, and an `@` in it is no name.
+    Array.from((word.split('://', 1)[0] ?? '').matchAll(NAME), ({ 0: sign, 1: name, index }) => ({
+      name: name ?? '',
+      start: wordStart + index,
+      end: wordStart + index + sign.length,
+    })),
+  );
+}
+
+/** What stands in a paragraph, heading, cell or line of a list. An unbroken text is not read. */
+export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string };
 
 export function lex(body: string): Token[] {
   let cells = 0;
@@ -47,10 +61,9 @@ export function lex(body: string): Token[] {
   });
   const lexer = new marked.Lexer(marked.defaults);
   lexer.blockTokens(body.replace(/\r\n?/g, '\n'), lexer.tokens);
-  // Before marked reads inside them: some it reads as slowly as a browser lays them out.
   lexer.inlineQueue = lexer.inlineQueue.filter(({ src, tokens }) => {
-    if (!isTooLong(src)) return true;
-    tokens.push({ type: 'long', raw: src } satisfies InlineToken);
+    if (!isUnbroken(src)) return true;
+    tokens.push({ type: 'unbroken', raw: src } satisfies InlineToken);
     return false;
   });
   // Nothing more to find: this reads the queue.

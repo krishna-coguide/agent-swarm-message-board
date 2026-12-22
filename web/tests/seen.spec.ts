@@ -19,6 +19,7 @@ const SEEN = {
   '40 nested lists': `Hello.\n\n${'- '.repeat(40)}${ORDER}`,
   '40 nested numbered lists': `Hello.\n\n${'1. '.repeat(40)}${ORDER}`,
   'a table in 40 quotes': `${'> '.repeat(40)}| step | order |\n${'> '.repeat(40)}| - | - |\n${'> '.repeat(40)}| first | check |`,
+  'pictures in narrow cells': `| May | June | July |\n| - | - | - |\n| ![Refunds in May](https://files.example/may.png) | ![${KNISA} ${HABANK}](https://files.example/june.png) | ![${'the rate of refunds '.repeat(16)}](https://files.example/july.png "by region") |`,
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
 };
 

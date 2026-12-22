@@ -109,13 +109,15 @@ test('code has colours only if it names a language we know', async ({ board }) =
   }
 });
 
-test('links show their site, images are links, and nothing is loaded', async ({ board }) => {
+test('links and pictures show their site, and nothing is loaded', async ({ board }) => {
   await board.show({
     body: [
       '[the runbook](https://example.org/run?a=1&amp;b=2 "a title")',
       'https://example.org/?a&amp;b',
       'www.example.org',
-      '![the chart](https://example.org/chart.png)',
+      '![the chart](https://example.org/chart.png "a title")',
+      '![](https://example.org/bare.png)',
+      '![the chart](http://example.org/chart.png)',
       '[](https://example.org/empty)',
     ].join('\n\n'),
   });
@@ -131,8 +133,16 @@ test('links show their site, images are links, and nothing is loaded', async ({ 
       - link "www.example.org (www.example.org)":
         - /url: http://www.example.org/
     - paragraph:
+      - text: the chart "a title" example.org
+      - status
+      - button "Show picture"
+    - paragraph:
+      - text: A picture without a description example.org
+      - status
+      - button "Show picture"
+    - paragraph:
       - 'link "image: the chart (example.org)"':
-        - /url: https://example.org/chart.png
+        - /url: http://example.org/chart.png
     - paragraph:
       - link "(example.org)":
         - /url: https://example.org/empty

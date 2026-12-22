@@ -95,6 +95,40 @@ test('another name signs in: nothing of dana is left but her words', async ({ pa
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
 });
 
+test('a refused text of the name before stands only on the page, and the board says so', async ({
+  page,
+  server,
+}) => {
+  const letter = {
+    id: 'one',
+    call: { type: 'comment', to: 1, body: 'Same here' },
+    on: { item: 1, posted_at: server.items[0]?.posted_at },
+    by: 'dana',
+    at: Date.now(),
+    after: 2,
+    refusal: { code: 'cannot_store' },
+  };
+  await page.evaluate(
+    (letter) => localStorage.setItem('of/atlas/dana/sent/one', letter),
+    JSON.stringify(letter),
+  );
+  await page.reload();
+  await expect(onTheirWay(page)).toContainText(['Same here: refused as dana']);
+  await expect(page.getByText('All is kept')).toBeVisible();
+  // As another tab does that has signed in.
+  await page.evaluate(() => {
+    localStorage.removeItem('of/atlas/dana/sent/one');
+    localStorage.setItem('name/atlas', 'moss');
+  });
+  server.name = 'moss';
+  await server.cut();
+  await expect(page.getByRole('status')).toHaveText('moss online');
+  await expect(page.getByText('Something stands only here')).toBeVisible();
+  await press(page, 'Take it back');
+  await expect(page.getByLabel('Reply')).toHaveValue('Same here');
+  await expect(page.getByText('All is kept')).toBeVisible();
+});
+
 test('a cookie that nobody here has asked for lets no word out under its name', async ({
   page,
   server,

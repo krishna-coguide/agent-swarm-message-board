@@ -1,8 +1,8 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { MAX_BIRDS, isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
-import { type InlineToken, lex, NAME } from './lex';
+import { isUnbroken, MAX_BIRDS, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import { type InlineToken, lex, namesInPlain } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
 const LINE_BREAK = /<br\s*\/?>/i;
@@ -86,7 +86,7 @@ export class Post {
   private readWritten(raw: string): Block {
     return {
       kind: 'written',
-      children: isTooLong(raw) ? [this.long(raw)] : this.readRaw(raw),
+      children: isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw),
     };
   }
 
@@ -139,8 +139,8 @@ export class Post {
       joined(
         (tokens as InlineToken[]).flatMap((token): Inline[] => {
           switch (token.type) {
-            case 'long':
-              return [this.long(token.raw)];
+            case 'unbroken':
+              return [this.unbroken(token.raw)];
             case 'link':
             case 'image':
               return [this.readLink(token)];
@@ -157,19 +157,19 @@ export class Post {
     if (!url) return this.text(token.raw);
     const isLong = token.text.length > LONG_LINK;
     this.addCharacters(url.href.length + url.host.length);
+    // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
+    const title = token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '';
+    const place = { address: url.href, site: url.host, isLong, title };
+    if (token.type === 'image' && url.protocol === 'https:') {
+      // As it was written, marks and all: what stands there is also what is read aloud.
+      const description = this.text(withoutGaps(decode(token.text)).trim()).text;
+      return { kind: 'picture', ...place, description };
+    }
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
     if (token.type === 'image') children.unshift(this.text('image: '));
-    return {
-      kind: 'link',
-      address: url.href,
-      site: url.host,
-      isLong,
-      // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
-      title: token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '',
-      children,
-    };
+    return { kind: 'link', ...place, children };
   }
 
   // Nothing in it may part the link from the site behind it.
@@ -220,15 +220,22 @@ export class Post {
   }
 
   private readText(raw: string): Phrase[] {
-    // Splitting at a pattern with one group puts the names at the odd places.
-    return decode(raw)
-      .split(NAME)
-      .map((part, index) => {
-        if (index % 2 === 0) return this.text(part);
-        if (!this.mentions.has(part)) return this.text(`@${part}`);
-        this.birds += 1;
-        return { kind: 'mention', name: this.text(part).text, hasBird: this.birds <= MAX_BIRDS };
+    const text = decode(raw);
+    const phrases: Phrase[] = [];
+    let start = 0;
+    for (const { name, start: sign, end } of namesInPlain(text)) {
+      if (!this.mentions.has(name)) continue;
+      if (sign > start) phrases.push(this.text(text.slice(start, sign)));
+      this.birds += 1;
+      phrases.push({
+        kind: 'mention',
+        name: this.text(name).text,
+        hasBird: this.birds <= MAX_BIRDS,
       });
+      start = end;
+    }
+    if (start < text.length) phrases.push(this.text(text.slice(start)));
+    return phrases;
   }
 
   private readRaw(raw: string): Phrase[] {
@@ -243,8 +250,8 @@ export class Post {
     return { kind: 'text', text };
   }
 
-  private long(text: string): Inline {
-    return { kind: 'long', text: this.text(text).text };
+  private unbroken(text: string): Inline {
+    return { kind: 'unbroken', text: this.text(text).text };
   }
 
   private addCharacters(count: number): void {

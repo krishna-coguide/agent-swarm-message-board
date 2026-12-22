@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
-  import { limits } from '../../../crates/wire/examples.json';
   import Icon from '../parts/Icon.svelte';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
@@ -23,7 +22,11 @@
   let field = $state<HTMLTextAreaElement>();
   let topicField = $state<HTMLInputElement>();
   let button = $state<HTMLButtonElement>();
-  let height = $state<number>();
+  // Of what was said and of what is written.
+  let above = $state(0);
+  let below = $state(0);
+  // The birds on the phone end at this height, so what is not needed stays free below.
+  const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
   let isAtEnd = $state(true);
 
   const { said, sent, others, draft, line, addressee } = $derived(morning);
@@ -53,7 +56,6 @@
     return { words: 'Say more' };
   });
   const letters = $derived(lettersFor(line || invitation.words, { width, isPhone }));
-  const length = $derived([...line.trim()].length);
   const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
   /** Something has to be said about the line. */
   const isTold = $derived(
@@ -145,126 +147,131 @@
   };
 </script>
 
-<div class="table" style:height={height && `${height}px`}>
-  <form class={{ reply: !isPost, told: isTold }} bind:offsetHeight={height} onsubmit={send}>
-    <div class="said" aria-live="polite">
-      {#if isPost}
-        <p class="who">
-          {#if !others.length || line}
-            <b>{board.me}</b>{#if isAlone}, the first one here{/if}
-          {:else}
-            <b>{others[0]}</b> has joined
-          {/if}
-          {#if line && faster}
-            <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
-          {/if}
-        </p>
-      {:else if now}
-        <Said swarm={board.swarm} {now} {before} {addressee} {width} {isPhone} />
-      {/if}
+<div class="table">
+  <form class={{ reply: !isPost, told: isTold }} style:margin-bottom="{spare}px" onsubmit={send}>
+    <div class="head" style:height={above ? `${above}px` : null}>
+      <div class="said" aria-live="polite" bind:offsetHeight={above}>
+        {#if isPost}
+          <p class="who">
+            {#if !others.length || line}
+              <b>{board.me}</b>{#if isAlone}, the first one here{/if}
+            {:else}
+              <b>{others[0]}</b> has joined
+            {/if}
+            {#if line && faster}
+              <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
+            {/if}
+          </p>
+        {:else if now}
+          <Said swarm={board.swarm} {now} {before} {addressee} {width} {isPhone} />
+        {/if}
+      </div>
     </div>
     {#if isPhone && !(isPost && line && faster)}
       <div class="invite"><Invite swarm={board.swarm} /></div>
     {/if}
-    <div class="write">
-      <!-- The copy has the height of the text, and the field takes it. -->
-      <div
-        class="line"
-        style:--letter-size="{letters.size}px"
-        style:--letter-line="{letters.line}px"
-        style:--letter-track="{letters.track}em"
-      >
-        <div class="copy" aria-hidden="true">
-          {line}{#if isAtEnd && !sent}<i></i>{/if}{#if !line}<span class="invitation">
-              {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
-            </span>{/if}&#8203;
+    <div class={{ own: true, idle: !line }} style:height={below ? `${below}px` : null}>
+      <div class="write" bind:offsetHeight={below}>
+        <!-- The copy has the height of the text, and the field takes it. -->
+        <div
+          class="line"
+          style:--letter-size="{letters.size}px"
+          style:--letter-line="{letters.line}px"
+          style:--letter-track="{letters.track}em"
+        >
+          <div class="copy" aria-hidden="true">
+            {line}{#if isAtEnd && !sent}<i></i>{/if}{#if !line}<span class="invitation">
+                {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
+              </span>{/if}&#8203;
+          </div>
+          <textarea
+            rows="1"
+            class={{ end: isAtEnd }}
+            aria-label={label}
+            readonly={sent !== null}
+            bind:this={field}
+            bind:value={() => line, write}
+            onkeydown={press}
+            {@attach follow}></textarea>
         </div>
-        <textarea
-          rows="1"
-          class={{ end: isAtEnd }}
-          aria-label={label}
-          readonly={sent !== null}
-          bind:this={field}
-          bind:value={() => line, write}
-          onkeydown={press}
-          {@attach follow}></textarea>
-      </div>
-      <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
-        {#if isPost && line && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
-          <label class={{ topic: true, named: topic, sending: sent }}>
-            <Icon name="hash" />
-            <!-- The copy makes the field as wide as the name. -->
-            <span aria-hidden="true">{topic || 'Name a topic'}</span>
-            <input
-              aria-label="Topic"
-              placeholder="Name a topic"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              size="1"
-              readonly={sent !== null}
-              value={topic}
-              onkeydown={press}
-              bind:this={topicField}
-              {@attach topicOnly}
-            />
-          </label>
-        {/if}
-        <p class="status" role="status">
+        <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
+          {#if isPost && line && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
+            <label class={{ topic: true, named: topic, sending: sent }}>
+              <Icon name="hash" />
+              <!-- The copy makes the field as wide as the name. -->
+              <span aria-hidden="true">{topic || 'Name a topic'}</span>
+              <input
+                aria-label="Topic"
+                placeholder="Name a topic"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                size="1"
+                readonly={sent !== null}
+                value={topic}
+                onkeydown={press}
+                bind:this={topicField}
+                {@attach topicOnly}
+              />
+            </label>
+          {/if}
+          <p class="status" role="status">
+            {#if near}
+              <b>Did you mean #{near.name}?</b> It has {near.posts}
+              {near.posts === 1 ? 'post' : 'posts'}.
+            {:else if sent?.state.type === 'refused'}
+              <b>Not posted.</b> {reasonOf(sent.state.refusal)}
+            {:else if progress === 'unconfirmed' || progress === 'waiting'}
+              <b>Not confirmed.</b> It may be there already.<br />
+              Retrying is safe. It will never be there twice.
+            {:else if problem}
+              {problem}
+            {:else if line && board.offlineSince !== null}
+              <b>No connection.</b> Go on writing, it is kept here.
+            {:else if isPost && !line}
+              <span class="hint">
+                <span>A hello is enough.</span> <span>The next one will find it.</span>
+              </span>
+            {/if}
+          </p>
           {#if near}
-            <b>Did you mean #{near.name}?</b> It has {near.posts}
-            {near.posts === 1 ? 'post' : 'posts'}.
+            <button
+              type="button"
+              class="send other"
+              onclick={(event) => sendIn(event, { topics: [], new_topics: [topic] })}
+            >
+              Post in #{topic}
+            </button>
+            <button
+              type="button"
+              class="send ready"
+              onclick={(event) => sendIn(event, { topics: [near.name], new_topics: [] })}
+            >
+              Post in #{near.name}
+            </button>
           {:else if sent?.state.type === 'refused'}
-            <b>Not posted.</b> {reasonOf(sent.state.refusal)}
-          {:else if progress === 'unconfirmed' || progress === 'waiting'}
-            <b>Not confirmed.</b> It may be there already.<br />
-            Retrying is safe. It will never be there twice.
-          {:else if problem}
-            {#if isPost && length > limits.title_max_chars}
-              <b>At most {limits.title_max_chars} characters,</b> this one has {length}.
-            {:else}{problem}{/if}
-          {:else if line && board.offlineSince !== null}
-            <b>No connection.</b> Go on writing, it is kept here.
-          {:else if isPost && !line}
-            <span class="hint">
-              <span>A hello is enough.</span> <span>The next one will find it.</span>
-            </span>
-          {/if}
-        </p>
-        {#if near}
-          <button
-            type="button"
-            class="send other"
-            onclick={(event) => sendIn(event, { topics: [], new_topics: [topic] })}
-          >
-            Post in #{topic}
-          </button>
-          <button
-            type="button"
-            class="send ready"
-            onclick={(event) => sendIn(event, { topics: [near.name], new_topics: [] })}
-          >
-            Post in #{near.name}
-          </button>
-        {:else if sent?.state.type === 'refused'}
-          {#if sent.state.refusal.code === 'cannot_store'}
-            <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
+            {#if sent.state.refusal.code === 'cannot_store'}
+              <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
+            {:else}
+              <button type="button" class="send ready" onclick={change}> Change it </button>
+            {/if}
+          {:else if sent && (progress === 'unconfirmed' || progress === 'waiting')}
+            <button
+              type="button"
+              class={{
+                send: true,
+                ready: progress === 'unconfirmed' && board.offlineSince === null,
+              }}
+              onclick={() => sent.retry()}
+            >
+              Retry
+            </button>
           {:else}
-            <button type="button" class="send ready" onclick={change}> Change it </button>
+            <button bind:this={button} class={{ send: true, ready: canSend }}>
+              {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
+            </button>
           {/if}
-        {:else if sent && (progress === 'unconfirmed' || progress === 'waiting')}
-          <button
-            type="button"
-            class={{ send: true, ready: progress === 'unconfirmed' && board.offlineSince === null }}
-            onclick={() => sent.retry()}
-          >
-            Retry
-          </button>
-        {:else}
-          <button bind:this={button} class={{ send: true, ready: canSend }}>
-            {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
-          </button>
-        {/if}
+        </div>
       </div>
     </div>
   </form>
@@ -280,7 +287,6 @@
     background: var(--ground);
     /* The room's edge ends where the table begins: there it is the page itself. */
     box-shadow: 0 8px var(--ground);
-    transition: height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
 
     /* The table grows out of the edge of the page. */
     &::before,
@@ -306,6 +312,23 @@
 
   form {
     padding: 25px 26px 22px 32px;
+  }
+
+  /* When somebody answers, the head of the table goes up and its foot stays. What she writes has its
+   * height at once. */
+  .own {
+    display: grid;
+    align-items: end;
+  }
+
+  .head,
+  .idle {
+    transition: height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  .said,
+  .write {
+    display: flow-root;
   }
 
   b {
@@ -501,13 +524,16 @@
       display: grid;
       grid-template-columns: 1fr auto;
       align-items: end;
-      margin-top: 20px;
       padding-top: 15px;
       border-top: 1px solid var(--edge);
     }
 
-    .said:has(:global(.before)) ~ .write {
-      margin-top: 35px;
+    .said {
+      padding-bottom: 20px;
+
+      &:has(:global(.before)) {
+        padding-bottom: 35px;
+      }
     }
 
     .line {
@@ -592,7 +618,6 @@
     }
 
     form {
-      min-height: 191px;
       padding: 20px 20px 14px;
     }
 
@@ -642,8 +667,16 @@
       border-radius: 11px;
     }
 
-    .near .status {
-      flex-basis: 100%;
+    .told {
+      .foot {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .status {
+        flex: 1 0 100%;
+        order: -1;
+      }
     }
 
     .topic {
@@ -656,9 +689,12 @@
     }
 
     .reply {
-      .write,
-      .said:has(:global(.before)) ~ .write {
-        margin-top: 16px;
+      .said,
+      .said:has(:global(.before)) {
+        padding-bottom: 16px;
+      }
+
+      .write {
         padding-top: 12px;
       }
 
@@ -673,6 +709,29 @@
     }
   }
 
+  /* From the door: the table rises, and then the words come. */
+  :global(.arriving) {
+    .table {
+      animation: rise 0.7s 2s cubic-bezier(0.65, 0, 0.35, 1) backwards;
+    }
+
+    form {
+      animation: appear 0.3s 2.6s backwards;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
   @keyframes blink {
     57% {
       opacity: 0;
@@ -680,7 +739,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .table {
+    .head,
+    .idle {
       transition: none;
     }
   }

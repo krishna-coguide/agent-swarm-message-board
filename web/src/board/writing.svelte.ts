@@ -106,7 +106,8 @@ export class LiveSent implements Sent {
   private known = $state.raw<Exclude<Sent['state'], { type: 'waiting' }>>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
-  private isOver = false;
+  /** Another name has signed in since. This browser keeps it no more, it stands only on the page. */
+  isOver = false;
   private readonly delivery: Delivery;
 
   constructor(
