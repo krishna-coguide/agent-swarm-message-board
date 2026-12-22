@@ -512,6 +512,8 @@ pub enum FileKind {
         /// It can have more than one frame. The page keeps it still until somebody presses.
         moves: bool,
     },
+    /// A picture that the server has measured, with more pixels than is safe to show.
+    TooLarge,
     Markdown,
     Other,
 }
@@ -842,6 +844,8 @@ mod tests {
             "item_max_files": ITEM_MAX_FILES,
             "file_max_bytes": FILE_MAX_BYTES,
             "file_part_max_bytes": FILE_PART_MAX_BYTES,
+            "picture_max_pixels": PICTURE_MAX_PIXELS,
+            "moving_picture_max_pixels": MOVING_PICTURE_MAX_PIXELS,
             "room_min_chars": ROOM_MIN_CHARS,
             "room_default_chars": ROOM_DEFAULT_CHARS,
             "room_max_chars": ROOM_MAX_CHARS,

@@ -72,7 +72,7 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   place INTEGER NOT NULL, -- among the files of its item, from 1
   sha256 TEXT NOT NULL, name TEXT NOT NULL,
   size INTEGER NOT NULL, -- bytes
-  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  kind TEXT NOT NULL, -- 'picture', 'too_large', 'markdown' or 'other'
   width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
   moves INTEGER, -- 1 or 0, NULL unless it is a picture
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
