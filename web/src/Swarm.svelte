@@ -182,7 +182,9 @@
   const thread = $derived(last === null || !shown ? null : shown.thread(last));
   const isWindowReady = $derived(Boolean(thread?.post && choice?.leads));
   $effect(() => {
-    if (isWindowReady && leaving && leaving.post === last) untrack(leave);
+    // She has begun to write, and the room asks again.
+    if (last === null) leaving = null;
+    else if (isWindowReady && leaving?.post === last) untrack(leave);
   });
 
   /** The room becomes the window, with the post open that ended it. On the phone it is the list. */

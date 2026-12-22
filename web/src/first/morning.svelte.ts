@@ -17,6 +17,7 @@ export class Morning {
   #sitting: string[] = [];
   #lastOn: number | null | undefined;
   #stood = false;
+  #opens: number | null = null;
 
   // Taken by itself: a derived does not follow what is made inside it.
   readonly #list = $derived.by(() => this.#board.list({ type: 'swarm' }, ''));
@@ -71,11 +72,16 @@ export class Morning {
     return this.#stood;
   });
 
-  /** What ends the room: the newest post. Null while the room fits, and while something is written
-   * or on its way in it. */
+  /** What ends the room: the newest post. Once its title has stood on the table it stays that one,
+   * unless she posts something herself. Null while the room fits, and while something is written or
+   * on its way in it. */
   readonly end = $derived.by((): Listed | null => {
     if (!this.isSeen || this.#fits !== false || this.sent || this.line || this.isHeld) return null;
-    return this.#rows?.[0]?.listed ?? null;
+    const posts = (this.#rows ?? []).map(({ listed }) => listed);
+    const own = posts.find(({ item, author }) => author === this.#board.me && item !== this.on);
+    const end = own ?? posts.find(({ item }) => item === this.#opens) ?? posts[0] ?? null;
+    if (end?.item === this.on) this.#opens = this.on;
+    return end;
   });
 
   /** After which sentence the title of another post was asked to the table. */
@@ -202,7 +208,8 @@ export class Morning {
   /** What waits comes to the table. What stands in the line answers it from then on. */
   hear(): void {
     // What else waits is in the window, and there is only one change.
-    if (this.isEndWaiting) {
+    if (this.end && this.isEndWaiting) {
+      this.#opens = this.end.item;
       this.#endsAfter = this.said.at(-1)?.item ?? 0;
       return;
     }
