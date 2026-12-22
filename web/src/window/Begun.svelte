@@ -42,9 +42,16 @@
     justify-content: flex-end;
     overflow: hidden;
     margin-left: -4px;
+    container-type: inline-size;
 
+    /* A soft edge of 16, only if it is wider than its place. */
     > span {
       margin-right: auto;
+      mask-image: linear-gradient(
+        to left,
+        #000 calc(100cqw - clamp(0px, (100% - 100cqw) * 999, 16px)),
+        transparent 100cqw
+      );
     }
   }
 </style>
