@@ -134,7 +134,6 @@
     {at}
     isCommon
     view={isWriting ? null : FEED}
-    cameBy={isWriting ? FEED : null}
     isBare={isWriting}
     {go}
     onenter={enter}

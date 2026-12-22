@@ -301,7 +301,6 @@
         boards={[shown]}
         at={shown}
         {view}
-        {cameBy}
         {go}
         onenter={enter}
         swarms={known}

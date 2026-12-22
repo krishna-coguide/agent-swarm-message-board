@@ -134,9 +134,10 @@
     !(isLitInMoving && source.type === 'topic') &&
     !(isInOne && source.type === 'swarm') &&
     isHere(board, source);
-  /** The swarm she is in is white, and lit while she looks at its feed. */
+  const isNewPost = $derived(view === null && !finding);
+  /** The swarm she is in is white, and lit while she looks at its feed. Beside a new post no row is. */
   const markOf = (name: string) => {
-    if (!isInOne || name !== at.swarm) return undefined;
+    if (!isInOne || isNewPost || name !== at.swarm) return undefined;
     return isHere(at, { type: 'swarm' }) ? 'page' : 'true';
   };
 

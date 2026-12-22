@@ -119,7 +119,6 @@ test('the feed is lit and no swarm, and New post knows only what is open', async
   await page.keyboard.press('Escape');
   await page.keyboard.press('c');
   await expect(page).toHaveURL('/new?in=support&item=1');
-  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
 });
 
 test('from one swarm the feed leads back to all, and lets in what waits there', async ({

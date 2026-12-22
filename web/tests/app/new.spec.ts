@@ -59,6 +59,29 @@ test('from the post of one swarm into the topic of the other: it is stored once,
   await expect(page).toHaveURL('/?in=platform&item=1');
 });
 
+for (const [where, address, came] of [
+  ['the feed of all', '/', ['Feed']],
+  ['a topic of support', '/s/support/topic/promises', ['promises', 'support']],
+] as const)
+  test(`New post from ${where}: no row in the side is lit, and back there it is again`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.speaking = ['promises'];
+    await page.goto(address);
+    const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current]');
+    await expect(lit).toContainText([...came]);
+    await page.getByRole('link', { name: 'New post' }).first().click();
+    await write(page, 'I call them');
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(lit).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button(page, 'Close').click();
+    await expect(lit).toContainText([...came]);
+  });
+
 test('loaded anew she goes on where she was, and Close is the way she came, however often she began', async ({
   page,
 }) => {
