@@ -112,16 +112,23 @@ test('what the first page kept is still there in every later one', () => {
 });
 
 test('a text without a field that came later gets an empty one', () => {
-  localStorage.setItem('of/atlas/dana/draft/new', '{"title":"Refunds","body":"Since"}');
+  const file = '{"name":"hours.png","file":"ab","size":9}';
+  const later = '{"name":"b","file":"cd","size":9,"kind":{"type":"song"},"remarks":["loud"]}';
+  localStorage.setItem(
+    'of/atlas/dana/draft/new',
+    `{"title":"Refunds","body":"Since","files":[${file},${later}]}`,
+  );
   localStorage.setItem(
     'of/atlas/dana/sent/one',
-    '{"id":"one","call":{"type":"post","title":"a","body":"b"},"by":"dana","at":7}',
+    `{"id":"one","call":{"type":"post","title":"a","body":"b","files":[${file}]},"by":"dana","at":7}`,
   );
+  const known = { size: 9, kind: null, remarks: [] };
+  const files = [{ name: 'hours.png', file: 'ab', ...known }];
   const kept = new Kept('atlas', 'dana');
-  expect(kept.draft(null)).toEqual({ ...EMPTY, title: 'Refunds', body: 'Since', changedAt: 0 });
-  expect(kept.letters()).toMatchObject([
-    { call: { topics: [], new_topics: [], files: [] }, on: null },
-  ]);
+  const both = [...files, { name: 'b', file: 'cd', ...known }];
+  const text = { title: 'Refunds', body: 'Since', files: both };
+  expect(kept.draft(null)).toEqual({ ...EMPTY, ...text, changedAt: 0 });
+  expect(kept.letters()).toMatchObject([{ call: { topics: [], new_topics: [], files }, on: null }]);
 });
 
 test('no room in the browser: it says so until each text is kept or gone', () => {
@@ -161,7 +168,7 @@ test('a refused comment is lost nowhere: not to a new text, a reload or a second
 
 test('a post the server refuses keeps its title, topics and files, and loses none of the next', () => {
   const kept = new Kept('atlas', 'dana');
-  const hours = { name: 'hours.png', file: 'a'.repeat(64), size: 9 };
+  const hours = { name: 'hours.png', file: 'a'.repeat(64), size: 9, kind: null, remarks: [] };
   const copy = { ...hours, name: 'copy.png' };
   // A browser gives every pasted picture the same name.
   const other = { ...hours, file: 'b'.repeat(64) };

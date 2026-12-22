@@ -17,7 +17,7 @@ const POST = {
   new_topics: [],
   files: [],
 } as const;
-const HOURS = { name: 'hours.png', file: 'a'.repeat(64), size: 9 };
+const HOURS = { name: 'hours.png', file: 'a'.repeat(64), size: 9, kind: null, remarks: [] };
 
 /** A server that keeps what it is sent, and a line that can lose a call or its answer. */
 class Server {
