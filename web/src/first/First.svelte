@@ -3,10 +3,11 @@
   import { cubicInOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
+  import { followOver } from '../parts/over';
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
   import type { Seat } from './seat';
-  import { wordsOf } from './words';
+  import { spokenIn, wordsOf } from './words';
   import { syllablesIn } from './syllables';
   import { isOneLine } from './letters';
   import Table from './Table.svelte';
@@ -60,7 +61,7 @@
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
   function syllablesOf(name: string): number {
-    const own = morning.said.filter(({ author }) => author === name).map(wordsOf);
+    const own = morning.said.filter(({ author }) => author === name).map(spokenIn);
     if (name === board.me) own.push(morning.line);
     if (name === morning.news?.author) own.push(wordsOf(morning.news));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
@@ -157,11 +158,16 @@
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
   $effect(() => {
-    if (!morning.waiting.length || morning.line || morning.end || !latest) return;
+    const isStill = morning.line || morning.isHeld || morning.end;
+    if (!morning.waiting.length || isStill || !latest) return;
     const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
     const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
     return () => clearTimeout(timer);
   });
+  // A picture that is open large would go with its sentence.
+  $effect(() =>
+    followOver(() => (morning.isHeld = room?.querySelector('dialog[open]') instanceof Element)),
+  );
   // It stands large before her, so it is no news in her inbox. Of a post with a text only the title
   // does, and once the room ends something else.
   $effect(() => {

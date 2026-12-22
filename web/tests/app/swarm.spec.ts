@@ -15,6 +15,7 @@ const test = base.extend<{ server: Server }>({
   },
 });
 
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="840"/>';
 const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: true };
 
 const title = (page: Page) =>
@@ -402,6 +403,38 @@ test('a file in an answer ends the room, but not while she writes', async ({ pag
   await page.clock.fastForward(2000);
   await expect(title(page)).toHaveText('Good morning');
   await expect(page.getByText('night.log')).toBeVisible();
+});
+
+test('a picture lies on the table, and nobody takes it away while she looks at it', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  const kind = { type: 'picture', width: 1600, height: 840, moves: false } as const;
+  server.store('heron', 1, 'It is red.\n\n![Two tests fail](<build.png>)').files = [
+    { file: 'a'.repeat(64), name: 'build.png', size: 2048, kind, state: 'there' },
+  ];
+  await server.open(page);
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: SVG }),
+  );
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Two tests fail')).toBeVisible();
+  await room.getByRole('button', { name: 'Show large' }).first().click();
+  const large = page.getByRole('dialog', { name: 'Two tests fail' });
+  await expect(large).toBeVisible();
+  server.store('pip', 1, 'I look at it.');
+  await expect(room.getByText('has answered')).toHaveCount(1);
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(1000);
+  await expect(room.getByText('I look at it.')).toHaveCount(0);
+  await expect(large).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  await page.clock.fastForward(7000);
+  await expect(room.getByText('I look at it.')).toBeVisible();
 });
 
 test('an address that leads nowhere shows the swarm that was open last', async ({
