@@ -154,6 +154,21 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
+test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good morning');
+  await dana.room.getByRole('button', { name: 'Post' }).dblclick();
+  await expect(page.getByText('Say more')).toBeVisible();
+  await page.keyboard.type('and on');
+  await expect(dana.line).toHaveValue('and on');
+  expect(await page.evaluate(() => window.board.items.length)).toBe(1);
+
+  await page.evaluate(() => (window.board.fate = 'late'));
+  await dana.room.getByRole('button', { name: 'Reply' }).click();
+  await dana.room.getByRole('button', { name: 'Replying' }).click();
+  await expect(dana.line).toBeFocused();
+});
+
 test('what she types in the topic takes the place of the hello', async ({ dana, page }) => {
   const topic = page.getByRole('textbox', { name: 'Topic' });
   await dana.open();

@@ -8,6 +8,7 @@
   import type { Item } from '../wire';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead, SEND_KEYS } from '../parts/keys';
@@ -188,11 +189,6 @@
     }
     // Not before: the field of a file goes with it. On a phone the keyboard would come up again.
     if (!isPhone) void focus();
-  }
-
-  /** A double click is one press too, and does not take the focus out of the field again. */
-  function onlyFirst(event: MouseEvent): void {
-    if (event.detail > 1) event.preventDefault();
   }
 
   function throwAway(): void {

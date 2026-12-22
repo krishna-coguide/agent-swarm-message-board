@@ -581,7 +581,7 @@ test('a reply with a file at its end goes with one press or by the keys, and she
   }
 });
 
-test('once she has sent, a second press meets no button of a comment, and a later one does', async ({
+test('once she has sent, a second press meets no button of a comment and leaves the caret, and a later one counts', async ({
   dana,
 }) => {
   await dana.open(`?item=${CHECKOUT}`);
@@ -592,10 +592,14 @@ test('once she has sent, a second press meets no button of a comment, and a late
     .last()
     .scrollIntoViewIfNeeded();
   // Looked at within the page: a second press from here could come too late.
-  const [inSight, hit] = await dana.post
+  const [inSight, hit, isKept] = await dana.post
     .getByRole('button', { name: 'Reply', exact: true })
     .evaluate(async (arrow: HTMLElement) => {
       const comments = arrow.closest('section')?.querySelector('.comments');
+      const press = () => new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      // An event keeps the time at which it was made, however long the page then takes.
+      const [first, second] = [press(), press()];
+      arrow.dispatchEvent(first);
       arrow.click();
       await new Promise(requestAnimationFrame);
       const { top = 0, bottom = 0 } = comments?.parentElement?.getBoundingClientRect() ?? {};
@@ -607,10 +611,13 @@ test('once she has sent, a second press meets no button of a comment, and a late
       const met = seen.filter(({ button, x, y }) =>
         button.contains(document.elementFromPoint(x, y)),
       );
-      return [seen.length, met.length];
+      // A browser takes the caret away unless this is prevented.
+      const isKept = comments?.parentElement?.dispatchEvent(second) === false;
+      return [seen.length, met.length, isKept] as const;
     });
   expect(inSight).toBeGreaterThan(1);
   expect(hit).toBe(0);
+  expect(isKept).toBe(true);
   await expect(field).toBeFocused();
   await dana.post.getByRole('button', { name: 'Reply to heron-ops' }).first().click();
   await expect(field).toHaveAccessibleName('Reply to heron-ops');
