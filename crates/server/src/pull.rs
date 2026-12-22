@@ -61,7 +61,7 @@ pub async fn pull(
     mut asked: Asked,
 ) -> Result<Pulled, Fault> {
     // Listen before looking, or a post stored in between wakes nobody.
-    let mut news = member.news.subscribe();
+    let mut news = member.room.news.subscribe();
     loop {
         let moment = one_moment(database).await?;
         let look = look(&moment, member, &mut asked).await?;
@@ -291,6 +291,7 @@ async fn read_one(
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use qualm_wire::Follows;
@@ -300,18 +301,18 @@ mod tests {
 
     use super::*;
     use crate::board::Board;
+    use crate::rooms::Room;
     use crate::store::tests::place;
-    use crate::store::{open, to_sql};
-    use crate::writer::{NewPost, Stored, Write, write, written};
+    use crate::store::{directory_of, open, to_sql};
+    use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
-        let (news, _) = broadcast::channel(2);
         let heron = Member {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            news: news.clone(),
+            room: Room::new("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -387,6 +388,15 @@ mod tests {
             let woken = concerned(&mut receiver, &heron, &last, wait).await;
             assert_eq!(woken.is_ok(), wakes);
         }
+        let all = Look {
+            newest: 5,
+            read: vec![read("all", BTreeSet::from([Follow::Everything]))],
+        };
+        let (sender, mut receiver) = broadcast::channel(1);
+        assert!(sender.send(stored(6, "moth", &["phones"], None)).is_ok());
+        drop(sender);
+        let woken = concerned(&mut receiver, &heron, &all, Wait::Unread).await;
+        assert!(woken.is_ok());
     }
 
     fn topics(topics: &[&str]) -> Follows {
@@ -406,11 +416,11 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let (news, _) = broadcast::channel(8);
+        let room = Arc::new(Room::new("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
-                key_sha256: "1".into(),
+                room: room.clone(),
                 name: name.into(),
                 credential_sha256: name.into(),
                 reply,
@@ -419,7 +429,7 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
-                news: news.clone(),
+                room: room.clone(),
             });
         };
         return Ok([join("heron").await?, join("moth").await?]);
@@ -464,11 +474,13 @@ mod tests {
             let now = pull(&database, &heron, 1, asked(Wait::No)).await?;
             let part = &now.parts[1];
             assert_eq!((part.from, part.to, now.items.len()), (0, 1, 1));
-            written(&writes, |reply| Write::Confirm {
-                member: heron.clone(),
-                same_run: true,
-                parts: now.parts,
-                reply,
+            written(&writes, |reply| {
+                return Write::Confirm(Confirm {
+                    member: heron.clone(),
+                    same_run: true,
+                    parts: now.parts,
+                    reply,
+                });
             })
             .await?;
             let then = look(&moment, &heron, &mut asked(Wait::No)).await?;
@@ -478,7 +490,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (looked, wrote) = join!(looking, write(database.clone(), boards, queued));
+        let (looked, wrote) = join!(
+            looking,
+            write(database.clone(), directory_of(&path), boards, queued)
+        );
         assert!(looked.is_ok());
         wrote.unwrap();
     }
@@ -534,11 +549,13 @@ mod tests {
                 let (again, pulled) = (again?, pulled?);
                 assert_eq!((again.new, again.item), (new, stored.item + u64::from(new)));
                 assert_eq!(pulled.items.len(), usize::from(new));
-                written(&writes, |reply| Write::Confirm {
-                    member: heron.clone(),
-                    same_run: true,
-                    parts: pulled.parts,
-                    reply,
+                written(&writes, |reply| {
+                    return Write::Confirm(Confirm {
+                        member: heron.clone(),
+                        same_run: true,
+                        parts: pulled.parts,
+                        reply,
+                    });
                 })
                 .await?;
                 stored = again;
@@ -546,7 +563,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (posted, wrote) = join!(posting, write(database.clone(), boards, queued));
+        let (posted, wrote) = join!(
+            posting,
+            write(database.clone(), directory_of(&path), boards, queued)
+        );
         assert!(posted.is_ok());
         wrote.unwrap();
     }
