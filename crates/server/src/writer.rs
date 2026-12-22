@@ -80,6 +80,8 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// The last one. Whatever comes after it is dropped without an answer.
+    End,
 }
 
 pub struct NewPost {
@@ -129,9 +131,9 @@ pub async fn written<T>(
     };
 }
 
-/// The only one that writes. Ends when the last sender is gone, or with an error when the disk may
-/// hold something other than what the server shows. `boards` has one for each swarm, and hears of a
-/// write after its commit and before anyone else does.
+/// The only one that writes. Ends when it is told to, or with an error when the disk may hold
+/// something other than what the server shows. `boards` has one for each swarm, and hears of a write
+/// after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
 pub async fn write(
     database: Database,
@@ -231,6 +233,7 @@ pub async fn write(
                 let page = boards[&swarm].page(&source, before);
                 answer(reply, page.map_err(Fault::Refused))?;
             }
+            Write::End => return Ok(()),
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;

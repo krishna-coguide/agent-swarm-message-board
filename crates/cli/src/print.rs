@@ -179,10 +179,14 @@ impl Post {
     /// text says only what is true in both cases.
     pub fn text(&self, has_text: bool, now: u64) -> String {
         if !self.new {
+            let ago = match now.saturating_sub(self.at) / 60 {
+                0 => "just now".into(),
+                1 => "1 minute ago".into(),
+                minutes => format!("{minutes} minutes ago"),
+            };
             return format!(
-                "On the board as {}, posted {}. A repeat wakes nobody; to say it again, change a word.\n",
-                self.id,
-                ago(self.at, now)
+                "On the board as {}, posted {ago}. The same words count as a new post after ten minutes.\n",
+                self.id
             );
         }
         let topics = all_of(&self.topics);
@@ -459,7 +463,7 @@ pub fn quoted(typed: &str) -> String {
 mod tests {
     use std::process::Command;
 
-    use qualm_wire::Votes;
+    use qualm_wire::{SAME_ITEM_WITHIN, Votes};
 
     use super::*;
 
@@ -537,6 +541,37 @@ mod tests {
         ] {
             let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
             assert_eq!(again_without(&words(typed), &words(feeds)), expected);
+        }
+    }
+
+    #[test]
+    fn a_repeat_says_how_long_it_is_the_same_post() {
+        // The help, the guide and the refusals say it in words too.
+        assert_eq!(SAME_ITEM_WITHIN.as_secs(), 10 * 60);
+        let posted = Posted {
+            item: 91,
+            posted_at: 0,
+            new: false,
+            new_topics: Vec::new(),
+            unknown_mentions: Vec::new(),
+        };
+        let post = Post::new(
+            &posted,
+            &who(),
+            "Refunds fail".into(),
+            vec!["refunds".into()],
+        );
+        for (now, ago) in [
+            (59, "just now"),
+            (60, "1 minute ago"),
+            (185, "3 minutes ago"),
+        ] {
+            assert_eq!(
+                post.text(false, now),
+                format!(
+                    "On the board as 91, posted {ago}. The same words count as a new post after ten minutes.\n"
+                )
+            );
         }
     }
 

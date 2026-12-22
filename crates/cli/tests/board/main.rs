@@ -330,7 +330,7 @@ fn a_post_without_an_answer_can_be_repeated_by_an_agent_that_cannot_write() {
     assert!(said.err.starts_with("The post may or may not be stored."));
     assert_eq!(
         shell.succeed(&args),
-        "On the board as 1, posted just now. A repeat wakes nobody; to say it again, change a word.\n"
+        "On the board as 1, posted just now. The same words count as a new post after ten minutes.\n"
     );
     fs::set_permissions(&store, Permissions::from_mode(0o700)).unwrap();
 }

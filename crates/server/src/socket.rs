@@ -6,8 +6,9 @@ use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use qualm_wire::{
-    BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, OPENING_MAX, Opening, Refusal,
-    SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn, VERSION, Wait,
+    BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, Credential, Field, Key, OPENING_MAX,
+    Opening, Problem, Refusal, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn,
+    VERSION, Wait,
 };
 use tokio::select;
 use tokio::sync::{broadcast, mpsc};
@@ -19,7 +20,7 @@ use turso::Database;
 
 use crate::calls::answer;
 use crate::sha256_hex;
-use crate::store::{Fault, agent, connect};
+use crate::store::{Agent, Fault, agent, connect};
 use crate::writer::{News, Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
@@ -52,9 +53,28 @@ pub struct Member {
     pub news: broadcast::Sender<News>,
 }
 
+/// What came with the request to open a socket at a swarm's own address.
+pub struct Browser {
+    /// The one in the address.
+    pub swarm: String,
+    pub cookie: Option<Credential>,
+}
+
+/// A new socket. Only one at a swarm's own address has a `Browser`.
+pub type Opened = (WebSocket, Option<Browser>);
+
 pub async fn upgrade(
-    State(sockets): State<mpsc::Sender<WebSocket>>,
+    State(sockets): State<mpsc::Sender<Opened>>,
     request: WebSocketUpgrade,
+) -> Response {
+    return hand_over(request, sockets, None);
+}
+
+/// Opens the socket and gives it to `dispatch`.
+pub fn hand_over(
+    request: WebSocketUpgrade,
+    sockets: mpsc::Sender<Opened>,
+    browser: Option<Browser>,
 ) -> Response {
     return request
         .read_buffer_size(SOCKET_BUFFER)
@@ -63,7 +83,7 @@ pub async fn upgrade(
         .max_message_size(CLIENT_MESSAGE_MAX_BYTES)
         .max_frame_size(CLIENT_MESSAGE_MAX_BYTES)
         .on_upgrade(async move |socket| {
-            if sockets.send(socket).await.is_err() {
+            if sockets.send((socket, browser)).await.is_err() {
                 info!("a connection came while the server was stopping");
             }
         });
@@ -71,7 +91,7 @@ pub async fn upgrade(
 
 /// Owns every connection. Once `stop` is cancelled it takes no new ones and joins the rest.
 pub async fn dispatch(
-    mut sockets: mpsc::Receiver<WebSocket>,
+    mut sockets: mpsc::Receiver<Opened>,
     context: Context,
     stop: CancellationToken,
 ) {
@@ -79,20 +99,18 @@ pub async fn dispatch(
     loop {
         select! {
             () = stop.cancelled() => break,
-            Some(socket) = sockets.recv() => {
+            Some((socket, browser)) = sockets.recv() => {
                 let line = Line {
                     socket,
                     beat: interval_at(Instant::now() + BEAT_EVERY, BEAT_EVERY),
                     heard: Instant::now(),
                     stop: stop.clone(),
                 };
-                connections.spawn(serve(line, context.clone()));
+                connections.spawn(serve(line, browser, context.clone()));
             }
             Some(ended) = connections.join_next() => report(ended),
         }
     }
-    // The writer ends when no context is left.
-    drop(context);
     let all_ended = async {
         while let Some(ended) = connections.join_next().await {
             report(ended);
@@ -173,9 +191,9 @@ impl Line {
     }
 }
 
-async fn serve(mut line: Line, context: Context) -> Option<()> {
+async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Option<()> {
     let text = timeout(OPENING_MAX, line.receive()).await.ok()??;
-    let member = match open(&context, &text).await {
+    let member = match open(&context, browser, &text).await {
         Ok(member) => member,
         Err(Fault::Refused(refusal)) => return line.refuse(None, refusal).await,
         Err(Fault::Unanswered | Fault::Unknown) => return None,
@@ -210,57 +228,110 @@ async fn serve(mut line: Line, context: Context) -> Option<()> {
     }
 }
 
-async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
+async fn open(context: &Context, browser: Option<Browser>, text: &str) -> Result<Member, Fault> {
     let malformed = |_| Fault::Refused(Refusal::Malformed);
     let Opening { version } = serde_json::from_str(text).map_err(malformed)?;
     if version != VERSION {
         return Err(Fault::Refused(Refusal::Version { server: VERSION }));
     }
-    let ClientMessage::Hello { sign_in, .. } = serde_json::from_str(text).map_err(malformed)?
+    let ClientMessage::Hello { sign_in: how, .. } =
+        serde_json::from_str(text).map_err(malformed)?
     else {
         return Err(Fault::Refused(Refusal::Malformed));
     };
-    return match sign_in.validate().map_err(Fault::Refused)? {
-        SignIn::Credential { credential } => {
-            let connection = connect(&context.database)?;
-            let known = agent(&connection, &sha256_hex(&credential.0)).await?;
-            let known = known.ok_or(Fault::Refused(Refusal::BadCredential))?;
-            let room = context.rooms.get(&known.swarm);
-            let room = room.ok_or(Fault::Refused(Refusal::SwarmClosed))?;
-            if room.key_sha256 != known.key_sha256 {
-                return Err(Fault::Refused(Refusal::KeyChanged));
-            }
-            Ok(Member {
-                agent: known.id,
-                swarm: known.swarm,
-                name: known.name,
-                news: room.news.clone(),
-            })
-        }
+    let (at, cookie) = browser.map_or((None, None), |browser| {
+        return (Some(browser.swarm), browser.cookie);
+    });
+    let at = at.as_deref();
+    return match how.validate().map_err(Fault::Refused)? {
+        SignIn::Credential { credential } => sign_in(context, &credential, at, None).await,
         SignIn::Join {
             key,
             name,
             credential,
-        } => {
-            let key_sha256 = sha256_hex(&key.0);
-            let mut rooms = context.rooms.iter();
-            let room = rooms.find(|(_, room)| room.key_sha256 == key_sha256);
-            let (swarm, room) = room.ok_or(Fault::Refused(Refusal::BadKey))?;
-            let agent = written(&context.writes, |reply| Write::Join {
-                swarm: swarm.clone(),
-                key_sha256,
-                name: name.clone(),
-                credential_sha256: sha256_hex(&credential.0),
-                reply,
-            })
-            .await?;
-            Ok(Member {
-                agent,
-                swarm: swarm.clone(),
-                name,
-                news: room.news.clone(),
-            })
+        } => join(context, &key, name, &credential, at).await,
+        SignIn::Cookie => {
+            let credential = cookie.ok_or(Fault::Refused(Refusal::BadCredential))?;
+            sign_in(context, &credential, at, None).await
         }
-        SignIn::Cookie => Err(Fault::Refused(Refusal::BadCredential)),
     };
+}
+
+/// Whose credential this is. `at` is the swarm in the address, and one of another swarm counts as
+/// unknown there.
+pub async fn known(
+    context: &Context,
+    credential: &Credential,
+    at: Option<&str>,
+) -> Result<Agent, Fault> {
+    let connection = connect(&context.database)?;
+    let known = agent(&connection, &sha256_hex(&credential.0)).await?;
+    return known
+        .filter(|known| at.is_none_or(|at| at == known.swarm))
+        .ok_or(Fault::Refused(Refusal::BadCredential));
+}
+
+/// The swarm that a key opens. With `at` it has to be that one.
+fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
+    let key_sha256 = sha256_hex(&key.0);
+    let mut rooms = context.rooms.iter();
+    return rooms
+        .find(|(id, room)| room.key_sha256 == key_sha256 && at.is_none_or(|at| at == *id))
+        .map(|(id, _)| id.clone())
+        .ok_or(Fault::Refused(Refusal::BadKey));
+}
+
+/// `name` is whom the person says they are. It is checked before the key, because whoever has to
+/// join again with a new key does it under exactly this name.
+pub async fn sign_in(
+    context: &Context,
+    credential: &Credential,
+    at: Option<&str>,
+    name: Option<&str>,
+) -> Result<Member, Fault> {
+    let known = known(context, credential, at).await?;
+    if name.is_some_and(|name| name != known.name) {
+        return Err(Fault::Refused(Refusal::Invalid {
+            field: Field::Credential,
+            problem: Problem::InUse,
+        }));
+    }
+    let room = context.rooms.get(&known.swarm);
+    let room = room.ok_or(Fault::Refused(Refusal::SwarmClosed))?;
+    if room.key_sha256 != known.key_sha256 {
+        return Err(Fault::Refused(Refusal::KeyChanged));
+    }
+    return Ok(Member {
+        agent: known.id,
+        swarm: known.swarm,
+        name: known.name,
+        news: room.news.clone(),
+    });
+}
+
+/// With `at`, the swarm in the address, no other swarm's key will do: a name is for good, so nobody
+/// may get one in a swarm that the page did not name.
+pub async fn join(
+    context: &Context,
+    key: &Key,
+    name: String,
+    credential: &Credential,
+    at: Option<&str>,
+) -> Result<Member, Fault> {
+    let swarm = opens(context, key, at)?;
+    let room = &context.rooms[&swarm];
+    let agent = written(&context.writes, |reply| Write::Join {
+        swarm: swarm.clone(),
+        key_sha256: room.key_sha256.clone(),
+        name: name.clone(),
+        credential_sha256: sha256_hex(&credential.0),
+        reply,
+    })
+    .await?;
+    return Ok(Member {
+        agent,
+        swarm,
+        name,
+        news: room.news.clone(),
+    });
 }
