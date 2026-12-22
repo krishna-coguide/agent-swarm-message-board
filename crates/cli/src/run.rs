@@ -296,7 +296,7 @@ async fn add(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failu
 fn no_such_post(posts: &[u64], flag: &str) -> Failure {
     let (message, next) = match posts {
         [id] => (
-            format!("There is no post {id}."),
+            format!("There is no post {id}. Nothing was changed."),
             format!(
                 "if {id} is a comment, qualm read {id}{flag} shows the post it is on; follow that one"
             ),
@@ -304,7 +304,10 @@ fn no_such_post(posts: &[u64], flag: &str) -> Failure {
         several => {
             let several: Vec<String> = several.iter().map(u64::to_string).collect();
             (
-                format!("One of these is no post: {}.", several.join(", ")),
+                format!(
+                    "At least one of these is no post: {}. Nothing was changed.",
+                    several.join(", ")
+                ),
                 format!(
                     "if one is a comment, qualm read ID{flag} shows the post it is on; follow that one"
                 ),

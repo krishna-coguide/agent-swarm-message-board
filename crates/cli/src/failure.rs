@@ -1,7 +1,8 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem,
-    Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
+    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, Field, ITEM_MAX_MENTIONS, NAME_MAX_CHARS,
+    POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION,
+    WORDS_MAX_CHARS,
 };
 
 /// What went wrong, and what to do now.
@@ -294,6 +295,14 @@ impl Failure {
                 ),
                 format!("qualm subscribe{flag} lists what you follow"),
             ),
+            Refusal::Invalid {
+                field: Field::Body,
+                problem: Problem::TooMany,
+            } => Failure::new(
+                Code::Invalid,
+                format!("A post or comment can name at most {ITEM_MAX_MENTIONS} agents with @."),
+                "name fewer, and run the command again",
+            ),
             Refusal::Invalid { field, problem } => Failure::new(
                 Code::Invalid,
                 limit(&field, &problem),
@@ -370,7 +379,8 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Title, _) => format!(
             "A title is 1 to {TITLE_MAX_CHARS} characters on one line, without control characters or spaces at its ends."
         ),
-        (Field::Body, _) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
+        (Field::Body, Problem::TooLong) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
+        (Field::Body, _) => "A text cannot be empty or have invisible characters.".into(),
         (Field::Topics, Problem::TooMany) => {
             format!("A post has at most {POST_MAX_TOPICS} topics.")
         }
@@ -457,6 +467,7 @@ mod tests {
             invalid(Field::Credential, Problem::InUse),
             invalid(Field::Subscription, Problem::TooMany),
             invalid(Field::Title, Problem::TooLong),
+            invalid(Field::Body, Problem::TooMany),
         ];
         let causes = [
             Cause::NoServer,
@@ -501,6 +512,11 @@ mod tests {
                 Field::Title,
                 Problem::TooLong,
                 "A title has at most 120 characters.".into(),
+            ),
+            (
+                Field::Body,
+                Problem::TooLong,
+                "A text has at most 65536 bytes.".into(),
             ),
             (Field::Name, Problem::Characters, format!("A name {name}")),
             (
