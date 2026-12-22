@@ -90,8 +90,10 @@ export class LiveDraft implements Draft {
 
 const areSame = (some: readonly DraftFile[], others: readonly DraftFile[]) =>
   some.length === others.length &&
-  some.every(({ name, file, size }, at) => {
+  some.every(({ name, file, size, kind, remarks }, at) => {
     const other = others[at];
+    if (kind?.type !== other?.kind?.type || String(remarks) !== String(other?.remarks))
+      return false;
     return name === other?.name && file === other.file && size === other.size;
   });
 

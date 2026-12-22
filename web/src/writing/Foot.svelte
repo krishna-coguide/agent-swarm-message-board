@@ -21,6 +21,8 @@
     isOutdated: boolean;
     hasUnkept: boolean;
     reading: boolean;
+    /** False while something is still missing in it. */
+    canRead: boolean;
     onread: () => void;
     ontell: (name: string) => void;
     onpost: () => void;
@@ -41,6 +43,7 @@
     isOutdated,
     hasUnkept,
     reading,
+    canRead,
     onread,
     ontell,
     onpost,
@@ -178,7 +181,13 @@
     </button>
   {:else}
     {#if hasText && !isGone}
-      <button onmousedown={keepFocus} type="button" class="read sign" onclick={onread}>
+      <button
+        onmousedown={keepFocus}
+        type="button"
+        class="read sign"
+        disabled={!canRead}
+        onclick={onread}
+      >
         <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
@@ -278,8 +287,13 @@
     color: var(--text-1);
     font-weight: 500;
 
-    &:hover {
+    &:hover:enabled {
       background: var(--press);
+    }
+
+    &:disabled {
+      color: var(--text-3);
+      cursor: default;
     }
   }
 

@@ -45,7 +45,7 @@
 
   /** From where it stood large to its place in the small line. */
   function shrink(node: HTMLElement, said: string): TransitionConfig {
-    const { size, line, track } = lettersFor(said, { width, isPhone });
+    const { size, line } = lettersFor(said, { width, isPhone });
     // On more than one line it cannot become the small one.
     if (size < lettersFor('', { width, isPhone }).size)
       return fade(node, { delay: 150, duration: lasts(300) });
@@ -59,8 +59,7 @@
       css: (_, left) => `
         transform: translate(${-x * left}px, ${y * left}px) scale(${1 + by * left});
         font-weight: ${500 + 100 * left};
-        letter-spacing: ${track * left}em;
-        color: color-mix(in srgb, var(--text-1) ${100 * left}%, var(--text-2))`,
+        color: color-mix(in srgb, var(--text-1) ${72 + 28 * left}%, var(--ground))`,
     };
   }
 
@@ -150,10 +149,13 @@
     padding-right: 6px;
 
     b {
-      margin-right: 6px;
+      margin-right: 9px;
     }
 
+    /* The large sentence itself, only smaller. */
     span {
+      color: color-mix(in srgb, var(--text-1) 72%, var(--ground));
+      letter-spacing: -0.03em;
       overflow: hidden;
       text-overflow: ellipsis;
       transform-origin: 0 0;

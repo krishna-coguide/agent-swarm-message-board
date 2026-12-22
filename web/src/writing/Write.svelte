@@ -477,6 +477,7 @@
         isOutdated={board.isOutdated}
         hasUnkept={board.hasUnkept}
         {reading}
+        canRead={uploads.adding.length === 0}
         onread={read}
         ontell={tell}
         onpost={send}
