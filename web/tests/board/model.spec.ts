@@ -37,7 +37,7 @@ class History {
   private readonly listKeeper: ListKeeper<Item>;
   private readonly threadKeeper: ThreadKeeper<Item>;
   /** What the reader has pressed and what may therefore still change what is shown. */
-  private pressed = { letIn: false, more: false, first: false, last: false, ours: false };
+  private pressed = { letIn: false, more: false, first: false, last: false, leave: false };
 
   constructor(seed: number) {
     this.random = randomFrom(seed);
@@ -63,11 +63,11 @@ class History {
     for (let step = 0; step < STEPS; step += 1) await this.checked(() => this.step());
     await this.settle();
     // Until nothing changes any more, for a list that starts anew has more to go on to.
-    for (let before = ''; before !== this.seen();) {
+    let before = '';
+    for (let rounds = 0; before !== this.seen() || this.thread.parts.some(isHole); rounds += 1) {
+      if (rounds === 100) throw new Error('a gap that no press closes');
       before = this.seen();
-      await this.checked(() => this.press('letIn'));
-      await this.settle();
-      for (const button of ['more', 'first', 'last'] as const) {
+      for (const button of ['letIn', 'more', 'leave', 'first', 'last'] as const) {
         await this.checked(() => this.press(button));
         await this.settle();
       }
@@ -90,6 +90,7 @@ class History {
     else if (chance < 0.92) this.press('more');
     else if (chance < 0.94) this.press('first');
     else if (chance < 0.96) this.press('last');
+    else if (chance < 0.97) this.press('leave');
     else this.press('letIn');
   }
 
@@ -134,8 +135,8 @@ class History {
       this.listKeeper.knock();
       if (item.kind.type === 'post') return;
       // As if the page had just heard that its own comment is stored.
-      if (item.author === US && this.thread.post === this.items[item.kind.on - 1])
-        this.press('ours');
+      const isHere = this.thread.post === this.items[item.kind.on - 1];
+      if (item.author === US && isHere) this.threadKeeper.wrote(item, () => undefined);
       else this.threadKeeper.knock(item.kind.on);
     });
   }
@@ -243,12 +244,13 @@ class History {
   private press(button: keyof History['pressed']): void {
     this.pressed[button] = true;
     if (button === 'more') this.listKeeper.more();
-    if (button === 'ours') this.threadKeeper.wrote(() => undefined);
     if (button === 'first' || button === 'last') {
       const holes = this.thread.parts.filter(isHole);
       const hole = holes[this.pick(holes.length)];
-      if (hole) this.threadKeeper.readOn(hole.id, button);
+      if (hole && this.random() < 0.3) this.threadKeeper.showAnswers(hole.id);
+      else if (hole) this.threadKeeper.readOn(hole.id, button);
     }
+    if (button === 'leave') this.threadKeeper.leave();
     if (button !== 'letIn') return;
     this.listKeeper.letIn();
     this.threadKeeper.letIn();
@@ -274,15 +276,17 @@ class History {
     const waited = this.thread.waiting.length;
     act();
     await everyPromise();
-    const { letIn, more, first, last, ours } = this.pressed;
+    const { letIn, more, first, last, leave } = this.pressed;
     const { parts, waiting } = this.thread;
     this.expectOrder([...this.shownRows()].reverse(), this.rows.waiting);
-    this.expectOrder(
-      parts.flatMap((part) => (isHole(part) ? part.loaded : part)),
-      waiting,
-    );
+    const loaded = parts.flatMap((part) => (isHole(part) ? part.loaded : part));
+    // What the reader has written stands where it was written.
+    const isAtPlace = ({ author }: Item) => leave || author !== US;
+    this.expectOrder(loaded.filter(isAtPlace), waiting);
+    if (new Set(loaded).size < loaded.length) throw new Error(`doubled: ${namesOf(loaded)}`);
     this.expectStill(rows, this.shownRows(), letIn, more, letIn);
-    this.expectStill(comments, this.shownComments(), letIn || first || last || ours, false, false);
+    this.expectStill(comments, this.shownComments(), letIn || first || last, false, leave);
+    this.pressed.leave = false;
     if (!wasEndInSight && waiting.length > waited) {
       throw new Error('called new, though it only comes after what was not read');
     }
@@ -338,7 +342,6 @@ class History {
   private expectAll(): void {
     this.expectSame(this.shownRows(), this.items.filter(isPost).reverse());
     const { post } = this.thread;
-    if (this.thread.parts.some(isHole)) throw new Error('a gap that no press closes');
     if (post && post !== 'gone') this.expectSame(this.shownComments(), this.commentsOf(post.item));
     else if (this.items[this.address - 1]) throw new Error('the page misses the post');
   }
