@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Draft } from '../board/board';
   import { LIMITS } from '../board/contract';
@@ -10,6 +10,7 @@
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import Asked from './Asked.svelte';
   import Text from './Text.svelte';
+  import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { isPost, type PostSent } from './sent';
@@ -124,11 +125,20 @@
       ? `More than ${LIMITS.post_max_topics} topics. Take one away.`
       : null,
   );
+  const uploads = $derived(sent?.uploads ?? board.uploads(null));
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
+  );
+  /** Somebody has put one in all the same. */
+  let isFileRefused = $state(false);
+
   /** What stands at the thumb on a phone, where the page has no room for it. */
   const offer = $derived.by(() => {
     if (!isPhone || isLocked) return null;
     const name = field?.offered();
     if (name) return { bird: name, words: name, take: () => field?.takeOffer() };
+    const takeOut = field?.takesOut();
+    if (takeOut) return { bird: null, words: 'Take out', take: takeOut, isPlain: true };
     const isAtRest = left === null && thrownAway === null;
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
@@ -139,12 +149,14 @@
       sent: sent?.state ?? null,
       isLeft: left !== null,
       isThrownAway: thrownAway !== null,
-      isOffline: board.offlineSince !== null,
+      isOffline: board.offlineSince !== null && !isComing,
       problem:
         titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
-        topicProblem,
+        topicProblem ??
+        (isFileRefused ? 'This server takes no files.' : null) ??
+        filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,
@@ -176,6 +188,7 @@
     carried = null;
     left = null;
     thrownAway = null;
+    isFileRefused = false;
     if (sent) {
       const { length } = sent.call.body;
       takeBack(sent);
@@ -189,6 +202,13 @@
     const { about } = draft;
     refused.takeBack();
     draft.about = sentAbout ?? about;
+  }
+
+  function addFiles(chosen: File[], at?: number): void {
+    // One that was refused is a draft again.
+    flushSync(() => change({}));
+    if (board.takesFiles) void field?.enclose(chosen, at);
+    else isFileRefused = true;
   }
 
   function add(name: string): void {
@@ -259,9 +279,10 @@
       body,
       topics: [...topics],
       new_topics: [...new_topics],
-      files: [],
+      files: board.uploads(null).attached,
     });
     Object.assign(draft, NOTHING);
+    board.uploads(null).startAnew();
   }
 
   /** The refused text goes out by itself, whatever has been written in the draft meanwhile. It is
@@ -314,6 +335,7 @@
 
 <div
   class={{ write: true, answers: asked }}
+  data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
 >
@@ -373,6 +395,10 @@
         <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
+          {uploads}
+          swarm={board.swarm}
+          onfiles={addFiles}
+          isOffline={board.offlineSince !== null}
           label="Text"
           placeholder={text.title.trim() && !isLocked ? 'Write the rest' : ''}
           note={left}
@@ -397,6 +423,7 @@
           {isFirst}
           {isLocked}
           onadd={add}
+          onfiles={board.takesFiles ? addFiles : undefined}
           onremove={remove}
           onenter={() => field?.focus()}
         />
@@ -409,6 +436,7 @@
         swarm={board.swarm}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
+        hasFiles={uploads.list.length > 0}
         {reading}
         onread={() => {
           left = null;

@@ -9,7 +9,7 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
-import type { Uploads } from './uploads.svelte';
+import type { SentUploads, Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -161,7 +161,7 @@ type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly Dra
 export type Sent = {
   readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
   /** Its files, to be shown with it. */
-  readonly uploads: Pick<Uploads, 'names' | 'list'>;
+  readonly uploads: SentUploads;
   /** The post a comment stands on. */
   readonly on: number | null;
   /** The name it was sent under. */

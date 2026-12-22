@@ -80,7 +80,7 @@ test('what somebody asked can be left aside, and her words stay', async ({ poste
   await poster.says('Add a topic');
 
   await poster.add('design');
-  await poster.says('Nobody named yet.');
+  await poster.says('Tell somebody with @');
   await poster.post.click();
   expect((await poster.sent()).map(({ body, topics }) => [body, topics])).toEqual([
     ['One file for each site.', ['design']],
@@ -130,7 +130,7 @@ test('a post that asks her nothing only offers its topics', async ({ poster }) =
   await expect(offered.first()).toContainText('#requests');
   await expect(offered.nth(1)).toContainText('#customers');
   await poster.write(TITLE, '', 'design');
-  await poster.says('Nobody named yet.');
+  await poster.says('Tell somebody with @');
 });
 
 test('a post without an answer is locked, and Retry sends the same once more', async ({
@@ -284,4 +284,61 @@ test('one undo takes back a run of typing', async ({ poster }) => {
   await poster.says('heron will be told');
   await poster.page.keyboard.press('Control+z');
   await expect(poster.text).toHaveValue('');
+});
+
+test('a dropped picture lands between her lines, and the post waits for it', async ({
+  page,
+  poster,
+}) => {
+  const parts = Promise.withResolvers<true>();
+  await page.route('**/s/platform/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage(async (text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        await parts.promise;
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+      }
+    });
+  });
+  await poster.open();
+  await poster.write('Hours', 'What customers see:\nIt is right.', 'payments');
+  const box = await poster.text.boundingBox();
+  await page.evaluate(
+    async (clientY) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext('2d');
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+      const target = document.querySelector('textarea[aria-label="Text"]');
+      for (const type of ['dragover', 'drop']) {
+        const drag = { dataTransfer, clientY, bubbles: true, cancelable: true };
+        const event = new DragEvent(type, drag);
+        target?.dispatchEvent(event);
+        if (!event.defaultPrevented) throw new Error('The browser would open it.');
+      }
+    },
+    (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  );
+  await expect(page.getByRole('textbox', { name: 'What hours.png shows' })).toBeFocused();
+  await page.keyboard.type('25 hours');
+  await poster.says('hours.png is on its way.');
+  await expect(poster.post).toBeDisabled();
+  parts.resolve(true);
+  await expect(poster.post).toBeEnabled();
+  expect(await poster.sent()).toEqual([]);
+  await poster.button('Read it').click();
+  await expect(page.getByRole('figure').getByText('25 hours')).toBeVisible();
+  await poster.post.click();
+  const [post] = await poster.sent();
+  expect(post?.body).toBe('What customers see:\n\n![25 hours](<hours.png>)\n\nIt is right.');
+  expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
 });

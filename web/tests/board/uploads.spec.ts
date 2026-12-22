@@ -268,12 +268,16 @@ const AVIF = [
 test('an AVIF on its side goes up as an upright JPEG without its place', async ({ server }) => {
   const [name] = await server.page.evaluate(async (inBase64) => {
     const bytes = Uint8Array.from(atob(inBase64), (letter) => letter.charCodeAt(0));
-    const added = await window.uploads.add([new File([bytes], 'till.avif')]);
+    const adding = window.uploads.add([new File([bytes], 'till.avif')]);
+    if (window.uploads.adding[0]?.upload.name !== 'till.avif') throw new Error('Nobody waits.');
+    const added = await adding;
     window.uploads.keep(added.map(({ name }) => name));
     return added.map(({ name, isPicture }) => `${name} ${isPicture}`);
   }, AVIF);
   expect(name).toBe('till.jpg true');
   await expect.poll(() => server.states()).toBe('till.jpg there');
+  const shown = await server.page.evaluate(() => window.uploads.shown.map(({ kind }) => kind));
+  expect(shown).toEqual([{ type: 'picture', width: 32, height: 64, moves: false }]);
   const [file] = [...server.files.values()];
   expect(file?.subarray(0, 3).toString('hex')).toBe('ffd8ff');
   expect(file?.includes('Exif')).toBe(false);

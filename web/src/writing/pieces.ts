@@ -107,14 +107,23 @@ export function replaced(
 const seam = (above: string, below: string) =>
   !above || !below || /\s$/.test(above) || /^\s/.test(below) ? '' : '\n\n';
 
-/** Both sides of the file become one. */
+/** Both sides of the file become one. What was written beside a picture stays, in its place. */
 export function without({ texts, files }: Pieces, index: number): [Pieces, Spot] {
   const [above, below] = [at(texts, index), at(texts, index + 1)];
-  const joined = above + seam(above, below) + below;
+  const { words } = at(files, index);
+  const upTo = [above, words].filter(Boolean).join('\n\n');
+  const between = words ? below && '\n\n' : seam(above, below);
   return [
-    { texts: texts.toSpliced(index, 2, joined), files: files.toSpliced(index, 1) },
-    { index, isWords: false, offset: above.length },
+    { texts: texts.toSpliced(index, 2, upTo + between + below), files: files.toSpliced(index, 1) },
+    { index, isWords: false, offset: upTo.length },
   ];
+}
+
+/** Where a place in a text is once something else in it has changed. */
+export function placeAfter(before: string, after: string, place: number): number {
+  let same = 0;
+  while (same < place && before[same] === after[same]) same += 1;
+  return same === place ? place : Math.max(0, place + after.length - before.length);
 }
 
 /** Between her lines, where the caret stands: behind a word that it stands in, and without the empty

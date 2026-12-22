@@ -8,6 +8,7 @@ import type { DraftFile } from './board';
 import { fileNameFor, otherNames } from './fileName';
 import { sightOf } from './picture';
 import { isOtherPhoto, type Remark, withoutPlace } from './place';
+import type { File as Kept } from '../wire';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
 type Holder = { body: string; files: readonly DraftFile[] };
@@ -127,7 +128,7 @@ export class Uplink {
   }
 }
 
-type Chosen = { source: File; isPicture: boolean; remarks: readonly Remark[] };
+type Chosen = { source: File; kind: Kept['kind']; remarks: readonly Remark[] };
 
 /** One file of a text. */
 export class Upload {
@@ -135,6 +136,8 @@ export class Upload {
   /** As it goes up, without the place. */
   size = $state.raw(0);
   sent = $state.raw(0);
+  /** As the server will say it. Null for one that came back with a draft. */
+  kind = $state.raw<Kept['kind'] | null>(null);
   /** To be said beside it before it is sent, in this order. */
   remarks = $state.raw<readonly Remark[]>([]);
   /** Those that were known when it was chosen. */
@@ -159,7 +162,8 @@ export class Upload {
   }
 
   /** Also another time, for one that is gone. */
-  take({ source, remarks }: Chosen): void {
+  take({ source, kind, remarks }: Chosen): void {
+    this.kind = kind;
     this.run += 1;
     this.source = source;
     this.first = remarks;
@@ -237,6 +241,8 @@ export class Uploads {
   /** Every file this text has had since the page was opened. */
   private had = $state.raw<readonly Upload[]>([]);
   private wanted = $state.raw<readonly string[]>([]);
+  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
+  adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
   constructor(
     private uplink: Uplink,
@@ -263,6 +269,14 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
+  /** Those that can be shown as the others will see them. One that came back with a draft is known only
+   * to the server until it is posted. */
+  get shown(): Kept[] {
+    return this.list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
+      hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
+    );
+  }
+
   /** What goes with the post, and what the draft keeps. */
   get attached(): DraftFile[] {
     return this.list.flatMap(({ upload: { name, size, hash } }) =>
@@ -272,11 +286,14 @@ export class Uploads {
 
   /** Gives the files back under the names they have in this text. They go up once it has their lines. */
   async add(files: readonly File[]): Promise<Upload[]> {
+    const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
+    this.adding = [...this.adding, ...read];
     const chosen = await Promise.all(files.map(asSent));
+    this.adding = this.adding.filter((file) => !read.includes(file));
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
-      const upload = new Upload(name, file.isPicture, file);
+      const upload = new Upload(name, file.kind.type === 'picture', file);
       this.had = [...this.had, upload];
       return upload;
     });
@@ -350,17 +367,16 @@ export class Uploads {
   };
 }
 
+export type SentUploads = Pick<Uploads, 'names' | 'list' | 'adding' | 'shown'>;
+
 /** The files of a text that is on its way or refused, only to be shown. */
-export function filesOf(
-  files: readonly DraftFile[],
-  uplink: Uplink,
-): Pick<Uploads, 'names' | 'list'> {
+export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUploads {
   const list = files.map((file) => {
     const upload = new Upload(file.name, null, file, uplink.source(file.file));
     upload.stage = 'there';
     return { upload, state: upload.stage };
   });
-  return { names: files.map(({ name }) => name), list };
+  return { names: files.map(({ name }) => name), list, adding: [], shown: [] };
 }
 
 function stateOf(upload: Upload, at: number): UploadState {
@@ -374,15 +390,15 @@ async function asSent(file: File): Promise<Chosen> {
   const { file: source, hasStopped } = await withoutAvif(file);
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
   const sight = await sightOf(source);
-  if (sight === 'picture') return { source, isPicture: true, remarks };
+  if (sight && sight !== 'too_large') return { source, kind: sight, remarks };
   const head = await source
     .slice(0, 12)
     .arrayBuffer()
     .catch(() => new ArrayBuffer());
-  if (sight !== 'none') remarks.push(sight);
+  if (sight) remarks.push(sight);
   else if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
     remarks.push('only_saved');
-  return { source, isPicture: false, remarks };
+  return { source, kind: { type: source.name.endsWith('.md') ? 'markdown' : 'other' }, remarks };
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {

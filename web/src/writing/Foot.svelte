@@ -7,12 +7,13 @@
   type Props = {
     foot: Foot;
     /** What a thumb can take: a name, with its bird, or something to do. */
-    offer: { bird: string | null; words: string; take: () => void } | null;
+    offer: { bird: string | null; words: string; take: () => void; isPlain?: boolean } | null;
     swarm: string;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
     /** There is something to read. */
     hasText: boolean;
+    hasFiles: boolean;
     reading: boolean;
     onread: () => void;
     ontell: (name: string) => void;
@@ -29,6 +30,7 @@
     swarm,
     note,
     hasText,
+    hasFiles,
     reading,
     onread,
     ontell,
@@ -76,7 +78,8 @@
         <b>Not posted.</b> {reasonOf(foot.refusal)}
       {:else if foot.says === 'left'}
         {#if note}{note}.{/if}
-        <b>Nobody has seen this.</b> Only this browser has it.
+        <b>Nobody has seen this.</b>
+        {#if !hasFiles}Only this browser has it.{/if}
       {:else if foot.says === 'thrown away'}
         <b>Thrown away.</b>
       {:else if foot.says === 'offline'}
@@ -92,14 +95,14 @@
       {:else if foot.name}
         <b>{foot.name} may miss this</b>
       {:else}
-        <b>Nobody named yet.</b> Tell somebody with @
+        <b>Tell somebody with @</b>
       {/if}
     </p>
     {#if offer}
       <button
         onmousedown={keepFocus}
         type="button"
-        class={{ tell: true, name: offer.bird }}
+        class={{ tell: true, name: offer.bird, plain: offer.isPlain }}
         onclick={offer.take}
       >
         {#if offer.bird}<Bird name={offer.bird} size={28} />{/if}{offer.words}
@@ -124,7 +127,8 @@
           ? 'Retrying is safe. It will never be there twice.'
           : 'It goes again by itself. It will never be there twice.'}
       {:else if !isGone && foot.says !== 'left'}
-        Nobody sees this yet. It stays for good, so no secrets.
+        Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
+        {#if hasFiles}<br />Files stay while there is room.{/if}
       {/if}
     </p>
   </div>
@@ -313,6 +317,13 @@
     .tell {
       margin-right: auto;
       padding: 0 13px;
+    }
+
+    /* So that no thumb takes it for the button that posts. */
+    .plain {
+      margin-left: -13px;
+      box-shadow: none;
+      color: var(--text-2);
     }
 
     .name {
