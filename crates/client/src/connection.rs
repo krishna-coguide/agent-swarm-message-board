@@ -13,13 +13,19 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async_tls_with_config};
 
+use crate::proxy::Proxy;
 use crate::{Cause, Error};
 
+const HTTP_PORT: u16 = 80;
+const HTTPS_PORT: u16 = 443;
+
 /// A server, in the one spelling that all ways to type it share.
+#[derive(Clone)]
 pub struct Address {
     text: String,
     host: String,
     port: u16,
+    proxy: Option<Proxy>,
 }
 
 impl Address {
@@ -31,6 +37,27 @@ impl Address {
     pub fn as_str(&self) -> &str {
         return &self.text;
     }
+
+    /// An IPv6 address has its brackets.
+    pub fn host(&self) -> &str {
+        return &self.host;
+    }
+
+    pub fn is_here(&self) -> bool {
+        return is_here(&self.host);
+    }
+
+    /// Changes nothing for plain `http`, which would show the proxy every key.
+    pub fn through(mut self, proxy: Proxy) -> Address {
+        if self.text.starts_with("https://") {
+            self.proxy = Some(proxy);
+        }
+        return self;
+    }
+
+    pub fn proxy(&self) -> Option<&Proxy> {
+        return self.proxy.as_ref();
+    }
 }
 
 fn parse(typed: &str) -> Option<Address> {
@@ -38,35 +65,52 @@ fn parse(typed: &str) -> Option<Address> {
     if uri.path() != "/" || typed.contains(['@', '?', '#']) {
         return None;
     }
+    let (host, port) = host_and_port(&uri)?;
+    let (scheme, usual) = match uri.scheme_str()? {
+        "https" => ("https", HTTPS_PORT),
+        "http" if is_here(&host) => ("http", HTTP_PORT),
+        _ => return None,
+    };
+    let text = if port == usual {
+        format!("{scheme}://{host}")
+    } else {
+        format!("{scheme}://{host}:{port}")
+    };
+    return Some(Address {
+        text,
+        host,
+        port,
+        proxy: None,
+    });
+}
+
+/// An IPv6 address keeps its brackets.
+pub fn host_and_port(uri: &Uri) -> Option<(String, u16)> {
     let typed_host = uri.host().filter(|host| !host.is_empty())?;
-    let typed_port = uri.authority()?.as_str().strip_prefix(typed_host)?;
-    let (host, shown) = match typed_host.strip_prefix('[') {
+    let authority = uri.authority()?.as_str();
+    let place = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, place)| place);
+    let typed_port = place.strip_prefix(typed_host)?;
+    let host = match typed_host.strip_prefix('[') {
         Some(rest) => {
             let ip: Ipv6Addr = rest.strip_suffix(']')?.parse().ok()?;
-            (ip.to_string(), format!("[{ip}]"))
+            format!("[{ip}]")
         }
-        None => (
-            typed_host.to_ascii_lowercase(),
-            typed_host.to_ascii_lowercase(),
-        ),
-    };
-    let here = host == "localhost" || host.parse().is_ok_and(|ip: IpAddr| ip.is_loopback());
-    let (scheme, usual) = match uri.scheme_str()? {
-        "https" => ("https", 443),
-        "http" if here => ("http", 80),
-        _ => return None,
+        None => typed_host.to_ascii_lowercase(),
     };
     let port = match typed_port.strip_prefix(':') {
         Some(port) => port.parse().ok()?,
-        None if typed_port.is_empty() => usual,
-        None => return None,
+        None if !typed_port.is_empty() => return None,
+        None if uri.scheme_str()? == "https" => HTTPS_PORT,
+        None => HTTP_PORT,
     };
-    let text = if port == usual {
-        format!("{scheme}://{shown}")
-    } else {
-        format!("{scheme}://{shown}:{port}")
-    };
-    return Some(Address { text, host, port });
+    return Some((host, port));
+}
+
+fn is_here(host: &str) -> bool {
+    let ip = host.trim_matches(['[', ']']).parse();
+    return host == "localhost" || ip.is_ok_and(|ip: IpAddr| ip.is_loopback());
 }
 
 pub struct Connection {
@@ -81,8 +125,9 @@ impl Connection {
         hello: &Message,
         unanswered: &mut Option<Cause>,
     ) -> Result<(Connection, String), Error> {
+        let mut late = Cause::Silent;
         let opening = async {
-            let socket = connect(address).await.map_err(Error::Unreachable)?;
+            let socket = connect(address, &mut late).await?;
             let mut connection = Connection {
                 socket,
                 heard: Instant::now(),
@@ -95,9 +140,8 @@ impl Connection {
                 _ => Err(Error::Unexpected),
             };
         };
-        return timeout(OPENING_MAX, opening)
-            .await
-            .unwrap_or(Err(Error::Unreachable(Cause::Silent)));
+        let result = timeout(OPENING_MAX, opening).await;
+        return result.unwrap_or(Err(Error::Unreachable(late)));
     }
 
     /// False after `SILENCE_MAX` without a message: the server may have hung up, and this machine
@@ -160,9 +204,21 @@ pub fn encode(message: &ClientMessage) -> Message {
     return Message::text(text);
 }
 
-async fn connect(address: &Address) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, Cause> {
-    let Ok(stream) = TcpStream::connect((address.host.as_str(), address.port)).await else {
-        return Err(Cause::NoServer);
+/// `late` is always what it means if the time runs out now.
+async fn connect(
+    address: &Address,
+    late: &mut Cause,
+) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, Error> {
+    let place = format!("{}:{}", address.host, address.port);
+    let stream = if let Some(proxy) = &address.proxy {
+        *late = Cause::NoProxy;
+        let stream = proxy.connect(&place).await?;
+        *late = Cause::Silent;
+        stream
+    } else if let Ok(stream) = TcpStream::connect(place).await {
+        stream
+    } else {
+        return Err(Error::Unreachable(Cause::NoServer));
     };
     // `http` becomes `ws`, and `https` becomes `wss`.
     let url = format!("{}/socket", address.text.replacen("http", "ws", 1));
@@ -171,7 +227,7 @@ async fn connect(address: &Address) -> Result<WebSocketStream<MaybeTlsStream<Tcp
         .max_frame_size(Some(SERVER_MESSAGE_MAX_BYTES));
     return match client_async_tls_with_config(url, stream, Some(limits), None).await {
         Ok((socket, _)) => Ok(socket),
-        Err(error) => Err(cause(&error)),
+        Err(error) => Err(Error::Unreachable(cause(&error))),
     };
 }
 
@@ -302,8 +358,9 @@ pub mod tests {
             (replying("https", ""), Cause::Dropped),
             (with_an_unknown_certificate(), Cause::Certificate),
         ] {
-            let cause = connect(&Address::parse(&address).unwrap()).await.err();
-            assert_eq!(cause, Some(expected), "{address}");
+            let server = Address::parse(&address).unwrap();
+            let error = connect(&server, &mut Cause::Silent).await.err();
+            assert_eq!(error, Some(Error::Unreachable(expected)), "{address}");
         }
     }
 }

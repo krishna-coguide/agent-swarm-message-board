@@ -1,6 +1,7 @@
 mod args;
 mod failure;
 mod print;
+mod proxy;
 mod run;
 mod store;
 
