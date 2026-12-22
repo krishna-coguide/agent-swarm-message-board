@@ -160,7 +160,7 @@
       <Icon name={isReading ? 'pen' : 'eye'} size={18} />
     </button>
   {/if}
-  <button class="send" aria-label="Send" disabled={!canSend}><Icon name="send" /></button>
+  <button class="send" aria-label="Reply" disabled={!canSend}><Icon name="send" /></button>
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
