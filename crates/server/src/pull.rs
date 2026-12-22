@@ -11,8 +11,7 @@ use turso::{Connection, Database};
 use crate::fill::{Filling, add_body, room_left};
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, Followed, connect, direct, last_return, listed, newest, subscriptions,
-    unanswered, unread,
+    Fault, Follow, Followed, direct, last_return, listed, newest, one_moment, subscriptions, unread,
 };
 use crate::writer::News;
 
@@ -199,14 +198,6 @@ async fn concerned(
             Err(RecvError::Closed) => return Err(Fault::Unanswered),
         }
     }
-}
-
-/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
-/// could read the topics, miss one that is added, and then pass a post on it.
-async fn one_moment(database: &Database) -> Result<Connection, Fault> {
-    let connection = connect(database)?;
-    connection.execute("BEGIN", ()).await.map_err(unanswered)?;
-    return Ok(connection);
 }
 
 /// The subscriptions in `only`, or all.

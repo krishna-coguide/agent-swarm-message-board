@@ -46,12 +46,13 @@ struct OnTopic {
 
 /// A page of a feed, still without texts.
 pub struct Page {
-    pub posts: Vec<OnPage>,
+    pub items: Vec<OnPage>,
     pub next: Option<u64>,
 }
 
 pub struct OnPage {
     pub item: u64,
+    /// Both are 0 on a comment.
     pub comments: u32,
     pub last: u64,
 }
@@ -114,7 +115,7 @@ impl Board {
     /// The posts of a source before a number, the newest first.
     pub fn page(&self, source: &Source, before: Option<u64>) -> Page {
         let before = before.unwrap_or(u64::MAX);
-        let mut numbers: Vec<u64> = match source {
+        let numbers = match source {
             Source::Swarm => {
                 let earlier = self.posts.range(..before).rev();
                 earlier
@@ -130,19 +131,25 @@ impl Board {
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
         };
+        return self.page_of(numbers);
+    }
+
+    /// A page of these items, the newest first. One more than a page holds means that there is a next
+    /// one.
+    pub fn page_of(&self, mut numbers: Vec<u64>) -> Page {
         let more = numbers.len() > FEED_MAX_ROWS;
         numbers.truncate(FEED_MAX_ROWS);
         let next = numbers.last().copied().filter(|_| more);
         let on_page = |item| {
-            let post = &self.posts[&item];
+            let post = self.posts.get(&item);
             return OnPage {
                 item,
-                comments: post.comments,
-                last: post.last,
+                comments: post.map_or(0, |post| post.comments),
+                last: post.map_or(0, |post| post.last),
             };
         };
         return Page {
-            posts: numbers.into_iter().map(on_page).collect(),
+            items: numbers.into_iter().map(on_page).collect(),
             next,
         };
     }
@@ -363,8 +370,8 @@ mod tests {
                 let mut before = None;
                 loop {
                     let page = board.page(&source, before);
-                    assert!(page.posts.len() <= FEED_MAX_ROWS);
-                    for post in page.posts {
+                    assert!(page.items.len() <= FEED_MAX_ROWS);
+                    for post in page.items {
                         let numbered = (1..).zip(&items);
                         let comments: Vec<u64> = numbered
                             .filter(|(number, item)| item.post == post.item && *number != post.item)

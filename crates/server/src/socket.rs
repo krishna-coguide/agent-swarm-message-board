@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs::File;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,6 +32,9 @@ const STOPPING_MAX: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
+    /// The same file, to read it ahead of Turso. Never closed or cloned while Turso has it open,
+    /// because closing any handle on it ends Turso's lock on it.
+    pub database_file: Arc<File>,
     /// Picked at random at each start. Numbers handed out by an earlier one prove nothing.
     pub run: u32,
     pub rooms: Arc<HashMap<String, Room>>,

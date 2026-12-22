@@ -5,12 +5,14 @@ mod calls;
 mod file;
 mod fill;
 mod pull;
+mod search;
 mod socket;
 mod store;
 mod text;
 mod writer;
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -40,6 +42,10 @@ pub async fn run(
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
     let database = store::open(&file.database).await?;
+    // Kept here to the end, because the writer still works when the last connection is gone.
+    let database_file = File::open(&file.database)
+        .map(Arc::new)
+        .map_err(|error| format!("cannot read {}: {error}", file.database.display()))?;
     let mut boards = HashMap::new();
     for swarm in &file.swarms {
         let board = store::board(&database, &swarm.id)
@@ -71,6 +77,7 @@ pub async fn run(
     let (sockets, opened) = mpsc::channel(QUEUE);
     let context = Context {
         database: database.clone(),
+        database_file: database_file.clone(),
         run,
         rooms: Arc::new(rooms),
         writes,

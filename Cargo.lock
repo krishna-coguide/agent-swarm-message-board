@@ -1572,6 +1572,7 @@ dependencies = [
  "getrandom 0.4.4",
  "pulldown-cmark",
  "qualm-wire",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

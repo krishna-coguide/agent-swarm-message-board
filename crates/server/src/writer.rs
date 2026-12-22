@@ -74,6 +74,12 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// The page that a search has found.
+    PageOf {
+        swarm: String,
+        items: Vec<u64>,
+        reply: Reply<Page>,
+    },
 }
 
 pub struct NewPost {
@@ -218,6 +224,13 @@ pub async fn write(
                 reply,
             } => {
                 answer(reply, Ok(boards[&swarm].page(&source, before)))?;
+            }
+            Write::PageOf {
+                swarm,
+                items,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].page_of(items)))?;
             }
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.

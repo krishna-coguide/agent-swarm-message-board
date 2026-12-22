@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal};
@@ -147,12 +147,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
-    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
     // Not once Turso has it open: closing the file would end Turso's lock on it.
-    // ponytail: helps while the file fits in memory.
-    File::open(path)
-        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+    let file = File::open(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    read_ahead(&file)
+        .await
         .map_err(|error| format!("cannot read {shown}: {error}"))?;
+    drop(file);
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
@@ -169,6 +169,19 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         )),
         Err(error) => Err(format!("cannot read {shown}: {error}")),
     };
+}
+
+/// Reads the whole file, so that the system has it in memory. Turso reads single pages, which takes a
+/// cold disk half a minute where this takes a second.
+// ponytail: helps while the file fits in memory. Beyond that a search needs an index.
+pub async fn read_ahead(file: &File) -> io::Result<()> {
+    const PIECE: usize = 1 << 20;
+    let mut piece = vec![0; PIECE];
+    for place in (0..file.metadata()?.len()).step_by(PIECE) {
+        file.read_at(&mut piece, place)?;
+        yield_now().await;
+    }
+    return Ok(());
 }
 
 async fn create(path: &Path) -> Result<(), String> {
@@ -232,12 +245,20 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// Rows after which a long read lets others go on. Turso never does so by itself.
-const ROWS_AT_ONCE: usize = 20;
+pub const ROWS_AT_ONCE: usize = 20;
 
 /// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
 /// transaction. After a failed commit it is of no more use.
 pub fn connect(database: &Database) -> Result<Connection, Fault> {
     return database.connect().map_err(unanswered);
+}
+
+/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
+/// could read the topics, miss one that is added, and then pass a post on it.
+pub async fn one_moment(database: &Database) -> Result<Connection, Fault> {
+    let connection = connect(database)?;
+    connection.execute("BEGIN", ()).await.map_err(unanswered)?;
+    return Ok(connection);
 }
 
 /// Only for errors from reading, or from a write before it knows of an earlier try.

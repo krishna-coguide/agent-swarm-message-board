@@ -5,6 +5,7 @@ use qualm_wire::{
 use tokio::task::yield_now;
 
 use crate::pull::{Asked, again, look_back, overview, pull};
+use crate::search::search;
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
 use crate::text::{names_in, opening};
@@ -125,36 +126,49 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .map(Answer::Topics),
         Call::Feed {
             source,
-            words: None,
+            words,
             before,
-        } => feed(context, member, source, before)
+        } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
         // What this server cannot do yet.
-        Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
-            Err(Fault::Refused(Refusal::Malformed))
-        }
+        Call::Watch { .. } | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
-/// The board says which posts, and the texts are read here, where they hold up no write.
+/// The board, or a search, says which items. Texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
+    words: Option<String>,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
-    let page = written(&context.writes, |reply| Write::Page {
-        swarm: member.swarm.clone(),
-        source,
-        before,
-        reply,
-    })
-    .await?;
+    let swarm = member.swarm.clone();
+    let page = match words {
+        None => {
+            written(&context.writes, |reply| Write::Page {
+                swarm,
+                source,
+                before,
+                reply,
+            })
+            .await?
+        }
+        Some(words) => {
+            let items = search(context, &swarm, &source, &words, before).await?;
+            written(&context.writes, |reply| Write::PageOf {
+                swarm,
+                items,
+                reply,
+            })
+            .await?
+        }
+    };
     let connection = connect(&context.database)?;
     let mut rows = Vec::new();
-    for post in page.posts {
-        let found = item(&connection, &member.swarm, post.item).await?;
+    for on_page in page.items {
+        let found = item(&connection, &member.swarm, on_page.item).await?;
         let found = found.expect("the board knows only what is stored");
         rows.push(Row {
             listed: Listed {
@@ -166,8 +180,8 @@ async fn feed(
                 body: None,
             },
             topics: found.topics,
-            comments: post.comments,
-            last: post.last,
+            comments: on_page.comments,
+            last: on_page.last,
         });
         // Turso never does it by itself.
         yield_now().await;

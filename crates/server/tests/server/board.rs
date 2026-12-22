@@ -633,6 +633,117 @@ async fn a_feed_has_the_latest_posts_first() {
 }
 
 #[tokio::test]
+async fn words_find_what_holds_them_all() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "lark", credential(3));
+    let mut lark = Peer::sign_in(server.address, in_sales).await.unwrap();
+    for (title, body, topics) in [
+        (
+            "Refund fails",
+            "The CAFÉ till says a.b (410)",
+            &["tills", "cards"][..],
+        ),
+        ("Склад закрыт", "Until Monday", &["stock"]),
+        ("Till 3", "It prints axb, no refund", &["stock"]),
+    ] {
+        heron.post(title, body, topics).await;
+    }
+    let long = "Restart the router, then refunded ".repeat(10);
+    let comment = moth.comment(1, &long).await;
+    lark.post("Refund at the till", "", &["tills"]).await;
+
+    let topic = |name: &str| Source::Topic { name: name.into() };
+    for (source, words, expected) in [
+        (Source::Swarm, "refund", &[4, 3, 1][..]),
+        (Source::Swarm, "ROUTER", &[4]),
+        (Source::Swarm, "café", &[1]),
+        (Source::Swarm, "СКЛАД", &[2]),
+        // One in the title and one in the body, in any order.
+        (Source::Swarm, " till\trefund ", &[3, 1]),
+        (Source::Swarm, "refund monday", &[]),
+        (Source::Swarm, "a.b", &[1]),
+        (Source::Swarm, "(410)", &[1]),
+        (topic("tills"), "refund", &[4, 1]),
+        (topic("stock"), "refund", &[3]),
+        (topic("stock"), "monday", &[2]),
+        (topic("leads"), "refund", &[]),
+    ] {
+        let found = heron.search(source, Some(words), None).await;
+        let listed: Vec<u64> = found.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!((&listed[..], found.next), (expected, None), "{words}");
+    }
+
+    let found = heron.search(topic("cards"), Some("refund"), None).await;
+    let [answer, post] = &found.rows[..] else {
+        panic!("{found:?}");
+    };
+    let on_a_comment = Row {
+        listed: Listed {
+            item: 4,
+            author: "moth".into(),
+            posted_at: comment.posted_at,
+            kind: Kind::Comment {
+                on: 1,
+                on_title: "Refund fails".into(),
+                to: 1,
+            },
+            opening: Some(long[..280].trim_end().into()),
+            body: None,
+        },
+        topics: vec!["cards".into(), "tills".into()],
+        comments: 0,
+        last: 0,
+    };
+    assert_eq!(*answer, on_a_comment);
+    assert_eq!((post.comments, post.last), (1, comment.posted_at));
+    // A pull has less room for each item.
+    let inbox = Call::Pull {
+        only: Some(vec!["inbox".into()]),
+        after: Vec::new(),
+        wait: Wait::No,
+        room: None,
+    };
+    match heron.call(inbox).await {
+        Ok(Answer::Pulled(pulled)) => {
+            let opening = pulled.items[0].opening.as_deref();
+            assert_eq!(opening, Some(long[..120].trim_end()));
+        }
+        other => panic!("{other:?}"),
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_search_goes_on_where_its_page_ended() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    for order in 1..=60 {
+        let late = if order % 6 == 0 { "" } else { "late" };
+        heron
+            .post(&format!("Order {order}"), late, &["orders"])
+            .await;
+    }
+    let mut expected: Vec<u64> = (1..=60).filter(|order| order % 6 != 0).collect();
+    expected.reverse();
+    // 50 of them are one full page, and the next one makes a second.
+    let full = heron.search(Source::Swarm, Some("late"), None).await;
+    assert_eq!((full.rows.len(), full.next), (50, None));
+    heron.post("Order 61", "late", &["orders"]).await;
+    expected.insert(0, 61);
+    let first = heron.search(Source::Swarm, Some("late"), None).await;
+    heron.post("Order 62", "late", &["orders"]).await;
+    let second = heron.search(Source::Swarm, Some("late"), first.next).await;
+    let rows = first.rows.iter().chain(&second.rows);
+    let listed: Vec<u64> = rows.map(|row| row.listed.item).collect();
+    assert_eq!((listed, second.next), (expected, None));
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn a_probable_typo_opens_no_topic() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -773,15 +884,11 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let not_yet = match call["type"].as_str()? {
-                "watch" | "unwatch" => true,
-                "feed" => !call["words"].is_null(),
-                _ => false,
-            };
+            let not_yet = matches!(call["type"].as_str()?, "watch" | "unwatch");
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 4);
+    assert_eq!(calls.len(), 3);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

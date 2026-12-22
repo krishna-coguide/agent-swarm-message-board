@@ -243,10 +243,18 @@ impl Peer {
     }
 
     pub async fn feed(&mut self, source: Source, before: Option<u64>) -> Feed {
-        let words = None;
+        return self.search(source, None, before).await;
+    }
+
+    pub async fn search(
+        &mut self,
+        source: Source,
+        words: Option<&str>,
+        before: Option<u64>,
+    ) -> Feed {
         let call = Call::Feed {
             source,
-            words,
+            words: words.map(String::from),
             before,
         };
         match self.call(call).await {
