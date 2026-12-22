@@ -14,13 +14,16 @@ use std::time::SystemTime;
 use qualm_wire::{Attached, FileKind, ITEM_MAX_FILES, Refusal};
 use sha2::{Digest, Sha256};
 use tokio::fs::{File, OpenOptions};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufReader};
 use tracing::{debug, error, info};
 use turso::{Database, Row};
 
 use crate::hex;
+use crate::kinds::kind_of;
 use crate::socket::Member;
-use crate::store::{Fault, MIB, all, connect, free, number, remove, sync_directory, with_suffix};
+use crate::store::{
+    Fault, MIB, all, connect, free, kind_from_row, number, remove, sync_directory, with_suffix,
+};
 
 /// Bytes that files leave free on their disk. Posts still go on with less.
 const LEFT_FREE: u64 = 1024 * MIB;
@@ -43,6 +46,8 @@ struct Held {
     owner: Owner,
     /// Bytes on the disk.
     size: u32,
+    /// What its bytes say, once all have come.
+    kind: FileKind,
     /// The turn when it was last opened or added to.
     opened: u64,
 }
@@ -114,11 +119,12 @@ impl Files {
             match row {
                 Some(Named {
                     size,
+                    kind,
                     payer: Some(payer),
                 }) if u64::from(*size) == metadata.len() => {
                     let modified = metadata.modified().map_err(failed)?;
                     let owner = Owner::Payer(*payer);
-                    found.push((modified, swarm, sha256, owner, *size));
+                    found.push((modified, swarm, sha256, owner, *size, *kind));
                 }
                 // What was taken back may be a secret.
                 row if gib.is_some() || row.is_some_and(|row| row.payer.is_none()) => {
@@ -132,13 +138,14 @@ impl Files {
             info!(files = gone, "deleted what no post has any more");
         }
         found.sort_by_key(|(modified, ..)| *modified);
-        for (_, swarm, sha256, owner, size) in found {
+        for (_, swarm, sha256, owner, size, kind) in found {
             let opened = files.next_turn();
             files.held.push(Held {
                 swarm,
                 sha256,
                 owner,
                 size,
+                kind,
                 opened,
             });
         }
@@ -217,6 +224,7 @@ impl Files {
                     half: Some(Sha256::new()),
                 },
                 size: 0,
+                kind: FileKind::Other,
                 opened: turn,
             });
         }
@@ -243,14 +251,14 @@ impl Files {
         return Ok(());
     }
 
-    /// Gives a file its name once all of it is synced, and lists it once the name is. Returns the
-    /// bytes that are there.
+    /// Gives a file its name once all of it is synced, and lists it once the name is. `kind` is what
+    /// `settle` says. Returns the bytes that are there.
     pub fn keep(
         &mut self,
         member: &Member,
         sha256: &str,
         turn: u64,
-        synced: bool,
+        kind: Option<FileKind>,
     ) -> Result<u32, Refusal> {
         if let Some(place) = self.whole(&member.swarm, sha256) {
             return Ok(self.held[place].size);
@@ -261,11 +269,12 @@ impl Files {
             return Ok(0);
         };
         // After a failed sync a second one can say that all is well.
-        if !synced {
+        let Some(kind) = kind else {
             self.remove(place).map_err(cannot_store)?;
             return Err(Refusal::CannotStore);
-        }
+        };
         let file = &mut self.held[place];
+        file.kind = kind;
         let from = file.path(&self.directory);
         if let Owner::Sender { half, .. } = &mut file.owner {
             *half = None;
@@ -301,7 +310,7 @@ impl Files {
                 if let Owner::Sender { turn, .. } = &mut held.owner {
                     *turn = next;
                 }
-                found.push((held.size, kind(name)));
+                found.push((held.size, named(held.kind, name)));
             } else if !missing.contains(file) {
                 missing.push(file.clone());
             }
@@ -448,11 +457,12 @@ impl Held {
     }
 }
 
-fn kind(name: &str) -> FileKind {
-    return if name.ends_with(".md") {
-        FileKind::Markdown
-    } else {
-        FileKind::Other
+/// Only its name says that a file is Markdown, and in each item it can have another.
+fn named(kind: FileKind, name: &str) -> FileKind {
+    return match kind {
+        FileKind::Markdown | FileKind::Other if name.ends_with(".md") => FileKind::Markdown,
+        FileKind::Markdown => FileKind::Other,
+        kind => kind,
     };
 }
 
@@ -470,18 +480,26 @@ async fn write(path: &Path, new: bool, bytes: &[u8]) -> io::Result<()> {
     return file.flush().await;
 }
 
-/// Puts a file on disk. False if that failed.
-pub async fn sync(path: &Path) -> bool {
-    let synced = async { File::open(path).await?.sync_all().await }.await;
-    if let Err(error) = &synced {
-        error!(%error, "a file cannot be synced");
+/// Puts a file on disk and says what it is. None if the disk refused.
+pub async fn settle(path: &Path) -> Option<FileKind> {
+    let synced = async {
+        let file = File::open(path).await?;
+        file.sync_all().await?;
+        return Ok::<_, io::Error>(file);
+    };
+    match synced.await {
+        Ok(file) => return Some(kind_of(BufReader::new(file)).await),
+        Err(error) => {
+            error!(%error, "a file cannot be synced");
+            return None;
+        }
     }
-    return synced.is_ok();
 }
 
 /// What the items of a swarm say about one hash.
 struct Named {
     size: u32,
+    kind: FileKind,
     /// The author of the first item that has it. None if all have taken it back.
     payer: Option<i64>,
 }
@@ -491,11 +509,13 @@ async fn rows(database: &Database) -> Result<HashMap<(String, String), Named>, F
     let decode = |row: &Row| {
         let named = (row.get::<String>(0)?, row.get::<String>(1)?);
         let size: u32 = row.get(2)?;
-        return Ok((named, size, row.get::<i64>(3)?, number(row, 4)? == 1));
+        let taken_back = number(row, 8)? == 1;
+        return Ok((named, size, row.get(3)?, kind_from_row(row)?, taken_back));
     };
     let rows = all(
         &connect(database)?,
-        "SELECT f.swarm, f.sha256, f.size, i.agent, f.taken_back
+        "SELECT f.swarm, f.sha256, f.size, i.agent, f.kind, f.width, f.height, f.moves,
+           f.taken_back
          FROM files AS f JOIN items AS i ON i.swarm = f.swarm AND i.number = f.number
          ORDER BY f.number",
         (),
@@ -503,8 +523,12 @@ async fn rows(database: &Database) -> Result<HashMap<(String, String), Named>, F
     )
     .await?;
     let mut named = HashMap::new();
-    for (file, size, author, taken_back) in rows {
-        let named = named.entry(file).or_insert(Named { size, payer: None });
+    for (file, size, author, kind, taken_back) in rows {
+        let named = named.entry(file).or_insert(Named {
+            size,
+            kind,
+            payer: None,
+        });
         if !taken_back {
             named.payer.get_or_insert(author);
         }
@@ -666,7 +690,12 @@ pub mod tests {
         sha256: &str,
         synced: bool,
     ) -> Result<u32, Refusal> {
-        return files.keep(member, sha256, files.turns, synced);
+        return files.keep(
+            member,
+            sha256,
+            files.turns,
+            synced.then_some(FileKind::Other),
+        );
     }
 
     async fn send(files: &mut Files, member: &Member, text: &str) {
@@ -733,9 +762,15 @@ pub mod tests {
         assert_eq!(add(&mut files, &heron, whole()).await, None);
         let turn = files.turns;
         files.remove(0).unwrap();
-        assert_eq!(files.keep(&heron, &hash, turn, true), Ok(0));
+        assert_eq!(
+            files.keep(&heron, &hash, turn, Some(FileKind::Other)),
+            Ok(0)
+        );
         assert_eq!(add(&mut files, &heron, whole()).await, None);
-        assert_eq!(files.keep(&heron, &hash, turn, true), Ok(0));
+        assert_eq!(
+            files.keep(&heron, &hash, turn, Some(FileKind::Other)),
+            Ok(0)
+        );
         assert_eq!(names(&files), [format!("{hash}.1")]);
     }
 
@@ -796,6 +831,7 @@ pub mod tests {
                     sha256: format!("older {opened}"),
                     owner: Owner::Payer(payer),
                     size: 25,
+                    kind: FileKind::Other,
                     opened,
                 });
             }
@@ -965,6 +1001,7 @@ pub mod tests {
                 sha256: String::new(),
                 owner: payer.map_or(WAITS, Owner::Payer),
                 size: *size,
+                kind: FileKind::Other,
                 opened,
             })
             .collect();

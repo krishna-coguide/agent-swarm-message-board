@@ -6,7 +6,7 @@ use tokio::task::yield_now;
 use turso::Connection;
 
 use crate::board::OnPage;
-use crate::files::{FilePart, Has, sync};
+use crate::files::{FilePart, Has, settle};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::search::search;
@@ -191,8 +191,8 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
     };
 }
 
-/// How much of the file is there now. The sync is done here, because it can take as long as many
-/// writes. Whoever asks again after it was cut off does the same again.
+/// How much of the file is there now. A whole one is synced and measured here, because it can take as
+/// long as many writes. Whoever asks again after it was cut off does the same again.
 async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result<u32, Fault> {
     let sha256 = part.sha256.clone();
     let has = written(&context.writes, |reply| Write::FilePart {
@@ -205,12 +205,12 @@ async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result
         Has::Bytes(has) => return Ok(has),
         Has::Unsynced { path, turn } => (path, turn),
     };
-    let synced = sync(&path).await;
+    let kind = settle(&path).await;
     return written(&context.writes, |reply| Write::KeepFile {
         member: member.clone(),
         sha256,
         turn,
-        synced,
+        kind,
         reply,
     })
     .await;

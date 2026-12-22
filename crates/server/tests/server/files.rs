@@ -151,6 +151,39 @@ async fn a_post_is_stored_once_all_its_files_are_there() {
 }
 
 #[tokio::test]
+async fn a_file_is_what_its_bytes_say_also_after_a_restart() {
+    let place = Place::new();
+    // One stands still. The other moves, with 8,224 by 8,224 pixels.
+    let (photo, wave) = ("RIFF----WEBPVP8L----/d\0,\0", "GIF89a    \0\0\0;");
+    let notes = "# Belt 4";
+    let picture = FileKind::Picture {
+        width: 101,
+        height: 177,
+        moves: false,
+    };
+    for (item, names, by_name) in [
+        (1, ["photo.md", "wave.gif", "notes.md"], FileKind::Markdown),
+        (2, ["photo.webp", "wave.webp", "notes"], FileKind::Other),
+    ] {
+        let server = Server::start(&with_room(&place)).await;
+        let mut heron = Peer::join(server.address, "heron", 1).await;
+        if item == 1 {
+            for text in [photo, wave, notes] {
+                send_part(&mut heron, text, 0, text.len()).await.unwrap();
+            }
+        }
+        let attached = names.into_iter().zip([photo, wave, notes]);
+        let attached: Vec<(&str, &str)> = attached.collect();
+        let new = with_files(post(&format!("Slip {item}"), "", &["belts"]), &attached);
+        assert!(heron.call(new).await.is_ok());
+        let kinds = read(&mut heron, item).await.files;
+        let kinds: Vec<FileKind> = kinds.iter().map(|file| file.kind).collect();
+        assert_eq!(kinds, [picture, FileKind::TooLarge, by_name]);
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn the_welcome_says_whether_files_are_taken() {
     let place = Place::new();
     for (file, expected) in [(place.file(), false), (with_room(&place), true)] {

@@ -6,7 +6,6 @@ mod calls;
 mod file;
 mod files;
 mod fill;
-#[cfg(test)]
 mod kinds;
 mod pull;
 mod rank;

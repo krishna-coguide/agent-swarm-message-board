@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Attached, Commented, Field, Follows, INBOX, Part, Place, Posted,
-    Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote,
-    Votes,
+    AGENT_MAX_SUBSCRIPTIONS, Attached, Commented, Field, FileKind, Follows, INBOX, Part, Place,
+    Posted, Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
+    Vote, Votes,
 };
 use serde::Serialize;
 use tokio::select;
@@ -90,8 +90,8 @@ pub enum Write {
         sha256: String,
         /// As in `Has::Unsynced`.
         turn: u64,
-        /// False if the disk refused.
-        synced: bool,
+        /// From `settle`.
+        kind: Option<FileKind>,
         /// Answers with the bytes that are there.
         reply: Reply<u32>,
     },
@@ -393,10 +393,10 @@ pub async fn write(
                 member,
                 sha256,
                 turn,
-                synced,
+                kind,
                 reply,
             } => {
-                let has = files.keep(&member, &sha256, turn, synced);
+                let has = files.keep(&member, &sha256, turn, kind);
                 answer(reply, has.map_err(Fault::Refused))?;
             }
             Write::Moment { log, reply } => {

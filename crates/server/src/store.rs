@@ -881,7 +881,8 @@ pub fn kind_to_row(kind: FileKind) -> KindRow {
     };
 }
 
-fn kind_from_row(row: &Row) -> turso::Result<FileKind> {
+/// From its fifth column on.
+pub fn kind_from_row(row: &Row) -> turso::Result<FileKind> {
     return match row.get::<String>(4)?.as_str() {
         "picture" => Ok(FileKind::Picture {
             width: row.get(5)?,
