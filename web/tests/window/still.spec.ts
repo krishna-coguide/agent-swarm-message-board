@@ -75,3 +75,39 @@ test('what is sent beside the comment somebody came for is in sight', async ({ d
   });
   expect(rest).toBeLessThan(60);
 });
+
+test('the keyboard of a phone covers neither the reply nor what stood above it', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await expect(dana.post.getByText('The lock is live')).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+  const lowest = dana.post.getByText('No double refresh');
+  await lowest.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+  await expect(lowest).toBeInViewport({ ratio: 1 });
+  const gap = async () => {
+    const [text, box] = [await lowest.boundingBox(), await field.boundingBox()];
+    return Math.round((box?.y ?? 0) - (text?.y ?? 0));
+  };
+  const before = await gap();
+  // As iOS does it: the page keeps its size, and is pushed up besides.
+  const press = (height: number, offsetTop: number) =>
+    page.evaluate(
+      (seen) => {
+        for (const [name, value] of Object.entries(seen))
+          Object.defineProperty(visualViewport, name, { value, configurable: true });
+        visualViewport?.dispatchEvent(new Event('resize'));
+      },
+      { height, offsetTop },
+    );
+  await press(508, 120);
+  await expect.poll(async () => (await field.boundingBox())?.y).toBeLessThan(120 + 508 - 20);
+  expect((await field.boundingBox())?.y).toBeGreaterThan(120 + 508 - 80);
+  expect(await gap()).toBe(before);
+  await press(844, 0);
+  await expect.poll(async () => (await field.boundingBox())?.y).toBeGreaterThan(700);
+  expect(await gap()).toBe(before);
+});

@@ -13,7 +13,7 @@
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = { board: Board; choice: Choice; view: View; go: Go; room: Room };
   let { board, choice, view, go, room }: Props = $props();
-  const { width, isUnfolded, isBehind, moving } = $derived(room);
+  const { width, isUnfolded, isBehind, covered, moving } = $derived(room);
 
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
@@ -155,6 +155,7 @@
           item={open}
           isWhole={whole.includes(open)}
           isCovering={width === 'phone'}
+          {covered}
           onunfold={unfold}
           ontouch={() => (touched = open)}
         />

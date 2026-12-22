@@ -30,11 +30,13 @@
     isWhole: boolean;
     /** It lies over the list, as on the phone. */
     isCovering: boolean;
+    /** How much lies under the keyboard of a phone, in px. */
+    covered: number;
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
   };
-  let { board, item, isWhole, isCovering, onunfold, ontouch }: Props = $props();
+  let { board, item, isWhole, isCovering, covered, onunfold, ontouch }: Props = $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
@@ -100,6 +102,15 @@
 
   $effect(() => {
     if (post && !isLine) board.markRead(post);
+  });
+
+  // What stood above the field goes up with it when the keyboard comes, and down again.
+  let scrolled = 0;
+  let wasCovered = 0;
+  $effect(() => {
+    const top = scrolled + covered - wasCovered;
+    if (covered !== wasCovered) scroll?.scrollTo({ top, behavior: 'instant' });
+    wasCovered = covered;
   });
 
   const authorOf = (item: number | null) =>
@@ -203,7 +214,11 @@
 {#if isLine}
   <Which {title} {post} {count} onclick={showPost} />
 {/if}
-<div class={{ scroll: true, under: isLine, held: isHeld }} bind:this={scroll}>
+<div
+  class={{ scroll: true, under: isLine, held: isHeld }}
+  bind:this={scroll}
+  onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
+>
   {#if thread.post === 'gone'}
     <p class="gone">There is no such post.</p>
   {:else if title && !isLine}

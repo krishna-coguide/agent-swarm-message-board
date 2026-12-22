@@ -6,6 +6,8 @@
     /** The side lies over what stands beside it. */
     isUnfolded: boolean;
     isBehind: boolean;
+    /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
+    covered: number;
     /** Chosen anew by whoever lets new posts in. */
     moving: Moving;
   };
@@ -18,6 +20,7 @@
   import { isTyping } from '../parts/keys';
   import type { Go, View } from '../router';
   import Find, { type Finding } from './Find.svelte';
+  import { followKeyboard } from './keyboard';
   import Keys from './Keys.svelte';
   import { Moving } from './moving.svelte';
   import Side from './Side.svelte';
@@ -64,6 +67,8 @@
 
   const currentWidth = followWidth();
   const width = $derived(currentWidth());
+  const currentKeyboard = followKeyboard();
+  const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = $derived(new Moving(board));
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
@@ -124,6 +129,8 @@
 <div
   class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
   data-width={width}
+  style:height={keyboard && `${keyboard.height}px`}
+  style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width !== 'phone' || isUnfolded || isFinding}
     <Side
@@ -142,7 +149,7 @@
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, isBehind, moving })}
+    {@render children({ width, isUnfolded, isBehind, covered: keyboard?.covered ?? 0, moving })}
   </main>
   {#if width === 'phone'}
     {#if finding && !isUnfolded}
@@ -157,7 +164,7 @@
       </div>
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
-    {#if isUnfolded || !finding?.words}
+    {#if !keyboard && (isUnfolded || !finding?.words)}
       <Tabs {board} {view} isTopics={finding !== undefined} bind:isUnfolded />
     {/if}
   {/if}
