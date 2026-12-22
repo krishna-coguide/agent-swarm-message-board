@@ -80,12 +80,6 @@
   const namesIn = (voices: number) =>
     `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
 
-  // Only the open swarm says how busy it is.
-  const busy = $derived<Record<string, number>>(
-    board.busy ? { [board.swarm]: board.busy.items } : {},
-  );
-  const saidOf = (items: number) => `${items} posts and comments in the last hour`;
-
   const fold = () => {
     isUnfolded = false;
   };
@@ -202,13 +196,10 @@
         <a
           class="link"
           href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
-          aria-label={[swarm, busy[swarm] && saidOf(busy[swarm])].filter(Boolean).join(', ')}
-          title={busy[swarm] ? saidOf(busy[swarm]) : undefined}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
           <span class="name">{swarm}</span>
-          {#if busy[swarm]}<span class="count">{busy[swarm]}</span>{/if}
         </a>
       {/each}
     {/if}
