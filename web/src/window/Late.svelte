@@ -9,63 +9,78 @@
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
   import { lateOf } from '../parts/busy';
-  import { addressOf } from '../router';
+  import { addressOf, besideAll } from '../router';
   import { isPost, placeOf } from '../writing/sent';
+  import { isSame, type Placed, postOf } from './gathered.svelte';
 
   type Props = {
-    board: Board;
+    /** Of all her swarms: a text can be refused while she is in another one. */
+    boards: readonly Board[];
     /** The open post, or a comment in its discussion: there her words say it themselves. */
-    open: number | null;
+    open: Placed | null;
+    /** The list is that of all swarms, and an answer is shown beside it. */
+    isCommon?: boolean;
   };
-  let { board, open }: Props = $props();
+  let { boards, open, isCommon = false }: Props = $props();
 
   const NUMBERS = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
-  const openPost = $derived.by(() => {
-    if (open === null) return null;
-    const kind = board.row(open)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? kind.on : open;
-    const { post } = board.thread(open);
-    return post && post !== 'gone' ? post.item : open;
-  });
+  // Until it is known what she came for, that is all there is to compare.
+  const openPost = $derived(postOf(open) ?? open);
+  /** Of each swarm in the order she pressed. The swarm whose first one is the oldest stands first. */
   const late = $derived(
-    board.unsettled.flatMap((sent) => {
-      const { state, on } = sent;
-      if (state.type !== 'refused' || state.refusal.code !== 'over_limit') return [];
-      return on !== null && on === openPost ? [] : [{ sent, limit: state.refusal.limit }];
-    }),
+    boards
+      .map((board) =>
+        board.unsettled.flatMap((sent) => {
+          const { state, on } = sent;
+          if (state.type !== 'refused' || state.refusal.code !== 'over_limit') return [];
+          const isInSight = on !== null && isSame(openPost, { board, item: on });
+          return isInSight ? [] : [{ board, sent, limit: state.refusal.limit }];
+        }),
+      )
+      .toSorted(([a], [b]) => (a?.sent.written ?? 0) - (b?.sent.written ?? 0))
+      .flat(),
   );
   const [first] = $derived(late);
+  /** Then the reason of the first one is not that of all. */
+  const isInSeveral = $derived(late.some(({ board }) => board !== first?.board));
   const several = $derived.by(() => {
     const { length } = late;
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
     return length > 1 ? `${NUMBERS[length - 2] ?? length} of your ${kind} are` : null;
   });
-  const whereIs = (sent: Sent) =>
-    sent.on === null
-      ? placeOf(board.swarm, sent)
-      : addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: sent.on }) + HERS;
+  function whereIs(swarm: string, sent: Sent): string {
+    const { on } = sent;
+    if (on === null) return placeOf(swarm, sent);
+    const post = isCommon
+      ? besideAll('', swarm, on)
+      : addressOf(swarm, { source: { type: 'swarm' }, words: '', item: on });
+    return post + HERS;
+  }
 </script>
 
 <!-- What only loading again helps is said in the same place. -->
-{#if first && !board.isOutdated}
+{#if first && !boards.some(({ isOutdated }) => isOutdated)}
+  {const { board, sent, limit } = $derived(first)}
   <div role="status">
     <p>
       <b>
         {#if several}
           {several}
-        {:else if isPost(first.sent)}
+        {:else if isPost(sent)}
           Your new post is
-        {:else if first.sent.whom}
-          Your answer to <span>{first.sent.whom}</span> is
+        {:else if sent.whom}
+          Your answer to <span>{sent.whom}</span> is
         {:else}
           Your answer is
         {/if}
         not posted yet.
       </b>
-      <span>{lateOf(first.limit, { swarm: board.swarm, by: first.sent.by })}</span>
+      <span>
+        {isInSeveral ? 'The first: ' : ''}{lateOf(limit, { swarm: board.swarm, by: sent.by })}
+      </span>
     </p>
-    <a href={whereIs(first.sent)}>Show it</a>
+    <a href={whereIs(board.swarm, sent)}>Show it</a>
   </div>
 {/if}
 

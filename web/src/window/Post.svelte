@@ -817,8 +817,10 @@
   data-key="Space"
   class={{ scroll: true, under: isLine, held: isHeld, trying: isComment && !isTried }}
   bind:this={scroll}
-  onscroll={() => {
-    scrolled = scroll?.scrollTop ?? 0;
+  onscroll={({ currentTarget }) => {
+    // It still comes once the page has gone, and then the box says 0.
+    if (!currentTarget.isConnected) return;
+    scrolled = currentTarget.scrollTop;
     onscrolled(scrolled);
   }}
 >

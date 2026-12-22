@@ -123,7 +123,8 @@
   /** Why it waits or has waited, in two lines. */
   const wait = $derived.by((): [string, string] | null => {
     if (!sent) return null;
-    const whose = { swarm: board.swarm, by: sent.by, isShort: isPhone && !isPost };
+    const isShort = isPhone && !isPost;
+    const whose = { swarm: board.swarm, by: sent.by, isShort, isInRoom: true };
     if (refusal?.code === 'over_limit') return ['Not posted yet.', lateOf(refusal.limit, whose)];
     if (sent.state.type !== 'queued') return null;
     const [why] = waitOf(sent.state, whose);
