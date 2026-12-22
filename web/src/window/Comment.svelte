@@ -57,7 +57,8 @@
   const LONG_CHARS = 400;
 
   let isUnfolded = $state(false);
-  let foldedFiles = $state(0);
+  /** Null if there is not more than what is shown. */
+  let foldedFiles = $state<number | null>(null);
   const isOpen = $derived(isUnfolded || isOpened);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
@@ -136,7 +137,7 @@
       onfolded={(files) => (foldedFiles = files)}
       onfound={() => (isUnfolded = true)}
     />
-    {#if isLong && !isOpen && !isFound}
+    {#if isLong && !isOpen && !isFound && foldedFiles !== null}
       <div class="rest"><Unfold files={foldedFiles} onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
@@ -311,13 +312,7 @@
   }
 
   .rest {
-    /* Only if there is more than what is shown. */
-    display: none;
     margin-top: 9px;
-  }
-
-  .said:has(:global(.markdown > * + *)) .rest {
-    display: block;
   }
 
   :global([data-width='phone']) {
