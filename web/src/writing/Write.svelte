@@ -12,6 +12,7 @@
   import Text from './Text.svelte';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
+  import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
@@ -231,8 +232,11 @@
     field?.focus();
   }
 
+  /** Where the name stands in the text already, only the `@` is missing. */
   function tell(name: string): void {
-    field?.insert(0, `@${name}, `);
+    const place = findUnheard(text.body, [name]);
+    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
+    else field?.insert(0, `@${name}, `);
   }
 
   function send(): void {

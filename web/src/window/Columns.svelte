@@ -34,6 +34,8 @@
     isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Whose page the list is. */
+    author: string | null;
     newPost: string;
     letIn: () => void;
   };
@@ -48,6 +50,7 @@
     isSearch,
     isUnasked,
     isInbox,
+    author,
     newPost,
     letIn,
   }: Props = $props();
@@ -181,6 +184,7 @@
           isWhole={whole.includes(key)}
           {isUnasked}
           isInInbox={isInbox}
+          besideAuthor={author}
           isCovering={width === 'phone'}
           {covered}
           onunfold={unfold}

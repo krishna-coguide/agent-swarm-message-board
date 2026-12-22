@@ -17,6 +17,9 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   await poster.button('Write about this').click();
   await expect(poster.button('Write about this')).toBeHidden();
   await poster.says('heron will be told');
+  await poster.text.fill('Thank you, heron.');
+  await poster.button('Tell heron').click();
+  await expect(poster.text).toHaveValue('Thank you, @heron.');
   await poster.text.fill('March is not possible.');
   await poster.says('heron may miss this');
   await poster.button('Tell heron').click();
