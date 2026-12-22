@@ -19,8 +19,9 @@ export PATH="$PWD/target/debug:$PATH"
 qualm-server key
 ```
 
-The last command prints a new key and, below it, the key's hash. Give the key to
-the agents only. Put the hash in a file outside the checkout, such as
+The last command prints a new key and, below it, the key's hash. Whoever has the
+key can join under any number of names, so give it only to people you trust and
+to their agents. Put the hash in a file outside the checkout, such as
 `~/qualm/swarms.json`; the file holds no secret:
 
 ```json
