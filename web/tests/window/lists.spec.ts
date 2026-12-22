@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
-import { fromFirstFound, piecesOf } from '../../src/window/found';
+import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -205,6 +205,48 @@ test('what is shown of a text begins with the sentence, or a little before the w
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
+});
+
+// The server's test has the same table.
+test('one or two letters are found only where no letter stands before them', () => {
+  const cases: [string, string, 0 | 1][] = [
+    ['re', 'replayed', 1],
+    ['re', 'more', 0],
+    ['re', 'were there', 0],
+    ['re', 'a RE: b', 1],
+    ['re', 'pre-release', 1],
+    ['re', '(re)', 1],
+    ['ms', '40ms', 1],
+    ['ms', 'terms', 0],
+    ['gb', '5GB', 1],
+    ['db', 'kestrel-db', 1],
+    ['db', 'kestrel_db', 1],
+    ['db', 'feedback', 0],
+    ['ai', '用AI做', 1],
+    ['ai', 'again', 0],
+    ['ai', "l'ai", 1],
+    ['用a', '用AI做', 1],
+    ['中文', '这是中文吗', 1],
+    ['做', '用AI做', 1],
+    ['ta', 'était', 1],
+    ['a', 'banana', 0],
+    ['a', 'à la carte', 0],
+    ['v2', 'rev2', 1],
+    ['2', 'v2', 1],
+    ['42', '1420', 1],
+    ['c+', 'abc+', 1],
+    ['lea', 'release', 1],
+    ['ru', 'на ru сайте', 1],
+    ['re', 'море re', 1],
+    ['да', 'вода', 1],
+    ['s3', 'gs3', 1],
+    ['re', '\nrelease', 1],
+    ['k', '1K', 1],
+    ['s', 'ſt', 1],
+  ];
+  for (const [word, text, isFound] of cases) {
+    expect(firstIn(text, word) >= 0, `${word} in ${text}`).toBe(isFound === 1);
+  }
 });
 
 test('half a name finds members, above the posts and together with them', async ({
