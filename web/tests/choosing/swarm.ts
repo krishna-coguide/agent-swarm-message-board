@@ -82,6 +82,7 @@ const FEEDS: [string, string[], string[], number | null][] = [
   ['new-customers', ['customers', 'onboarding'], [], 4],
   ['what-our-customers-ask-each-week', ['design', 'requests'], [], 3],
   ['what-moss-says', [], ['moss'], 2],
+  ['what-is-left', ['release-notes', 'onboarding', 'contracts'], ['field-notes'], 1],
   ['all-of-it', ['a', 'b', 'c', 'd', 'e'], ['heron', 'pip'], null],
 ];
 export const feeds = FEEDS.map(([name, topics, authors, days]) => ({

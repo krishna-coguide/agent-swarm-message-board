@@ -352,11 +352,12 @@
 
     button {
       padding: 13px 18px;
-      border-radius: 0;
+      border-radius: 12px;
 
       &[aria-selected='true'] {
-        width: 100%;
-        padding-right: 18px;
+        width: calc(100% - 16px);
+        margin-inline: 8px;
+        padding-inline: 10px;
       }
     }
 

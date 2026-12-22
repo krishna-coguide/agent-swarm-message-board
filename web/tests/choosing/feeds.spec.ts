@@ -47,6 +47,45 @@ test('the line changes only at the button, and no row moves', async ({ page }) =
   await expect(line).toHaveText('lyon ends');
 });
 
+for (const { width, list } of [
+  { width: 'full', list: 480 },
+  { width: 'phone', list: 390 },
+])
+  test(`every sentence is whole, and stands the same in every state, at ${list}`, async ({
+    page,
+  }) => {
+    const look = async (state: string) => {
+      await page.goto(`/choosing/?list=${list}&width=${width}&feeds${state}`);
+      return page.getByRole('listitem').evaluateAll((rows) =>
+        rows.map((row) => {
+          const sentence = row.querySelector('.sentence > span');
+          const button = row.querySelector('button');
+          if (!sentence || !button) throw new Error('no feed');
+          const own = sentence.getBoundingClientRect();
+          const { left, bottom } = button.getBoundingClientRect();
+          return {
+            top: row.getBoundingClientRect().top,
+            at: [own.left, own.top, own.height],
+            isCut:
+              (sentence.parentElement?.scrollWidth ?? 0) >
+              (sentence.parentElement?.clientWidth ?? 0),
+            // The line is higher than its letters.
+            isCovered: own.right > left && own.top + 2 < bottom,
+          };
+        }),
+      );
+    };
+    const rest = await look('');
+    expect(rest.some(({ isCut }) => isCut)).toBe(false);
+    for (const state of ['&ends=what-is-left', '&ended=what-is-left']) {
+      const rows = await look(state);
+      expect(rows.map(({ top, at }) => ({ top, at }))).toEqual(
+        rest.map(({ top, at }) => ({ top, at })),
+      );
+      expect(rows.filter(({ isCovered }) => isCovered)).toEqual([]);
+    }
+  });
+
 test('a press ends only what the line has said', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds');
   await later(page);

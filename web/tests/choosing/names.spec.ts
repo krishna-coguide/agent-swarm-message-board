@@ -66,3 +66,31 @@ test('a row that is cut off does not pull the list along under the pointer', asy
   await expect(page.getByRole('option', { selected: true })).toContainText('kestrel-care');
   expect(await page.locator('.rows').evaluate((list) => list.scrollTop)).toBe(0);
 });
+
+test('on a phone a lit row has one form in both lists, and nothing in it moves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const formsOf = (role: 'option' | 'listitem', name: string) =>
+    page
+      .getByRole(role)
+      .filter({ has: page.locator('b').getByText(name, { exact: true }) })
+      .evaluate((row) => {
+        const { left, right } = row.getBoundingClientRect();
+        const words = row.querySelector('b')?.getBoundingClientRect();
+        const sign = row.querySelector('.sign')?.getBoundingClientRect();
+        return {
+          form: [left, right, getComputedStyle(row).borderRadius],
+          inside: [sign?.left, sign?.top, words?.left, words?.top],
+        };
+      });
+  for (const { role, name, list, lit } of [
+    { role: 'option', name: 'customers', list: 'names', lit: '&marked=customers' },
+    { role: 'listitem', name: 'lyon', list: 'feeds', lit: '&ends=lyon' },
+  ] as const) {
+    await page.goto(`/choosing/?width=phone&${list}`);
+    const { inside } = await formsOf(role, name);
+    await page.goto(`/choosing/?width=phone&${list}${lit}`);
+    expect(await formsOf(role, name)).toEqual({ form: [8, 382, '12px'], inside });
+  }
+});

@@ -180,19 +180,12 @@
     visibility: hidden;
   }
 
+  /* By it she knows which one she ends, so it is never cut. It ends before the button from the start, or it
+   * would break only when that comes. */
   .sentence {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* It ends before the button. */
-  .here .sentence {
-    margin-right: 68px;
-  }
-
-  .ended .sentence {
     margin-right: 92px;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
 
   .spot {
@@ -229,12 +222,9 @@
   }
 
   :global(:is([data-width='middle'], [data-width='narrow'], [data-width='phone'])) {
-    /* By its sentence she knows which one she ends. */
+    /* The button stands on the line of the name. */
     .sentence {
       margin-right: 0;
-      overflow-wrap: anywhere;
-      text-wrap: pretty;
-      white-space: normal;
     }
 
     .spot {
@@ -293,8 +283,16 @@
       padding: 13px 18px;
     }
 
+    li {
+      border-radius: 12px;
+    }
+
+    .here {
+      margin-inline: 8px;
+    }
+
     .here > .feed {
-      padding-right: 10px;
+      padding-inline: 10px;
     }
 
     .name {
