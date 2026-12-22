@@ -248,6 +248,23 @@ test('brackets stand in the middle of what is in them', async ({ board, page }) 
   for (const { height } of others.slice(0, 2)) expect(height).toBeCloseTo(plain?.height ?? 0, 0);
 });
 
+test('brackets reach round all rows of a matrix, in a sentence too', async ({ board, page }) => {
+  const matrix = '\\begin{matrix}a & b\\\\ c & d\\end{matrix}';
+  await board.show({ body: `So $\\left(${matrix}\\right)$ and $\\left[${matrix}\\right]$ here.` });
+  await expect(page.locator('mtable')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  const heights = await page
+    .locator('math')
+    .evaluateAll((all) =>
+      all.map((math) =>
+        ['mo', 'mtable'].map(
+          (name) => math.querySelector(name)?.getBoundingClientRect().height ?? 0,
+        ),
+      ),
+    );
+  for (const [bracket = 0, rows = 0] of heights) expect(bracket).toBeGreaterThan(rows * 0.8);
+});
+
 test('an exponent stands at its bracket, whatever is above the letter in it', async ({
   board,
   page,

@@ -13,8 +13,10 @@
 
   const draw: Attachment<HTMLElement> = (element) => {
     const [first, ...others] = formula.rows.map((row) => {
+      // In a sentence Firefox makes no bracket larger that stands in `math` itself.
+      const math = plain('math', row.some(isStretched) ? [plain('mrow', row)] : row);
       // As a box of its own WebKit would set it in the middle of more room than it takes.
-      const line = inSpan('formula-line', nodeOf(plain('math', row)));
+      const line = inSpan('formula-line', nodeOf(math));
       if (formula.isApart) return line;
       // So few plain characters are never wide, and thousands of boxes take WebKit seconds.
       return inSpan(/^[ -~]{0,10}$/.test(formula.text) ? 'formula-row fits' : 'formula-row', line);
@@ -33,6 +35,8 @@
     span.append(...children);
     return span;
   }
+
+  const isStretched = (part: Part) => typeof part === 'object' && part.settings.stretchy === 'true';
 
   const plain = (element: Sign['element'], children: Part[]): Sign => ({
     element,
