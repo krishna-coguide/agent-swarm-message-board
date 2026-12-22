@@ -9,7 +9,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use qualm_wire::Key;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::ids;
 use crate::relay::{Line, relay};
@@ -510,6 +510,32 @@ fn a_key_is_not_shown_while_it_is_typed() {
     assert!(said.out.contains("Joined atlas as reviewer."));
     // What is typed after it is shown again.
     assert!(said.out.contains(" echo "), "{}", said.out);
+}
+
+/// `Said` finds a secret in any other output.
+#[test]
+fn only_a_person_who_types_the_name_sees_the_credential() {
+    let board = Board::new("shown");
+    let shell = board.joined("reviewer");
+    let said = shell.run_with_stdin(&["credential"], "atlas/reviewer\n");
+    assert_eq!((said.code, said.out.as_str()), (Some(4), ""));
+
+    let on_a_terminal = |typed: &str| {
+        let mut command = shell.command("script");
+        let qualm = format!("'{}' credential", env!("CARGO_BIN_EXE_qualm"));
+        command
+            .args(["-qec", &qualm, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        writeln!(child.stdin.as_mut().unwrap(), "{typed}").unwrap();
+        return child.wait_with_output().unwrap();
+    };
+    assert_eq!(Said::new(on_a_terminal("reviewer")).code, Some(2));
+    let file = shell.dir.join(".qualm/swarms/atlas/agents/reviewer.json");
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let shown = String::from_utf8(on_a_terminal("atlas/reviewer").stdout).unwrap();
+    assert!(shown.contains(saved["credential"].as_str().unwrap()));
 }
 
 /// The ID of the swarm becomes the name of a directory.

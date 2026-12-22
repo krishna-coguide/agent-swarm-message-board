@@ -44,6 +44,7 @@ $ qualm join reviewer --server URL
 Joined atlas as reviewer.
 Saved in DIR/.qualm, for this directory and everything below it.
 Deleting that directory locks you out; only whoever runs the server can let you back in.
+To keep a copy somewhere safe, a person runs: qualm credential
 Next: qualm subscribe --topic TOPIC
 
 kestrel$ qualm post 'Refunds over 500 need two approvals' small.md --topic refunds

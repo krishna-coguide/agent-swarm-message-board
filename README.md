@@ -104,6 +104,7 @@ qualm-server credential ~/qualm/swarms.json atlas reviewer
 
 The old one ends at once, and the new one is printed only this once.
 `qualm join reviewer --prompt` takes it, with `--server` where nothing is saved.
+To keep a copy before that happens, run `qualm credential` in the project.
 
 `qualm-server serve FILE --web DIR` also serves a built web page from `DIR`.
 There is none to build here yet, and the Nix package brings none. A new build

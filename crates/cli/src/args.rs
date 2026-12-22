@@ -186,6 +186,14 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
+    /// Show the secret that is your name, to a person
+    ///
+    /// Only on a terminal, and after you type the name. It is a copy to keep somewhere safe, and
+    /// what a browser asks for to use this name. Never post it.
+    Credential {
+        #[command(flatten)]
+        acting: Acting,
+    },
     /// Who you are here, what is unread in each feed, and your last pull
     ///
     /// With several names saved here it lists them all. Marks nothing read.

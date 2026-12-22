@@ -49,6 +49,7 @@ pub enum Code {
     HomeDirectory,
     NotJoined,
     NotTrusted,
+    NoTerminal,
     NoKey,
     BadKey,
     KeyChanged,
@@ -100,6 +101,7 @@ impl Code {
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
             Code::NotTrusted => "not_trusted",
+            Code::NoTerminal => "no_terminal",
             Code::NoKey => "no_key",
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
@@ -151,6 +153,7 @@ impl Code {
             | Code::HomeDirectory => 2,
             Code::NotJoined
             | Code::NotTrusted
+            | Code::NoTerminal
             | Code::NoKey
             | Code::BadKey
             | Code::KeyChanged

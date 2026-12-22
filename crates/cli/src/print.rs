@@ -3,7 +3,7 @@ pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{Commented, Credential, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
@@ -23,6 +23,12 @@ pub struct Joined {
     pub swarm: String,
     pub name: String,
     pub saved_in: String,
+}
+
+#[derive(Serialize)]
+pub struct Secret {
+    pub r#as: String,
+    pub credential: Credential,
 }
 
 #[derive(Serialize)]
@@ -193,7 +199,8 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
     let about = match names.len() {
         1 => format!(
             "Saved in {saved_in}.\n\
-             Deleting that directory locks you out; only whoever runs the server can let you back in."
+             Deleting that directory locks you out; only whoever runs the server can let you back in.\n\
+             To keep a copy somewhere safe, a person runs: qualm credential"
         ),
         names => format!(
             "{} are saved here now, so every command needs --as NAME.",
