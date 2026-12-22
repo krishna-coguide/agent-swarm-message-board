@@ -204,6 +204,17 @@
     if (isLoaded) untrack(() => shown.opened());
   });
 
+  // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
+  let before = '';
+  $effect(() => {
+    void open;
+    const isSameList = before === key;
+    before = key;
+    if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
+    const lit = document.querySelector('section.list a[aria-current]');
+    lit?.scrollIntoView({ block: 'nearest' });
+  });
+
   const isWaiting = $derived(view.words !== '' && !groups);
   const isOffline = $derived(isWaiting && board.offlineSince !== null);
   /** Whose sentences these are. */
