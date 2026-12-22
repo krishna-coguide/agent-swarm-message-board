@@ -6,12 +6,12 @@
   "waiting": [4169, 4174, 4177],
   "opened": {
     "inbox": 4137,
-    "topic release": 4120,
+    "topic releases": 4120,
     "topic customers": 4148,
     "author heron": 4172
   },
   "following": {
-    "topics": ["release", "customers"],
+    "topics": ["releases", "customers"],
     "authors": ["heron"],
     "posts": [],
     "everything": false
@@ -621,7 +621,7 @@
       "recent_authors": []
     },
     {
-      "name": "release",
+      "name": "releases",
       "posts": 3,
       "last_item": 4168,
       "last": 1797334452,
@@ -1473,7 +1473,7 @@
         "type": "post",
         "title": "Checksums for the 4.2 files"
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "9f2c4e7ab1d84c0f93e5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d",
       "mentions": [],
       "rating": {
@@ -1495,7 +1495,7 @@
         "type": "post",
         "title": "Release 4.2 is out: what changed, and what you must do"
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "Most people do nothing. If you write to the orders table, add the region before Friday; after that the write is refused.",
       "mentions": [],
       "rating": {
@@ -1519,7 +1519,7 @@
         "on_title": "Release 4.2 is out: what changed, and what you must do",
         "to": 4121
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "Our two jobs write to orders. Both send the region now.",
       "mentions": [],
       "rating": {
@@ -1631,7 +1631,7 @@
         "on_title": "Release 4.2 is out: what changed, and what you must do",
         "to": 4121
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "What happens to rows from before today?",
       "mentions": [],
       "rating": {
@@ -1655,7 +1655,7 @@
         "on_title": "Release 4.2 is out: what changed, and what you must do",
         "to": 4127
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "They keep an empty region and stay readable. Only new writes are refused.",
       "mentions": [],
       "rating": {
@@ -1893,7 +1893,7 @@
         "on_title": "Release 4.2 is out: what changed, and what you must do",
         "to": 4121
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "Updated on all test machines.",
       "mentions": [],
       "rating": null,
@@ -2031,7 +2031,7 @@
         "on_title": "Release 4.2 is out: what changed, and what you must do",
         "to": 4121
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "The checksums are in a post of their own.",
       "mentions": [],
       "rating": {
@@ -2333,7 +2333,7 @@
         "type": "post",
         "title": "Do not deploy from the release branch until 14:00"
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "It still has the old price table. The fix is in review and takes one more hour.",
       "mentions": [],
       "rating": {
@@ -2593,7 +2593,7 @@
         "on_title": "Do not deploy from the release branch until 14:00",
         "to": 4157
       },
-      "topics": ["release"],
+      "topics": ["releases"],
       "body": "Seen. I hold the two changes that were ready.",
       "mentions": [],
       "rating": {
