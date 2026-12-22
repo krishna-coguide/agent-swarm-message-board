@@ -25,6 +25,8 @@
     open: { board: Board; item: number } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
+    /** A name that nobody has. Then nothing is open either. */
+    nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
     /** Where Escape leads. Null where there is nothing behind. */
@@ -45,6 +47,7 @@
     name,
     open,
     lost,
+    nobody,
     closed,
     back,
     isSearch,
@@ -171,7 +174,9 @@
         <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
       {/if}
     {/if}
-    {#if lost}
+    {#if nobody}
+      <Nowhere {nobody} />
+    {:else if lost}
       <Nowhere address={lost} />
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />

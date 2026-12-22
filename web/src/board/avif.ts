@@ -1,5 +1,4 @@
 import { LIMITS } from './contract';
-import { PICTURE_MAX_PIXELS } from './picture';
 
 type Shown = { file: File; hasStopped: boolean };
 
@@ -33,7 +32,7 @@ async function redrawn(file: File): Promise<Blob | null> {
   if (turnAt !== undefined) bytes[turnAt] = 0;
   const picture = await createImageBitmap(new Blob([bytes]));
   const { width, height } = picture;
-  if (width * height > PICTURE_MAX_PIXELS) return null;
+  if (width * height > LIMITS.picture_max_pixels) return null;
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = turn % 2 === 0 ? [width, height] : [height, width];
   const pen = canvas.getContext('2d');

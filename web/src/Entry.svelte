@@ -104,9 +104,9 @@
    * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     // Only loading it again helps then, and what is kept comes back.
-    if ((isTooOld || isFileGone) && !writing?.hasUnkept) return;
+    if ((isTooOld || isFileGone) && !session?.hasUnkept) return;
     const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
-    if (writing?.hasUnkept || isOnItsWay) event.preventDefault();
+    if (session?.hasUnkept || isOnItsWay) event.preventDefault();
   }
 
   onMount(() => {

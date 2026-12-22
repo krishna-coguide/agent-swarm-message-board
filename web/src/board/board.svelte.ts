@@ -61,16 +61,14 @@ export class LiveBoard implements Board {
     return () => window.removeEventListener('storage', hear);
   });
 
-  /** `before` is the board of the name that was signed in here until now. */
   constructor(
     readonly swarm: string,
     readonly me: string,
-    before: LiveBoard | null,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
     this.kept = kept;
-    const uplink = new Uplink(swarm, me, before?.uplink);
+    const uplink = new Uplink(swarm, me);
     this.uplink = uplink;
     this.shared = new Shared(calls, items, kept, me, (item) => {
       this.watchMarks();
@@ -97,20 +95,7 @@ export class LiveBoard implements Board {
         uplink.forget(sent.call.files.filter(isOver));
       },
     };
-    if (before) {
-      // The same person goes on, so what stands in the fields stays there.
-      for (const [key, draft] of before.drafts.entries()) {
-        draft.moveTo(kept);
-        this.drafts.get(key, () => draft);
-      }
-      for (const [key, uploads] of before.files.entries()) {
-        uploads.moveTo(uplink);
-        this.files.get(key, () => uploads);
-      }
-      for (const sent of before.sents) sent.moveTo(this.post);
-    }
-    const left = kept.letters().map((letter) => new LiveSent(letter, this.post));
-    this.sents = [...(before?.sents ?? []), ...left];
+    this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
   }
 
   // What the window asks.
@@ -212,8 +197,7 @@ export class LiveBoard implements Board {
   }
 
   get hasUnkept(): boolean {
-    const { kept, uplink, sents } = this;
-    return kept.hasUnkept || uplink.isBusy || sents.some(({ isOver }) => isOver);
+    return this.kept.hasUnkept || this.uplink.isBusy;
   }
 
   // What the connection brings.
