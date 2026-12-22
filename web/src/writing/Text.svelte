@@ -167,15 +167,6 @@
     select(caret, caret);
   }
 
-  /** The picture beside whose words the caret stands. */
-  let beside = $state.raw<number | null>(null);
-
-  /** Takes that picture out: on a phone the button for it stands at the thumb. */
-  export function takesOut(): (() => void) | null {
-    const index = beside;
-    return index === null || isLocked ? null : () => takeOut(index);
-  }
-
   // The fields stand in the page in the order of the parts.
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
@@ -481,7 +472,6 @@
   /** In the field with the caret the browser goes on marking, and may say so late. */
   function followSelection(): void {
     const [part, area] = [parts[current()], areas()[current()]];
-    beside = part?.isWords && area === document.activeElement ? part.index : null;
     if (!across || !part || !area || area !== document.activeElement) return;
     const head = placeOf(parts, { ...part, offset: headOf(area) });
     // The caret has gone somewhere without marking anything, by whatever key: nothing is marked any
