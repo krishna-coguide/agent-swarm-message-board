@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -85,6 +85,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
+    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
+    // Not once Turso has it open: closing the file would end Turso's lock on it.
+    // ponytail: helps while the file fits in memory.
+    File::open(path)
+        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+        .map_err(|error| format!("cannot read {shown}: {error}"))?;
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
