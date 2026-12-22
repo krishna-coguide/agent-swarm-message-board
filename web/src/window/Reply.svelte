@@ -288,7 +288,9 @@
       {#if board.isOutdated}
         <Outdated hasUnkept={board.hasUnkept} />
       {:else}
-        No connection. What you wrote stays here.
+        No connection. {draft.body
+          ? 'What you wrote stays here.'
+          : 'Go on writing, it is kept here.'}
       {/if}
     </p>
   {:else if draft.body || isOpen || isFileRefused}
