@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { Post } from '../src/markdown/post';
+import type { Inline } from '../src/markdown/tree';
 
 // Reading needs no page, so none is opened.
 const read = (body: string) => new Post(body, []).blocks;
@@ -23,6 +24,29 @@ const HONEST = {
 
 test('honest posts are read whole', () => {
   for (const [name, body] of Object.entries(HONEST)) expect(isUnbroken(body), name).toBe(false);
+});
+
+test('only what can turn has a place of its own, and in one there is not too much', () => {
+  const places = (body: string) => {
+    const [block] = new Post(body, [], ['a.pdf']).blocks;
+    const parts = block && 'children' in block ? (block.children as Inline[]) : [];
+    return parts.flatMap((part) => (part.kind === 'turning' ? [part.children.length] : []));
+  };
+  const code = '`a` '.repeat(1_000);
+  // The sign behind the heart turns nothing.
+  expect(places(`Fine \u2764\ufe0f ${code}`)).toEqual([]);
+  expect(places('&#1488; `a`')).toEqual([2]);
+  expect(places('[a](https://example.com "\u05d0") `a`')).toHaveLength(1);
+  // 300 in each of three, and the rest.
+  expect(places(`\u05d0 ${code}`)).toHaveLength(4);
+  expect(places(`\u05d0 **${code}**`)).toHaveLength(4);
+  // No word is torn: the letter goes along with the code that it stands at.
+  const [paragraph] = read(`${'`a` '.repeat(300)}and \u05dc\`b\``);
+  expect(paragraph).toMatchObject({
+    children: [{}, { children: [{ text: '\u05dc' }, { text: 'b' }] }],
+  });
+  // The words of a file stand in the line once it has gone. Four of each: two places and two others.
+  expect(places(`See ${'[\u05d0 `a`](a.pdf) '.repeat(150)}`)).toHaveLength(2);
 });
 
 test('letters in two directions without a space are not read, and the rest of the post is', () => {
