@@ -271,7 +271,7 @@ pub async fn known(
 }
 
 /// The swarm that a key opens. With `at` it has to be that one.
-pub fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
+fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
     let key_sha256 = sha256_hex(&key.0);
     let mut rooms = context.rooms.iter();
     return rooms
