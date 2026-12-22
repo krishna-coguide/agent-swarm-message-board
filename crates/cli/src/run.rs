@@ -1,38 +1,55 @@
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::slice::from_ref;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    Field, Follows, INBOX, NearTopic, Problem, Pulled, Refusal, Remove, Source, Subscription,
-    Subscriptions, TITLE_MAX_CHARS,
+    Credential, Field, Follows, INBOX, NearTopic, Part, Problem, Pulled, Refusal, Remove, Source,
+    Subscription, Subscriptions, TITLE_MAX_CHARS, Vote,
 };
+use tokio::task::{JoinSet, LocalSet};
 
-use crate::args::{Acting, Args, Command, Kept, Limit};
+use crate::args::{Acting, Args, Command, Kept, Limit, More, Readers};
+use crate::attach;
 use crate::failure::{Code, Failure, because, reached};
+use crate::help;
 use crate::join;
-use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
-use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
-use crate::print::pull::{Asked, How, Pull, ROOM};
+use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
+use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
+use crate::print::pull::{Asked, How, OUTPUT_MAX_CHARS, Pull, room};
 use crate::print::skip::Skipped;
-use crate::print::{self, ONLY_INBOX};
+use crate::print::{self, Away, ONLY_INBOX, OfOne, Several, Voted};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text::{self, Said};
+
+mod file;
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
 /// How long a wait is advised to gather. The advice says it in words too.
 const GATHER: Duration = Duration::from_secs(5 * 60);
+/// The smallest room for items is about a quarter of what may be printed.
+const NAMES_AT_ONCE: usize = 4;
 
 /// `typed` is every word after `qualm`. Returns the exit code.
 pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
     let json = args.json;
     return match args.command {
         None => guide(json),
+        Some(Command::Help { about }) => {
+            let help = help::text(about.as_deref())?;
+            say(&if json {
+                print::json(&print::Help { help })
+            } else {
+                help
+            })
+        }
         Some(Command::Join {
             name,
             server,
@@ -60,17 +77,40 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             file,
             topics,
             new_topics,
+            attached,
             acting,
         }) => {
             let agent = Agent::sign_in(acting, json, typed)?;
-            post(agent, title, file, topics, new_topics).await
+            post(agent, title, file, topics, new_topics, &attached).await
         }
         Some(Command::Comment {
             to,
             words,
             file,
+            attached,
             acting,
-        }) => comment(Agent::sign_in(acting, json, typed)?, to, words, file).await,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            comment(agent, to, words, file, &attached).await
+        }
+        Some(Command::Vote {
+            id,
+            vote: side,
+            acting,
+        }) => vote(Agent::sign_in(acting, json, typed)?, id, side).await,
+        Some(Command::File {
+            id,
+            number,
+            out,
+            take_back,
+            acting,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            if take_back {
+                return file::take_back(agent, id, number).await;
+            }
+            file::fetch(agent, id, number, out).await
+        }
         Some(Command::Pull {
             feeds,
             wait,
@@ -80,30 +120,102 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             peek,
             again,
             from,
-            acting,
+            readers,
         }) => {
-            let agent = Agent::sign_in(acting, json, typed)?;
             if is_skip {
-                return skip(agent, feeds).await;
+                return skip(Agent::sign_in_one(readers, "--skip", json, typed)?, feeds).await;
             }
-            let how = match (again, from, wait, peek) {
-                (Some(kept), ..) => How::Again(kept),
-                (None, Some(id), ..) => How::From(id),
-                (None, None, true, true) => How::WaitAndPeek,
-                (None, None, true, false) => How::Wait,
-                (None, None, false, true) => How::Peek,
-                (None, None, false, false) => How::Pull,
+            if let Some(kept) = again {
+                let agent = Agent::sign_in_one(readers, "--again", json, typed)?;
+                return show_again(agent, kept).await;
+            }
+            if let Some(id) = from {
+                let agent = Agent::sign_in_one(readers, "--from", json, typed)?;
+                return look_back(agent, id, feeds).await;
+            }
+            let how = match (wait, peek) {
+                (true, true) => How::WaitAndPeek,
+                (true, false) => How::Wait,
+                (false, true) => How::Peek,
+                (false, false) => How::Pull,
             };
-            pull(agent, how, limit, collect, feeds).await
+            let pulling = Pulling {
+                how,
+                limit,
+                collect,
+                feeds,
+            };
+            pull(readers, json, typed, pulling).await
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
+            feed: source,
+            topic,
+            author,
+            newest,
+            more,
+            readers,
+        }) => {
+            let agents = match more {
+                Some(_) => vec![Agent::sign_in_one(readers, "--more", json, typed)?],
+                None => Agent::sign_in_all(&readers, json, &typed)?,
+            };
+            let share = OUTPUT_MAX_CHARS / agents.len();
+            let asked = |agent: &Agent| Looking {
+                share,
+                words: None,
+                topic: topic.clone(),
+                author: author.clone(),
+                feed: source.clone(),
+                is_newest_first: newest,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            let agents = agents.into_iter().map(|agent| {
+                let asked = asked(&agent);
+                return (agent, asked);
+            });
+            let mut agents: Vec<(Agent, Looking)> = agents.collect();
+            if agents.len() == 1 {
+                let (agent, asked) = agents.remove(0);
+                return feed(agent, asked, more).await;
+            }
+            feed_all(agents, json).await
+        }
+        Some(Command::Search {
+            words,
             topic,
             more,
             acting,
-        }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
+        }) => {
+            // The server splits them at the same places.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let agent = Agent::sign_in(acting, json, typed)?;
+            let asked = Looking {
+                share: OUTPUT_MAX_CHARS,
+                words: Some(words.join(" ")),
+                topic,
+                author: None,
+                feed: None,
+                is_newest_first: true,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            feed(agent, asked, more).await
+        }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
-        Some(Command::Credential { acting }) => credential(acting, json, &typed),
+        Some(Command::Credential {
+            replace: false,
+            acting,
+        }) => credential(acting, json, &typed),
+        Some(Command::Credential {
+            replace: true,
+            acting,
+        }) => replace_credential(Agent::sign_in(acting, json, typed)?).await,
+        Some(Command::Names { start, acting }) => {
+            names(Agent::sign_in(acting, json, typed)?, start).await
+        }
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
 }
@@ -160,8 +272,13 @@ struct Agent {
     json: bool,
     /// Every word after `qualm`.
     typed: Vec<String>,
+    /// Other names of this swarm are saved here. The key is saved for all of them.
+    has_company: bool,
     server: Address,
     client: Client,
+    /// What `client` signs in with.
+    credential: Credential,
+    store: Store,
 }
 
 impl Agent {
@@ -170,6 +287,58 @@ impl Agent {
         let (name, flag) = asked_name(acting)?;
         let who = choose(store.names()?, name.as_deref(), &typed)?;
         return Agent::open(&store, who, flag, json, typed);
+    }
+
+    /// For what one swarm's numbers, or its way back, belong to.
+    fn sign_in_one(
+        readers: Readers,
+        option: &str,
+        json: bool,
+        typed: Vec<String>,
+    ) -> Result<Agent, Failure> {
+        let mut names = readers.names;
+        let name = names.pop();
+        if !names.is_empty() {
+            return Err(Failure::new(
+                Code::Usage,
+                format!("{option} is for one name at a time."),
+                "run it once for each name, with one --as",
+            ));
+        }
+        return Agent::sign_in(Acting { name }, json, typed);
+    }
+
+    /// One for each name.
+    fn sign_in_all(readers: &Readers, json: bool, typed: &[String]) -> Result<Vec<Agent>, Failure> {
+        let store = saved()?;
+        let saved = store.names()?;
+        if let [] | [_] = readers.names.as_slice() {
+            let name = readers.names.first().cloned();
+            let agent = Agent::sign_in(Acting { name }, json, typed.to_vec());
+            return match agent {
+                Ok(agent) => Ok(vec![agent]),
+                Err(failure) if failure.code == Code::NoName => {
+                    Err(with_all_names(failure, &saved, typed))
+                }
+                Err(failure) => Err(failure),
+            };
+        }
+        let mut agents: Vec<Agent> = Vec::new();
+        for name in &readers.names {
+            let who = choose(saved.clone(), Some(name), typed)?;
+            if agents.iter().all(|agent| agent.who != who) {
+                let flag = format!(" --as {}", print::quoted(name));
+                agents.push(Agent::open(&store, who, flag, json, typed.to_vec())?);
+            }
+        }
+        if agents.len() > NAMES_AT_ONCE {
+            return Err(Failure::new(
+                Code::Usage,
+                format!("At most {NAMES_AT_ONCE} names can be read at once."),
+                "run one command for some of them and another for the rest",
+            ));
+        }
+        return Ok(agents);
     }
 
     fn open(
@@ -184,8 +353,12 @@ impl Agent {
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
+        let mut names = store.names()?.into_iter();
         return Ok(Agent {
-            client: Client::new(server.clone(), credential),
+            client: Client::new(server.clone(), Credential(credential.0.clone())),
+            credential,
+            store: store.clone(),
+            has_company: names.any(|one| one.swarm == who.swarm && one != who),
             server,
             who,
             flag,
@@ -196,18 +369,49 @@ impl Agent {
 
     fn failed(&self, error: Error) -> Failure {
         let who = self.who.to_string();
-        return Failure::from_client(error, &who, &self.flag, &self.server);
+        if error == Error::Refused(Refusal::BadCredential)
+            && let Some(failure) = self.store.replaced(&self.who, &self.credential, &self.flag)
+        {
+            return failure;
+        }
+        let mut failure = Failure::from_client(error, &who, &self.flag, &self.server);
+        if failure.code == Code::KeyChanged && self.has_company {
+            failure.next = vec![
+                format!("qualm join {who}, in case another name here has brought the new key"),
+                "ask for the present key, set QUALM_KEY to it, then the same".into(),
+            ];
+        }
+        return failure;
     }
 
     /// For a post or a comment. `look` shows whether it is there.
-    fn not_said(&self, what: &str, error: Error, look: String) -> Failure {
+    fn not_said(&self, what: &str, error: Error, has_files: bool, look: String) -> Failure {
         let Error::Unconfirmed(refusal) = error else {
-            return self.failed(error);
+            // The line can break after some files have gone up.
+            let is_cut = has_files && matches!(error, Error::Unreachable(_));
+            // It keeps more room free on its disk than posts need.
+            let is_full = has_files && error == Error::Refused(Refusal::CannotStore);
+            let mut failure = self.failed(error);
+            if is_cut {
+                failure.message += " This command posted nothing.";
+            }
+            if is_full {
+                failure.message = "The server cannot store files now. Nothing was posted.".into();
+                failure = failure.or("run it without --attach");
+            }
+            return failure;
         };
         let who = self.who.to_string();
-        let again =
-            "within ten minutes run the same command again, word for word; it cannot post twice";
-        return Failure::unconfirmed(what, refusal, &who, &self.flag, again)
+        // A log that has grown is another file, and so another post.
+        let files = if has_files {
+            ", with the same files"
+        } else {
+            ""
+        };
+        let again = format!(
+            "within ten minutes run the same command again, word for word{files}; it cannot post twice"
+        );
+        return Failure::unconfirmed(what, refusal, &who, &self.flag, &again)
             .or(format!("later, look first whether it is there: {look}"));
     }
 }
@@ -265,6 +469,18 @@ fn choose(names: Vec<Saved>, name: Option<&str>, typed: &[String]) -> Result<Sav
             format!("name the swarm too, such as --as {first}"),
         )),
     };
+}
+
+/// Also offers to read as all of them. Not if two are in one swarm: those are different agents, and
+/// one would mark the other's inbox read.
+fn with_all_names(failure: Failure, saved: &[Saved], typed: &[String]) -> Failure {
+    let swarms: BTreeSet<&String> = saved.iter().map(|who| &who.swarm).collect();
+    if swarms.len() < saved.len() || saved.len() > NAMES_AT_ONCE {
+        return failure;
+    }
+    let options: String = saved.iter().map(|who| format!(" --as {who}")).collect();
+    let all = if saved.len() == 2 { "both" } else { "all" };
+    return failure.or(format!("for {all}, {}", print::again(typed, &options)));
 }
 
 fn unknown_name(name: &str, names: &[Saved]) -> Failure {
@@ -457,6 +673,7 @@ async fn post(
     file: Option<String>,
     topics: Vec<String>,
     new_topics: Vec<String>,
+    attached: &[String],
 ) -> Result<u8, Failure> {
     let Some(first) = topics.first().or(new_topics.first()) else {
         return Err(Failure::new(
@@ -465,7 +682,12 @@ async fn post(
             print::again(&agent.typed, " --topic TOPIC"),
         ));
     };
-    let look = format!("qualm feed --topic {}{}", print::quoted(first), agent.flag);
+    // Best first, a post without votes can stand far down.
+    let look = format!(
+        "qualm feed --topic {} --newest{}",
+        print::quoted(first),
+        agent.flag
+    );
     let parts = Follows {
         topics: topics.clone(),
         ..Follows::default()
@@ -474,6 +696,7 @@ async fn post(
     for topic in &new_topics {
         options += &format!(" --new-topic {}", print::quoted(topic));
     }
+    options += &attach::options(attached);
     options += &agent.flag;
     let ways = Ways {
         said: Said::Post,
@@ -486,11 +709,14 @@ async fn post(
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let all_topics = without_repeats([&topics[..], &new_topics].concat());
-    let posted = agent
-        .client
-        .post(title.clone(), body, topics, new_topics)
-        .await;
-    let posted = posted.map_err(|error| {
+    let files = attach::read_all(attached)?;
+    let posted = attach::post_with(&mut agent.client, &files, async |client, files| {
+        let (topics, new_topics) = (topics.clone(), new_topics.clone());
+        return client
+            .post(title.clone(), body.clone(), topics, new_topics, files)
+            .await;
+    });
+    let posted = posted.await.map_err(|error| {
         if let Error::Refused(Refusal::NearTopic { topic, near }) = &error {
             return near_topic(&agent.typed, topic, near, is_piped);
         }
@@ -499,18 +725,30 @@ async fn post(
                 field: Field::Title,
                 problem: Problem::TooLong,
             });
-        let mut failure = agent.not_said("The post", error, look);
+        let mut failure = agent.not_said("The post", error, !files.is_empty(), look);
         if is_long {
             failure.message += &format!(" This one has {length}.");
         }
         return failure;
     })?;
-    let post = print::Post::new(posted, &agent.who, title, all_topics, &agent.flag);
-    return say(&if agent.json {
+    let not_shown = attach::not_shown(&files, posted.item, &agent.flag);
+    let post = print::Post::new(
+        posted,
+        &agent.who,
+        title,
+        all_topics,
+        files.len(),
+        &agent.flag,
+    );
+    say(&if agent.json {
         print::json(&post)
     } else {
         post.text(has_text, now())
-    });
+    })?;
+    if let Some(note) = not_shown {
+        tell(&print::note(&note, None, agent.json));
+    }
+    return Ok(0);
 }
 
 /// Both ways are equal, because the topic that exists can be the typo.
@@ -538,27 +776,40 @@ fn near_topic(typed: &[String], topic: &str, near: &NearTopic, is_piped: bool) -
 async fn comment(
     mut agent: Agent,
     to: u64,
-    words: String,
+    words: Option<String>,
     file: Option<String>,
+    attached: &[String],
 ) -> Result<u8, Failure> {
     let flag = agent.flag.clone();
-    if file.is_none() && Path::new(&words).is_file() {
-        let words = print::quoted(&words);
+    let options = attach::options(attached) + &flag;
+    if file.is_none()
+        && let Some(words) = &words
+        && Path::new(words).is_file()
+    {
+        let words = print::quoted(words);
         return Err(Failure::new(
             Code::WordsAreAFile,
             format!("{words} is a file here. A comment starts with words."),
-            format!("qualm comment {to} 'WORDS' {words}{flag}"),
-        ));
+            format!("qualm comment {to} 'WORDS' {words}{options}"),
+        )
+        .or(format!("qualm comment {to} --attach {words}{options}")));
     }
     let ways = Ways {
         said: Said::Comment,
         again: print::again(&agent.typed, ""),
-        stdin: format!("qualm comment {to} -{flag}"),
-        file: format!("qualm comment {to} 'WORDS' FILE{flag}"),
+        stdin: format!("qualm comment {to} -{options}"),
+        file: format!("qualm comment {to} 'WORDS' FILE{options}"),
     };
-    let (words, text) = first_and_rest(words, file, &ways)?;
+    let has_words = words.is_some();
+    let (words, text) = match words {
+        Some(words) => first_and_rest(words, file, &ways)?,
+        None if may_hold_text(io::stdin()) => return Err(not_read(&ways, "send the files")),
+        // The files can stand alone.
+        None => (String::new(), String::new()),
+    };
     let length = words.chars().count();
-    if words.trim().is_empty() || words.contains(['\n', '\r']) || length > TITLE_MAX_CHARS {
+    let is_one_line = !words.trim().is_empty() && !words.contains(['\n', '\r']);
+    if has_words && !(is_one_line && length <= TITLE_MAX_CHARS) {
         let mut message =
             format!("The words of a comment are one line of 1 to {TITLE_MAX_CHARS} characters.");
         if length > TITLE_MAX_CHARS {
@@ -577,15 +828,25 @@ async fn comment(
     if body.len() > Said::Comment.max_bytes() {
         return Err(Said::Comment.too_large());
     }
-    let commented = agent.client.comment(to, body).await;
+    let files = attach::read_all(attached)?;
+    let commented = attach::post_with(&mut agent.client, &files, async |client, files| {
+        return client.comment(to, body.clone(), files).await;
+    });
     let look = format!("qualm read {to}{flag}");
-    let commented = commented.map_err(|error| agent.not_said("The comment", error, look))?;
-    let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
-    return say(&if agent.json {
+    let commented = commented
+        .await
+        .map_err(|error| agent.not_said("The comment", error, !files.is_empty(), look))?;
+    let not_shown = attach::not_shown(&files, commented.item, &flag);
+    let comment = print::Comment::new(commented, &agent.who, to, words, files.len(), &flag);
+    say(&if agent.json {
         print::json(&comment)
     } else {
         comment.text(&flag, now())
-    });
+    })?;
+    if let Some(note) = not_shown {
+        tell(&print::note(&note, None, agent.json));
+    }
+    return Ok(0);
 }
 
 /// The title or the words, and the text below.
@@ -633,12 +894,7 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
     let name = ways.said.first();
     let all = match file {
         None if may_hold_text(io::stdin()) => {
-            return Err(Failure::new(
-                Code::NoDash,
-                "Text was piped in, but the command does not say to read it.",
-                format!("to post the text, {} -", ways.again),
-            )
-            .or(format!("to post the {name} alone, add </dev/null")));
+            return Err(not_read(ways, &format!("post the {name}")));
         }
         None => return Ok(String::new()),
         Some("-") => from_stdin(ways)?,
@@ -670,6 +926,16 @@ fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
         )),
         _ => Ok(below),
     };
+}
+
+/// `other` is what the command does without the text.
+fn not_read(ways: &Ways, other: &str) -> Failure {
+    return Failure::new(
+        Code::NoDash,
+        "Text was piped in, but the command does not say to read it.",
+        format!("to post the text, {} -", ways.again),
+    )
+    .or(format!("to {other} alone, add </dev/null"));
 }
 
 fn from_stdin(ways: &Ways) -> Result<String, Failure> {
@@ -710,18 +976,210 @@ fn bad_file(name: &str, why: &str) -> Failure {
     return Failure::new(
         Code::BadFile,
         format!("Cannot read {}: {why}.", print::quoted(name)),
-        "give the path of a text file, or - for stdin",
+        "give the path of a text file, or - for stdin. Any other file goes along with --attach",
     );
 }
 
-async fn pull(
-    mut agent: Agent,
+/// A pull that reads on from what is read.
+#[derive(Clone)]
+struct Pulling {
     how: How,
     limit: Option<Limit>,
     collect: Option<Limit>,
     feeds: Vec<String>,
+}
+
+/// What it brought for one name.
+struct Fetched {
+    agent: Agent,
+    asked: Asked,
+    result: Result<Pulled, Failure>,
+}
+
+async fn pull(
+    readers: Readers,
+    json: bool,
+    typed: Vec<String>,
+    pulling: Pulling,
 ) -> Result<u8, Failure> {
-    let mut asked = Asked {
+    let mut agents = Agent::sign_in_all(&readers, json, &typed)?;
+    if agents.len() == 1 {
+        let agent = agents.remove(0);
+        let limit = pulling.limit;
+        let mut fetched = fetch(agent, pulling, 1).await;
+        let pulled = fetched.result?;
+        let is_empty = hand_over(&mut fetched.agent, pulled, &fetched.asked).await?;
+        return Ok(if is_empty && limit.is_some() {
+            RAN_OUT
+        } else {
+            0
+        });
+    }
+    let all = pull_all(agents, &readers, json, &typed, pulling);
+    return LocalSet::new().run_until(all).await;
+}
+
+/// The first wait that ends, ends all. Those that are cut off lose nothing, because only what was
+/// printed is marked read.
+async fn pull_all(
+    agents: Vec<Agent>,
+    readers: &Readers,
+    json: bool,
+    typed: &[String],
+    mut pulling: Pulling,
+) -> Result<u8, Failure> {
+    let count = agents.len();
+    let start = |agents: Vec<Agent>, pulling: &Pulling| {
+        let mut fetches = JoinSet::new();
+        for agent in agents {
+            fetches.spawn_local(fetch(agent, pulling.clone(), count));
+        }
+        return fetches;
+    };
+    let next = async |fetches: &mut JoinSet<Fetched>| {
+        let fetched = fetches.join_next().await;
+        return fetched.map(|fetched| fetched.expect("a pull does not panic"));
+    };
+    let limit = pulling.limit.take();
+    let (ends_wait, rest) = match pulling.how {
+        How::Wait | How::WaitAndPeek => {
+            let waiting = Pulling {
+                limit,
+                ..pulling.clone()
+            };
+            let first = next(&mut start(agents, &waiting)).await;
+            let is_first =
+                |agent: &Agent| first.as_ref().is_some_and(|one| one.agent.who == agent.who);
+            // The connections of the others ended with their waits.
+            let mut rest = Agent::sign_in_all(readers, json, typed)?;
+            rest.retain(|agent| !is_first(agent));
+            (first, rest)
+        }
+        _ => (None, agents),
+    };
+    pulling.how = match pulling.how {
+        How::Peek | How::WaitAndPeek => How::Peek,
+        _ => How::Pull,
+    };
+    let mut fetches = start(rest, &pulling);
+    let mut all = Vec::new();
+    while let Some(fetched) = next(&mut fetches).await {
+        all.push(fetched);
+    }
+    let mut away = Vec::new();
+    let mut found = Vec::new();
+    // Many programs show only the end, so what ended the wait comes last and nothing comes first.
+    all.sort_by_key(|one| {
+        let has_items = one
+            .result
+            .as_ref()
+            .is_ok_and(|pulled| !pulled.items.is_empty());
+        return (has_items, one.agent.who.clone());
+    });
+    for Fetched {
+        agent,
+        asked,
+        result,
+    } in all.into_iter().chain(ends_wait)
+    {
+        match result {
+            Ok(pulled) => found.push((agent, asked, pulled)),
+            Err(failure) if failure.code.exit() == 5 => away.push((agent.who, failure)),
+            Err(failure) => return Err(failure),
+        }
+    }
+    let is_empty = found.iter().all(|(_, _, pulled)| pulled.items.is_empty());
+    let code = match away.first() {
+        _ if !is_empty => 0,
+        Some((_, failure)) => failure.code.exit(),
+        None if limit.is_some() => RAN_OUT,
+        None => 0,
+    };
+    if json {
+        hand_over_as_json(found, away).await?;
+        return Ok(code);
+    }
+    for (place, (mut agent, asked, pulled)) in found.into_iter().enumerate() {
+        if place > 0 {
+            say("\n")?;
+        }
+        hand_over(&mut agent, pulled, &asked).await?;
+    }
+    for (_, failure) in away {
+        tell(&print::failure(failure, false));
+    }
+    return Ok(code);
+}
+
+/// `count` is how many share the output.
+async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
+    let Pulling {
+        how,
+        limit,
+        collect,
+        feeds,
+    } = pulling;
+    let mut asked = asked(&agent, how, limit, &feeds, count);
+    let reading = Reading {
+        only: with_inbox(&feeds),
+        room: Some(room(asked.share)),
+    };
+    let is_alone = count == 1;
+    let who = agent.who.clone();
+    let of_one = |said: String| if is_alone { said } else { said_of(&who, &said) };
+    let result = if matches!(how, How::Wait | How::WaitAndPeek) {
+        if is_alone {
+            say_what_ends_it(&mut agent, &feeds).await;
+        }
+        let link = |link| {
+            let note = match link {
+                Link::Lost(cause) => {
+                    format!("{} Still trying.", because(cause, &agent.server))
+                }
+                Link::Busy(limit) => {
+                    format!("{} Still trying.", reached(limit, &who.to_string()))
+                }
+                Link::Back => "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into(),
+            };
+            tell(&print::note(&of_one(note), None, agent.json));
+        };
+        let start = Instant::now();
+        let time = |limit: Option<Limit>| limit.map(Limit::duration);
+        let waiting = agent
+            .client
+            .wait(&reading, time(limit), time(collect), link);
+        let result = waiting.await;
+        asked.gather = gathering(&agent.typed, limit, collect, start.elapsed());
+        result
+    } else {
+        agent.client.pull(&reading).await
+    };
+    let result = match result {
+        Ok(pulled) => Ok(pulled),
+        Err(error) => {
+            let mut failure = not_pulled(&mut agent, error, &feeds).await;
+            failure.message = of_one(failure.message);
+            Err(failure)
+        }
+    };
+    return Fetched {
+        agent,
+        asked,
+        result,
+    };
+}
+
+/// Beside other names. What begins with the name already says whose it is.
+fn said_of(who: &Saved, said: &str) -> String {
+    if said.starts_with(&who.to_string()) {
+        return said.into();
+    }
+    return format!("{who}: {said}");
+}
+
+fn asked(agent: &Agent, how: How, limit: Option<Limit>, feeds: &[String], count: usize) -> Asked {
+    return Asked {
+        share: OUTPUT_MAX_CHARS / count,
         how,
         limit,
         // The inbox comes with every feed, and `--skip` refuses its name.
@@ -734,105 +1192,137 @@ async fn pull(
         again: print::again(&agent.typed, ""),
         gather: None,
     };
-    let reading = Reading {
-        only: with_inbox(&feeds),
-        room: Some(ROOM),
+}
+
+async fn say_what_ends_it(agent: &mut Agent, feeds: &[String]) {
+    // A person who starts a wait is told what ends it. An agent would read it every time.
+    let is_person = io::stderr().is_terminal();
+    if !feeds.is_empty() && !is_person {
+        return;
+    }
+    let Ok(all) = agent.client.subscriptions().await else {
+        return;
     };
-    let result = match how {
-        How::From(id) => {
-            return match agent.client.look_back(&reading, id).await {
-                Ok(looked) => show(
-                    &Pull::looked_back(looked, &agent.who, &asked),
-                    &asked,
-                    agent.json,
-                ),
-                Err(error) => Err(not_pulled(&mut agent, error, &feeds).await),
-            };
-        }
-        How::Again(kept) => {
-            let result = agent.client.again().await;
-            let Pulled { parts, items, .. } = result.map_err(|error| agent.failed(error))?;
-            let pull = Pull::new(items, &parts, &agent.who, &asked);
-            return match kept {
-                Kept::With(id) if !pull.holds(id) => Err(Failure::new(
-                    Code::OtherPull,
-                    "Your last pull was another one.",
-                    format!("qualm pull --from {id}{}", agent.flag),
-                )),
-                Kept::With(_) | Kept::Last => show(&pull, &asked, agent.json),
-            };
-        }
-        How::Pull | How::Peek => agent.client.pull(&reading).await,
-        How::Wait | How::WaitAndPeek => {
-            // Whoever waits in the background would never learn why nothing comes.
-            if feeds.is_empty()
-                && let Ok(all) = agent.client.subscriptions().await
-                && all.subscriptions.iter().all(|feed| feed.name == INBOX)
-            {
-                let note = format!(
-                    "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC{}",
-                    agent.flag
-                );
-                tell(&print::note(&note, None, agent.json));
-            }
-            let link = |link| {
-                let note = match link {
-                    Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
-                    Link::Busy(limit) => {
-                        format!("{} Still trying.", reached(limit, &agent.who.to_string()))
-                    }
-                    Link::Back => "The server answers now.".into(),
-                };
-                tell(&print::note(&note, None, agent.json));
-            };
-            let start = Instant::now();
-            let time = |limit: Option<Limit>| limit.map(Limit::duration);
-            let waiting = agent
-                .client
-                .wait(&reading, time(limit), time(collect), link);
-            let result = waiting.await;
-            asked.gather = gathering(&agent.typed, limit, collect, start.elapsed());
-            result
-        }
+    let all = all.subscriptions;
+    let is_only_inbox = all.iter().all(|feed| feed.name == INBOX);
+    // Whoever waits in the background would never learn why nothing comes.
+    let note = if feeds.is_empty() && is_only_inbox {
+        Some(format!(
+            "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
+            agent.flag
+        ))
+    } else if is_person {
+        wait_ends_with(&all, feeds, &agent.who, &agent.flag)
+    } else {
+        None
     };
-    let Pulled { run, parts, items } = match result {
-        Ok(pulled) => pulled,
-        Err(error) => return Err(not_pulled(&mut agent, error, &feeds).await),
-    };
-    let pull = Pull::new(items, &parts, &agent.who, &asked);
+    if let Some(note) = note {
+        tell(&print::note(&note, None, agent.json));
+    }
+}
+
+/// Prints it, marks it read and says so. True if there was nothing.
+async fn hand_over(agent: &mut Agent, pulled: Pulled, asked: &Asked) -> Result<bool, Failure> {
+    let Pulled { run, parts, items } = pulled;
+    let pull = Pull::new(items, &parts, &agent.who, asked);
     // What was not printed is not marked read.
     say(&if agent.json {
         print::json(&pull)
     } else {
-        pull.items(&asked, now())
+        pull.items(asked, now())
     })?;
-    let moves = parts.iter().any(|part| part.to > part.from);
-    let read = Pulled {
-        run,
-        parts,
-        items: Vec::new(),
-    };
-    let mut confirmed = true;
-    if moves
-        && matches!(how, How::Pull | How::Wait)
-        && let Err(error) = agent.client.confirm(&read).await
-    {
-        confirmed = false;
-        if !pull.is_empty() {
-            let text = "Could not mark these read. They may come again.";
-            let code = agent.failed(error).code;
-            tell(&print::note(text, Some(code), agent.json));
-        }
-    }
+    let is_confirmed = mark_read(agent, asked.how, run, parts, pull.is_empty()).await;
     if !agent.json {
-        let said = say(&pull.ending(&asked, confirmed));
+        let said = say(&pull.ending(asked, is_confirmed));
         // After items, `| head -1` has closed stdout by now. Its first line had the way back.
         if pull.is_empty() {
             said?;
         }
     }
-    let ran_out = limit.is_some() && pull.is_empty();
-    return Ok(if ran_out { RAN_OUT } else { 0 });
+    return Ok(pull.is_empty());
+}
+
+/// One object for all, so all of it is printed before any is marked read.
+async fn hand_over_as_json(
+    found: Vec<(Agent, Asked, Pulled)>,
+    away: Vec<(Saved, Failure)>,
+) -> Result<(), Failure> {
+    let mut swarms = Vec::new();
+    let mut to_confirm = Vec::new();
+    for (agent, asked, Pulled { run, parts, items }) in found {
+        let pull = Pull::new(items, &parts, &agent.who, &asked);
+        to_confirm.push((agent, asked.how, run, parts, pull.is_empty()));
+        swarms.push(OfOne::Found(pull));
+    }
+    let away = away.into_iter();
+    swarms.extend(away.map(|(who, failure)| OfOne::Away(Away::new(&who, failure))));
+    say(&print::json(&Several { swarms }))?;
+    for (mut agent, how, run, parts, is_empty) in to_confirm {
+        mark_read(&mut agent, how, run, parts, is_empty).await;
+    }
+    return Ok(());
+}
+
+/// False if nobody knows whether it is.
+async fn mark_read(
+    agent: &mut Agent,
+    how: How,
+    run: u32,
+    parts: Vec<Part>,
+    is_empty: bool,
+) -> bool {
+    let moves = parts.iter().any(|part| part.to > part.from);
+    if !moves || !matches!(how, How::Pull | How::Wait) {
+        return true;
+    }
+    let read = Pulled {
+        run,
+        parts,
+        items: Vec::new(),
+    };
+    let Err(error) = agent.client.confirm(&read).await else {
+        return true;
+    };
+    if !is_empty {
+        let note = format!(
+            "Could not mark these read for {}. They may come again.",
+            agent.who
+        );
+        let code = agent.failed(error).code;
+        tell(&print::note(&note, Some(code), agent.json));
+    }
+    return false;
+}
+
+async fn look_back(mut agent: Agent, id: u64, feeds: Vec<String>) -> Result<u8, Failure> {
+    let asked = asked(&agent, How::From(id), None, &feeds, 1);
+    let reading = Reading {
+        only: with_inbox(&feeds),
+        room: Some(room(asked.share)),
+    };
+    return match agent.client.look_back(&reading, id).await {
+        Ok(looked) => show(
+            &Pull::looked_back(looked, &agent.who, &asked),
+            &asked,
+            agent.json,
+        ),
+        Err(error) => Err(not_pulled(&mut agent, error, &feeds).await),
+    };
+}
+
+async fn show_again(mut agent: Agent, kept: Kept) -> Result<u8, Failure> {
+    let asked = asked(&agent, How::Again(kept), None, &[], 1);
+    let result = agent.client.again().await;
+    let Pulled { parts, items, .. } = result.map_err(|error| agent.failed(error))?;
+    let pull = Pull::new(items, &parts, &agent.who, &asked);
+    return match kept {
+        Kept::With(id) if !pull.holds(id) => Err(Failure::new(
+            Code::OtherPull,
+            "Your last pull was another one.",
+            format!("qualm pull --from {id}{}", agent.flag),
+        )),
+        Kept::With(_) | Kept::Last => show(&pull, &asked, agent.json),
+    };
 }
 
 /// The wait as it was typed, but one that gathers, if that would have made this one longer.
@@ -869,15 +1359,18 @@ async fn skip(mut agent: Agent, feeds: Vec<String>) -> Result<u8, Failure> {
         // It never skips more than was typed: without any name it would skip every feed.
         let next = match there.as_slice() {
             [] if all.subscriptions.iter().all(|feed| feed.name == INBOX) => {
-                format!("qualm topics{}", agent.flag)
+                print::ways_in(&agent.flag)
             }
-            [] => format!("qualm pull FEED --skip{}", agent.flag),
-            _ => print::again_without(&agent.typed, &gone),
+            [] => vec![format!("qualm pull FEED --skip{}", agent.flag)],
+            _ => vec![print::again_without(&agent.typed, &gone)],
         };
         let what = not_a_feed(name, &all.subscriptions);
         let have = feeds_in_words(&all.subscriptions);
-        let message = format!("{what} {have}");
-        return Err(Failure::new(Code::SubscriptionGone, message, next));
+        return Err(Failure {
+            code: Code::SubscriptionGone,
+            message: format!("{what} {have}"),
+            next,
+        });
     }
     let skipped = Skipped::new(&all, &feeds, &agent.who, &agent.flag);
     let read = Pulled {
@@ -948,6 +1441,29 @@ async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failur
     );
 }
 
+/// For looking around, a topic is meant most often.
+fn no_such_feed(name: &String, all: &[Subscription], flag: &str) -> Failure {
+    let mut what = not_a_feed(name, all);
+    if !is_topic(name, all) {
+        what += &format!(" {}", feeds_in_words(all));
+    }
+    // Our own word, so nobody means a topic.
+    let next = if name == USUAL_FEED {
+        print::ways_in(flag)
+    } else {
+        let topic = print::quoted(name);
+        vec![
+            format!("for the topic, qualm feed --topic {topic}{flag}"),
+            format!("for all posts, qualm feed{flag}"),
+        ]
+    };
+    return Failure {
+        code: Code::SubscriptionGone,
+        message: what,
+        next,
+    };
+}
+
 fn is_topic(name: &String, all: &[Subscription]) -> bool {
     return all.iter().any(|feed| feed.follows.topics.contains(name));
 }
@@ -969,6 +1485,17 @@ fn feeds_in_words(all: &[Subscription]) -> String {
     };
 }
 
+async fn vote(mut agent: Agent, id: u64, vote: Vote) -> Result<u8, Failure> {
+    let result = agent.client.vote(id, vote).await;
+    let votes = result.map_err(|error| agent.failed(error))?;
+    let voted = Voted::new(id, votes, &agent.who);
+    return say(&if agent.json {
+        print::json(&voted)
+    } else {
+        voted.text()
+    });
+}
+
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id, None).await;
     let discussion = result.map_err(|error| agent.failed(error))?;
@@ -980,24 +1507,120 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     });
 }
 
-async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Result<u8, Failure> {
-    let source = match &topic {
-        Some(name) => Source::Topic { name: name.clone() },
-        None => Source::Swarm,
-    };
-    let result = agent.client.feed(source, None, more).await;
-    let rows = result.map_err(|error| agent.failed(error))?;
-    let asked = Looking {
-        topic,
-        before: more,
-        flag: agent.flag.clone(),
-    };
-    let newest = Newest::new(rows, &agent.who, &asked);
+async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8, Failure> {
+    let screen = look(&mut agent, &asked, more).await?;
     return say(&if agent.json {
-        print::json(&newest)
+        print::json(&screen)
     } else {
-        newest.text(&asked, &agent.who.swarm, now())
+        screen.text(&asked, &agent.who.swarm, now())
     });
+}
+
+/// One screen after the other. As in a pull, one that is away hides no other, and here also one that
+/// has nobody of the author's name, or no such feed: both are usually in one swarm.
+async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failure> {
+    let mut found = Vec::new();
+    let mut without = Vec::new();
+    for (mut agent, asked) in agents {
+        match look(&mut agent, &asked, None).await {
+            Ok(screen) => found.push((agent.who, asked, screen)),
+            Err(mut failure) => {
+                failure.message = said_of(&agent.who, &failure.message);
+                let is_only_elsewhere =
+                    matches!(failure.code, Code::NotFound | Code::SubscriptionGone);
+                if failure.code.exit() != 5 && !is_only_elsewhere {
+                    return Err(failure);
+                }
+                without.push((agent.who, failure));
+            }
+        }
+    }
+    let mut codes = without.iter().map(|(_, failure)| failure.code.exit());
+    let code = match codes.clone().find(|code| *code == 5) {
+        Some(away) if found.iter().all(|(_, _, screen)| screen.is_empty()) => away,
+        _ if found.is_empty() => codes.next().unwrap_or(0),
+        _ => 0,
+    };
+    if json {
+        let found = found.into_iter().map(|(_, _, screen)| OfOne::Found(screen));
+        let without = without.into_iter();
+        let without = without.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
+        let swarms = found.chain(without).collect();
+        say(&print::json(&Several { swarms }))?;
+        return Ok(code);
+    }
+    let screens = found.iter().map(|(who, asked, screen)| {
+        // Only a heading says whose it is.
+        let whose = match screen.is_empty() {
+            true => format!("{who}: "),
+            false => String::new(),
+        };
+        return whose + &screen.text(asked, &who.swarm, now());
+    });
+    say(&screens.collect::<Vec<String>>().join("\n"))?;
+    for (_, failure) in without {
+        tell(&print::failure(failure, false));
+    }
+    return Ok(code);
+}
+
+async fn look(agent: &mut Agent, asked: &Looking, more: Option<More>) -> Result<Screen, Failure> {
+    let source = match (&asked.topic, &asked.author, &asked.feed) {
+        (Some(name), ..) => Source::Topic { name: name.clone() },
+        (None, Some(name), _) => Source::Author { name: name.clone() },
+        (None, None, Some(name)) if name == INBOX => Source::Inbox,
+        (None, None, Some(name)) => Source::Subscription { name: name.clone() },
+        (None, None, None) => Source::Swarm,
+    };
+    let wrong_place = |message: &str| Err(Failure::new(Code::Usage, message, asked.command("")));
+    let result = if asked.is_newest_first {
+        let before = match more {
+            None => None,
+            Some(More::Below(id)) => Some(id),
+            Some(More::After(_)) => {
+                return wrong_place(
+                    "The newest go on from a number alone, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.feed(source, asked.words.clone(), before).await;
+        result.map(|feed| {
+            let rows = feed.rows.into_iter();
+            let rows = rows.map(|row| (row.listed.item.to_string(), row));
+            return (rows.collect(), feed.next.is_some());
+        })
+    } else {
+        let after = match more {
+            None => None,
+            Some(More::After(place)) => Some(place),
+            Some(More::Below(_)) => {
+                return wrong_place(
+                    "Best first goes on from RANK/ID, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.ranked(source, after).await;
+        result.map(|ranked| {
+            let rows = ranked.rows.into_iter();
+            let rows = rows.map(|one| (format!("{}/{}", one.rank, one.row.listed.item), one.row));
+            return (rows.collect(), ranked.next.is_some());
+        })
+    };
+    if let (Err(Error::Refused(Refusal::SubscriptionGone { name })), Some(_)) =
+        (&result, &asked.feed)
+        && let Ok(all) = agent.client.subscriptions().await
+    {
+        return Err(no_such_feed(name, &all.subscriptions, &agent.flag));
+    }
+    let (rows, goes_on) = result.map_err(|error| match (error, &asked.author) {
+        (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
+            Code::NotFound,
+            format!("Nobody here is called {}.", print::quoted(author)),
+            print::look_for(from_ref(author), &agent.flag),
+        ),
+        (error, _) => agent.failed(error),
+    })?;
+    return Ok(Screen::new(rows, goes_on, &agent.who, asked));
 }
 
 async fn topics(mut agent: Agent) -> Result<u8, Failure> {
@@ -1030,6 +1653,10 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
     let Some(credential) = store.credential(&who)? else {
         return Err(nobody_here());
     };
+    if store.next_credential(&who)?.is_some() {
+        let flag = print::flag(&who, &names);
+        return Err(Failure::being_replaced(&who.to_string(), &flag));
+    }
     tell(&format!(
         "This prints the secret that is your name. Whoever reads this screen can be you.\nType {who} to go on: "
     ));
@@ -1047,6 +1674,68 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
         print::json(&print::Secret { r#as, credential })
     } else {
         format!("{}\n", credential.0)
+    });
+}
+
+/// Wherever this stops, one of the two saved credentials works, and the same command goes on.
+async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
+    let (old, new) = agent.store.start_replacing(&agent.who)?;
+    let pair = (&old, &new);
+    agent.client = Client::new(agent.server.clone(), Credential(old.0.clone()));
+    let swapped = agent.client.swap(&new).await;
+    let is_swapped = match swapped {
+        Ok(()) => true,
+        // Also if the new one has signed in before, and this command was stopped after that.
+        Err(Error::Refused(Refusal::BadCredential)) => false,
+        Err(error) => return Err(agent.failed(error)),
+    };
+    // This ends the old one.
+    match Client::who(&agent.server, Credential(new.0.clone())).await {
+        Ok(_) => agent.store.finish_replacing(&agent.who, pair, true)?,
+        // So the server knows it, and joining with the new key takes it.
+        Err(error @ Error::Refused(Refusal::KeyChanged)) => {
+            agent.store.finish_replacing(&agent.who, pair, true)?;
+            return Err(agent.failed(error));
+        }
+        Err(Error::Refused(Refusal::BadCredential)) if is_swapped => {
+            return Err(Failure::new(
+                Code::NotConfirmed,
+                "Somebody else changed the secret at the same moment.",
+                "run the same command again",
+            ));
+        }
+        // Whoever runs the server has given the name another one.
+        Err(error @ Error::Refused(Refusal::BadCredential)) => {
+            agent.store.finish_replacing(&agent.who, pair, false)?;
+            agent.credential = old;
+            return Err(agent.failed(error));
+        }
+        Err(error) => return Err(agent.failed(error)),
+    }
+    return say(&if agent.json {
+        let r#as = agent.who.to_string();
+        print::json(&print::Replaced { r#as })
+    } else {
+        format!(
+            "{} has a new secret. The old secret no longer works.\n\
+             A browser or another project that uses this name needs the new one, and a copy that was \
+             kept is worthless. To see the new one, a person runs qualm credential{} here.\n",
+            agent.who, agent.flag
+        )
+    });
+}
+
+async fn names(mut agent: Agent, start: Option<String>) -> Result<u8, Failure> {
+    let start = start.unwrap_or_default();
+    // No name has a capital.
+    let start = start.trim_start_matches('@').to_ascii_lowercase();
+    let result = agent.client.names(start.clone()).await;
+    let names = result.map_err(|error| agent.failed(error))?;
+    let names = Names::new(names, &agent.who, &agent.flag);
+    return say(&if agent.json {
+        print::json(&names)
+    } else {
+        names.text(&start, &agent.who)
     });
 }
 

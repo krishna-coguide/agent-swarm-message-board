@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread::panicking;
 
+use qualm_client::{Address, Client};
 use qualm_server::{replace_credential, run, sha256_hex};
 use qualm_wire::{Credential, Key};
 use serde_json::{Value, json};
@@ -28,17 +29,28 @@ pub fn sales_key() -> String {
 pub struct Board {
     pub address: SocketAddr,
     dir: PathBuf,
+    files_gib: Option<u32>,
     runtime: Runtime,
     running: Option<(CancellationToken, JoinHandle<Result<(), String>>)>,
 }
 
 impl Board {
     pub fn new(test: &str) -> Board {
+        return Board::with_room(test, None);
+    }
+
+    /// One that also takes files.
+    pub fn with_files(test: &str) -> Board {
+        return Board::with_room(test, Some(1));
+    }
+
+    fn with_room(test: &str, files_gib: Option<u32>) -> Board {
         let dir = std::env::temp_dir().join(format!("qualm-{test}-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let mut board = Board {
             address: SocketAddr::from(([127, 0, 0, 1], 0)),
             dir,
+            files_gib,
             runtime: Runtime::new().unwrap(),
             running: None,
         };
@@ -51,6 +63,7 @@ impl Board {
         let file = json!({
             "listen": self.address,
             "database": self.dir.join("board.db"),
+            "files_gib": self.files_gib,
             "swarms": [
                 {"id": "atlas", "key_sha256": sha256_hex(key)},
                 {"id": "sales", "key_sha256": sha256_hex(&sales_key())},
@@ -78,6 +91,19 @@ impl Board {
         let file = self.dir.join("swarms.json");
         replace_credential(&file, "atlas", name, sha256_hex(&credential)).unwrap();
         return credential;
+    }
+
+    /// Asks for a new credential as `qualm` does, and with `is_used` also signs in with it.
+    pub fn swap(&self, old: &str, new: &str, is_used: bool) {
+        let server = Address::parse(&self.url()).unwrap();
+        let mut client = Client::new(server.clone(), Credential(old.into()));
+        let new = Credential(new.into());
+        self.runtime.block_on(async {
+            client.swap(&new).await.unwrap();
+            if is_used {
+                Client::who(&server, new).await.unwrap();
+            }
+        });
     }
 
     pub fn url(&self) -> String {
