@@ -1,14 +1,20 @@
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::path::Path;
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Path as Address, Request, State};
-use axum::http::header::{COOKIE, HOST, HeaderName, ORIGIN, SET_COOKIE};
+use axum::http::header::{
+    CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN, REFERRER_POLICY,
+    SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
+};
 use axum::http::uri::Authority;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, post};
+use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
 use qualm_wire::{Credential, Refusal, Return, ServerMessage, SignIn, SignInAs, name_problem};
 use serde::de::DeserializeOwned;
@@ -22,6 +28,9 @@ use crate::store::Fault;
 const BODY_MAX: usize = 4 * 1024;
 /// 400 days. Browsers keep no cookie longer.
 const COOKIE_MAX_SECONDS: u32 = 400 * 24 * 60 * 60;
+
+/// The built files of the page, by address.
+pub type Pages = HashMap<String, Bytes>;
 
 #[derive(Clone)]
 struct Doors {
@@ -226,4 +235,83 @@ async fn socket_door(
 ) -> Response {
     let cookie = cookie(&headers);
     return hand_over(request, doors.sockets, Some(Browser { swarm, cookie }));
+}
+
+/// Reads all files once, so no address can reach the disk later.
+pub fn read_pages(directory: &Path) -> Result<Pages, String> {
+    let mut pages = Pages::new();
+    let mut directories = vec![(directory.to_owned(), String::new())];
+    while let Some((directory, address)) = directories.pop() {
+        let failed = |error| format!("cannot read {}: {error}", directory.display());
+        for entry in std::fs::read_dir(&directory).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let path = entry.path();
+            let address = format!("{address}/{}", entry.file_name().display());
+            if path.is_dir() {
+                directories.push((path, address));
+                continue;
+            }
+            let bytes = std::fs::read(&path)
+                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+            pages.insert(address, bytes.into());
+        }
+    }
+    if !pages.contains_key(INDEX) {
+        return Err(format!("{} has no index.html", directory.display()));
+    }
+    return Ok(pages);
+}
+
+const INDEX: &str = "/index.html";
+
+/// The page finds its own way from any address. Only a missing file has to be missing, or a script
+/// would arrive as HTML.
+pub fn pages(pages: Pages) -> Router {
+    return Router::new()
+        .fallback(get(page))
+        .with_state(Arc::new(pages));
+}
+
+async fn page(State(pages): State<Arc<Pages>>, uri: Uri) -> Result<impl IntoResponse, StatusCode> {
+    let is_file = uri
+        .path()
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.contains('.'));
+    let address = if is_file { uri.path() } else { INDEX };
+    let bytes = pages.get(address).ok_or(StatusCode::NOT_FOUND)?.clone();
+    return Ok(([(CONTENT_TYPE, content_type(address))], bytes));
+}
+
+fn content_type(address: &str) -> &'static str {
+    return match address.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    };
+}
+
+/// On every answer. `https:` for pictures, because somebody can ask to see one from another site.
+/// An address names a swarm, so no other site gets to know it. Not `no-referrer`: with it Firefox and
+/// WebKit can send `Origin: null` from our own page.
+pub async fn with_rules(mut response: Response) -> Response {
+    for (name, value) in [
+        (
+            CONTENT_SECURITY_POLICY,
+            "default-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        ),
+        (REFERRER_POLICY, "same-origin"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (X_DNS_PREFETCH_CONTROL, "off"),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    return response;
 }

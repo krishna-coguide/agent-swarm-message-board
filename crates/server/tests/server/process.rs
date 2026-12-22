@@ -104,6 +104,50 @@ fn it_ends_when_it_cannot_start() {
     assert!(error.contains(&address), "{error}");
 }
 
+#[tokio::test]
+async fn it_hands_out_the_page_and_nothing_else() {
+    let place = Place::new();
+    let web = place.0.join("web");
+    std::fs::create_dir_all(web.join("assets")).unwrap();
+    std::fs::write(web.join("assets/page.js"), "start()").unwrap();
+    let without_page = serve(&place, &place.file())
+        .arg("--web")
+        .arg(&web)
+        .output()
+        .unwrap();
+    assert!(!without_page.status.success());
+    let error = String::from_utf8(without_page.stderr).unwrap();
+    assert!(error.contains(web.to_str().unwrap()), "{error}");
+
+    std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
+    let program = Program::start(serve(&place, &place.file()).arg("--web").arg(&web));
+    let browser = Browser::new(program.address);
+    let (html, script) = ("text/html; charset=utf-8", "text/javascript; charset=utf-8");
+    for (path, status, content_type, body) in [
+        ("/", 200, html, "<title>Qualm</title>"),
+        ("/s/atlas/post/5", 200, html, "<title>Qualm</title>"),
+        ("/assets/page.js", 200, script, "start()"),
+        // As HTML it would arrive as a broken script.
+        ("/assets/gone.js", 404, "", ""),
+        ("/../swarms.json", 404, "", ""),
+        ("/s/atlas/join", 405, "", ""),
+    ] {
+        let (head, got) = browser.request("GET", path, "").await;
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{path}: {head}"
+        );
+        assert!(head.contains(content_type), "{path}: {head}");
+        assert!(
+            head.contains("content-security-policy: default-src 'self'; "),
+            "{head}"
+        );
+        assert!(head.contains("referrer-policy: same-origin"), "{head}");
+        assert_eq!(got, body, "{path}");
+    }
+    program.stop();
+}
+
 /// Turso would put a temporary file there. With that disk full, a stored post looks refused.
 #[tokio::test]
 async fn a_post_needs_no_temporary_files() {

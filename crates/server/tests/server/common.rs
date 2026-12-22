@@ -59,7 +59,7 @@ impl Server {
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
         let file = SwarmsFile::parse(file).unwrap();
-        let running = tokio::spawn(run(file, stop.clone(), ready));
+        let running = tokio::spawn(run(file, None, stop.clone(), ready));
         let Ok(address) = address.await else {
             panic!("{:?}", running.await);
         };

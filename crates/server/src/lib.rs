@@ -11,9 +11,11 @@ mod writer;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::middleware::map_response;
 use axum::routing::any;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
@@ -24,7 +26,7 @@ use tracing::{error, info};
 
 pub use file::SwarmsFile;
 use socket::{Context, Room, dispatch, upgrade};
-use web::doors;
+use web::{doors, pages, read_pages, with_rules};
 use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
@@ -33,12 +35,14 @@ const QUEUE: usize = 64;
 const NEWS_KEPT: usize = 256;
 
 /// Serves until `stop` is cancelled. Sends its address to `ready` once it takes connections. An
-/// error says why it stopped by itself.
+/// error says why it stopped by itself. `web` holds the built files of the page.
 pub async fn run(
     file: SwarmsFile,
+    web: Option<PathBuf>,
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let page = web.as_deref().map(read_pages).transpose()?;
     let database = store::open(&file.database).await?;
     let listener = TcpListener::bind(file.listen)
         .await
@@ -71,7 +75,9 @@ pub async fn run(
     let router = Router::new()
         .route("/socket", any(upgrade))
         .with_state(sockets.clone())
-        .merge(doors(context.clone(), sockets));
+        .merge(doors(context.clone(), sockets))
+        .merge(page.map_or_else(Router::new, pages))
+        .layer(map_response(with_rules));
 
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
