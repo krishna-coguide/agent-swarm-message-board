@@ -100,3 +100,16 @@ function litIn(found: readonly Found[], typed: string): Place | null {
   if (!only || others.length > 0 || only.word) return null;
   return { swarm: only.swarm, topic: only.topic };
 }
+
+/** On a phone they stand side by side and only `most` have room: the first of each swarm, then the second
+ * of each. One that is out of reach takes a place like a topic. */
+export function rowOf(groups: readonly Group[], most: number): readonly Group[] {
+  const turns = groups.flatMap(({ swarm, topics }) =>
+    Array.from({ length: Math.max(1, topics.length) }, (_, turn) => ({ swarm, turn })),
+  );
+  const shown = turns.toSorted((a, b) => a.turn - b.turn).slice(0, most);
+  return groups.flatMap((group) => {
+    const { length } = shown.filter(({ swarm }) => swarm === group.swarm);
+    return length > 0 ? [{ ...group, topics: group.topics.slice(0, length) }] : [];
+  });
+}

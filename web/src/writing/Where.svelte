@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { innerHeight } from 'svelte/reactivity/window';
   import type { Together } from '../board/board';
@@ -10,6 +11,7 @@
   import AddFile from './AddFile.svelte';
   import { knownIn } from './known';
   import { type Place, type Places, placesFor } from './places';
+  import type WhereRow from './WhereRow.svelte';
 
   type Props = {
     together: Together;
@@ -76,6 +78,8 @@
   /** What Enter takes. */
   const taken = $derived(all.find((place) => isSame(at, place)) ?? places.lit);
   const isNew = $derived(isHere && places.isNew);
+  /** Where no list opens, her word itself says what Enter takes. */
+  const whole = $derived(isOfferOutside && taken?.topic.startsWith(typed) && typed ? taken : null);
 
   function mean(word: string, exactly = false): void {
     [typed, isExact, at, less] = [word, exactly, null, 0];
@@ -85,6 +89,11 @@
     mean(name);
     if (!name) isAskedFor = false;
   });
+
+  /** What stands above the keyboard of a phone. Null while she chooses nothing. */
+  export function offers(): ComponentProps<typeof WhereRow> | null {
+    return isHere ? { groups: places.groups, taken, take, focus } : null;
+  }
 
   /** True if a word stands here that is no topic yet. It is not left out in silence. */
   export function leadsBack(): boolean {
@@ -199,7 +208,12 @@
           {@attach (input) => input.focus({ preventScroll: true })}
           {@attach nameOnly}
         />
-      </span>
+      </span>{#if whole}<span class="rest" aria-hidden="true">
+          {whole.topic.slice(typed.length)}
+        </span>
+        <span class="swarm" aria-hidden="true">
+          <Icon name="swarm" size={12} />{whole.swarm}
+        </span>{/if}
       {#if isNew}<span class="note">Nobody has spoken here yet</span>{/if}
     </span>
     {#if isHere && !isOfferOutside && places.groups.length > 0}
@@ -278,7 +292,21 @@
 
   .word {
     display: flex;
-    gap: 14px;
+  }
+
+  .note,
+  .swarm {
+    margin-left: 14px;
+  }
+
+  .rest {
+    color: var(--text-2);
+  }
+
+  .swarm {
+    display: flex;
+    align-items: center;
+    gap: 5px;
   }
 
   /* As wide as what is typed, and the caret behind it. */

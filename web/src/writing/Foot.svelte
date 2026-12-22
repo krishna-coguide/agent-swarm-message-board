@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
@@ -6,6 +7,7 @@
   import Outdated from '../parts/Outdated.svelte';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
+  import WhereRow from './WhereRow.svelte';
 
   type Props = {
     foot: Foot;
@@ -15,6 +17,8 @@
     offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
     topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
+    /** The same while no swarm is chosen. */
+    places?: ComponentProps<typeof WhereRow> | null;
     /** Null as long as she has not said where it goes. */
     swarm: string | null;
     /** What a post waits for, and until when. */
@@ -46,6 +50,7 @@
     reason,
     offer,
     topics = null,
+    places = null,
     swarm,
     wait,
     note,
@@ -201,6 +206,8 @@
         </button>
       {/each}
     </span>
+  {:else if places}
+    <WhereRow {...places} />
   {:else if foot.says === 'near'}
     {const { topic, near } = $derived(foot)}
     <button

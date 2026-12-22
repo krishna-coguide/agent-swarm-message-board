@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { type Known, type Places, placesFor } from '../../src/writing/places';
+import { type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
 
 const swarm = (name: string, near: string[], others: string[] = []): Known => ({
   ...{ swarm: name, word: null, near, topics: [...near, ...others], isWhole: true, wroteAt: 0 },
@@ -100,4 +100,17 @@ test('where there is no room each swarm has fewer, and one always', () => {
   expect(lengths('', 1)).toEqual([2, 2, 2]);
   expect(lengths('', 9)).toEqual([1, 1, 1]);
   expect(lengths('supp', 1)).toEqual([4]);
+});
+
+test('in the row of a phone each swarm has its first before any has its second', () => {
+  const refused: Known = { ...swarm('support', []), word: 'new key' };
+  const row = (known: Known[], most: number) =>
+    rowOf(typing('', known).groups, most).map(({ swarm, topics }) => [swarm, ...topics].join(' '));
+  expect(row(ALL, 4)).toEqual(['platform releases customers', 'support promises', 'office lease']);
+  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises']);
+  expect(row([PLATFORM, refused, OFFICE], 4)).toEqual([
+    'platform releases customers',
+    'support',
+    'office lease',
+  ]);
 });

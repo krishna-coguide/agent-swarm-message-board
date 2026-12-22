@@ -608,6 +608,7 @@
         reason={reason ?? null}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
+        places={isPhone ? whereRow?.offers() : null}
         swarm={board?.swarm ?? place}
         {wait}
         note={isNoteBehind ? null : left}

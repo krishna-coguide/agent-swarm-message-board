@@ -118,3 +118,44 @@ test('the list ends above the edge of the window', async ({ page, swarms }) => {
   for (const swarm of ['platform', 'support'])
     await expect(list(page).getByRole('button', { name: `in ${swarm}` })).toHaveCount(2);
 });
+
+test('on a phone a swarm out of reach keeps its place, and a press on it closes nothing', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  swarms.support.refusal = { code: 'key_changed' };
+  await page.setViewportSize({ width: 390, height: 640 });
+  await open(page);
+  await expect(button(page, 'payments in platform')).toBeVisible();
+  await list(page).getByText('new key').click();
+  await expect(line(page)).toBeFocused();
+  await expect(list(page)).toBeVisible();
+});
+
+test('on a phone they stand above the keyboard, whole, and her word is completed', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page);
+  const offers = list(page).getByRole('button');
+  await expect(button(page, 'payments in support')).toBeVisible();
+  await expect(button(page, 'payments in platform')).toBeVisible();
+  // More would have to be cut. Turned over, there is room for all.
+  expect(await offers.count()).toBeLessThan(6);
+  await page.setViewportSize({ width: 700, height: 640 });
+  await expect(offers).toHaveCount(6);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect.poll(() => offers.count()).toBeLessThan(6);
+  const edges = await offers.evaluateAll((all) =>
+    all.map((one) => one.getBoundingClientRect().right),
+  );
+  expect(Math.max(...edges)).toBeLessThanOrEqual(360 - 8);
+
+  await page.keyboard.type('prom');
+  await expect(page.getByText('ises', { exact: true })).toBeVisible();
+  await button(page, 'promises in support').click();
+  expect(await place(page)).toEqual(['support', 'promises']);
+});
