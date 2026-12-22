@@ -693,6 +693,7 @@
               step={steps[index] ?? 0}
               lines={linesAt(seated, index)}
               isFound={part.item === item}
+              isJustSent={answerTo(part) !== null}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
                 : isComing

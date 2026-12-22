@@ -24,6 +24,8 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** She has just written it, and nothing of it is folded away under her eyes. */
+    isJustSent?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
     /** What nobody sees in it is said where it stands. */
@@ -41,6 +43,7 @@
     step,
     lines,
     isFound,
+    isJustSent = false,
     opening = '',
     isOpened = false,
     onhidden,
@@ -58,7 +61,7 @@
 
   let isUnfolded = $state(false);
   let foldedFiles = $state(0);
-  const isOpen = $derived(isUnfolded || isOpened);
+  const isOpen = $derived(isUnfolded || isOpened || isJustSent);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
   // The same number as in every row. One against it stands beside the button, which only agrees.
