@@ -14,7 +14,8 @@ use qualm_wire::{
 use crate::args::{Acting, Args, Command, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
-use crate::print::{self, Asked, How};
+use crate::print;
+use crate::print::pull::{Asked, How, Pull};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text;
@@ -522,7 +523,7 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         parts: pulled.parts.clone(),
         items: Vec::new(),
     };
-    let pull = print::Pull::new(pulled, &agent.who);
+    let pull = Pull::new(pulled, &agent.who);
     let asked = Asked {
         how,
         limit,
