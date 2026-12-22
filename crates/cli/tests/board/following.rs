@@ -309,6 +309,18 @@ fn two_swarms_are_read_at_once_and_one_does_not_hide_the_other() {
     );
     assert!(screens.contains(" --as atlas/reviewer\n") && screens.chars().count() < 8_000);
 
+    // An author whom only one of the two swarms has.
+    let by = |name| shell.run(&[&feed[..], &["--author", name]].concat());
+    let said = by("moth");
+    assert_eq!(said.code, Some(0));
+    assert!(
+        said.out
+            .starts_with("What moth wrote, best first, for sales/lead.")
+    );
+    let nobody = "atlas/reviewer: Nobody here is called moth.\n";
+    assert!(said.err.starts_with(nobody), "{}", said.err);
+    assert_eq!(by("owl").code, Some(2));
+
     shell.succeed(&["pull", "--skip", "--as", "reviewer"]);
     mention("Did the shop call back, @lead?");
     let woken = shell.succeed(&[&pull[..], &["--wait"]].concat());

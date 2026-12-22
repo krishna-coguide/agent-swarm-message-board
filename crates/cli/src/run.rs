@@ -1252,9 +1252,12 @@ async fn mark_read(
         return true;
     };
     if !is_empty {
-        let text = "Could not mark these read. They may come again.";
+        let note = format!(
+            "Could not mark these read for {}. They may come again.",
+            agent.who
+        );
         let code = agent.failed(error).code;
-        tell(&print::note(text, Some(code), agent.json));
+        tell(&print::note(&note, Some(code), agent.json));
     }
     return false;
 }
@@ -1481,33 +1484,34 @@ async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8
     });
 }
 
-/// One screen after the other. As in a pull, one that is away hides no other.
+/// One screen after the other. As in a pull, one that is away hides no other, and here also one that
+/// has nobody of the author's name: an author is usually in one swarm.
 async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failure> {
     let mut found = Vec::new();
-    let mut away = Vec::new();
+    let mut without = Vec::new();
     for (mut agent, asked) in agents {
         match look(&mut agent, &asked, None).await {
             Ok(screen) => found.push((agent.who, asked, screen)),
             Err(mut failure) => {
                 failure.message = said_of(&agent.who, &failure.message);
-                if failure.code.exit() != 5 {
+                if failure.code.exit() != 5 && failure.code != Code::NotFound {
                     return Err(failure);
                 }
-                away.push((agent.who, failure));
+                without.push((agent.who, failure));
             }
         }
     }
-    let code = match away.first() {
-        Some((_, failure)) if found.iter().all(|(_, _, screen)| screen.is_empty()) => {
-            failure.code.exit()
-        }
+    let mut codes = without.iter().map(|(_, failure)| failure.code.exit());
+    let code = match codes.clone().find(|code| *code == 5) {
+        Some(away) if found.iter().all(|(_, _, screen)| screen.is_empty()) => away,
+        _ if found.is_empty() => codes.next().unwrap_or(0),
         _ => 0,
     };
     if json {
         let found = found.into_iter().map(|(_, _, screen)| OfOne::Found(screen));
-        let away = away.into_iter();
-        let away = away.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
-        let swarms = found.chain(away).collect();
+        let without = without.into_iter();
+        let without = without.map(|(who, failure)| OfOne::Away(Away::new(&who, failure)));
+        let swarms = found.chain(without).collect();
         say(&print::json(&Several { swarms }))?;
         return Ok(code);
     }
@@ -1520,7 +1524,7 @@ async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failu
         return whose + &screen.text(asked, &who.swarm, now());
     });
     say(&screens.collect::<Vec<String>>().join("\n"))?;
-    for (_, failure) in away {
+    for (_, failure) in without {
         tell(&print::failure(failure, false));
     }
     return Ok(code);
