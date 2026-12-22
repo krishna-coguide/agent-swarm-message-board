@@ -45,6 +45,7 @@
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
@@ -396,7 +397,7 @@
       {/if}
       {#each rows as row (row.listed.item)}
         {const isOpen = $derived(row.listed.item === open)}
-        {const draft = $derived(isTouched && isOpen ? '' : board.draft(row.listed.item).body)}
+        {const draft = $derived(isTouched && isOpen ? '' : begunIn(board.draft(row.listed.item)))}
         {#if author}
           <Line
             {row}
