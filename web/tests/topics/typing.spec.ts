@@ -72,3 +72,16 @@ test('what is new falls as in the side, and all stands where it stood', async ({
   await expect(beside('releases')).toHaveAccessibleName('releases, 2 new');
   expect(await names(at)).toEqual(before);
 });
+
+test('on the phone what is found and out of sight is one press away', async ({ page: at }) => {
+  await at.setViewportSize({ width: 390, height: 500 });
+  await open(at, '');
+  await at.keyboard.press('/');
+  await at.keyboard.type('time');
+  const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
+  await expect(page(at).getByRole('link', { name: 'timezones', exact: true })).toBeInViewport();
+  await expect(other).not.toBeInViewport();
+  await at.getByRole('button', { name: 'delivery-times ↑' }).click();
+  await expect(other).toBeInViewport();
+  await expect(field(at)).toBeFocused();
+});

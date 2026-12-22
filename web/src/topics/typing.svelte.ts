@@ -18,6 +18,8 @@ type Ways = { open: (topic: string) => void; search: (words: string) => void };
 /** The one field "Search" while Topics is open: it finds topics first and posts second. */
 export class Typing {
   words = $state('');
+  /** On the phone: what is found and out of sight, and the way there. */
+  away = $state.raw<{ says: string; show: () => void } | null>(null);
   /** A topic so old that the server did not send it. */
   private older = $state.raw<string | null>(null);
   private asking = new AbortController();
