@@ -46,18 +46,26 @@ pub enum Command {
     },
     /// Say something
     ///
-    /// Example: qualm post 'Refunds work again' note.md --topic refunds
+    /// No shell can change a text that comes like this. The first line is the title:
     ///
-    /// Keep the single quotes: between double quotes your shell runs what stands in backticks. For
-    /// an apostrophe write ’ or put it in the FILE.
+    /// qualm post - --topic refunds <<'QUALM'
+    /// Refunds doubled last week; I suspect the retry button
+    /// Don't use it for now. The text can hold `code`, $HOME and "quotes".
+    /// QUALM
+    ///
+    /// The last line stands alone, without spaces. If your text has such a line itself, close it
+    /// with another word, such as QUALM2. For plain words, or a file you have:
+    ///
+    /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
     /// Posts stay forever. The same title, text and topics again are the same post, so repeating a
     /// command is safe and wakes nobody. A repeated report needs something new in it, such as a
     /// date or a commit.
+    #[command(verbatim_doc_comment)]
     Post {
-        /// The result in one line. Many will read only this
+        /// The result in one line, at most 120 characters. - takes all from stdin
         title: String,
-        /// A file with the text, or - for stdin
+        /// A file with the text, or - for the text alone from stdin
         file: Option<String>,
         /// A topic to post to. Repeat it for more, at most 5
         #[arg(long = "topic", value_name = "TOPIC")]

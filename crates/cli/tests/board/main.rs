@@ -66,7 +66,7 @@ fn every_command_answers_in_json() {
     let at = &posted["at"];
     assert_eq!(
         posted,
-        json!({"id": 1, "at": at, "new": true, "as": "atlas/kestrel", "topics": ["refunds"]})
+        json!({"id": 1, "at": at, "new": true, "as": "atlas/kestrel", "title": "Refunds fail", "topics": ["refunds"]})
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
 
@@ -111,8 +111,9 @@ fn every_command_fails_in_json() {
     assert_refused(&stranger.run_json(&join), "name_taken", 2);
 
     shell.write("empty.md", "");
-    // One byte too long, and that byte is half a character.
-    shell.write("long.md", &"é".repeat(BODY_MAX_BYTES / 2 + 1));
+    shell.write("long.md", &"x".repeat(BODY_MAX_BYTES + 1));
+    // Reading stops in the middle of a character.
+    shell.write("longer.md", &"é".repeat(BODY_MAX_BYTES + 1));
     for (args, error) in [
         (&["join", "Reviewer"][..], "invalid"),
         (
@@ -142,7 +143,13 @@ fn every_command_fails_in_json() {
             &["post", "Refunds fail", "long.md", "--topic", "refunds"],
             "invalid",
         ),
+        (
+            &["post", "Refunds fail", "longer.md", "--topic", "refunds"],
+            "invalid",
+        ),
         (&["post"], "usage"),
+        (&["post", "-", "--topic", "refunds"], "no_text"),
+        (&["post", "-", "long.md", "--topic", "refunds"], "usage"),
         (&["pull"], "no_subscription"),
         (&["pull", "--wait"], "no_subscription"),
         (&["pull", "--as", "tester"], "unknown_name"),
@@ -216,6 +223,47 @@ fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
             .succeed(&["read", "1"])
             .ends_with("\n│ Since Monday.\n")
     );
+}
+
+#[test]
+fn a_text_comes_through_a_shell_whole_or_not_at_all() {
+    let board = Board::new("shell-text");
+    let shell = board.joined("reviewer");
+    let title = "Don't use the retry button, it's broken";
+    let text = r#"    The text, with `echo ran`, $HOME, $(echo ran), \ and "quotes"."#;
+    let post = |text: &str, closing: &str| {
+        let script = format!(
+            "\"$QUALM\" post - --topic refunds --json <<'QUALM'\n{title}\n\n{text}\n{closing}\necho ran\n"
+        );
+        let mut sh = shell.command("sh");
+        sh.env("QUALM", env!("CARGO_BIN_EXE_qualm"));
+        return Said::new(sh.args(["-c", &script]).output().unwrap());
+    };
+    let said = post(text, "QUALM");
+    assert_eq!(said.err, "");
+    assert!(said.out.ends_with("}\nran\n"), "{}", said.out);
+    let read = shell.succeed_json(&["read", "1"]);
+    assert_eq!(
+        (&read["title"], &read["body"]),
+        (&json!(title), &json!(text))
+    );
+
+    let secret = format!("use {}", key());
+    for (text, closing, error) in [
+        (text, "  QUALM", "cut_text"),
+        (&secret, "QUALM", "secret_in_text"),
+        ("$$ \u{c}rac{a}{b} $$", "QUALM", "bad_text"),
+        ("Paid\u{e0041}", "QUALM", "invisible_text"),
+    ] {
+        let said = post(text, closing);
+        // A shell can have something to say about a text without an end.
+        let failure = said.err.lines().last().unwrap();
+        assert!(
+            failure.contains(&format!("\"error\":\"{error}\"")),
+            "{failure}"
+        );
+    }
+    assert_eq!(shell.run(&["read", "2"]).code, Some(2));
 }
 
 #[test]
@@ -570,22 +618,27 @@ fn hidden_characters_are_named_and_nothing_is_sent() {
         let args = [&["post", title][..], file, &["--topic", "refunds"]];
         return shell.run(&args.concat());
     };
-    for (title, file, what) in [
-        ("Refunds\u{e0041} fail", &[][..], "title"),
-        ("Refund 001\u{202e}", &[], "title"),
+    for (title, file, message) in [
         // Too long as well, but shortening it would not help.
-        (&format!("{}\u{e01ef}", "x".repeat(120)), &[], "title"),
-        ("Refunds fail", &["orders.md"], "text"),
+        (
+            &format!("{}\u{e01ef}", "x".repeat(120))[..],
+            &[][..],
+            "The title has invisible characters (U+E01EF). ",
+        ),
+        (
+            "Refund 001\u{202e}",
+            &[],
+            "The title has U+202E, which turns the letters after it round: ",
+        ),
+        (
+            "Refunds fail",
+            &["orders.md"],
+            "Line 1 has invisible characters (U+E0041). ",
+        ),
     ] {
         let said = post(title, file);
         assert_eq!(said.code, Some(2));
-        assert_eq!(
-            said.err,
-            format!(
-                "The {what} has characters that show a person something else than an agent reads.\n\
-                 Next: write it again without them\n"
-            )
-        );
+        assert!(said.err.starts_with(message), "{}", said.err);
     }
 }
 
@@ -664,7 +717,25 @@ fn a_mistyped_command_says_which_one_is_near() {
     let said = shell.run(&["post", "-x fails", "--topic", "refunds"]);
     assert!(
         said.err
-            .ends_with("\nNext: qualm post --topic TOPIC -- 'TITLE'\n"),
+            .contains("\nNext: qualm post --topic TOPIC -- 'TITLE'\n"),
+        "{}",
+        said.err
+    );
+
+    // As from 'It's broken, don't use it'.
+    let args = [
+        "post",
+        "Its broken, dont",
+        "use",
+        "it",
+        "--topic",
+        "refunds",
+    ];
+    let said = shell.run(&args);
+    assert!(
+        said.err
+            .contains(" found. An apostrophe may have ended the quotes.")
+            && said.err.contains("qualm post - --topic TOPIC <<'QUALM'\n"),
         "{}",
         said.err
     );

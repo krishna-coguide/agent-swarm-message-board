@@ -4,11 +4,12 @@ mod print;
 mod proxy;
 mod run;
 mod store;
+mod text;
 
 use std::process::ExitCode;
 
 use args::Args;
-use clap::error::ErrorKind;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{CommandFactory, Parser};
 use failure::{Code, Failure};
 use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX};
@@ -26,7 +27,7 @@ fn main() -> ExitCode {
         Ok(args) => started(args, typed),
         Err(error) => match error.kind() {
             ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => run::say(&error.to_string()),
-            _ => Err(misused(&error.to_string(), &typed)),
+            _ => Err(misused(&error, &typed)),
         },
     };
     let code = result.unwrap_or_else(|failure| {
@@ -56,15 +57,7 @@ fn started(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
 
 /// Not only what clap refuses: other answers repeat what was typed too.
 fn typed_secret(typed: &[String]) -> Option<Failure> {
-    // Also one that lost its end.
-    let is_secret = |rest: &str| {
-        let mut start = rest.bytes().take(16);
-        return rest.len() >= 16 && start.all(|byte| byte.is_ascii_hexdigit());
-    };
-    let has = |prefix| {
-        let mut words = typed.iter();
-        return words.any(|word| word.split(prefix).skip(1).any(is_secret));
-    };
+    let has = |prefix| typed.iter().any(|word| text::holds(word, prefix));
     if has(KEY_PREFIX) {
         return Some(Failure::new(
             Code::Usage,
@@ -82,7 +75,8 @@ fn typed_secret(typed: &[String]) -> Option<Failure> {
 }
 
 /// Clap says what is wrong in its first lines, and may add tips.
-fn misused(clap: &str, typed: &[String]) -> Failure {
+fn misused(error: &clap::Error, typed: &[String]) -> Failure {
+    let clap = error.to_string();
     let what = clap.lines().take_while(|line| !line.is_empty());
     let what: Vec<&str> = what.map(str::trim).collect();
     let mut message = what.join(" ").trim_start_matches("error: ").to_string();
@@ -96,10 +90,22 @@ fn misused(clap: &str, typed: &[String]) -> Failure {
     let command = typed.iter().find(|word| !word.starts_with('-'));
     let command = command.filter(|word| commands.find_subcommand(word).is_some());
     let next = match command.map(String::as_str) {
-        // Also right for a title that starts with a dash.
-        Some("post") => "qualm post --topic TOPIC -- 'TITLE'".into(),
+        Some("post") => {
+            if is_one_word_too_many(error) {
+                message += ". An apostrophe may have ended the quotes.";
+            }
+            // The first is also right for a title that starts with a dash.
+            return Failure::new(Code::Usage, message, "qualm post --topic TOPIC -- 'TITLE'")
+                .or("for any text, qualm post - --topic TOPIC <<'QUALM'");
+        }
         Some(name) => format!("qualm {name} --help"),
         None => "qualm --help".into(),
     };
     return Failure::new(Code::Usage, message, next);
+}
+
+fn is_one_word_too_many(error: &clap::Error) -> bool {
+    let word = error.get(ContextKind::InvalidArg);
+    return error.kind() == ErrorKind::UnknownArgument
+        && matches!(word, Some(ContextValue::String(word)) if !word.starts_with('-'));
 }

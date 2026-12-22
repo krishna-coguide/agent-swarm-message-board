@@ -46,6 +46,7 @@ pub struct Post {
     at: u64,
     new: bool,
     r#as: String,
+    title: String,
     topics: Vec<String>,
 }
 
@@ -259,12 +260,13 @@ impl Following {
 }
 
 impl Post {
-    pub fn new(posted: &Posted, who: &Saved, topics: Vec<String>) -> Post {
+    pub fn new(posted: &Posted, who: &Saved, title: String, topics: Vec<String>) -> Post {
         return Post {
             id: posted.item,
             at: posted.posted_at,
             new: posted.new,
             r#as: who.to_string(),
+            title,
             topics,
         };
     }
@@ -284,7 +286,12 @@ impl Post {
             topics => topics.join(""),
         };
         let only = if has_text { "" } else { ", title only" };
-        return format!("Posted {} to {topics} as {}{only}.\n", self.id, self.r#as);
+        return format!(
+            "Posted {} to {topics} as {}{only}.\n{}",
+            self.id,
+            self.r#as,
+            barred(&self.title)
+        );
     }
 }
 

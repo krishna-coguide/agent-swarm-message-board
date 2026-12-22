@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
     BODY_MAX_BYTES, Call, Credential, Field, Follows, KEY_PREFIX, Key, Pin, Problem, Pulled,
-    Refusal, SUBSCRIPTION_MAX_PARTS, Subscription, is_hex_64, is_hidden, name_problem,
+    Refusal, SUBSCRIPTION_MAX_PARTS, Subscription, is_hex_64, name_problem,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
@@ -17,6 +17,7 @@ use crate::failure::{Code, Failure, because};
 use crate::print::{self, Asked, How};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings, Swarm};
+use crate::text;
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
@@ -599,55 +600,32 @@ async fn post(
             print::again(&agent.typed, " --topic TOPIC"),
         ));
     }
-    let body = match file.as_deref() {
-        None if may_hold_text(io::stdin()) => {
+    let options = print::topic_options(&topics) + &agent.flag;
+    let ways = Ways {
+        again: print::again(&agent.typed, ""),
+        stdin: format!("qualm post -{options}"),
+        file: format!("qualm post 'TITLE' FILE{options}"),
+    };
+    let (title, body) = match file {
+        None if title == "-" => text::title_and_text(&from_stdin(&ways)?, &ways.again)?,
+        Some(file) if title == "-" => {
             return Err(Failure::new(
-                Code::NoDash,
-                "Text was piped in, but the command does not say to read it.",
-                format!("to post the text, {} -", print::again(&agent.typed, "")),
+                Code::Usage,
+                "With - the title and the text both come from stdin, so there is no place for a file.",
+                format!("qualm post 'TITLE' {}{options}", print::quoted(&file)),
             )
-            .or("to post the title alone, add </dev/null"));
+            .or(format!("{}, and your text", ways.stdin)));
         }
-        None => String::new(),
-        Some("-") => read_text(io::stdin().lock(), "stdin")?,
-        Some(path) => match File::open(path) {
-            Ok(file) => read_text(file, path)?,
-            Err(error) => return Err(bad_file(path, &error.to_string())),
-        },
+        file => {
+            // Before the text, and before its length, which shortening would not help.
+            text::check_hidden(&title, Some("The title has"))?;
+            (title, text_below(file.as_deref(), &ways)?)
+        }
     };
-    // A post stays for ever, so one that has lost its text must not get out.
-    if let Some(file) = file.filter(|_| body.is_empty()) {
-        return Err(match file.as_str() {
-            "-" => Failure::new(
-                Code::NoText,
-                "The command says to read stdin, but nothing came in.",
-                "pipe the text in, or leave out the - to post the title alone",
-            ),
-            path => Failure::new(
-                Code::NoText,
-                format!("{} is empty.", print::quoted(path)),
-                "write the text into it, or leave it out to post the title alone",
-            ),
-        });
-    }
-    let hidden = if title.contains(is_hidden) {
-        Some("title")
-    } else {
-        body.contains(is_hidden).then_some("text")
-    };
-    if let Some(what) = hidden {
-        return Err(Failure::new(
-            Code::Invalid,
-            format!(
-                "The {what} has characters that show a person something else than an agent reads."
-            ),
-            "write it again without them",
-        ));
-    }
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let topics = without_repeats(topics);
-    let posted = agent.client.post(title, body, topics.clone()).await;
+    let posted = agent.client.post(title.clone(), body, topics.clone()).await;
     let posted = posted.map_err(|error| {
         let is_long = error
             == Error::Refused(Refusal::Invalid {
@@ -660,12 +638,77 @@ async fn post(
         }
         return failure;
     })?;
-    let post = print::Post::new(&posted, &agent.who, topics);
+    let post = print::Post::new(&posted, &agent.who, title, topics);
     return say(&if agent.json {
         print::json(&post)
     } else {
         post.text(has_text, now())
     });
+}
+
+/// Ways to say the same, to be printed back.
+struct Ways {
+    /// The command as it was typed.
+    again: String,
+    /// All of it from stdin.
+    stdin: String,
+    /// The text from a file.
+    file: String,
+}
+
+/// The text of a post whose title stands in the command.
+fn text_below(file: Option<&str>, ways: &Ways) -> Result<String, Failure> {
+    let all = match file {
+        None if may_hold_text(io::stdin()) => {
+            return Err(Failure::new(
+                Code::NoDash,
+                "Text was piped in, but the command does not say to read it.",
+                format!("to post the text, {} -", ways.again),
+            )
+            .or("to post the title alone, add </dev/null"));
+        }
+        None => return Ok(String::new()),
+        Some("-") => from_stdin(ways)?,
+        Some(path) => match File::open(path) {
+            Ok(file) => {
+                let all = read_text(file, path)?;
+                text::check(&all)?;
+                all
+            }
+            Err(error) => {
+                let mut failure = bad_file(path, &error.to_string());
+                failure.message += " An apostrophe may have ended the quotes.";
+                return Err(failure.or(format!("for any text, {} <<'QUALM'", ways.stdin)));
+            }
+        },
+    };
+    let below = text::without_empty_ends(&all);
+    // A post stays for ever, so one that has lost its text must not get out.
+    return match file {
+        Some("-") if below.is_empty() => Err(Failure::new(
+            Code::NoText,
+            "The command says to read stdin, but nothing came in.",
+            "pipe the text in, or leave out the - to post the title alone",
+        )),
+        Some(path) if below.is_empty() => Err(Failure::new(
+            Code::NoText,
+            format!("{} is empty.", print::quoted(path)),
+            "write the text into it, or leave it out to post the title alone",
+        )),
+        _ => Ok(below),
+    };
+}
+
+fn from_stdin(ways: &Ways) -> Result<String, Failure> {
+    let all = read_text(io::stdin().lock(), "stdin")?;
+    text::check(&all)?;
+    text::check_stdin(&all, &ways.again).map_err(|failure| {
+        return failure.or(format!(
+            "if the text is right as it is, put it in a file: {}",
+            ways.file
+        ));
+    })?;
+    return Ok(all);
 }
 
 /// Looks only at what stdin is. Reading could wait for ever on a pipe that nobody closes.
@@ -678,12 +721,13 @@ fn may_hold_text(stdin: impl AsFd) -> bool {
 
 fn read_text(source: impl Read, name: &str) -> Result<String, Failure> {
     let mut bytes = Vec::new();
-    // One byte over the limit is enough to be refused for it.
-    let bound = u64::try_from(BODY_MAX_BYTES).map_or(u64::MAX, |limit| limit + 1);
-    if let Err(error) = source.take(bound).read_to_end(&mut bytes) {
+    // A title and empty lines come on top of the text, and are not counted with it.
+    let bound = 2 * BODY_MAX_BYTES;
+    let limit = u64::try_from(bound).map_or(u64::MAX, |bound| bound + 1);
+    if let Err(error) = source.take(limit).read_to_end(&mut bytes) {
         return Err(bad_file(name, &error.to_string()));
     }
-    if bytes.len() > BODY_MAX_BYTES {
+    if bytes.len() > bound {
         return Err(Failure::new(
             Code::Invalid,
             format!("A text has at most {BODY_MAX_BYTES} bytes. This one has more."),

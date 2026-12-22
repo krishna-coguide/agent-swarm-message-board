@@ -26,6 +26,10 @@ pub enum Code {
     NoTopic,
     NoDash,
     NoText,
+    BadText,
+    CutText,
+    InvisibleText,
+    SecretInText,
     BadFile,
     Invalid,
     NameTaken,
@@ -68,6 +72,10 @@ impl Code {
             Code::NoTopic => "no_topic",
             Code::NoDash => "no_dash",
             Code::NoText => "no_text",
+            Code::BadText => "bad_text",
+            Code::CutText => "cut_text",
+            Code::InvisibleText => "invisible_text",
+            Code::SecretInText => "secret_in_text",
             Code::BadFile => "bad_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
@@ -110,6 +118,10 @@ impl Code {
             | Code::NoTopic
             | Code::NoDash
             | Code::NoText
+            | Code::BadText
+            | Code::CutText
+            | Code::InvisibleText
+            | Code::SecretInText
             | Code::BadFile
             | Code::Invalid
             | Code::NameTaken
