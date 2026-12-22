@@ -36,6 +36,8 @@ type Step =
   | { at: 'unanswered' }
   | { at: 'joined'; swarm: string; kept: Kept; seated: boolean }
   | { at: 'returned'; seated: boolean }
+  /** She is known, and as many are open under her name as may be. The page goes on asking. */
+  | { at: 'crowded' }
   | { at: 'closed' };
 
 /** Who stands before the door. */
@@ -113,6 +115,12 @@ export class Visit {
       this.step = { at: 'closed' };
       return;
     }
+    if (isCrowd(refusal)) {
+      this.name = this.#called = this.#rested = known;
+      this.#awake = true;
+      this.step = { at: 'crowded' };
+      return;
+    }
     this.as = meaning === 'key_changed' ? 'known by cookie' : 'back';
     // On opening the page nobody has a password that could be turned down.
     if (meaning !== 'key_changed' && (meaning !== 'bad_password' || wasIn))
@@ -129,7 +137,9 @@ export class Visit {
   });
   /** The dark speaks only while nothing can be lost. */
   readonly isDark = $derived(
-    this.dark && (this.step.at === 'form' || (this.step.at === 'sending' && this.as !== 'new')),
+    this.dark &&
+      (['form', 'crowded'].includes(this.step.at) ||
+        (this.step.at === 'sending' && this.as !== 'new')),
   );
   readonly canSend = $derived(
     this.step.at === 'form' &&
@@ -192,6 +202,10 @@ export class Visit {
       case 'returned':
         guest = step.seated ? { is: 'seated', wasNew: false } : { is: 'proved' };
         says = SAYS.thereYouAre(name);
+        break;
+      case 'crowded':
+        guest = { is: 'twice' };
+        says = SAYS.closeOne();
         break;
       case 'closed':
         says = SAYS.flown();
@@ -322,6 +336,11 @@ export class Visit {
     this.saved = this.askedToSave = false;
     this.step = { at: 'form', trouble: null };
     this.turn();
+  }
+
+  /** There is room again. */
+  goThrough(): void {
+    if (this.step.at === 'crowded' && this.swarm !== null) this.#leave(this.swarm);
   }
 
   /** Whether somebody may go Back. The first time the password is asked for. */
@@ -557,5 +576,11 @@ export class Visit {
     return new Promise((resolve) => this.#later(ms, resolve));
   }
 }
+
+const isCrowd = (refusal: Turned) =>
+  refusal !== null &&
+  refusal !== 'foreign' &&
+  refusal.code === 'over_limit' &&
+  refusal.limit === 'connections';
 
 export const together = (names: string[]) => new Intl.ListFormat('en').format(names);

@@ -14,9 +14,11 @@
   let width = $state(0);
   let height = $state(0);
   const kept = $derived(scene.guest.is === 'kept');
+  /** With nothing to fill in below it. */
+  const isHigh = $derived(scene.guest.is === 'twice');
   const hall = $derived.by(() => {
     if (width === 0 || height === 0) return null;
-    return narrow ? narrowHall(width, height, kept) : wideHall(width, height, level, kept);
+    return narrow ? narrowHall(width, height, kept, isHigh) : wideHall(width, height, level, kept);
   });
   const ground = $derived(birdOf(scene.bird).colours.ground);
   const empty = $derived(scene.light === 'everybody has flown');
@@ -178,8 +180,10 @@
         <g class="shadow"><Silhouette name={scene.bird} /></g>
       </svg>
     {/if}
-    {#if scene.guest.is === 'seated'}
-      <div class={['sitting', { arrives: scene.guest.wasNew }]}>{@render tile(scene.bird)}</div>
+    {#if scene.guest.is === 'seated' || scene.guest.is === 'twice'}
+      <div class={['sitting', { arrives: scene.guest.is === 'seated' && scene.guest.wasNew }]}>
+        {@render tile(scene.bird)}
+      </div>
     {/if}
   </div>
 {/snippet}
@@ -195,6 +199,7 @@
     out: isOut,
     empty,
     empties: scene.empties,
+    high: isHigh,
   }}
   bind:clientWidth={width}
   bind:clientHeight={height}
@@ -773,6 +778,10 @@
   @media (max-width: 559px) {
     .narrow.empty {
       height: max(396px, 100svh - 300px);
+    }
+
+    .narrow.high {
+      height: max(334px, 100svh - 300px);
     }
   }
 

@@ -180,5 +180,6 @@ export const SAYS = {
     `There we are.\nIs that you, ${name}?`,
     'Is that you?',
   ],
+  closeOne: () => ['Close one and I let you in.', 'Close one\nand I let you in.'],
   flown: () => ['Everybody has flown.'],
 };

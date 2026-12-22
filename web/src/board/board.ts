@@ -25,6 +25,9 @@ export type Session = {
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
+  /** Under her name as many windows and agents are connected as may be, and nothing of the swarm is
+   * here yet. `gone`: there is room now, and she is let in. */
+  readonly crowd: 'there' | 'gone' | null;
 };
 
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the

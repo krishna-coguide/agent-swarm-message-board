@@ -22,6 +22,8 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
+  const CROWD = { code: 'over_limit', limit: 'connections', seconds: 0 } as const;
+
   let session = $state.raw(
     untrack(() => (page.type === 'door' ? null : new LiveSession(page.swarm))),
   );
@@ -36,6 +38,10 @@
   const isTooOld = $derived(
     refusal === 'unexpected' ||
       (refusal !== null && refusal !== 'foreign' && refusal.code === 'version'),
+  );
+  /** Nothing of the swarm is here yet, because so many are open under her name. */
+  const crowd = $derived(
+    session?.crowd && swarms().some(({ swarm }) => swarm === session?.swarm) ? session.crowd : null,
   );
   /** Why the door is shut. A page that is too old could not open it. */
   const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
@@ -56,7 +62,7 @@
    * room until then. */
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
-  const isBehind = $derived(isAtDoor || shutOut !== null);
+  const isBehind = $derived(isAtDoor || shutOut !== null || crowd !== null);
   let isLate = $state(false);
 
   let isFileGone = $state(false);
@@ -101,6 +107,7 @@
       seat = 'navigation' in window ? from : null;
       isAtDoor = false;
       isIn = true;
+      session?.goThrough();
     });
     if (page.type === 'door') goTo(addressOf(swarm, FEED), 'replace');
   }
@@ -146,20 +153,23 @@
     inert={!isBehind}
     style:top={isBehind ? null : `${-scrolled}px`}
   >
-    <Door
-      swarm={page.swarm}
-      refusal={shutOut}
-      isBack={page.type === 'door' && page.isBack}
-      wasIn={writing !== null}
-      {isLate}
-      {isFirst}
-      joined={letIn}
-      {enter}
-    />
+    {#key crowd !== null}
+      <Door
+        swarm={page.swarm ?? session?.swarm ?? null}
+        refusal={crowd ? CROWD : shutOut}
+        isBack={page.type === 'door' && page.isBack}
+        wasIn={writing !== null}
+        {isLate}
+        {isFirst}
+        hasRoom={crowd === 'gone'}
+        joined={letIn}
+        {enter}
+      />
+    {/key}
   </div>
 {/if}
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
-{#if isIn && session && !shutOut && place.type !== 'door'}
+{#if isIn && session && !shutOut && !crowd && place.type !== 'door'}
   <div class={{ over: seat }}>
     <Swarm page={place} {session} {morning} {seat} uncover={() => (seat = null)} />
   </div>
