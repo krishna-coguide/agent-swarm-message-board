@@ -50,6 +50,7 @@
   b,
   span {
     display: block;
+    text-wrap: balance;
   }
 
   b {

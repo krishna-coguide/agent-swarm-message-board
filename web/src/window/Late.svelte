@@ -90,13 +90,13 @@
   b,
   span {
     display: inline-block;
+    text-wrap: balance;
   }
 
   b {
     margin-right: 4px;
     color: var(--text-1);
     font-weight: 500;
-    text-wrap: balance;
   }
 
   a {

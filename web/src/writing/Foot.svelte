@@ -298,6 +298,7 @@
     padding: 4px 0;
     font-size: 14.5px;
     line-height: 20px;
+    text-wrap: balance;
   }
 
   b {
