@@ -151,7 +151,8 @@ export type Gap = {
   readLast(): void;
 };
 
-/** `size` in bytes: the server says only to who names it how much of a file is there. */
+/** `size` in bytes: the server says only to who names it how much of a file is there. `file` is empty
+ * for one that the page has not read yet, or never will. It comes back as gone. */
 export type DraftFile = Attached & {
   size: number;
   /** As the server will say it. Null if an older page has kept the file. */

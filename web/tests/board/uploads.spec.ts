@@ -188,6 +188,25 @@ test('a draft comes back: what is still there counts, and the rest is gone', asy
   expect(server.parts.every(({ bytes }) => bytes === '')).toBe(true);
 });
 
+test('the page is closed while the first file goes up: each comes back, as one that is gone', async ({
+  server,
+}) => {
+  server.onPart = () => false;
+  await server.add({ 'one.txt': 40, 'two.txt': 50, 'nothing.txt': 0 });
+  await expect
+    .poll(() => server.states())
+    .toBe('one.txt sending, two.txt waiting, nothing.txt empty');
+  const kept = await server.page.evaluate(() => [...window.draft.files]);
+  await server.page.reload();
+  server.onPart = () => true;
+  await server.page.evaluate((kept) => window.openUploads(kept), kept);
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt gone, nothing.txt gone');
+  await server.page.evaluate(() => {
+    window.uploads.again('two.txt', new File(['here it is'], 'two.txt'));
+  });
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt there, nothing.txt gone');
+});
+
 test('a line cut and pasted back finds its file, and a new one gets another name', async ({
   server,
 }) => {
