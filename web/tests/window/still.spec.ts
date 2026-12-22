@@ -247,7 +247,7 @@ test('what was folded away counts as read only once its text is there again', as
   await expect.poll(() => isRead(page, 4162)).toBe(true);
 });
 
-test('a comment taller than the window shows its beginning, also when she answers it', async ({
+test('a comment taller than the window shows its beginning, and what answers it is in sight', async ({
   dana,
   page,
 }) => {
@@ -271,6 +271,21 @@ test('a comment taller than the window shows its beginning, also when she answer
   await comment.getByRole('button', { name: /^Reply/ }).click();
   await expect(dana.post.getByRole('textbox')).toBeFocused();
   expect(await under()).toBeCloseTo(10, 0);
+
+  // Others after it are not shown. What she sends stands before them, and stored after them.
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('Then I look at that table. '.repeat(8));
+  await dana.post.getByRole('textbox').press('Control+Enter');
+  const sent = page.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+  await expect(dana.post.getByRole('button', { name: /later$/ })).toBeAttached();
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  // The answer comes without a press.
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(dana.post.getByRole('button', { name: /between$/ })).toBeAttached();
+  await expect(sent).toBeInViewport({ ratio: 1 });
 });
 
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
