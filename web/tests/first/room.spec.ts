@@ -316,7 +316,7 @@ test('a post that waits says until when, and only taking it back lets her send a
   await dana.room.getByRole('button', { name: 'Post' }).dblclick();
   await expect(dana.room.getByText('platform is very busy.')).toBeVisible();
   await expect(
-    dana.room.getByText(/^Keep this page open\. It posts after \d\d:\d\d\.$/),
+    dana.room.getByText(/^Keep platform open\. It posts after \d\d:\d\d\.$/),
   ).toBeVisible();
   await expect(dana.room.getByRole('button', { name: /^(Post|Posting|Retry)$/ })).toHaveCount(0);
   await dana.line.press('Control+Enter');

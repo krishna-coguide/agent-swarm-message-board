@@ -125,7 +125,7 @@
     const until = clockOf(sent.state.until);
     return sleeps.current
       ? [why, `Come back after ${until} to post it.`]
-      : [why, `Keep this page open. It posts after ${until}.`];
+      : [why, `Keep ${board.swarm} open. It posts after ${until}.`];
   });
   const isEmpty = $derived(line === '');
   /** So high is the place under her words, also when nothing is said there any more: what she has in

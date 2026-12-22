@@ -174,7 +174,7 @@
         {:else if foot.says === 'queued'}
           {sleeps.current
             ? `Come back after ${clockOf(foot.wait.until)} to post it.`
-            : 'Keep this page open and it posts by itself.'}
+            : `Keep ${swarm} open and it posts by itself.`}
         {:else if foot.says === 'left'}
           {#if foot.missing}
             {#if note}{note}.{/if}

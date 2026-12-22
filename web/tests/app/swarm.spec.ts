@@ -386,7 +386,7 @@ test('a new post still goes by itself after Close if New post was opened by its 
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
   await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL('/s/atlas/topic/release');
   await page.getByRole('link', { name: 'Feed' }).click();
@@ -435,7 +435,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('combobox').fill('release');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   const row = page.getByRole('link', { name: /Day 21.*Waits until/ });
   await expect(row).toBeVisible();
@@ -547,7 +547,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.getByRole('combobox').fill('release');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+Enter');
-    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
     const waiting = page.getByRole('link', { name: /Day 21.*Waits until 14:15/ });
     await expect(waiting).toBeVisible();
@@ -1311,6 +1311,32 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
+});
+
+test('what waits says which swarm has to stay open, and is not posted once she has left it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  support.store('heron', null, 'Night shift');
+  await support.open(page);
+  await page.goto('/s/support/');
+  await expect(page.getByText('Night shift').first()).toBeVisible();
+  for (const one of [server, support])
+    one.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep atlas open and yours posts by itself.')).toBeVisible();
+
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await page.getByRole('link', { name: /^Night shift/ }).click();
+  await reply(page).fill('On my way');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep support open and yours posts by itself.')).toBeVisible();
+  await lists.getByRole('link', { name: 'atlas', exact: true }).click();
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
 });
 
 test('in a new swarm the first post brings the moving topics, but not under her hand', async ({
