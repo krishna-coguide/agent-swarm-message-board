@@ -21,8 +21,8 @@
     href: string;
     /** Both sides of its votes are shown. */
     isHeld: boolean;
-    /** Changes when new ones are let in. */
-    round: number;
+    /** Changes when the list is opened and when new ones are let in. */
+    round: readonly unknown[];
   };
   let { board, heard, row, rows, href, isHeld, round }: Props = $props();
 
@@ -37,6 +37,8 @@
   const { words, isCut } = $derived(
     wordsIn(kind.type === 'post' ? (listed.opening ?? '') : saidIn(listed)),
   );
+  /** Files are not shown here. */
+  const isAllHere = $derived(!isCut && !listed.files);
   /** Large, it does not fit in the three lines it has. */
   let isLong = $state(false);
   const parts = $derived(isLarge && isLong ? firstSentenceOf(words) : null);
@@ -89,7 +91,7 @@
     <h2
       class={{ comment: !parts }}
       {@attach isLarge && measured}
-      {@attach !isCut && !parts && read(listed)}
+      {@attach isAllHere && !parts && read(listed)}
     >
       <a {href}>{parts ? parts[0] : words}</a>
     </h2>
@@ -113,7 +115,7 @@
   {#if isLarge && kind.type === 'post' && words}
     <p class="text">{words}</p>
   {:else if parts}
-    <p class="text" {@attach !isCut && read(listed)}>{parts[1]}</p>
+    <p class="text" {@attach isAllHere && read(listed)}>{parts[1]}</p>
   {/if}
   {#if last !== 'nobody'}
     <LastWord word={lastWord} {isLarge} {read} />

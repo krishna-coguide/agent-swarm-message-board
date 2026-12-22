@@ -31,7 +31,7 @@
 <div class={{ last: true, large: isLarge }}>
   {#if word}
     <Bird name={word.author} size={isLarge ? 28 : 22} grey={word.rating?.badly} />
-    <p {@attach read(word)}>
+    <p {@attach !word.files.length && read(word)}>
       <b>{word.author}</b>
       <span><Age at={word.posted_at} /></span>
       <!-- A mark that turns letters round reaches neither the name nor the age. -->

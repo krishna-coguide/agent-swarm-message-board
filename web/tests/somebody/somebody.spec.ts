@@ -68,6 +68,22 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   });
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(page.locator('.last')).toHaveCount(0);
+
+  // What stood here from an earlier visit is decided again with the first answer.
+  const answered = (item: number, body: string) =>
+    page.evaluate(
+      ({ item, body }) => {
+        const { board } = window;
+        const known = board.items.find((one) => one.item === 9999);
+        if (known) board.items.push({ ...known, item, body });
+        board.talksWith = { ...board.talksWith };
+      },
+      { item, body },
+    );
+  await answered(10_000, 'Both of them.');
+  await expect(page.locator('.last')).toContainText('Both of them.');
+  await answered(10_001, 'All three.');
+  await expect(page.locator('.last')).toContainText('All three.');
 });
 
 test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
