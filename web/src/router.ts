@@ -189,6 +189,8 @@ function pathOf(source: Source): string {
       return `topic/${source.name}`;
     case 'author':
       return `by/${source.name}`;
+    case 'subscription':
+      return source.name === 'following' ? 'following' : `feed/${source.name}`;
   }
 }
 

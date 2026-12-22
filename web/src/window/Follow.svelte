@@ -11,7 +11,7 @@
 
   type Props = {
     board: Board;
-    source: Extract<Source, { name: string }> | { type: 'post'; item: number };
+    source: Extract<Source, { type: 'topic' | 'author' }> | { type: 'post'; item: number };
     /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself.
      * That of a post is always named, and says beside it what follows from it. */
     look?: 'word' | 'button' | 'named';

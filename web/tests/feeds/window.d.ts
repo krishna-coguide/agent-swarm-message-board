@@ -4,6 +4,7 @@
 import type { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import type { carryOut } from '../../src/feeds/carryOut';
 import type { Press } from '../../src/feeds/press';
+import type { Listed } from './listed.svelte';
 import type { Shaped } from './shaped.svelte';
 
 declare global {
@@ -13,6 +14,9 @@ declare global {
     /** Hers in this tab, and it listens. */
     beginSentence(): BegunSentence;
     sentence: BegunSentence;
+    /** At what one of her feeds brings. */
+    lookAt(feed: string): Listed;
+    listed: Listed;
     Shaped: typeof Shaped;
     shaped: Shaped;
   }

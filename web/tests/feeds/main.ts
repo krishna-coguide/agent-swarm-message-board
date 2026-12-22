@@ -4,6 +4,7 @@
 import { LiveSession } from '../../src/board/session.svelte';
 import { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import { carryOut } from '../../src/feeds/carryOut';
+import { Listed } from './listed.svelte';
 import { Shaped } from './shaped.svelte';
 
 window.Shaped = Shaped;
@@ -17,4 +18,8 @@ window.beginSentence = () => {
   const begun = new BegunSentence({ swarm: 'atlas', name: 'dana' });
   begun.listen();
   return begun;
+};
+window.lookAt = (feed) => {
+  if (!session.board) throw new Error('nobody is let in yet');
+  return new Listed(session.board, feed);
 };

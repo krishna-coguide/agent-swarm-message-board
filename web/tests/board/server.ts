@@ -181,14 +181,16 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before } = call;
-        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
+        const { before, source } = call;
+        if (source.type === 'subscription' && !this.subscriptions()[source.name])
+          return { code: 'subscription_gone', name: source.name };
+        const all = this.rowsOf(source).filter(({ item }) => item < (before ?? Infinity));
         const rows = all.slice(-this.mostRows).reverse();
         return {
           type: 'feed',
           rows: rows.map((item) => this.row(item)),
           next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
-          talks_with: call.source.type === 'author' ? this.talksWith : null,
+          talks_with: source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {
@@ -322,8 +324,17 @@ export class Server {
     switch (source.type) {
       case 'choices':
         return this.items.filter(
-          ({ kind }) => kind.type === 'comment' && source.posts.includes(kind.on),
+          ({ kind, topics, author }) =>
+            source.everything ||
+            source.authors.includes(author) ||
+            (kind.type === 'comment'
+              ? source.posts.includes(kind.on)
+              : topics.some((name) => source.topics.includes(name))),
         );
+      case 'subscription': {
+        const holds = this.subscriptions()[source.name];
+        return holds ? this.rowsOf({ type: 'choices', ...holds }) : [];
+      }
       case 'swarm':
         return this.items.filter(({ kind }) => kind.type === 'post');
       case 'inbox':

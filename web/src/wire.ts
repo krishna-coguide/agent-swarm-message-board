@@ -8,6 +8,8 @@ export type Source =
   | { type: 'swarm' }
   | { type: 'topic'; name: string }
   | { type: 'author'; name: string }
+  /** What one of her own feeds brings, by its name. `following` is one of them. */
+  | { type: 'subscription'; name: string }
   | { type: 'inbox' };
 
 /** Whatever any of these topics, authors and posts would bring, without following them. Of a post

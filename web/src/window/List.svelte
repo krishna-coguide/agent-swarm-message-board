@@ -16,6 +16,8 @@
       case 'topic':
       case 'author':
         return source.name;
+      case 'subscription':
+        return source.name === 'following' ? 'Following' : source.name;
     }
   }
 
@@ -35,6 +37,7 @@
       case 'inbox':
         return 'Nobody has named you or answered you yet';
       case 'author':
+      case 'subscription':
         return 'Nothing here yet';
     }
   }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
+import { isSame } from '../feeds/parts';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept, Words } from './board';
@@ -49,6 +50,10 @@ export class LiveBoard implements Board {
   private readonly post: Post;
   private readonly queue: Queue<LiveSent>;
   private readonly lists = new Registry<LiveList>();
+  /** How often what a feed brings has become something else. Then its list is another one. */
+  private readonly turns = new SvelteMap<string, number>();
+  /** What each held last, also those that have ended. */
+  private readonly held = new SvelteMap<string, Follows>();
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
   private readonly files = new Registry<Uploads>();
@@ -93,6 +98,7 @@ export class LiveBoard implements Board {
         return kept.isRead(item);
       },
       () => this.following?.posts ?? null,
+      (feed) => this.feeds?.get(feed) ?? null,
     );
     const queue = new Queue<LiveSent>(
       () => this.offlineSince === null,
@@ -161,7 +167,8 @@ export class LiveBoard implements Board {
 
   list(source: Source, words: string): LiveList {
     const name = 'name' in source ? source.name : '';
-    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
+    const turn = source.type === 'subscription' ? (this.turns.get(name) ?? 0) : 0;
+    return this.lists.get(JSON.stringify([source.type, name, words, turn]), () =>
       apart(() => new LiveList(source, words, this.shared)),
     );
   }
@@ -394,6 +401,8 @@ export class LiveBoard implements Board {
     this.lastTopics = null;
     this.lastBusy = null;
     this.feeds = null;
+    this.held.clear();
+    this.turns.clear();
     for (const sent of this.sents) sent.letGo();
   }
 
@@ -438,11 +447,21 @@ export class LiveBoard implements Board {
 
   private hold(feeds: ReadonlyMap<string, Follows>): void {
     const before = this.following?.posts;
+    const known = this.feeds;
     this.feeds = feeds;
-    const inbox = this.list(INBOX, '');
-    // Nobody may look at it now, and then it is asked for later.
-    if (String(before) !== String(this.following?.posts) && this.shared.lists.has(inbox))
-      inbox.connected();
+    for (const [name, holds] of feeds) {
+      const last = this.held.get(name);
+      this.held.set(name, holds);
+      if (last && !isSame(last, holds)) this.turns.set(name, (this.turns.get(name) ?? 0) + 1);
+      else if (known && !known.has(name)) this.wake({ type: 'subscription', name });
+    }
+    if (String(before) !== String(this.following?.posts)) this.wake(INBOX);
+  }
+
+  /** Asks again for what it brings. Nobody may look at it now, and then it is asked for later. */
+  private wake(source: Source): void {
+    const list = this.list(source, '');
+    if (this.shared.lists.has(list)) list.connected();
   }
 
   private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {

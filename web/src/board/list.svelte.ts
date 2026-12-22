@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createSubscriber } from 'svelte/reactivity';
-import type { Row, Source, TalksWith } from '../wire';
+import type { Follows, Listed, Row, Source, TalksWith } from '../wire';
 import type { List } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
@@ -204,7 +204,7 @@ export class LiveList implements List, Live {
   }
 
   knock(row: Row, isForInbox: boolean): void {
-    if (isAbout(this.source, row, isForInbox)) this.keeper.knock();
+    if (isAbout(this.source, row, isForInbox, this.shared.partsOf)) this.keeper.knock();
     const { kind } = row.listed;
     const isOnFollowed = kind.type === 'comment' && this.shared.followed()?.includes(kind.on);
     if (isOnFollowed && this.mark) this.talks?.ask();
@@ -272,6 +272,9 @@ export class LiveList implements List, Live {
     if (answer.type === 'refused') {
       // Words without a letter, or too many, are found nowhere.
       if (answer.refusal.code === 'invalid') return { rows: [], next: null };
+      // Her feed has ended, and the posts stay: so do the rows that stand there.
+      const isEnded = answer.refusal.code === 'subscription_gone';
+      if (isEnded) return Array.isArray(this.held.shown) ? 'lost' : 'gone';
       return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
@@ -312,7 +315,12 @@ function newestOf({ shown, waiting }: Rows<Held>): Held[] {
 
 const inOrder = (rows: Held[]) => rows.sort((a, b) => b.item - a.item);
 
-function isAbout(source: Source, { listed }: Row, isForInbox: boolean): boolean {
+function isAbout(
+  source: Source,
+  { listed }: Row,
+  isForInbox: boolean,
+  partsOf: Shared['partsOf'],
+): boolean {
   switch (source.type) {
     case 'swarm':
       return true;
@@ -322,5 +330,14 @@ function isAbout(source: Source, { listed }: Row, isForInbox: boolean): boolean 
       return listed.topics.includes(source.name);
     case 'author':
       return listed.author === source.name;
+    case 'subscription':
+      return isIn(partsOf(source.name), listed);
   }
+}
+
+/** While nobody has said what the feed holds, it can be about anything. */
+function isIn(parts: Follows | null, { topics, author, kind }: Listed): boolean {
+  if (!parts || parts.everything || parts.authors.includes(author)) return true;
+  if (kind.type === 'comment') return parts.posts.includes(kind.on);
+  return topics.some((name) => parts.topics.includes(name));
 }
