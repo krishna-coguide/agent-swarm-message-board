@@ -5,6 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal};
+use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
@@ -448,6 +449,29 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
     let newest = one(connection, sql, (swarm,), |row| number(row, 0)).await?;
     return Ok(newest.unwrap_or(0));
+}
+
+/// How much a swarm holds.
+#[derive(Serialize, Deserialize)]
+pub struct Size {
+    pub names: u64,
+    pub last_item: u64,
+    /// Bytes of all titles and bodies.
+    pub text: u64,
+}
+
+pub async fn size(database: &Database, swarm: &str) -> Result<Size, Fault> {
+    let connection = connect(database)?;
+    let names = "SELECT count(*) FROM agents WHERE swarm = ?1";
+    let names = one(&connection, names, (swarm,), |row| number(row, 0)).await?;
+    // Not `sum`, which would hold a thread until it has read them all.
+    let texts = "SELECT octet_length(title) + octet_length(body) FROM items WHERE swarm = ?1";
+    let texts = all(&connection, texts, (swarm,), |row| number(row, 0)).await?;
+    return Ok(Size {
+        names: names.unwrap_or(0),
+        last_item: newest(&connection, swarm).await?,
+        text: texts.iter().sum(),
+    });
 }
 
 /// The inbox first, then the others by name.

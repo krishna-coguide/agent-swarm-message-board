@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use admin::Admin;
-pub use admin::{backup, restore};
+pub use admin::{backup, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
 use rooms::{Room, Rooms, follow_file};
@@ -79,7 +79,6 @@ pub async fn run(
     let (open, rooms) = watch::channel(Arc::new(rooms));
     let (writes, queued) = mpsc::channel(QUEUE);
     let (sockets, opened) = mpsc::channel(QUEUE);
-    let backups = writes.clone();
     let context = Context {
         database: database.clone(),
         run,
@@ -96,6 +95,7 @@ pub async fn run(
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
     }
+    let asked = context.clone();
     // Dropped when `stop` is cancelled, not joined: a request that never ends would hold it open.
     let accept = async {
         select! {
@@ -124,7 +124,7 @@ pub async fn run(
         accept,
         connections,
         write,
-        admin.serve(&log, backups, &stop),
+        admin.serve(&log, asked, &stop),
         stop.run_until_cancelled(follow),
     );
     return written.and(accepted);

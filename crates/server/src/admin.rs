@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustix::process::geteuid;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -21,7 +22,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::SwarmsFile;
-use crate::store::{Moment, check, directory_of, remove, sync_directory, with_suffix};
+use crate::socket::Context;
+use crate::store::{Moment, Size, check, directory_of, remove, size, sync_directory, with_suffix};
 use crate::writer::Write;
 
 /// Bytes that a backup leaves free on the disk it goes to, because the server may use it too.
@@ -42,6 +44,16 @@ enum Question {
     /// the server held the database for it all that time. Without it the copy is worth
     /// nothing, also if a check finds no damage in it.
     Backup,
+    /// Answered with a line of JSON, a `Result<Vec<Served>, String>`.
+    Status,
+}
+
+/// A swarm as the server has it now.
+#[derive(Serialize, Deserialize)]
+struct Served {
+    id: String,
+    connections: usize,
+    size: Size,
 }
 
 /// The right to use the files of a database. The kernel ends it with the process, however that dies.
@@ -110,19 +122,14 @@ impl Admin {
     }
 
     /// Answers questions until `stop` is cancelled.
-    pub async fn serve(
-        &self,
-        log: &Arc<File>,
-        writes: mpsc::Sender<Write>,
-        stop: &CancellationToken,
-    ) {
+    pub async fn serve(&self, log: &Arc<File>, context: Context, stop: &CancellationToken) {
         let mut asked = JoinSet::new();
         loop {
             select! {
                 () = stop.cancelled() => break,
                 accepted = self.listener.accept() => match accepted {
                     Ok((socket, _)) => {
-                        asked.spawn(timeout(ANSWER_MAX, answer(socket, log.clone(), writes.clone())));
+                        asked.spawn(timeout(ANSWER_MAX, answer(socket, log.clone(), context.clone())));
                     }
                     Err(error) => {
                         error!(%error, "the admin socket took no question");
@@ -148,7 +155,7 @@ impl Admin {
 async fn answer(
     socket: tokio::net::UnixStream,
     log: Arc<File>,
-    writes: mpsc::Sender<Write>,
+    context: Context,
 ) -> io::Result<()> {
     let mut socket = BufReader::new(socket);
     let mut line = String::new();
@@ -157,13 +164,15 @@ async fn answer(
         .read_line(&mut line)
         .await?;
     let moment = match serde_json::from_str(&line) {
-        Ok(Question::Backup) => moment(log, writes).await,
+        Ok(Question::Backup) => moment(log, context.writes).await,
+        Ok(Question::Status) => {
+            let served = served(&context).await;
+            return socket.write_all(line_of(&served).as_bytes()).await;
+        }
         Err(_) => Err("this server does not know that question".into()),
     };
     let length = moment.as_ref().map(|moment| moment.log.len());
-    let mut line = serde_json::to_string(&length).expect("numbers and texts are always JSON");
-    line.push('\n');
-    socket.write_all(line.as_bytes()).await?;
+    socket.write_all(line_of(&length).as_bytes()).await?;
     let Ok(Moment { held, log }) = moment else {
         return Ok(());
     };
@@ -176,6 +185,29 @@ async fn answer(
     return Ok(());
 }
 
+fn line_of(message: &impl Serialize) -> String {
+    let mut line = serde_json::to_string(message).expect("numbers and texts are always JSON");
+    line.push('\n');
+    return line;
+}
+
+// ponytail: reads every text, once for each question. Keep a sum in memory if that gets slow.
+async fn served(context: &Context) -> Result<Vec<Served>, String> {
+    let mut served = Vec::new();
+    let rooms = context.rooms.borrow().clone();
+    for (id, room) in &*rooms {
+        let size = size(&context.database, id).await;
+        served.push(Served {
+            id: id.clone(),
+            // Without the one in `rooms`. A write in the queue has one too, for some milliseconds.
+            connections: Arc::strong_count(room) - 1,
+            size: size.map_err(|_| format!("the items of swarm {id} cannot be read"))?,
+        });
+    }
+    served.sort_by(|one, other| one.id.cmp(&other.id));
+    return Ok(served);
+}
+
 async fn moment(log: Arc<File>, writes: mpsc::Sender<Write>) -> Result<Moment, String> {
     let (reply, answered) = oneshot::channel();
     let stopping = "the server is stopping";
@@ -183,6 +215,51 @@ async fn moment(log: Arc<File>, writes: mpsc::Sender<Write>) -> Result<Moment, S
         return Err(stopping.into());
     }
     return answered.await.unwrap_or_else(|_| Err(stopping.into()));
+}
+
+/// Asks the running server. Whatever follows its first line is still to be read.
+fn ask<T: DeserializeOwned>(
+    database: &Path,
+    question: &Question,
+) -> Result<(T, io::BufReader<UnixStream>), String> {
+    let path = with_suffix(database, ".admin");
+    let mut socket = UnixStream::connect(&path)
+        .map_err(|error| format!("no server answers at {}: {error}", path.display()))?;
+    let question = line_of(question);
+    socket.write_all(question.as_bytes()).map_err(ended)?;
+    let mut answers = io::BufReader::new(socket);
+    let mut line = String::new();
+    answers.read_line(&mut line).map_err(ended)?;
+    let answer: Result<T, String> =
+        serde_json::from_str(&line).map_err(|error| ended(error.into()))?;
+    return Ok((answer?, answers));
+}
+
+fn ended(error: io::Error) -> String {
+    return format!("the server ended or gave up waiting: {error}");
+}
+
+/// What the running server serves, a line for each swarm, and the room on its disk.
+pub fn status(file: &SwarmsFile) -> Result<String, String> {
+    let database = &file.database;
+    let (served, _) = ask::<Vec<Served>>(database, &Question::Status)?;
+    let free = free(directory_of(database))
+        .map_err(|error| format!("cannot ask the disk of {}: {error}", database.display()))?;
+    let mut said = String::new();
+    for swarm in served {
+        let Size {
+            names,
+            last_item,
+            text,
+        } = swarm.size;
+        said += &format!(
+            "{}: names {names}, open connections {}, last item {last_item}, text {} MiB\n",
+            swarm.id,
+            swarm.connections,
+            text.div_ceil(MIB)
+        );
+    }
+    return Ok(format!("{said}free on the disk: {} MiB", free / MIB));
 }
 
 /// Copies the database of the running server. `target` appears last, so it is whole or not there.
@@ -217,28 +294,15 @@ pub async fn backup(file: &SwarmsFile, target: &Path) -> Result<(), String> {
 
 /// Copies the database and its log as the server holds them. See `Moment` for why this is whole.
 fn copy(database: &Path, mut from: &File, new: &Path) -> Result<(), String> {
-    let path = with_suffix(database, ".admin");
-    let mut socket = UnixStream::connect(&path)
-        .map_err(|error| format!("no server answers at {}: {error}", path.display()))?;
+    let (length, mut answers) = ask(database, &Question::Backup)?;
     let (mut log, mut copy) = (create(&with_suffix(new, "-wal"))?, create(new)?);
-    let ended = |error: io::Error| format!("the server ended or gave up waiting: {error}");
     let full = |error: io::Error| error.to_string();
-
-    let mut question = serde_json::to_string(&Question::Backup).expect("a word is always JSON");
-    question.push('\n');
-    socket.write_all(question.as_bytes()).map_err(ended)?;
-    let mut answers = io::BufReader::new(socket.try_clone().map_err(ended)?);
-    let mut line = String::new();
-    answers.read_line(&mut line).map_err(ended)?;
-    let length: Result<u64, String> =
-        serde_json::from_str(&line).map_err(|error| ended(error.into()))?;
-    let length = length?;
     let copied = io::copy(&mut (&mut answers).take(length), &mut log).map_err(full)?;
     if copied < length {
         return Err(ended(io::ErrorKind::UnexpectedEof.into()));
     }
     io::copy(&mut from, &mut copy).map_err(full)?;
-    socket.write_all(b"\n").map_err(ended)?;
+    answers.get_mut().write_all(b"\n").map_err(ended)?;
     return answers.read_exact(&mut [0]).map_err(ended);
 }
 
@@ -295,9 +359,13 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
 fn enough_room(database: &Path, target: &Path) -> io::Result<Result<(), String>> {
     let log = with_suffix(database, "-wal");
     let size = fs::metadata(database)?.len() + fs::metadata(log).map_or(0, |log| log.len());
-    let disk = rustix::fs::statvfs(directory_of(target))?;
-    let free = disk.f_bavail.saturating_mul(disk.f_frsize);
-    return Ok(fits(size, free));
+    return Ok(fits(size, free(directory_of(target))?));
+}
+
+/// Bytes on the disk of this directory.
+fn free(directory: &Path) -> io::Result<u64> {
+    let disk = rustix::fs::statvfs(directory)?;
+    return Ok(disk.f_bavail.saturating_mul(disk.f_frsize));
 }
 
 fn fits(size: u64, free: u64) -> Result<(), String> {

@@ -2,7 +2,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use qualm_server::{SwarmsFile, backup, check, restore, run, sha256_hex};
+use qualm_server::{SwarmsFile, backup, check, restore, run, sha256_hex, status};
 use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX, Key};
 use rustix::fs::Mode;
 use rustix::process::umask;
@@ -16,6 +16,7 @@ const USAGE: &str =
     "qualm-server key                     make a swarm's key and print it with its hash
 qualm-server check FILE              say whether FILE can be served, and what is wrong with it
 qualm-server serve FILE [--web DIR]  serve the swarms in FILE, and the web page built in DIR
+qualm-server status FILE             say how many use each swarm and how much it holds
 qualm-server backup FILE TARGET      copy the board of the running server to TARGET
 qualm-server restore FILE BACKUP     put a copy in the place of the board, with no server running";
 
@@ -34,6 +35,7 @@ async fn main() -> ExitCode {
         ["check", path] => look_at(path),
         ["serve", path] => serve(path, None).await,
         ["serve", path, "--web", web] => serve(path, Some(web.into())).await,
+        ["status", path] => tell(path),
         ["backup", path, target] => copy(path, target).await,
         ["restore", path, backup] => put_back(path, backup).await,
         _ => Err(USAGE.into()),
@@ -48,6 +50,10 @@ async fn main() -> ExitCode {
 async fn copy(path: &str, target: &str) -> Result<(), String> {
     backup(&SwarmsFile::read(Path::new(path))?, Path::new(target)).await?;
     return say(&format!("{target} is a whole copy of the board."));
+}
+
+fn tell(path: &str) -> Result<(), String> {
+    return say(&status(&SwarmsFile::read(Path::new(path))?)?);
 }
 
 async fn put_back(path: &str, backup: &str) -> Result<(), String> {
