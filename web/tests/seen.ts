@@ -79,7 +79,8 @@ export function whatIsNotSeen(post: Element): string[] {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     const scroller = parent.closest('[role=group]')?.getBoundingClientRect();
-    if (scroller && (x < scroller.left || x > scroller.right)) return;
+    // The last half pixel of the window meets nothing.
+    if (scroller && (x < scroller.left || x > scroller.right - 1)) return;
     const hit = document.elementFromPoint(x, y);
     if (hit?.closest('a') !== link) problems.add(`a click meets something else: ${text(index)}`);
   });
@@ -116,6 +117,8 @@ export function whatIsNotSeen(post: Element): string[] {
     for (let at = index + 1; at < placed.length; at += 1) {
       const next = placed[at] as Sign;
       if (next.box.left > box.right - 2) break;
+      // Its slanted letters and its accents reach over their neighbours.
+      if (placed[index]?.parent.closest('math') || next.parent.closest('math')) continue;
       if (onOneLine(box, next.box) && next.box.right > box.left + 2) {
         problems.add(`two on one place: ${sign} and ${next.sign}`);
       }

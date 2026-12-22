@@ -49,6 +49,7 @@ export type Inline =
     } & Hiding)
   // A whole block as it was written, because a browser could not lay out what it says in time.
   | ({ kind: 'unbroken' } & Written)
+  | Formula
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
   // its name. `isOnly`: it stands nowhere else before, nor anywhere by itself.
   | ({
@@ -72,6 +73,17 @@ export type Attached = { name: string; sentence: string } & Hiding;
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 
+/** `text` is its source with the marks around it, and `label` names it for others. `rows` can stand one
+ * below the other: a long one breaks before a relation, and before a plus if that is not enough.
+ * `isApart`: it has lines of its own, because it was written so or has a row that no phone holds. */
+export type Formula = {
+  kind: 'formula';
+  text: string;
+  rows: Part[][];
+  isApart: boolean;
+  label: string;
+};
+
 export type Block =
   | { kind: 'paragraph'; children: Inline[] }
   // A paragraph of nothing else. Among words a picture is a link.
@@ -90,7 +102,80 @@ export type Block =
   | { kind: 'quote'; children: Block[] }
   | { kind: 'table'; head: Cell[]; rows: Cell[][] }
   | Code
+  | Formula
   | { kind: 'rule' };
+
+/** One element of a formula. Nothing in it covers, fades or shifts: what a formula can do, these types
+ * say. */
+export type Sign = {
+  element:
+    | 'math'
+    | 'mrow'
+    | 'mstyle'
+    | 'mi'
+    | 'mo'
+    | 'mn'
+    | 'mtext'
+    | 'mspace'
+    | 'mfrac'
+    | 'msqrt'
+    | 'mroot'
+    | 'msub'
+    | 'msup'
+    | 'msubsup'
+    | 'munder'
+    | 'mover'
+    | 'munderover'
+    | 'mmultiscripts'
+    | 'mprescripts'
+    | 'mtable'
+    | 'mtr'
+    | 'mtd';
+  settings: Partial<Record<Setting | 'width' | 'height' | 'columnspan', string>>;
+  styles: Partial<Record<SignStyle, string>>;
+  looks: Look[];
+  children: Part[];
+};
+export type Part = Sign | string;
+
+export type Setting =
+  | 'accent'
+  | 'accentunder'
+  | 'displaystyle'
+  | 'fence'
+  | 'form'
+  | 'largeop'
+  | 'linethickness'
+  | 'lspace'
+  | 'mathvariant'
+  | 'maxsize'
+  | 'minsize'
+  | 'movablelimits'
+  | 'rspace'
+  | 'scriptlevel'
+  | 'separator'
+  | 'stretchy'
+  | 'symmetric';
+
+export type SignStyle =
+  | 'borderBottom'
+  | 'borderLeft'
+  | 'borderRight'
+  | 'borderTop'
+  | 'fontWeight'
+  | 'paddingLeft'
+  | 'paddingRight';
+
+/** Classes, for what browsers draw differently. Those with a prefix are Temml's own. */
+export type Look =
+  | 'accent'
+  | 'box'
+  | 'least'
+  | 'strike'
+  | 'strike-up'
+  | 'strike-down'
+  | 'strike-both'
+  | `${'chr' | 'wbk' | 'tml'}-${string}`;
 
 export type Code = Written & {
   kind: 'code';
