@@ -587,7 +587,7 @@
   const triesRoom: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement ?? comments;
     if (untrack(() => isLate)) {
-      const leave = staysPut(box, comments.nextElementSibling as HTMLElement);
+      const leave = staysPut(box, box.lastElementChild as HTMLElement);
       const stop = onceDrawn(box, () => {
         leave();
         isComing = false;
