@@ -6,16 +6,14 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
-use qualm_wire::{
-    BODY_MAX_BYTES, Field, Follows, Pin, Problem, Pulled, Refusal, Remove, Subscription,
-};
+use qualm_wire::{BODY_MAX_BYTES, Field, Follows, Problem, Pulled, Refusal, Remove};
 
-use crate::args::{Acting, Args, Command, Limit};
+use crate::args::{Acting, Args, Command, Kept, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
-use crate::print::pull::{Asked, How, Pull};
-use crate::print::{self, INBOX};
+use crate::print::pull::{Asked, How, Pull, ROOM};
+use crate::print::{self, INBOX, ONLY_INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text;
@@ -57,21 +55,24 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             acting,
         }) => post(Agent::sign_in(acting, json, typed)?, title, file, topics).await,
         Some(Command::Pull {
+            feeds,
             wait,
             limit,
             peek,
+            again,
             from,
             acting,
         }) => {
             let agent = Agent::sign_in(acting, json, typed)?;
-            let how = match (from, wait, peek) {
-                (Some(id), _, _) => How::From(id),
-                (None, true, true) => How::WaitAndPeek,
-                (None, true, false) => How::Wait,
-                (None, false, true) => How::Peek,
-                (None, false, false) => How::Pull,
+            let how = match (again, from, wait, peek) {
+                (Some(kept), ..) => How::Again(kept),
+                (None, Some(id), ..) => How::From(id),
+                (None, None, true, true) => How::WaitAndPeek,
+                (None, None, true, false) => How::Wait,
+                (None, None, false, true) => How::Peek,
+                (None, None, false, false) => How::Pull,
             };
-            pull(agent, how, limit).await
+            pull(agent, how, limit, feeds).await
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
     };
@@ -559,11 +560,63 @@ fn bad_file(name: &str, why: &str) -> Failure {
     );
 }
 
-async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
+async fn pull(
+    mut agent: Agent,
+    how: How,
+    limit: Option<Limit>,
+    feeds: Vec<String>,
+) -> Result<u8, Failure> {
+    let asked = Asked {
+        how,
+        limit,
+        feeds: feeds
+            .iter()
+            .map(|feed| format!(" {}", print::quoted(feed)))
+            .collect(),
+        flag: agent.flag.clone(),
+        again: print::again(&agent.typed, ""),
+    };
+    let reading = Reading {
+        only: with_inbox(&feeds),
+        room: Some(ROOM),
+    };
     let result = match how {
-        How::From(id) => pull_from(&mut agent.client, id).await,
-        How::Pull | How::Peek => agent.client.pull(&Reading::default(), Vec::new()).await,
+        How::From(id) => {
+            return match agent.client.look_back(&reading, id).await {
+                Ok(looked) => show(
+                    &Pull::looked_back(looked, &agent.who, &asked),
+                    &asked,
+                    agent.json,
+                ),
+                Err(error) => Err(not_pulled(&mut agent, error, &feeds).await),
+            };
+        }
+        How::Again(kept) => {
+            let result = agent.client.again().await;
+            let Pulled { parts, items, .. } = result.map_err(|error| agent.failed(error))?;
+            let pull = Pull::new(items, &parts, &agent.who, &asked);
+            return match kept {
+                Kept::With(id) if !pull.holds(id) => Err(Failure::new(
+                    Code::OtherPull,
+                    "Your last pull was another one.",
+                    format!("qualm pull --from {id}{}", agent.flag),
+                )),
+                Kept::With(_) | Kept::Last => show(&pull, &asked, agent.json),
+            };
+        }
+        How::Pull | How::Peek => agent.client.pull(&reading).await,
         How::Wait | How::WaitAndPeek => {
+            // Whoever waits in the background would never learn why nothing comes.
+            if feeds.is_empty()
+                && let Ok(all) = agent.client.subscriptions().await
+                && all.subscriptions.iter().all(|feed| feed.name == INBOX)
+            {
+                let note = format!(
+                    "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC{}",
+                    agent.flag
+                );
+                tell(&print::note(&note, None, agent.json));
+            }
             let link = |link| {
                 let note = match link {
                     Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
@@ -572,60 +625,31 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
                 tell(&print::note(&note, None, agent.json));
             };
             let limit = limit.map(Limit::duration);
-            let reading = Reading::default();
             agent.client.wait(&reading, limit, None, link).await
         }
     };
-    let pulled = match (how, result) {
-        (_, Ok(pulled)) => pulled,
-        (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest: 0, .. }))) => {
-            return Err(Failure::new(
-                Code::PositionUnknown,
-                "There are no posts yet.",
-                format!("to wait for the first one, qualm pull --wait{}", agent.flag),
-            ));
-        }
-        (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest, .. }))) => {
-            return Err(Failure::new(
-                Code::PositionUnknown,
-                format!("The newest post is {newest}."),
-                format!(
-                    "use a lower number, such as qualm pull --from 1{}",
-                    agent.flag
-                ),
-            ));
-        }
-        (_, Err(error)) => return Err(agent.failed(error)),
+    let Pulled { run, parts, items } = match result {
+        Ok(pulled) => pulled,
+        Err(error) => return Err(not_pulled(&mut agent, error, &feeds).await),
     };
-    if pulled.parts.is_empty() {
-        return Err(Failure::new(
-            Code::NoSubscription,
-            "You follow nothing yet, so nothing can arrive.",
-            format!("qualm subscribe --topic TOPIC{}", agent.flag),
-        ));
-    }
-    let moves = pulled.parts.iter().any(|part| part.to > part.from);
-    let confirms = moves && matches!(how, How::Pull | How::Wait);
-    let read = Pulled {
-        run: pulled.run,
-        parts: pulled.parts.clone(),
-        items: Vec::new(),
-    };
-    let pull = Pull::new(pulled, &agent.who);
-    let asked = Asked {
-        how,
-        limit,
-        flag: agent.flag.clone(),
-        again: print::again(&agent.typed, ""),
-    };
+    let pull = Pull::new(items, &parts, &agent.who, &asked);
     // What was not printed is not marked read.
     say(&if agent.json {
         print::json(&pull)
     } else {
         pull.items(&asked, now())
     })?;
+    let moves = parts.iter().any(|part| part.to > part.from);
+    let read = Pulled {
+        run,
+        parts,
+        items: Vec::new(),
+    };
     let mut confirmed = true;
-    if confirms && let Err(error) = agent.client.confirm(&read).await {
+    if moves
+        && matches!(how, How::Pull | How::Wait)
+        && let Err(error) = agent.client.confirm(&read).await
+    {
         confirmed = false;
         if !pull.is_empty() {
             let text = "Could not mark these read. They may come again.";
@@ -644,15 +668,55 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
     return Ok(if ran_out { RAN_OUT } else { 0 });
 }
 
-/// Everything from `id` on, read or not.
-async fn pull_from(client: &mut Client, id: u64) -> Result<Pulled, Error> {
-    let followed = client.subscriptions().await?.subscriptions;
-    let pin = |followed: Subscription| Pin {
-        subscription: followed.name,
-        after: id - 1,
+/// For what changes nothing.
+fn show(pull: &Pull, asked: &Asked, json: bool) -> Result<u8, Failure> {
+    return say(&if json {
+        print::json(pull)
+    } else {
+        pull.items(asked, now()) + &pull.ending(asked, true)
+    });
+}
+
+/// The inbox comes with every feed, or a mention would stay unseen.
+fn with_inbox(feeds: &[String]) -> Option<Vec<String>> {
+    if feeds.is_empty() {
+        return None;
+    }
+    let mut only = vec![INBOX.into()];
+    only.extend(feeds.iter().filter(|feed| *feed != INBOX).cloned());
+    return Some(only);
+}
+
+/// Topics go into one feed unless told otherwise, so a topic is easily taken for a feed.
+async fn not_pulled(agent: &mut Agent, error: Error, typed: &[String]) -> Failure {
+    let name = match &error {
+        Error::Refused(Refusal::SubscriptionGone { name }) if typed.contains(name) => name.clone(),
+        _ => return agent.failed(error),
     };
-    let after = followed.into_iter().map(pin).collect();
-    return client.pull(&Reading::default(), after).await;
+    let Ok(all) = agent.client.subscriptions().await else {
+        return agent.failed(error);
+    };
+    let shown = print::quoted(&name);
+    let mut followed = all.subscriptions.iter();
+    if followed.any(|feed| feed.follows.topics.contains(&name)) {
+        // Only all that I follow surely holds the topic.
+        return Failure::new(
+            Code::SubscriptionGone,
+            format!("{shown} is a topic you follow, not a feed."),
+            print::again_without(&agent.typed, typed),
+        );
+    }
+    let names = all.subscriptions.into_iter().map(|feed| feed.name);
+    let names: Vec<String> = names.filter(|name| name != INBOX).collect();
+    let have = match names.as_slice() {
+        [] => ONLY_INBOX.into(),
+        names => format!("You have {}.", print::all_of(names)),
+    };
+    return Failure::new(
+        Code::SubscriptionGone,
+        format!("You have no feed {shown}. {have}"),
+        print::again_without(&agent.typed, &[name]),
+    );
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {

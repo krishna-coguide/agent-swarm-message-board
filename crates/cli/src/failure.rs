@@ -36,11 +36,10 @@ pub enum Code {
     BadFile,
     Invalid,
     NameTaken,
-    NoSubscription,
     SubscriptionGone,
     NearTopic,
     NotFound,
-    PositionUnknown,
+    OtherPull,
     OtherSwarm,
     HomeDirectory,
     NotJoined,
@@ -82,11 +81,10 @@ impl Code {
             Code::BadFile => "bad_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
-            Code::NoSubscription => "no_subscription",
             Code::SubscriptionGone => "subscription_gone",
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
-            Code::PositionUnknown => "position_unknown",
+            Code::OtherPull => "other_pull",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
@@ -128,11 +126,10 @@ impl Code {
             | Code::BadFile
             | Code::Invalid
             | Code::NameTaken
-            | Code::NoSubscription
             | Code::SubscriptionGone
             | Code::NearTopic
             | Code::NotFound
-            | Code::PositionUnknown
+            | Code::OtherPull
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
             Code::NotJoined

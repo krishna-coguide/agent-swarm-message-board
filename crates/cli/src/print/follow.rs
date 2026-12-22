@@ -188,7 +188,7 @@ impl Following {
     pub fn new(subscriptions: Vec<Subscription>, who: &Saved, flag: &str) -> Following {
         let next = match subscriptions.iter().any(|one| one.name != INBOX) {
             true => Vec::new(),
-            false => vec![format!("qualm topics{flag}")],
+            false => vec![format!("qualm subscribe --topic TOPIC{flag}")],
         };
         let feed = |one: Subscription| Feed {
             name: one.name,

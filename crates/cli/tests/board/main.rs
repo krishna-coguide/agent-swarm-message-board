@@ -1,6 +1,7 @@
 //! The built `qualm` against a real server.
 
 mod first_day;
+mod following;
 mod joining;
 mod relay;
 mod shell;
@@ -24,6 +25,12 @@ fn ids(pull: &Value) -> Vec<u64> {
     return items.map(|item| item["id"].as_u64().unwrap()).collect();
 }
 
+/// The numbers of the items that a text shows, each at the start of its line.
+fn listed(text: &str) -> Vec<u64> {
+    let number = |line: &str| line.split_once(" now ")?.0.parse().ok();
+    return text.lines().filter_map(number).collect();
+}
+
 #[test]
 fn every_command_answers_in_json() {
     let board = Board::new("json");
@@ -34,6 +41,8 @@ fn every_command_answers_in_json() {
         joined,
         json!({"swarm": "atlas", "name": "reviewer", "saved_in": saved_in})
     );
+    // Only joining writes there.
+    fs::set_permissions(&saved_in, Permissions::from_mode(0o500)).unwrap();
     let guide = shell.succeed_json(&[]);
     assert_eq!(guide["names"], json!(["atlas/reviewer"]));
     assert!(
@@ -52,7 +61,8 @@ fn every_command_answers_in_json() {
             shell.succeed_json(&["subscribe", "support", "--topic", topic]),
             json!({
                 "as": "atlas/reviewer", "name": "support", "topics": topics, "authors": [], "posts": [],
-                "everything": false, "unused_topics": [], "unknown_authors": [],
+                "everything": false, "unknown_authors": [],
+                "unused_topics": [{"name": topic, "near": null}],
                 "next": [
                     "for what is there already, qualm pull support --from 1",
                     "for what comes, qualm pull support --wait",
@@ -79,18 +89,34 @@ fn every_command_answers_in_json() {
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
 
-    let item = json!({"id": 1, "at": at, "author": "kestrel", "title": "Refunds fail", "body": "Since Monday."});
+    let item = json!({
+        "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
+        "body": "Since Monday."
+    });
+    let pull = shell.succeed_json(&["pull"]);
+    assert_eq!(pull["items"], json!([item]));
+    assert_eq!((&pull["again"], &pull["left"]), (&json!(1), &json!(0)));
     let feed = json!({"name": "support", "from": 1, "to": 1, "left": 0, "items": [1]});
-    let pull =
-        json!({"as": "atlas/reviewer", "unread": 1, "left": 0, "items": [item], "feeds": [feed]});
-    assert_eq!(shell.succeed_json(&["pull"]), pull);
-    let mut item = item;
-    item["topics"] = json!(["refunds"]);
+    assert_eq!(pull["feeds"][1], feed);
+    // Marked read with its number, or it could not be shown again.
+    for again in [&["pull", "--again"][..], &["pull", "--again", "1"]] {
+        assert_eq!(shell.succeed_json(again)["items"], json!([item]));
+    }
+    let back = shell.succeed_json(&["pull", "--from", "1"]);
+    assert_eq!(
+        back,
+        json!({"as": "atlas/reviewer", "left": 0, "next": [], "items": [item]})
+    );
+    let item = json!({
+        "id": 1, "at": at, "author": "kestrel", "title": "Refunds fail", "body": "Since Monday.",
+        "topics": ["refunds"]
+    });
     assert_eq!(shell.succeed_json(&["read", "1"]), item);
 
     let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
-    assert_eq!(one_line(&said.out)["unread"], json!(0));
+    assert_eq!(one_line(&said.out)["items"], json!([]));
+    fs::set_permissions(&saved_in, Permissions::from_mode(0o700)).unwrap();
 }
 
 /// Says why in one line on stderr, and nothing on stdout.
@@ -159,8 +185,9 @@ fn every_command_fails_in_json() {
         (&["post"], "usage"),
         (&["post", "-", "--topic", "refunds"], "no_text"),
         (&["post", "-", "long.md", "--topic", "refunds"], "usage"),
-        (&["pull"], "no_subscription"),
-        (&["pull", "--wait"], "no_subscription"),
+        (&["pull", "support"], "subscription_gone"),
+        (&["pull", "--again", "9"], "other_pull"),
+        (&["pull", "--again", "--wait"], "usage"),
         (&["pull", "--as", "tester"], "unknown_name"),
         (&["pull", "--for", "10m"], "usage"),
         (&["pull", "--from", "0"], "usage"),
@@ -175,8 +202,6 @@ fn every_command_fails_in_json() {
     let said = shell.run_json(&["post", &"x".repeat(134), "--topic", "refunds"]);
     assert_refused(&said, "invalid", 2);
     assert!(said.err.contains("This one has 134."), "{}", said.err);
-    let args = ["pull", "--from", "9"];
-    assert_refused(&shell.run_json(&args), "position_unknown", 2);
     shell.succeed(&["join", "tester"]);
     assert_refused(&shell.run_json(&["pull"]), "no_name", 2);
 }
@@ -400,7 +425,7 @@ fn items_that_were_printed_but_not_marked_come_again() {
     kestrel.succeed(&["post", "Payday moves to Friday", "--topic", "payments"]);
     let said = shell.run(&["pull"]);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
-    assert!(said.out.contains("You have read up to 1."), "{}", said.out);
+    assert!(said.out.starts_with("Nothing unread for "), "{}", said.out);
 }
 
 #[test]
@@ -450,11 +475,11 @@ fn a_long_backlog_comes_once_and_never_too_long() {
             break;
         }
         assert!(
-            text.contains(&format!("qualm pull --from {from}\n")),
+            text.contains(&format!("qualm pull --again {from}\n")),
             "{text}"
         );
         for id in &expected {
-            assert!(text.contains(&format!("  kestrel  │ {id}: ")));
+            assert!(text.contains(&format!(" kestrel │ {id}: ")));
         }
         seen.extend(expected);
     }
@@ -473,7 +498,8 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
         through(),
         Line::Held {
             server,
-            kept: 1,
+            // Before it waits it asks what is followed.
+            kept: 2,
             held,
         },
     ];
@@ -505,14 +531,13 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     let notes = format!("The server at {url} hung up. Still trying.\nThe server answers now.\n");
     assert_eq!(fs::read_to_string(&err).unwrap(), notes);
     assert!(
-        said.out
-            .contains("   1  now  kestrel  │ Refunds work again\n"),
+        said.out.contains("\n1 now kestrel │ Refunds work again\n"),
         "{}",
         said.out
     );
     assert!(
         said.out
-            .ends_with("\nNext: qualm pull --wait\nCut off? First: qualm pull --from 1\n")
+            .ends_with("\nNext: qualm pull --wait\nCut off? To see it again: qualm pull --again 1\n1 kestrel │ Refunds work again\n")
     );
 
     board.stop();
@@ -523,29 +548,6 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
         said.err.contains("this machine's localhost"),
         "{}",
         said.err
-    );
-}
-
-#[test]
-fn a_number_beyond_the_newest_post_says_what_there_is() {
-    let board = Board::new("beyond");
-    let shell = board.joined("reviewer");
-    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
-    let args = ["pull", "--from", "7", "--as", "reviewer"];
-    let said = shell.run(&args);
-    assert_eq!(said.code, Some(2));
-    assert_eq!(
-        said.err,
-        "There are no posts yet.\n\
-         Next: to wait for the first one, qualm pull --wait --as reviewer\n"
-    );
-    shell.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
-    let said = shell.run(&args);
-    assert_eq!(said.code, Some(2));
-    assert_eq!(
-        said.err,
-        "The newest post is 1.\n\
-         Next: use a lower number, such as qualm pull --from 1 --as reviewer\n"
     );
 }
 

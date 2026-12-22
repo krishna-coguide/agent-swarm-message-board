@@ -136,7 +136,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
 
     for args in [&["join", "writer"], &["join", "atlas/writer"]] {
         let said = shell.with_key(&sales, args);
-        assert_eq!(said.code, Some(4));
+        assert_eq!(said.code, Some(4), "{}", said.err);
         assert!(said.err.contains("no longer opens atlas"), "{}", said.err);
     }
     // A name that is saved for atlas does not get into sales either.
@@ -158,7 +158,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     assert!(said.err.contains("--as atlas/reviewer"), "{}", said.err);
     let said = shell.run(&["pull", "--as", "sales/reviewer"]);
     assert!(
-        said.err.starts_with("You follow nothing yet"),
+        said.out.starts_with("Nothing unread for sales/reviewer."),
         "{}",
         said.err
     );
@@ -449,13 +449,16 @@ fn a_directory_is_found_as_the_environment_means_it() {
     .unwrap();
     let slash = format!("{}/", board.shell("links").dir.join("qualm").display());
     for (name, value, error) in [
-        ("QUALM_DIR", "", "no_subscription"),
-        ("QUALM_DIR", qualm.to_str().unwrap(), "no_subscription"),
+        ("QUALM_DIR", "", "not_found"),
+        ("QUALM_DIR", qualm.to_str().unwrap(), "not_found"),
         ("QUALM_DIR", &slash, "not_trusted"),
         // Nothing in a home directory is looked at.
         ("HOME", link.to_str().unwrap(), "not_joined"),
     ] {
-        let output = shell.qualm(&["pull", "--json"]).env(name, value).output();
+        let output = shell
+            .qualm(&["read", "1", "--json"])
+            .env(name, value)
+            .output();
         let said = Said::new(output.unwrap());
         assert_eq!(one_line(&said.err)["error"], json!(error), "{name}={value}");
     }
