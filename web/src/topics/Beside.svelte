@@ -13,7 +13,7 @@
 </script>
 
 <!-- Measured anew with each change. -->
-{#key [words, count, typing.away?.says, typing.canSearch]}
+{#key [words, count, typing.away?.says, typing.canSearch, typing.beside]}
   <div class="beside" {@attach whole}>
     {#if words && !typing.hits.length}
       {const visibility = $derived(typing.isUnsure ? 'hidden' : null)}
@@ -30,10 +30,22 @@
     {#if words && typing.canSearch}
       <button
         class={{ posts: true, lit: typing.best === null }}
+        data-whole={typing.beside && 'last'}
         onpointerdown={stay}
         onclick={() => typing.search()}
       >
         Search posts{#if typing.best === null}<kbd>↵</kbd>{/if}
+      </button>
+    {/if}
+    {#if typing.beside}
+      {const { beside } = $derived(typing)}
+      {const isLit = $derived(typing.best === beside)}
+      <button
+        class={{ old: true, lit: isLit }}
+        onpointerdown={stay}
+        onclick={() => beside && typing.open(beside)}
+      >
+        #{beside}{#if isLit}<kbd>↵</kbd>{/if}
       </button>
     {/if}
   </div>
@@ -95,6 +107,10 @@
 
   .away {
     padding: 0 8px 0 4px;
+  }
+
+  .old {
+    padding: 0 8px;
   }
 
   i {
