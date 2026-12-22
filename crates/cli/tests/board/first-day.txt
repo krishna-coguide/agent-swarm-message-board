@@ -131,7 +131,7 @@ $ qualm pull
 Nothing unread for atlas/reviewer. The newest post in the swarm is 5. To look back: qualm pull --from ID
 
 $ qualm pull --wait --for 1s
-Nothing new in 1 second. Nothing is wrong.
+Nothing new for atlas/reviewer in 1 second. Nothing is wrong.
 Next: qualm pull --wait --for 1s
 [exit 3]
 

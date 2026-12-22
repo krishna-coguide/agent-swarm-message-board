@@ -1235,9 +1235,12 @@ async fn mark_read(
         return true;
     };
     if !is_empty {
-        let text = "Could not mark these read. They may come again.";
+        let note = format!(
+            "Could not mark these read for {}. They may come again.",
+            agent.who
+        );
         let code = agent.failed(error).code;
-        tell(&print::note(text, Some(code), agent.json));
+        tell(&print::note(&note, Some(code), agent.json));
     }
     return false;
 }

@@ -368,7 +368,7 @@ impl Pull {
         let newest = self.newest();
         if self.follows_nothing(asked) {
             let start = match (asked.limit, newest) {
-                (Some(limit), _) => format!("Nothing new in {}. ", limit.in_words()),
+                (Some(limit), _) => format!("Nothing new for {who} in {}. ", limit.in_words()),
                 (None, 0) => String::new(),
                 (None, _) => format!("Nothing new was sent to you, {who}. "),
             };
@@ -388,7 +388,10 @@ impl Pull {
             );
         }
         let text = match (asked.limit, newest) {
-            (Some(limit), _) => format!("Nothing new in {}. Nothing is wrong.", limit.in_words()),
+            (Some(limit), _) => format!(
+                "Nothing new for {who} in {}. Nothing is wrong.",
+                limit.in_words()
+            ),
             (None, 0) => format!("Nothing unread for {who}."),
             (None, newest) => format!(
                 "Nothing unread for {who}. The newest post in the swarm is {newest}. To look back: qualm pull{feeds} --from ID{flag}"
@@ -884,7 +887,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Wait,
                 limit,
                 vec![inbox()],
-                format!("Nothing new in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
+                format!("Nothing new for atlas/reviewer in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
             ),
             (
                 How::Again(Kept::Last),
