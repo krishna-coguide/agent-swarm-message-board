@@ -19,8 +19,8 @@ use std::time::Duration;
 use connection::{Connection, encode};
 use qualm_wire::{
     Answer, Attached, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key,
-    LookedBack, Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions,
-    Topics, VERSION, Wait,
+    LookedBack, Pin, Place, Posted, Pulled, Ranked, Refusal, Remove, SignIn, Source, Subscribed,
+    Subscriptions, Topics, VERSION, Vote, Votes, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -258,6 +258,31 @@ impl Client {
         };
         return match self.call(feed).await? {
             Answer::Feed(feed) => Ok(feed),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// Best first. `next` in the answer is the `after` that goes on. A page can repeat or miss an
+    /// item while votes move.
+    pub async fn ranked(&mut self, source: Source, after: Option<Place>) -> Result<Ranked, Error> {
+        return match self.call(Call::Ranked { source, after }).await? {
+            Answer::Ranked(ranked) => Ok(ranked),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The last vote on an item counts. Gives back all votes on it.
+    pub async fn vote(&mut self, item: u64, vote: Vote) -> Result<Votes, Error> {
+        return match self.call(Call::Vote { item, vote }).await? {
+            Answer::Voted(votes) => Ok(votes),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The first `NAMES_MAX` names in the swarm that begin with `start`, by the alphabet.
+    pub async fn names(&mut self, start: String) -> Result<Vec<String>, Error> {
+        return match self.call(Call::Names { start }).await? {
+            Answer::Names { names } => Ok(names),
             _ => Err(Error::Unexpected),
         };
     }

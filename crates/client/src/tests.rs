@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
     BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, Part, ROOM_MAX_CHARS, Row,
-    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription, Votes,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
@@ -233,6 +233,13 @@ async fn join(peer: &Peer) -> Result<String, Error> {
     return Client::join(&peer.address(), key, "reviewer".into(), credential).await;
 }
 
+fn place(item: u64) -> Place {
+    return Place {
+        rank: 20_700_123,
+        item,
+    };
+}
+
 /// Every call, in the order in which `every_call` makes them, and an answer to each.
 fn exchanges() -> Vec<(Call, Answer)> {
     let post = Kind::Post {
@@ -371,6 +378,33 @@ fn exchanges() -> Vec<(Call, Answer)> {
             }),
         ),
         (
+            Call::Ranked {
+                source: Source::Swarm,
+                after: Some(place(52)),
+            },
+            Answer::Ranked(Ranked {
+                rows: Vec::new(),
+                next: Some(place(48)),
+            }),
+        ),
+        (
+            Call::Vote {
+                item: 52,
+                vote: Vote::Down,
+            },
+            Answer::Voted(Votes {
+                up: 2,
+                down: 1,
+                mine: Vote::Down,
+            }),
+        ),
+        (
+            Call::Names { start: "he".into() },
+            Answer::Names {
+                names: vec!["heron".into()],
+            },
+        ),
+        (
             Call::Topics,
             Answer::Topics(Topics {
                 topics: Vec::new(),
@@ -442,6 +476,15 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.look_back(&inbox, 20).await.map(Answer::LookedBack),
         client.read(52, Some(128_000)).await.map(Answer::Read),
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
+        client
+            .ranked(Source::Swarm, Some(place(52)))
+            .await
+            .map(Answer::Ranked),
+        client.vote(52, Vote::Down).await.map(Answer::Voted),
+        client
+            .names("he".into())
+            .await
+            .map(|names| Answer::Names { names }),
         client.topics().await.map(Answer::Topics),
         client
             .take_back(52, "3f".repeat(32))
@@ -575,8 +618,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Thirteen calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 13);
+    let calls = exchanges().len() as u64;
+    assert_eq!(start.elapsed().as_secs(), 30 * calls);
 }
 
 #[tokio::test(start_paused = true)]
