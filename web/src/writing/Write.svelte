@@ -33,7 +33,7 @@
     outline: string;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
-    /** Whom it will tell, and who had asked. */
+    /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
   let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
@@ -173,8 +173,9 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
-        (isFileRefused ? 'This server takes no files.' : null) ??
         filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+      isFileRefused,
+      unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,
@@ -266,7 +267,10 @@
   async function read(): Promise<void> {
     left = null;
     if (reading) await write();
-    else reading = true;
+    else {
+      topicRow?.rest();
+      reading = true;
+    }
   }
 
   /** The field is there again only after the text that was read has gone. */
@@ -288,7 +292,8 @@
     if (left !== null) wake();
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
-    else if (foot.says === 'no topic') topicRow?.focus();
+    else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
+      topicRow?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
