@@ -129,7 +129,8 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
         peer.post("Oven 4 is cold", "", &["ovens"]).await;
         peer.comment(1, "Since Monday.").await;
     }
-    for item in [3, 9] {
+    // The second is stored later, and what was refused still brings nothing.
+    for item in [3, 7] {
         let source = Watched::Post { item };
         let answer = heron.call(Call::Watch { source }).await;
         assert_eq!(answer, Err(Refusal::NotFound), "{item}");
@@ -166,9 +167,10 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
     let ended = heron.call(Call::Unwatch { watch: swarm }).await;
     assert_eq!(ended, Ok(Answer::Unwatched));
     moth.post("Gift cards work again", "", &["refunds"]).await;
+    moth.comment(7, "Tested with three.").await;
     moth.comment(1, "Thank you.").await;
     let (id, row) = new(&mut heron).await;
-    assert_eq!((id, row.listed.item), (post, 8));
+    assert_eq!((id, row.listed.item), (post, 9));
     server.stop().await;
 }
 
@@ -210,6 +212,9 @@ async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
         moth.post(&format!("Order {order} is late"), &text, &["orders"])
             .await;
     }
+    // What waits to be sent when a call comes is not lost.
+    let source = Watched::Post { item: 999 };
+    let asked = page.ask(Call::Watch { source }).await;
     let mut missed = Vec::new();
     while last.values().any(|item| *item < 400) {
         match next(&mut page).await {
@@ -217,6 +222,7 @@ async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
                 last.insert(id, row.listed.item);
             }
             ServerMessage::Missed { id } => missed.push(id),
+            ServerMessage::Refused { id, .. } if id == Some(asked) => {}
             other => panic!("{other:?}"),
         }
     }
