@@ -3,7 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Body from '../parts/Body.svelte';
-  import { type Line, linesOf, lookBefore, readText } from './marks';
+  import { type Line, linesOf, type Look, lookBefore, type Piece, readText } from './marks';
 
   type Props = {
     text: string;
@@ -24,6 +24,8 @@
     reading: boolean;
     /** It is on its way, or may be. */
     isLocked?: boolean;
+    /** Whoever is around it shows the offer: see `offered`. */
+    isOfferOutside?: boolean;
     ontouch: () => void;
     onsend: () => void;
   };
@@ -38,6 +40,7 @@
     isTooMany = () => false,
     reading,
     isLocked = false,
+    isOfferOutside = false,
     ontouch,
     onsend,
   }: Props = $props();
@@ -57,12 +60,10 @@
   /** There is no room for the offer behind the caret. */
   let isBelow = $state(false);
 
-  const looks = $derived(
-    readText(text, (name) => (isTooMany(name) ? 'mark' : known(name) ? 'name' : undefined)),
-  );
+  const read = $derived(readText(text));
   let drawn: Line[] = [];
   const lines = $derived.by(() => {
-    drawn = linesOf(drawn, looks.lines);
+    drawn = linesOf(drawn, read.lines);
     return drawn;
   });
 
@@ -108,9 +109,28 @@
     return () => left.abort();
   });
 
+  function lookOf({ look, name }: Piece): Look | 'name' | undefined {
+    if (name === undefined) return look;
+    return isTooMany(name) ? 'mark' : known(name) ? 'name' : look;
+  }
+
+  /** Every name in the text once. */
+  export function named(): string[] {
+    return read.names;
+  }
+
   /** The name at the caret, as far as it is written. It may be going on. */
   export function unfinished(): string | null {
     return written;
+  }
+
+  /** The name that Tab would take. */
+  export function offered(): string | undefined {
+    return offer;
+  }
+
+  export function takeOffer(): void {
+    if (offer) take(offer);
   }
 
   export function focus(): void {
@@ -234,13 +254,18 @@
 <div
   class={[
     'field',
-    { reading, plain: isComposing || !isAlike, pale: note, below: isBelow && (offer || isNobody) },
+    {
+      reading,
+      plain: isComposing || !isAlike,
+      pale: note,
+      below: isBelow && ((offer && !isOfferOutside) || isNobody),
+    },
   ]}
 >
   <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
     {#each lines as { key, pieces } (key)}
       <div class={{ hangs: pieces[0]?.look === 'edge' }}>
-        {#each pieces as { text, look }, place (place)}<span class={look}>{text}</span>{/each}
+        {#each pieces as piece, place (place)}<span class={lookOf(piece)}>{piece.text}</span>{/each}
       </div>
     {/each}
   </div>
@@ -257,7 +282,7 @@
     oncompositionend={() => (isComposing = false)}
     {@attach (field) => field.setSelectionRange(field.value.length, field.value.length)}></textarea>
   {#if reading}
-    <div class="read"><Body body={text} mentions={looks.names.filter(known)} /></div>
+    <div class="read"><Body body={text} mentions={read.names.filter(known)} /></div>
   {:else if note}
     <b
       class={['note', { out: !isNoteBehind }]}
@@ -266,7 +291,7 @@
     >
       {note}
     </b>
-  {:else if caret !== null && (offer || isNobody)}
+  {:else if caret !== null && ((offer && !isOfferOutside) || isNobody)}
     <button
       type="button"
       class="offer"
@@ -277,7 +302,7 @@
       {@attach behind(caret, (hasRoom) => (isBelow = !hasRoom))}
     >
       {#if offer}
-        <span class="bird"><Bird name={offer} size={26} /></span>
+        <Bird name={offer} size={26} />
         {offer}
         <kbd>Tab</kbd>
       {:else}
@@ -452,11 +477,6 @@
     &:disabled {
       cursor: default;
     }
-  }
-
-  .bird {
-    filter: saturate(0.85) opacity(0.66);
-    scale: -1 1;
   }
 
   .nobody {
