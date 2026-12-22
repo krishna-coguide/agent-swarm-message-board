@@ -238,7 +238,7 @@
   ]}
 >
   <!-- No browser ends that of a textarea with a "…". -->
-  {#if !text}<span class="asks" aria-hidden="true">{placeholder}</span>{/if}
+  <span class={{ asks: true, answered: text }} aria-hidden="true">{placeholder}</span>
   <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
     {#each lines as { key, pieces } (key)}
       <div class={{ hangs: pieces[0]?.look === 'edge' }}>
@@ -324,6 +324,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
+  }
+
+  /* It keeps its room, or a field in which it has two rows would get lower with the first letter. */
+  .answered {
+    visibility: hidden;
   }
 
   .copy {
