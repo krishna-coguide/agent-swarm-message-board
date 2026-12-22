@@ -127,7 +127,11 @@
   const loaded = $derived(
     thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
   );
-  const steps = $derived(stepsOf(parts));
+  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
+  // What was just written stands under what it was written to, before those that are not shown.
+  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
+  const end = $derived(isOpenEnded ? parts.length - 1 : parts.length);
+  const steps = $derived(stepsOf([...parts.slice(0, end), ...unsettled]));
   /** Those already sitting there: a line leads to nobody else. */
   const seated = $derived.by(() => {
     const last = parts.findIndex(
@@ -174,9 +178,6 @@
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
   let own = $state.raw<Sent[]>([]);
-  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
-  // What was just written stands under what it was written to, before those that are not shown.
-  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
@@ -565,11 +566,13 @@
 </script>
 
 {#snippet sending()}
-  {#each unsettled as sent (sent)}
+  {#each unsettled as sent, index (sent)}
     <Sending
       {board}
       {sent}
-      answers={sent.call.type === 'comment' ? authorOf(sent.call.to) : null}
+      answers={authorOf(toComment(sent))}
+      step={steps[end + index] ?? 0}
+      lines={linesAt(steps, end + index)}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
       onthrowaway={() => sent.throwAway()}
@@ -674,7 +677,7 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(seated, index)}
+            lines={index < end ? linesAt(seated, index) : []}
             onnewest={() => {
               part.readLast();
               isGoingToNewest = true;

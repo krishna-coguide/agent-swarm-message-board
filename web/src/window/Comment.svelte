@@ -8,6 +8,7 @@
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
+  import Branch from './Branch.svelte';
   import Unfold from './Unfold.svelte';
   import { whole } from './whole';
 
@@ -74,14 +75,12 @@
 </script>
 
 <article
-  class={{ in: step > 0, found: isFound }}
+  class={{ found: isFound }}
   style:--step={step}
   aria-label="Comment by {comment.author}"
   data-comment={comment.item}
 >
-  {#each lines as line (line)}
-    <i class={{ line: true, own: line === step }} style:--line={line}></i>
-  {/each}
+  <Branch {step} {lines} />
   <Somebody swarm={board.swarm} name={comment.author} isBird>
     <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
   </Somebody>
@@ -226,31 +225,6 @@
     flex: none;
   }
 
-  /* A line runs from under a bird, past other comments, to each answer. */
-  .line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc((var(--line) - var(--step)) * var(--step-width) + 15px);
-    border-left: 1.5px solid var(--thread);
-
-    &.own {
-      top: 40px;
-    }
-  }
-
-  .in::before {
-    position: absolute;
-    top: 0;
-    left: -31px;
-    width: 24px;
-    height: 17px;
-    border: 1.5px solid var(--thread);
-    border-width: 0 0 1.5px 1.5px;
-    border-radius: 0 0 0 10px;
-    content: '';
-  }
-
   .found .said :global(.body) {
     color: var(--text-1);
   }
@@ -326,11 +300,6 @@
   :global([data-width='phone']) {
     article {
       --step-width: 22px;
-    }
-
-    .in::before,
-    .line {
-      display: none;
     }
 
     .acts button,

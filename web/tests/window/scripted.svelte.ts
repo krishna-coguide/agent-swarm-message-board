@@ -100,7 +100,7 @@ export class ScriptedBoard implements Board {
   talksWith = $state.raw<Data['talksWith']>();
 
   /** Set by a test: what becomes of the next things sent. */
-  fate = $state<'stored' | 'silence' | Refusal>('stored');
+  fate = $state<'stored' | 'silence' | 'late' | Refusal>('stored');
   /** Set by a test: what stands in a gap is asked for and does not come. */
   isSlow = $state(false);
 
@@ -373,6 +373,8 @@ export class ScriptedBoard implements Board {
   carry(sent: ScriptedSent): void {
     if (this.offlineSince !== null) {
       sent.state = { type: 'waiting' };
+    } else if (this.fate === 'late') {
+      sent.state = { type: 'sending' };
     } else if (this.fate === 'silence') {
       sent.state = { type: 'unconfirmed', refusal: null };
     } else if (this.fate !== 'stored') {

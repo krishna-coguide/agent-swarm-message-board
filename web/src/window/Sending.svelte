@@ -5,22 +5,27 @@
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
+  import Branch from './Branch.svelte';
 
   type Props = {
     board: Board;
     sent: Sent;
     /** Whom it answers, if that is a comment. */
     answers: string | null;
+    /** Both as they will be once it is stored. */
+    step: number;
+    lines: number[];
     onretry: () => void;
     ontakeback: () => void;
     onthrowaway: () => void;
   };
-  let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
+  let { board, sent, answers, step, lines, onretry, ontakeback, onthrowaway }: Props = $props();
 
   setUnsentOwner(() => sent.uploads);
 </script>
 
-<article aria-label="Your comment, not posted yet">
+<article style:--step={step} aria-label="Your comment, not posted yet">
+  <Branch {step} {lines} />
   <Bird name={sent.by} size={32} />
   <div class="said">
     <header
@@ -59,9 +64,13 @@
 
 <style>
   article {
+    --step-width: 46px;
+
+    position: relative;
     display: grid;
     grid-template-columns: 32px 1fr;
     gap: 0 14px;
+    margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
   }
 
@@ -164,6 +173,10 @@
   }
 
   :global([data-width='phone']) {
+    article {
+      --step-width: 22px;
+    }
+
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;

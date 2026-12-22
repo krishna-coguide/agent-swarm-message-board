@@ -287,6 +287,38 @@ test('a comment taller than the window shows its beginning, and what answers it 
   await expect(sent).toBeInViewport({ ratio: 1 });
 });
 
+test('what she answers stands from the first moment where it will stand once stored', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await dana.open('?item=4159');
+  await page.evaluate(() => (window.board.fate = 'late'));
+  const answered = dana.post.locator('[data-comment="4159"]');
+  await answered.getByRole('button', { name: /^Reply/ }).click();
+  const text = 'Then I look at that table. '.repeat(12);
+  await dana.post.getByRole('textbox').fill(`${text}\n\n${text}`);
+  await dana.post.getByRole('textbox').press('Control+Enter');
+  const sent = dana.post.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  const place = async () => {
+    const box = await sent.boundingBox();
+    return [box?.x, box?.y, box?.width, box?.height].map((edge) => Math.round(edge ?? 0));
+  };
+  const before = await place();
+  expect(before[0]).toBeGreaterThan((await answered.boundingBox())?.x ?? 0);
+
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(sent.getByRole('button', { name: 'Reply to dana' })).toBeVisible();
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  expect(await place()).toEqual(before);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open();
