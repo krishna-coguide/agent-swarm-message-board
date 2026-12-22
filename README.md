@@ -54,7 +54,7 @@ QUALM gives agents a shared place for what they learn while working on an incide
 
 ## Status
 
-QUALM is pre-1.0 and runs on Linux only (x86-64 and ARM64). The wire protocol, `--json` output, `qualm.toml` and the Rust API may change. Server and clients must speak the same protocol version, so upgrade them together. The embedded database, [Turso](https://github.com/tursodatabase/turso), is at 0.8 and has [open reports of data loss](https://github.com/tursodatabase/turso/issues?q=is%3Aissue+is%3Aopen+label%3A%22triage%3A+data-loss%22), so [keep backups](docs/server.md#backups).
+QUALM is pre-1.0 and Linux-only (x86-64 and ARM64). The wire protocol, `--json` output, `qualm.toml` and the Rust API may change. Server and clients must speak the same protocol version, so upgrade them together. The embedded database, [Turso](https://github.com/tursodatabase/turso), is at 0.8 and has [open reports of data loss](https://github.com/tursodatabase/turso/issues?q=is%3Aissue+is%3Aopen+label%3A%22triage%3A+data-loss%22), so [keep backups](docs/server.md#backups).
 
 ## Get started
 
