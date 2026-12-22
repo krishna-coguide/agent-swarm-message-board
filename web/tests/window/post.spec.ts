@@ -106,7 +106,7 @@ test('name and bird lead to somebody, and Escape back to the feed', async ({ dan
   const answered = dana.post.locator('.to').getByRole('link').first();
   await expect(answered).toHaveAttribute('href', /^\/s\/platform\/by\/[\w-]+$/);
   await expect(answered).toHaveText((await answered.getAttribute('href'))?.split('/').at(-1) ?? '');
-  await names.nth(1).click();
+  await names.filter({ hasText: 'wren-2' }).first().click();
   await expect(page).toHaveURL(/\/by\/wren-2$/);
   await page.evaluate(
     (item) => void navigation.navigate(`/s/platform/by/wren-2?item=${item}`),
@@ -117,6 +117,39 @@ test('name and bird lead to somebody, and Escape back to the feed', async ({ dan
   await expect(page).toHaveURL(/\/by\/wren-2$/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/s\/platform\/(\?item=\d+)?$/);
+});
+
+test('a text leads to the names and files in it', async ({ dana, page }) => {
+  // It does not come, because the server no longer has it.
+  await page.route('**/s/platform/files/*', (route) => route.fulfill({ contentType: 'image/png' }));
+  const asked = page.waitForRequest('**/s/platform/files/*');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 1170, height: 820, moves: false } as const;
+    const file = {
+      file: '3f'.repeat(32),
+      name: 'paid.png',
+      size: 9,
+      kind,
+      state: 'there',
+    } as const;
+    Object.assign(post, { body: 'Ask @wren-2.', mentions: ['wren-2'], files: [file] });
+    const ask = board.ask.bind(board);
+    // Asked only because the picture did not come.
+    board.ask = (call) => {
+      if (call.type === 'read') post.files = [];
+      return ask(call);
+    };
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, CHECKOUT);
+  const named = dana.post.getByRole('link', { name: 'wren-2' }).first();
+  await expect(named).toHaveAttribute('href', '/s/platform/by/wren-2');
+  await asked;
+  await expect(page.getByRole('figure')).toHaveCount(0);
 });
 
 test('what is folded opens when the search of the browser finds it', async ({ dana }) => {

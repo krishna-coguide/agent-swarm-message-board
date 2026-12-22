@@ -211,6 +211,8 @@ export class LiveBoard implements Board {
   }
 
   heard(message: Heard): boolean {
+    // The very first one: somebody is waiting for exactly that.
+    if (message.type === 'new' && this.topics?.total === 0) void this.learn('topics');
     return this.shared.heard(message);
   }
 

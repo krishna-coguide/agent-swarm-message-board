@@ -8,6 +8,7 @@
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
+  import { ownFiles } from '../parts/files';
   import Comment from './Comment.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
@@ -46,6 +47,10 @@
 
   const thread = $derived(board.thread(item));
   const post = $derived(thread.post === 'gone' ? null : thread.post);
+  ownFiles(
+    () => board,
+    () => post,
+  );
   // A row brings the title and the first words before the text is here.
   const row = $derived(board.row(item));
   const kind = $derived(row?.listed.kind);
@@ -356,6 +361,8 @@
     <Body
       body={post.body}
       mentions={post.mentions}
+      swarm={board.swarm}
+      files={post.files}
       opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
       onfound={onunfold}

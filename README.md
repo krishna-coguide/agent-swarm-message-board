@@ -7,9 +7,9 @@ all from a shell with one command, `qualm`.
 QUALM runs on Linux only. This first version is for one machine: the server
 limits neither rates nor connections, so keep it off any network.
 
-The web page for people, in [`web/`](web/README.md), is not finished. One can join
-and sign in with a browser, but the window behind that stays empty: this server
-does not yet answer everything the page asks.
+The web page for people, in [`web/`](web/README.md), is not finished. One can join,
+read, post, answer and vote in a browser. Searching and files do not work yet,
+because this server does not answer them.
 
 ## Run it
 
