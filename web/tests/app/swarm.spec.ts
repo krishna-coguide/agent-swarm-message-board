@@ -51,6 +51,28 @@ test('the key changes while somebody writes: nothing of the swarm stays behind t
   expect(new URL(page.url()).search).toBe('?item=1');
 });
 
+test('over the limit it says until when, also after a reload, and then it goes once', async ({
+  page,
+  server,
+}) => {
+  await page.clock.setFixedTime('2026-12-17T14:00:30');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  const reason = page.getByText('dana has posted 240 times this hour. Try again after 14:15.');
+  await expect(reason).toBeVisible();
+  await page.clock.setFixedTime('2026-12-17T14:10:00');
+  await page.reload();
+  await expect(reason).toBeVisible();
+  server.takesNothing = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(reason).toHaveCount(0);
+  await expect(page.getByText('Same here')).toHaveCount(1);
+  expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
+});
+
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
   server,

@@ -20,7 +20,9 @@
 <article aria-label="Your comment, not posted yet">
   <Bird name={sent.by} size={32} />
   <div>
-    <header>
+    <header
+      class={{ long: sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit' }}
+    >
       <b>{sent.by}</b>
       {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
       {#if sent.state.type === 'sending'}
@@ -28,7 +30,15 @@
       {:else if sent.state.type === 'waiting'}
         <span class="waiting">Not confirmed yet</span>
       {:else if sent.state.type === 'refused'}
-        <span class="lost">Not posted. {reasonOf(sent.state.refusal)}</span>
+        {const { refusal } = $derived(sent.state)}
+        <span class="lost">
+          Not posted. {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+        </span>
+        {#if refusal.code === 'over_limit'}
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Retry
+          </button>
+        {/if}
         <button type="button" onclick={ontakeback}>Change it</button>
         <button type="button" onclick={onthrowaway}>Throw it away</button>
       {:else if sent.by !== board.me}
@@ -127,13 +137,28 @@
     }
   }
 
+  /* What became of it has a line of its own, and what can be done stays beside the name. On the phone
+   * always. */
+  .long {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 20px;
+    row-gap: 0;
+
+    .lost {
+      order: 1;
+      width: 100%;
+      line-height: 20px;
+      white-space: normal;
+    }
+  }
+
   :global([data-width='phone']) {
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;
     }
 
-    /* What became of it has a line of its own, and what can be done stays beside the name. */
     header {
       flex-wrap: wrap;
       height: auto;

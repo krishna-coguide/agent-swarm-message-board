@@ -15,7 +15,7 @@ export type Letter = {
   /** The post a comment stands on. With its time, because numbers are given out again. */
   readonly on: Mark | null;
   readonly by: string;
-  /** When it was sent, in ms. */
+  /** When it was sent, or refused, in ms. */
   at: number;
   /** The newest number the page knew then. What it became has a higher one. */
   after: number;
@@ -97,6 +97,8 @@ export class Delivery {
     else if (reply.type === 'refused') {
       if (await this.hasBroughtMissing(reply.refusal)) return this.bring(Date.now() + BY_ITSELF_MS);
       this.letter.refusal = reply.refusal;
+      // It is certain that nothing is stored. A time that the refusal names counts from here.
+      this.letter.at = Date.now();
       this.changed(reply);
     } else this.changed({ type: 'stored', answer: reply });
   }

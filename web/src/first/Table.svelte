@@ -6,7 +6,7 @@
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
-  import { reasonOf } from '../parts/refusal';
+  import { canGoAgain, reasonOf } from '../parts/refusal';
   import { findUnheard, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { lettersFor } from './letters';
@@ -311,7 +311,8 @@
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent?.state.type === 'refused'}
-              <b>Not posted.</b> {reasonOf(sent.state.refusal)}
+              <b>Not posted.</b>
+              {reasonOf(sent.state.refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -357,7 +358,7 @@
               Post in #{near.name}
             </button>
           {:else if sent?.state.type === 'refused'}
-            {#if sent.state.refusal.code === 'cannot_store'}
+            {#if canGoAgain(sent.state.refusal)}
               <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
             {:else}
               <button type="button" class="send ready" onclick={change}> Change it </button>

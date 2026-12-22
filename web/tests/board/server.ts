@@ -21,6 +21,8 @@ export class Server {
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
+  /** Instead of storing anything. */
+  takesNothing: Refusal | null = null;
   /** Before anybody is let in. */
   onHello: () => Promise<void> | void = () => {};
   /** Called with each call before it is worked on. False: it gets lost on the way. */
@@ -151,6 +153,7 @@ export class Server {
         };
       }
       case 'post': {
+        if (this.takesNothing) return this.takesNothing;
         const topics = [...call.topics, ...call.new_topics];
         const item = this.store(this.name, null, call.title, topics);
         item.body = call.body;
@@ -159,6 +162,7 @@ export class Server {
         return { type: 'posted', item: number, posted_at, new: true, ...names };
       }
       case 'comment': {
+        if (this.takesNothing) return this.takesNothing;
         const known = this.items.find(
           ({ author, kind, body }) =>
             author === this.name &&

@@ -211,8 +211,14 @@
   }
 
   function retry(sent: Sent) {
-    own = [...own, sent];
-    sent.retry();
+    if (sent.state.type !== 'refused') {
+      own = [...own, sent];
+      sent.retry();
+      return;
+    }
+    // Dropped last, so that it is never nowhere.
+    own = [...own, board.send(sent.call, sent.on)];
+    sent.throwAway();
   }
 
   function takeBack(sent: Sent) {
