@@ -3,14 +3,14 @@ import { expect, test } from './board';
 
 test('white space is drawn where it was written, and nowhere else', async ({ board }) => {
   await board.show({
-    body: '**a**b*c*`d`~~e~~ @heron. `  f  g  ` h\u2028i\vj',
+    body: '**a**b*c*`d`~~e~~ @heron. `  f  g  ` h\u2028i\vj [k](https://a.example "l"), [m](https://b.example), n',
     mentions: ['heron'],
   });
   const drawn = await board
     .post()
     .getByRole('paragraph')
     .evaluate((p) => p.textContent);
-  expect(drawn).toBe('abcde @heron.  f  g  h i j');
+  expect(drawn).toBe('abcde @heron.  f  g  h i j k (a.example) "l", m (b.example), n');
 });
 
 test('headings, emphasis and paragraphs', async ({ board }) => {

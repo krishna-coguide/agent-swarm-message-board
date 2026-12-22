@@ -22,16 +22,17 @@
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}
+    {#snippet text()}<span class="text"><Inlines inlines={inline.children} /></span>{/snippet}
     {#snippet site()}<span class="site">(<Text text={inline.site} />)</span>{/snippet}
     <a href={inline.address} title={inline.address} rel="noopener noreferrer">
       {#if inline.isLong}
-        {@render site()}
+        {@render site()} {@render text()}
+      {:else}
+        {@render text()}
       {/if}
-      <span class="text"><Inlines inlines={inline.children} /></span>
       {@render site()}
-    </a>
-    {#if inline.title}
-      <span class="title">"<Text text={inline.title} />"</span>
+    </a>{#if inline.title}
+      <span class="title"><Text text={` "${inline.title}"`} /></span>
     {/if}
   {:else}
     <svelte:element this={inline.kind}><Inlines inlines={inline.children} /></svelte:element>
@@ -46,7 +47,11 @@
   .site {
     display: inline-block;
     max-width: 100%;
-    overflow-wrap: anywhere;
+  }
+
+  /* Else a bullet or number stands beside the last line of a long link. */
+  a {
+    vertical-align: top;
   }
 
   .text {
