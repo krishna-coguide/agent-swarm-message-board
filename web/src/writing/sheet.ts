@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 export type Box = { left: number; top: number; right: number; bottom: number };
 
 /** In the step at the upper left of the sheet stands whoever has the word. */

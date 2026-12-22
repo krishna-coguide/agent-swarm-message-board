@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Marked, type MarkedToken, type Token, Tokenizer, type Tokens } from 'marked';
 import { isUnbroken, MAX_CELLS } from './bounds';
 import {
@@ -6,8 +9,7 @@ import {
   maskFormulas,
   ownFormula,
   placeOfOwn,
-  type RunToken,
-  runWithFormulas,
+  withFormulas,
 } from './dollars';
 
 // As `names_in_plain` of crates/server, which decides whom a text tells. Everything that follows the
@@ -28,7 +30,7 @@ export function namesInPlain(text: string): { name: string; start: number; end: 
 }
 
 /** What stands in a paragraph, heading, cell or line of a list. An unbroken text is not read. */
-export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string } | FormulaToken | RunToken;
+export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string } | FormulaToken;
 export type BlockToken = MarkedToken | FormulaToken;
 
 export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): Token[] {
@@ -71,8 +73,11 @@ export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): To
       },
       inlineText(source) {
         const token = Tokenizer.prototype.inlineText.call(this, source);
-        const run = hasFormulas && token ? runWithFormulas(source, token.raw.length) : undefined;
-        return asText(run) ?? token;
+        if (!hasFormulas || !token) return token;
+        // The star of `$a*b$` is none of marked's: the words reach to the end of the formula. What
+        // is one in them, post.ts decides.
+        const raw = withFormulas(source, token.raw.length).map(rawOf).join('');
+        return raw.length > token.raw.length ? { ...token, raw, text: raw } : token;
       },
       table(source) {
         const table = this.rules.block.table.exec(source);
@@ -105,7 +110,9 @@ export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): To
 
 // marked hands on what it gets, and asks only for `raw`. Its types know no tokens of others here.
 const asCode = (token?: FormulaToken) => token as unknown as Tokens.Code | undefined;
-const asText = <Token>(token?: FormulaToken | RunToken) => token as unknown as Token | undefined;
+const asText = <Token>(token?: FormulaToken) => token as unknown as Token | undefined;
+
+const rawOf = (part: string | FormulaToken) => (typeof part === 'string' ? part : part.raw);
 
 /** marked drops the cells beyond the header. With their pipes escaped the last cell has them. */
 function keepSurplus(row: string, columns: number): string {

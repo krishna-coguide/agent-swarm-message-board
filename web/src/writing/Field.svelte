@@ -1,7 +1,11 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
+  import { isForInput } from '../parts/keys';
   import { endOf, scrollerOf } from './copy';
   import { type Line, linesOf, type Look, lookBefore, type Piece } from './marks';
 
@@ -145,7 +149,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       onsend();

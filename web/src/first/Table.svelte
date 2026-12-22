@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { flushSync, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -5,9 +8,10 @@
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
-  import { SEND_KEYS } from '../parts/keys';
+  import { isForInput, SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
+  import { keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
@@ -459,7 +463,7 @@
   /** A post stays for good, so a mere Enter only goes on: to the topic, and from there to the
    * button. */
   function press(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || isForInput(event)) return;
     if (event.ctrlKey || event.metaKey) send(event);
     else if (event.target === topicField) {
       event.preventDefault();
@@ -503,6 +507,25 @@
     Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
   });
 
+  /** Her first letter takes the place of the whole name. */
+  function markAll(area: HTMLTextAreaElement): void {
+    area.select();
+    const { value } = area;
+    // With Tab, WebKit puts its own caret as soon as this has returned. By then she can have written or
+    // gone on, and in Chromium it would take the focus back.
+    setTimeout(() => {
+      if (area.value === value && document.activeElement === area) area.select();
+    });
+  }
+
+  /** The first press only leads there: WebKit would put its caret once the button is let go. The next
+   * one puts the caret where it is. */
+  function onlyLead(event: MouseEvent & { currentTarget: HTMLTextAreaElement }): void {
+    if (document.activeElement === event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+  }
+
   const follow: Attachment<HTMLTextAreaElement> = (area) => {
     area.focus({ preventScroll: true });
     area.setSelectionRange(area.value.length, area.value.length);
@@ -514,7 +537,7 @@
   };
 </script>
 
-<div class="table">
+<div class="table" {@attach keepWriting}>
   <form
     data-drop
     class={{
@@ -660,7 +683,8 @@
                 readonly={isLocked}
                 value={topic}
                 onkeydown={press}
-                onfocus={({ currentTarget }) => currentTarget.select()}
+                onmousedown={onlyLead}
+                onfocus={({ currentTarget }) => markAll(currentTarget)}
                 bind:this={topicField}
                 {@attach topicOnly}></textarea>
             </label>
@@ -776,9 +800,8 @@
             <button
               bind:this={button}
               class={{ send: true, ready: canSend || canGoAgain }}
-              onclick={(event) => {
-                if (event.detail > 1) event.preventDefault();
-              }}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={onlyFirst}
               onkeydown={ignoreHeld}
             >
               {isPost ? (isLocked ? 'Posting' : 'Post') : isLocked ? 'Replying' : 'Reply'}

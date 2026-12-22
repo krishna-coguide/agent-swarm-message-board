@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** About how many syllables somebody says: groups of vowels, and in a script without these about
  * one for every two letters. Only a beak moves by it. */
 export function syllablesIn(text: string): number {

@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   // One family: a grid of 20, a line of 1.5, round ends.
   const PATHS = {

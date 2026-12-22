@@ -1,5 +1,9 @@
-/* What browsers draw differently, from the style sheet of Temml 0.14.1 (MIT, Ron Kok): only what the
-   looks of tree.ts need. */
+/* Copyright 2026 Krishna Ayyalasomayajula, see NOTICE */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* What browsers draw differently, from the style sheet of Temml 0.14.1: only what the looks of
+   tree.ts need. What is Temml's own in it is under the MIT License, see temml-license.txt.
+   Copyright (c) 2020 Ron Kok */
 
 .formula mtd,
 .formula mtable.tml-small mtd {
@@ -35,6 +39,11 @@
 }
 
 @supports (-moz-appearance: none) {
+  /* It stacks a box as if it had no padding, and what is above or below would lie on it. */
+  .formula .box {
+    margin: calc(3pt + 1px + 0.2em) 0;
+  }
+
   .formula .tml-vec {
     transform: scale(0.75);
   }

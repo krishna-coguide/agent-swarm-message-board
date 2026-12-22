@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Width } from './width';
 
@@ -29,7 +32,7 @@
   import { onMount, type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, type View } from '../router';
   import type { Renewing } from '../door/renewal';
@@ -212,7 +215,7 @@
   }
 
   function press(event: KeyboardEvent) {
-    if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBehind || isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     // A large picture lies over the page.
     if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Looking around, and a topic that is probably a typo.
 
 use serde_json::{Value, json};
@@ -64,7 +67,7 @@ fn a_topic_that_looks_like_a_typo_is_asked_about_first() {
     assert_eq!(shell.run(&["read", "2"]).code, Some(2));
     let (_, printed) = said.err.trim_end().rsplit_once("or qualm ").unwrap();
     for answer in [
-        "Posted 2 to refund as atlas/reviewer, title only. refund is a new topic.\n",
+        "Posted 2 to refund as atlas/reviewer. refund is a new topic.\n",
         "On the board as 2, ",
     ] {
         let mut sh = shell.command("sh");

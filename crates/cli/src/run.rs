@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
@@ -732,7 +735,6 @@ async fn post(
     };
     let is_piped = title == "-" || file.as_deref() == Some("-");
     let (title, body) = first_and_rest(title, file, &ways)?;
-    let has_text = !body.is_empty();
     let length = title.chars().count();
     let all_topics = without_repeats([&topics[..], &new_topics].concat());
     let files = attach::read_all(attached)?;
@@ -769,7 +771,7 @@ async fn post(
     say(&if agent.json {
         print::json(&post)
     } else {
-        post.text(has_text, now())
+        post.text(now())
     })?;
     if let Some(note) = not_shown {
         tell(&print::note(&note, None, agent.json));

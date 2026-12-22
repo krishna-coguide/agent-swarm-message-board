@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Board } from '../board/board';
   import { voicesOf } from '../frame/voices';
@@ -212,9 +215,12 @@
       content: none;
     }
 
-    /* A place for a thumb: the ground lies under the whole row. */
+    /* A place for a thumb: the ground lies under the whole row, and at the left it stays off the
+     * other column. */
     .best {
       flex: 1;
+      margin-left: -4px;
+      padding-left: 4px;
       background: var(--edge-strong);
 
       > :global(.name) {

@@ -1,4 +1,8 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
+  import { whole } from '../window/whole';
   import type { Typing } from './typing.svelte';
 
   /** What stands at the field while somebody types: under it, on the phone above it. */
@@ -23,19 +27,34 @@
 {/snippet}
 
 {#if words && isPhone}
-  <div class="ways">
-    {#if isNone}{@render none()}{/if}
-    {#if typing.canSearch}
-      <button onclick={() => typing.search()}>Search posts</button>
-    {/if}
-    {#if typing.away}
-      <button class="away" onpointerdown={stay} onclick={typing.away.show}>
-        {typing.away.says}
-        {typing.away.arrow}
-      </button>
-    {/if}
-  </div>
-{:else if words}
+  {const { beside } = $derived(typing)}
+  <!-- Beside an old name the others stand whole or not at all, and it comes last: they stay where
+       they are. -->
+  {#key beside}
+    <div class="ways" {@attach whole}>
+      {#if isNone}{@render none()}{/if}
+      {#if typing.canSearch}
+        <button data-whole={beside && 'last'} onclick={() => typing.search()}>Search posts</button>
+      {/if}
+      {#if typing.away}
+        <button
+          class="away"
+          data-whole={beside && ''}
+          onpointerdown={stay}
+          onclick={typing.away.show}
+        >
+          {typing.away.says}
+          {typing.away.arrow}
+        </button>
+      {/if}
+      {#if beside}
+        <button class="old" onpointerdown={stay} onclick={() => typing.open(beside)}>
+          #{beside}
+        </button>
+      {/if}
+    </div>
+  {/key}
+{:else if words && (typing.canSearch || !typing.isUnsure)}
   <div class="below">
     {#each typing.under as name (name)}
       <button class={{ lit: name === typing.best }} onclick={() => typing.open(name)}>
@@ -136,9 +155,30 @@
       white-space: nowrap;
     }
 
-    .away {
+    [data-whole] {
+      flex: 0 1 auto;
+      overflow: hidden;
+      min-width: 0;
+
+      &:global([hidden]) {
+        display: none;
+      }
+    }
+
+    :is(.away, .old) {
       background: var(--edge-strong);
       color: var(--text-1);
+    }
+
+    /* Room for a finger. */
+    .old {
+      position: relative;
+
+      &::after {
+        position: absolute;
+        inset: -5px 0;
+        content: '';
+      }
     }
   }
 </style>

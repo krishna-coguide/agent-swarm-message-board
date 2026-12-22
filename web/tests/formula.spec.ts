@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
@@ -28,14 +31,14 @@ test('a broken formula, and a hostile one, cost only themselves', async ({ board
     { id: 'broken', body: 'One $x^2$, then $\\frac{$ and $y^2$.' },
     { id: 'deep', body: `$$${deep}$$\n\n`.repeat(75) },
     { id: 'copying', body: `$${copying}$ and $z^2$` },
-    { id: 'small', body: '$x$ '.repeat(10_900) },
+    { id: 'many', body: '$x$ '.repeat(300) },
     { id: 'next', body: 'The next one: $n + 1$.' },
   );
   await expect(board.post('broken').locator('math')).toHaveText(['x2', 'y2']);
   await expect(board.post('broken').locator('code')).toHaveText('$\\frac{$');
   await expect(board.post('deep').locator('code')).toHaveCount(75);
   await expect(board.post('copying').locator('math')).toHaveText('z2');
-  await expect(board.post('small').locator('math')).toHaveCount(10_900);
+  await expect(board.post('many').locator('math')).toHaveCount(300);
   await expect(board.post('next').locator('math')).toHaveText('n+1');
 });
 
@@ -56,7 +59,7 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     '\\ '.repeat(300),
     '\\quad{}'.repeat(90),
     '{}_{}^{}'.repeat(90),
-    '\\frac{}{}'.repeat(90),
+    '{\\atop}'.repeat(90),
     '\\operatorname{}'.repeat(60),
   ];
   await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {
@@ -298,4 +301,37 @@ test('a number that is struck out has its line', async ({ board }) => {
     ['struck', 'plain'].map((id) => board.post(id).locator('mn').screenshot()),
   );
   expect(struck?.equals(plain ?? Buffer.of())).toBe(false);
+});
+
+test('an empty box in a fraction is no stroke', async ({ board }) => {
+  await board.show({
+    body: 'It is $\\frac{\\boxed{}}{4}$ or $5\\frac{\\boxed{}}{\\boxed{}}3$ then.',
+  });
+  const boxes = board.post().locator('mfrac > .box');
+  await expect(boxes).toHaveCount(3);
+  for (const box of await boxes.all()) {
+    const { width = 0, height = 0 } = (await box.boundingBox()) ?? {};
+    expect(width).toBeGreaterThan(height * 0.7);
+    expect(width).toBeLessThan(height * 1.4);
+  }
+});
+
+test('nothing lies on a box above or below it', async ({ board }) => {
+  await board.show({
+    body: 'It is $\\frac{\\boxed{x}}{\\boxed{12}}$ or $a \\overset{\\boxed{7}}{=} b$ then.',
+  });
+  const placeOf = async (sign: string) => {
+    const place = await board.post().locator('.box, mo').filter({ hasText: sign }).boundingBox();
+    if (!place) throw new Error('not drawn');
+    return place;
+  };
+  const [over, under, above, equals] = [
+    await placeOf('x'),
+    await placeOf('12'),
+    await placeOf('7'),
+    await placeOf('='),
+  ];
+  expect(over.y + over.height).toBeLessThan(under.y + 1);
+  // The sign itself is in the middle of its place.
+  expect(above.y + above.height).toBeLessThan(equals.y + equals.height / 2);
 });

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { limits } from '../../../crates/wire/examples.json';
 import type { Seat } from '../first/seat';
 import { holdLines } from '../board/connection';

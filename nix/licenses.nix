@@ -1,3 +1,6 @@
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # The license texts of what is inside the two programs and the page, from the very sources they are
 # built from. Of `server` only its sources are used, which are those of both programs.
 {

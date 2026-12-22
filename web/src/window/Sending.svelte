@@ -1,9 +1,13 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
+  import { notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
   import { clockOf } from '../parts/age';
@@ -117,7 +121,7 @@
           <button type="button" class="back" onclick={ontakeback}>Take back</button>
         {:else if sent.state.type === 'refused'}
           <button type="button" onclick={ontakeback}>Change it</button>
-          <button type="button" onclick={onthrowaway}>Throw it away</button>
+          <button type="button" {@attach notAtOnce} onclick={onthrowaway}>Throw it away</button>
         {:else if sent.state.type === 'unconfirmed' && sent.by === board.me}
           <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
             Retry

@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -5,6 +8,7 @@
   import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
 
@@ -176,7 +180,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -213,7 +217,12 @@
       class="chosen"
       disabled={isLocked}
       aria-label="Take #{name} away"
-      onclick={() => onremove(name)}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={({ detail }) => {
+        onremove(name);
+        // The keyboard's focus went with the button.
+        if (detail === 0) onenter();
+      }}
     >
       #{name}
     </button>

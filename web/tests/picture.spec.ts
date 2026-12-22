@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Request, test as base } from '@playwright/test';
 
 const CHART = 'https://files.example/chart.png';

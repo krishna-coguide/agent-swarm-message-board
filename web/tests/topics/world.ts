@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Follows, Item, Topic } from '../../src/wire';
 import { DATA, type Data } from '../window/scripted.svelte';
 

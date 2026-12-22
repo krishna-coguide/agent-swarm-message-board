@@ -1,6 +1,10 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { unturned } from '../markdown/hidden';
+  import { notAtOnce } from '../parts/double';
   import type { File } from '../wire';
   import { getOwner } from './shown';
 
@@ -99,7 +103,7 @@
         ? `Take the picture out of this post for good?${hasSentence ? ' Your sentence stays.' : ''}`
         : 'Take the file out of this post for good? What you wrote stays.'}
     </p>
-    <p class="answers">
+    <p class="answers" {@attach notAtOnce}>
       <button type="button" onkeydown={press} onclick={take}>Take back</button>
       <!-- Enter twice takes nothing away. -->
       <button

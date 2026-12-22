@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   /** Two swarms give out the same numbers. */
   export const keyOf = (swarm: string, item: number) => `${swarm} ${item}`;
@@ -11,7 +14,8 @@
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
-  import { isInSearch, isTyping } from '../parts/keys';
+  import { keepWriting } from '../parts/double';
+  import { isForInput, isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
@@ -155,7 +159,7 @@
     if (
       isBehind ||
       event.defaultPrevented ||
-      event.isComposing ||
+      isForInput(event) ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey
@@ -181,18 +185,6 @@
   function touch({ target }: Event) {
     if (target instanceof Element && target.closest('section.post, [data-item][aria-current]'))
       post?.use();
-  }
-
-  let wasButton = false;
-  /** Whoever presses a button while she writes goes on writing, unless it leads elsewhere by itself.
-   * Without the caret her next letters would be keys, and vote. Those of the reply know it better. */
-  function keepCaret(event: MouseEvent) {
-    const { target, detail } = event;
-    const button = target instanceof Element && root?.contains(target) && target.closest('button');
-    // The second press of a double one may find something else there.
-    const isPress = button ? !button.form : wasButton && detail > 1;
-    wasButton = isPress || Boolean(button);
-    if (isPress && document.activeElement?.matches('textarea')) event.preventDefault();
   }
 
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */
@@ -232,13 +224,7 @@
   }
 </script>
 
-<svelte:window
-  onkeydown={press}
-  onpointerdown={touch}
-  onmousedown={keepCaret}
-  onclick={touch}
-  onwheel={touch}
-/>
+<svelte:window onkeydown={press} onpointerdown={touch} onclick={touch} onwheel={touch} />
 
 <div
   class={{
@@ -248,6 +234,7 @@
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
+  {@attach keepWriting}
 >
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">

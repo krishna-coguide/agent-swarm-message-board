@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Tries the archive of a release on this machine, like somebody who downloads it: try-archive.sh FILE
 set -eu
 # A step on GitHub has a pipe as its stdin, and `qualm post` would take that for the text.

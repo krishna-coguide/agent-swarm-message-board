@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { MAX_FORMULAS } from '../src/markdown/bounds';
@@ -13,6 +16,8 @@ function formulasIn(body: string): { drawn: string[]; written: string[] } {
     else if (node.kind === 'code') written?.push(node.text);
     else if ('children' in node) node.children.forEach(look);
     else if (node.kind === 'list') node.items.flat().forEach(look);
+    else if (node.kind === 'table')
+      [node.head, ...node.rows].flat().forEach(({ children }) => children.forEach(look));
   };
   new Post(body, ['heron']).blocks.forEach(look);
   return { drawn: drawn ?? [], written: written ?? [] };
@@ -21,7 +26,25 @@ function formulasIn(body: string): { drawn: string[]; written: string[] } {
 test('shell variables, prices and brackets stay text', () => {
   for (const body of [
     'Set $HOME/$USER, or $KEY=$VALUE, and echo $A$B.',
+    'The path is ${HOME}/${USER}, **${HOST}:${PORT}** and $FOO/${BAR} or $FOO/$(BAR).',
+    'Pushed ghcr.io/${{ github.repository }}/${{ github.sha }} today.',
+    'Image $(REGISTRY)/$(NAME):$(TAG), in a recipe $${A}/$${B}.',
+    'Then cp $(SRC)/$< $(OUT)/$@ and rm $(OUT)/$*.o in a recipe.',
+    'Key is ${A}-${B}. Both (${A}) and (${B}) are set.',
+    '- ${HOME}/.config/${APP}\n\n| Path |\n|---|\n| ${A}/${B} |',
+    "Set $HOME/$(whoami), $('a').find($('b')), ${a}${b}${c} or ${var.a}.${var.b}.",
+    'Look in /tmp/$$.log and /tmp/$$.err. Here $$ is the pid, $$ again.',
+    'Run echo $$ > /tmp/x.$$ first.',
     '$5 and 10$, $100/$200, US$5M, $1,000 and $2,000. I paid $5, you paid 10$.',
+    '$5-$10, $5-10$, $5/$10, $5, $10, $5k/$10k, $5M and $10M, $5/mo or 10$.',
+    'The key is **"$$" and "$$"**, and $A/$_B_ is none.',
+    "Here $_POST['a'].$b, lib${A}-$B and x${A}/$B.",
+    'A gap d$\\sim$15.',
+    'Run exec "$BIN" "$@" or docker run img:$TAG "$@", then.',
+    'Or run ${CMD} "$@" now, foo${A} "$@" and "$A" "$*", "$A" "$#".',
+    'Input ($/MTok), output ($/MTok): 3 and 15.',
+    'A $420M+ bill, when we have <10$ per month.',
+    'By $. The speed of light$, \\(failed runs / all runs\\) and $$ > the pid; kill it $$.',
     'a $ b $ c, $$, \\$x$, costs $5 or `a$`',
     'As above \\(see below\\), and\n\n\\[not decided yet\\]',
     'Ask $@heron$ or \\(@heron + 1\\).',
@@ -34,6 +57,20 @@ test('shell variables, prices and brackets stay text', () => {
 test('formulas are found in a line and on lines of their own', () => {
   for (const [body, ...formulas] of [
     ['$5 and $x$, then $10.', '$x$'],
+    ['A ==mark== and H~2~O, $x^2$ $$y$$', '$x^2$', '$$y$$'],
+    ['Co$^{2+}$ ions on AdS$_5$, CD4$^+$ cells', '$^{2+}$', '$_5$', '$^+$'],
+    ['1.8 mas yr$^{-1}$. The speed of F1 limits it to 42$^\\circ$.', '$^{-1}$', '$^\\circ$'],
+    ['R$_{\\oplus}$, 6.5 M$_{\\oplus}$', '$_{\\oplus}$', '$_{\\oplus}$'],
+    ['With $HOME at 42$^\\circ$', '$^\\circ$'],
+    ['The $^{87}$Sr in Ca$_{3}$BiBr$_{3}$ and H$_2$O', '$^{87}$', '$_{3}$', '$_{3}$', '$_2$'],
+    ['If $x > 0 \\text{ for all of them}$', '$x > 0 \\text{ for all of them}$'],
+    ['In $O(rows, cols)$ steps, $x$@heron.', '$O(rows, cols)$', '$x$'],
+    ['$2n$ or $3(n-1)$ and $0.5x$.', '$2n$', '$3(n-1)$', '$0.5x$'],
+    ['A $3$-cycle, $3/4$ and $0.31$.', '$3$', '$3/4$', '$0.31$'],
+    ['\\$5 [ $x$, but not \\$y$ nor _$z$.', '$x$'],
+    ['${}^{14}C$ decays, $f(x)$ (see below) too.', '${}^{14}C$', '$f(x)$'],
+    ['So $$E = mc^2$$ holds, **$$x$$** and ($$ a + b $$).', '$$E = mc^2$$', '$$x$$', '$$ a + b $$'],
+    ['公式（$$E = mc^2$$），$$x$$ 。', '$$E = mc^2$$', '$$x$$'],
     ['The rate $r = f/n$, and **so $a*b$ and $c*d$ too**.', '$r = f/n$', '$a*b$', '$c*d$'],
     ['$\\hat{x}_i$ and \\(y_j\\), with $2^8$ in it.', '$\\hat{x}_i$', '\\(y_j\\)', '$2^8$'],
     ['It is:\n$$\nr\n=\n+ 1\n$$\nand on.', '$$\nr\n=\n+ 1\n$$'],
@@ -41,6 +78,34 @@ test('formulas are found in a line and on lines of their own', () => {
     ['```math\nx^2\n```', '```math\nx^2\n```'],
   ] as const)
     expect(formulasIn(body).drawn, body).toEqual(formulas);
+});
+
+test('no sign beside it keeps a formula from being drawn', () => {
+  const signs = Array.from({ length: 94 }, (_, at) => String.fromCharCode(33 + at)).filter(
+    // These say something about what follows them: a formula, code, the end of a cell.
+    (sign) => !/[$`\\\\|]/.test(sign),
+  );
+  const places = ['', '# ', '- ', '> ', '| A |\n|---|\n| '];
+  const lost = signs
+    .flatMap((sign) => [sign, sign + sign, `max${sign}len`])
+    .flatMap((sign) =>
+      places.map((place) => `${place}Of ${sign} is $a*b$ and ${sign} is $y_1$ ${sign} so`),
+    )
+    .filter((body) => formulasIn(body).drawn.join(' ') !== '$a*b$ $y_1$');
+  expect(lost).toEqual([]);
+  // Between the formulas stands what stood there, and a longer name is none that anybody has.
+  const [block] = new Post('As in [1], $x^2$ @heron_ops grows! See @heron < $y$.', ['heron'])
+    .blocks;
+  const parts = block?.kind === 'paragraph' ? block.children : [];
+  expect(parts.map((part) => ('text' in part ? part.text : part.kind))).toEqual([
+    'As in [1], ',
+    '$x^2$',
+    ' @heron_ops grows! See ',
+    'mention',
+    ' < ',
+    '$y$',
+    '.',
+  ]);
 });
 
 test('a post is drawn whole, and in one block of a file the rest stands as written', () => {
@@ -211,6 +276,58 @@ test('no command puts a sign of its own between two numbers', () => {
   expect([...honest, '5\\sfrac{1}{2}', '5\u20443'].filter((tex) => !isDrawn(tex))).toEqual([]);
 });
 
+test('no line and no dot makes another sign of a dot or a minus', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const over = (names: string[], signs: string[]) =>
+    names.flatMap((name) => signs.map((sign) => `5\\${name}{${sign}}3`));
+  const lines = [
+    'sout',
+    'cancel',
+    'bcancel',
+    'xcancel',
+    'bar',
+    'overline',
+    'underline',
+    'underbar',
+    'tilde',
+  ];
+  const points = ['.', ',', ':', ';', "'", '\\cdot'];
+  const thin = [...points, '-', '\u2013', '=', '<', '+', '|', '/', '\\mid', '\\sim', '\\subset'];
+  const fractions = ['5\\frac{\\cdot}{\\cdot}3', '5\\frac{-}{}3', '5\\frac{-}{-}3'];
+  const slashes = ['5\\not.3', '5\\not\\cdot 3', '5\\not:3'];
+  const others = [...over(lines, thin), ...over(['dot', 'ddot'], points), ...fractions, ...slashes];
+  expect(others.filter(isDrawn)).toEqual([]);
+  const honest = [
+    ...over(lines.slice(0, 7), ['x', '12', '\\partial', '\\infty', '-x']),
+    '\\bar{\\otimes}',
+    '\\overline{\\cdots}',
+    '\\underbar{x}',
+    '\\bar{\\ell}',
+    '\\tilde{\\Box}',
+    '\\overline{AB}',
+    '\\dot{-}',
+    '\\dot{+}',
+    '\\hat{=}',
+    '\\hat{\\otimes}',
+    '\\vec{-}',
+    '\\boxed{-}',
+    '\\sqrt{-}',
+    '\\overset{!}{=}',
+    '\\stackrel{\\sim}{\\to}',
+    '\\overset{\\cdot}{=}',
+    '\\underset{\\sim}{A}',
+    '\\not=',
+    '\\frac{\\partial}{\\partial x}',
+    '\\frac{\\Delta}{\\nabla}',
+    '\\frac{\\cdots}{2}',
+    '\\frac{-1}{n}',
+    '\\binom{n}{k}',
+    ...['\\underbrace{+ \\cdots +}_{n\\text{ times}}', '\\overbrace{\\cdots}^{n}'],
+    '\\begin{array}{c|c}+ & - \\\\ \\hline - & +\\end{array}',
+  ];
+  expect(honest.filter((tex) => !isDrawn(tex))).toEqual([]);
+});
+
 test('what is not so never reads as if it were', () => {
   const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
   expect(
@@ -239,6 +356,83 @@ test('the end of a line never joins two numbers', () => {
   expect([...broken, '{5\\newline 3}'].filter(isDrawn)).toEqual([]);
   const rows = JSON.stringify(readFormula('$5\\\\3$', '5\\\\3', false)?.rows).match(/"mtr"/g);
   expect(rows).toHaveLength(2);
+});
+
+test('what is empty never joins two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const table = (name: string, rows: string) =>
+    `\\begin{${name}}${rows}\\end{${name.split('}')[0]}}`;
+  const empty = [
+    table('array}{c|c', '&'),
+    table('array}{|c|', '\\hline\\\\\\hline'),
+    table('matrix', '&\\\\&'),
+    table('cases', ''),
+    '\\substack{}',
+    '\\frac{}{}',
+    '\\frac{~}{~}',
+  ];
+  expect(empty.map((tex) => `5${tex}3`).filter(isDrawn)).toEqual([]);
+  // Nor does a formula of nothing, between two that stand at its sides.
+  expect(
+    formulasIn('Pay 5$^{}$3 or 1$_{}$0$^{\\,}$0, $~$, $\\,$, ${}$; ${}^{14}C$, $\\boxed{}$'),
+  ).toEqual({
+    drawn: ['${}^{14}C$', '$\\boxed{}$'],
+    written: ['$^{}$', '$_{}$', '$^{\\,}$', '$~$', '$\\,$', '${}$'],
+  });
+  // Boxes to fill in are none of it, and neither is one empty place.
+  const box = '\\boxed{}';
+  const boxes = [
+    `\\frac{${box}}{${box}}`,
+    `\\sqrt{${box}}`,
+    table('pmatrix', `1\\\\${box}\\\\${box}`),
+  ];
+  const honest = [
+    table('matrix', box),
+    '\\frac{a}{}',
+    '{}_a^b',
+    '\\binom{}{}',
+    table('array}{c|c', '&a'),
+  ];
+  for (const tex of [...boxes, ...honest]) expect(isDrawn(`5${tex}3`), tex).toBe(true);
+  expect(
+    JSON.stringify(readFormula(`$${boxes[2]}$`, boxes[2] ?? '', false)).split('"box"'),
+  ).toHaveLength(3);
+});
+
+test('a short row has no more cells than were written', () => {
+  const cellsOf = (tex: string) =>
+    JSON.stringify(readFormula(`$$${tex}$$`, tex, true)).split('"element":"mtd"').length - 1;
+  expect(cellsOf('\\begin{matrix}1&2&3\\\\4\\\\5&6\\end{matrix}')).toBe(6);
+  // A box to fill in is one of them.
+  expect(cellsOf('\\begin{array}{|c|c|c|}1&2&3\\\\4&\\boxed{}\\end{array}')).toBe(5);
+});
+
+test('an empty cell keeps its lines', () => {
+  // The lines of each cell, row by row: its upper, lower, left and right one.
+  const linesOf = (columns: string, rows: string) => {
+    const tex = `5\\begin{array}{${columns}}${rows}\\end{array}3`;
+    const cells: string[] = [];
+    JSON.stringify(readFormula(`$$${tex}$$`, tex, true), (_, value) => {
+      if (value?.element === 'mtd')
+        cells.push(
+          ['Top', 'Bottom', 'Left', 'Right']
+            .filter((side) => value.styles[`border${side}`])
+            .map((side) => side[0])
+            .join('') + (value.settings.columnspan ?? ''),
+        );
+      return value;
+    });
+    return cells.join(' ');
+  };
+  expect(linesOf('c|c', '&a\\\\\\hline x&1')).toBe('BR B R ');
+  expect(linesOf('|c|c|', '\\hline &a\\\\\\hline 4&\\\\\\hline')).toBe('TBLR TBR BLR BR');
+  expect(linesOf('|c|c|', '\\hline &\\\\\\hline x&1\\\\\\hline')).toBe('TBLR TBR BLR BR');
+  // Of a short row only the level line goes on, below as many columns as are missing.
+  expect(linesOf('|c|c|c|', '\\hline 1&2&3\\\\\\hline 4\\\\\\hline')).toBe('TBLR TBR TBR BLR B2');
+  expect(linesOf('|c|c|', '1&2\\\\4')).toBe('LR R LR');
+  expect(linesOf('c|c|c', '1&2&3\\\\\\hline 4\\\\\\hline 5&6')).toBe('BR BR B BR B2 R R');
+  // A frame round nothing would stand like a sign between the two numbers.
+  expect(linesOf('|c|', '\\hline\\\\\\hline\\\\\\hline')).toBe('');
 });
 
 test('few letters never make thousands of elements', () => {

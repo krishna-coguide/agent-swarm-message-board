@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // What a person sees, asked by position on the screen and not by what the DOM holds.
 // It runs in the page, so it can use nothing from outside.
 export function whatIsNotSeen(post: Element): string[] {

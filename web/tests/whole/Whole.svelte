@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { LiveCount } from '../../src/board/count.svelte';
   import type { LiveSession } from '../../src/board/session.svelte';

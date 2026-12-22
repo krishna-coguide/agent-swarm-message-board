@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
@@ -206,7 +209,7 @@ test('what is not drawn stands as written', async ({ board }) => {
     'see [^1]',
     '[^1]: https',
     '[draft]: later',
-    ':smile: ==mark== H~2~O $x^2$ $$y$$',
+    ':smile: ==mark== H~2~O',
     '[the file](ftp://example.org/a)',
     '[mail](mailto:a@example.org) a@example.org',
     '![a picture](file:///etc/passwd)',

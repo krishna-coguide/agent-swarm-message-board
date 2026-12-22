@@ -1,7 +1,11 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
+  import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import { addressOf } from '../router';
   import type { SigningOut } from '../signOut';
@@ -113,6 +117,7 @@
     {/if}
     <SignOut me={board.me} {signOut} sign={18} />
   </div>
+  <div class="credit"><Credit /></div>
   <Ways bind:this={ways} {signOut} />
 </section>
 
@@ -223,6 +228,10 @@
       text-align: left;
       overflow-wrap: anywhere;
     }
+  }
+
+  .credit {
+    margin: 22px 10px 0;
   }
 
   fieldset {

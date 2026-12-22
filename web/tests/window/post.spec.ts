@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -59,15 +62,40 @@ test('a text that was left is woken by the first press and sent by the second', 
 
 test('what was thrown away comes back until something new is written', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  const back = dana.post.getByRole('button', { name: 'Bring it back' });
+  const throwAway = async () => {
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('j');
+    await page.keyboard.press('k');
+    await dana.post.getByRole('button', { name: 'Throw it away' }).press('Enter');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+  };
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('j');
-  await page.keyboard.press('k');
-  await dana.post.getByRole('button', { name: 'Throw it away' }).click();
-  await expect(dana.post.getByRole('textbox')).toHaveValue('');
-  await dana.post.getByRole('button', { name: 'Bring it back' }).click();
-  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+  await throwAway();
+  // Pressed once too often, it only makes a line.
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('\n');
+  await back.click();
+  await expect(field).toHaveValue(HALF);
+
+  await throwAway();
+  // A picture that cannot come is no reason to lose them either, and she hears why it does not.
+  await page.evaluate(() => (window.board.takesFiles = false));
+  await field.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['x'], 'plot.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(dana.post.getByText('This server takes no files.')).toBeVisible();
+  await expect(back).toBeVisible();
+  await page.keyboard.type('N');
+  await expect(back).toBeHidden();
+  await page.keyboard.press('Backspace');
+  await expect(field).toHaveValue('');
+  await expect(back).toBeHidden();
 });
 
 test('a comment that is not confirmed is said so, and posted once', async ({ dana, page }) => {
@@ -84,6 +112,27 @@ test('a comment that is not confirmed is said so, and posted once', async ({ dan
   await expect(dana.post.getByText('Not confirmed')).toHaveCount(0);
   await expect(dana.post.getByText('It needs its own post.')).toHaveCount(1);
 });
+
+for (const name of ['Throw it away', 'Retry'])
+  test(`after "${name}" by keyboard her next letters are words, and do not vote`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open(`?item=${CHECKOUT}`);
+    await page.evaluate((isRetry) => {
+      window.board.fate = isRetry ? 'silence' : { code: 'not_found' };
+    }, name === 'Retry');
+    await page.keyboard.press('r');
+    await page.keyboard.type('It needs its own post.');
+    await page.keyboard.press('Control+Enter');
+    await page.keyboard.type(HALF);
+    await page.evaluate(() => (window.board.fate = 'stored'));
+    const button = dana.post.getByRole('button', { name });
+    await button.press('Enter');
+    await expect(button).toHaveCount(0);
+    await page.keyboard.type('u');
+    await expect(dana.post.getByRole('textbox')).toHaveValue(`${HALF}u`);
+  });
 
 test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
@@ -539,7 +588,10 @@ test('whom the button follows is said in it, or read aloud, and a press does not
   expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
-test('a reply with a file at its end goes with one press', async ({ dana, page }) => {
+test('a reply with a file at its end goes with one press or by the keys, and she writes on', async ({
+  dana,
+  page,
+}) => {
   await page.routeWebSocket('**/s/platform/socket', (route) => {
     const say = (message: object) => route.send(JSON.stringify(message));
     route.onMessage((text) => {
@@ -553,17 +605,68 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   });
   await dana.open(`?item=${CHECKOUT}`);
   const field = dana.post.getByRole('textbox').first();
-  await field.fill('The hours:');
-  await field.evaluate((field) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File(['25,26'], 'hours.csv'));
-    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
-  });
-  await expect(dana.post.getByRole('textbox').last()).toBeFocused();
-  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
-  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
-    'The hours:\n\n[hours.csv](<hours.csv>)',
-  );
+  const arrow = dana.post.getByRole('button', { name: 'Reply', exact: true });
+  for (const [words, send] of [
+    ['The hours:', () => arrow.click()],
+    ['Once more:', () => page.keyboard.press('Control+Enter')],
+  ] as const) {
+    await field.fill(words);
+    await field.evaluate((field) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(['25,26'], 'hours.csv'));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    });
+    await expect(dana.post.getByRole('textbox').last()).toBeFocused();
+    await expect(arrow).toBeEnabled();
+    await send();
+    expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
+      `${words}\n\n[hours.csv](<hours.csv>)`,
+    );
+    // Its own field went with the file, and her next letters would vote.
+    await expect(field).toBeFocused();
+  }
+});
+
+test('once she has sent, a second press meets no button of a comment and leaves the caret, and a later one counts', async ({
+  dana,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill(HALF);
+  await dana.post
+    .getByRole('button', { name: /^Reply to/ })
+    .last()
+    .scrollIntoViewIfNeeded();
+  // Looked at within the page: a second press from here could come too late.
+  const [inSight, hit, isKept] = await dana.post
+    .getByRole('button', { name: 'Reply', exact: true })
+    .evaluate(async (arrow: HTMLElement) => {
+      const comments = arrow.closest('section')?.querySelector('.comments');
+      const press = () => new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      // Both are made at once, or on a slow machine the second would come too late to be one.
+      const [first, second] = [press(), press()];
+      arrow.dispatchEvent(first);
+      arrow.click();
+      await new Promise(requestAnimationFrame);
+      const { top = 0, bottom = 0 } = comments?.parentElement?.getBoundingClientRect() ?? {};
+      const places = [...(comments?.querySelectorAll('button') ?? [])].map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { button, x: x + width / 2, y: y + height / 2 };
+      });
+      const seen = places.filter(({ y }) => y > top && y < bottom);
+      const met = seen.filter(({ button, x, y }) =>
+        button.contains(document.elementFromPoint(x, y)),
+      );
+      // A browser takes the caret away unless this is prevented.
+      const isKept = comments?.parentElement?.dispatchEvent(second) === false;
+      return [seen.length, met.length, isKept] as const;
+    });
+  expect(inSight).toBeGreaterThan(1);
+  expect(hit).toBe(0);
+  expect(isKept).toBe(true);
+  await expect(field).toBeFocused();
+  await dana.post.getByRole('button', { name: 'Reply to heron-ops' }).first().click();
+  await expect(field).toHaveAccessibleName('Reply to heron-ops');
 });
 
 test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({

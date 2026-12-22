@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Attachment } from 'svelte/attachments';
 
 /** What of the typed text can stand in the name of an agent or a topic, and whether something had

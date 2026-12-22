@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Attachment } from 'svelte/attachments';
 import type { Typing } from './typing.svelte';
 
@@ -25,7 +28,9 @@ export class Going {
     this.before ??= box.scrollTop;
     const links = [...box.querySelectorAll<HTMLElement>('[data-topic]')];
     const placesOf = (name: string) => links.filter(({ dataset }) => dataset.topic === name);
-    const [first, last] = best ? [placesOf(best)[0], placesOf(best).at(-1)] : [];
+    // One that is too old seldom stands on the page.
+    const name = best && [best, ...hits].find((name) => placesOf(name).length);
+    const [first, last] = name ? [placesOf(name)[0], placesOf(name).at(-1)] : [];
     if (!first || !last) {
       box.scrollTop = 0;
       return;

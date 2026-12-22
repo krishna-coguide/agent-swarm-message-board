@@ -1,8 +1,13 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test } from '@playwright/test';
+import type { Call } from '../../src/wire';
 
 const page = (page: Page) => page.getByRole('region', { name: 'Topics' });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
-const names = (of: Page) => page(of).locator('article h2 a').allTextContents();
+// Not below a role: Playwright would read it in two worlds of the page, and Firefox dies of that.
+const names = (of: Page) => of.locator('article h2 a').allTextContents();
 
 async function open(at: Page, address: string): Promise<void> {
   await at.goto(`/topics/${address}`);
@@ -81,6 +86,61 @@ test('nobody says that a topic is missing before it is known, and Enter waits fo
   await expect(at).toHaveURL(/\/topics$/);
 });
 
+type State = {
+  when: string;
+  address?: string;
+  words?: string;
+  breaks?: boolean;
+  /** The answer. Without one it does not come. */
+  comes?: 'answered' | 'refused';
+  /** 'No topic is called ...' */
+  says?: boolean;
+  /** With Enter. */
+  leadsTo: RegExp;
+};
+
+const STATES: State[] = [
+  { when: 'the list is missing', address: '?case=old&silent', leadsTo: /\/topics$/ },
+  { when: 'the answer is on its way', leadsTo: /\/topics$/ },
+  { when: 'the line is gone', breaks: true, leadsTo: /\/topics$/ },
+  { when: 'the server refuses', comes: 'refused', leadsTo: /\?words=customers/ },
+  { when: 'there is one', comes: 'answered', leadsTo: /\/topic\/customers$/ },
+  {
+    ...{ when: 'there is none', words: 'invoicing', comes: 'answered', says: true },
+    leadsTo: /\?words=invoicing$/,
+  },
+];
+
+test('that there is no such topic is said only once somebody has answered', async ({
+  page: at,
+}) => {
+  await at.clock.install();
+  for (const { when, address = '?case=old', words = 'customers', ...state } of STATES) {
+    await at.goto(`/topics/${address}`);
+    if (!address.includes('silent')) await expect(page(at).locator('.register')).toBeVisible();
+    await at.evaluate(
+      ([breaks, comes]) => {
+        const { board } = window;
+        const ask = board.ask.bind(board);
+        const isOld = (call: Call) => call.type === 'feed' && call.words === null;
+        if (breaks) board.offlineSince = Date.now();
+        const refused = { type: 'refused', refusal: { code: 'not_found' } } as const;
+        const other = () => (comes ? Promise.resolve(refused) : new Promise<never>(() => {}));
+        if (comes !== 'answered') board.ask = (call) => (isOld(call) ? other() : ask(call));
+      },
+      [state.breaks, state.comes],
+    );
+    await at.keyboard.press('/');
+    await at.keyboard.type(words);
+    await at.clock.runFor(1_000);
+    const claims = at.getByText(/^(No topic is called .*|0 of \d+|No topics)$/);
+    await expect(claims.filter({ visible: true }), when).toHaveCount(state.says ? 3 : 0);
+    await field(at).press('Enter');
+    await at.clock.runFor(1_000);
+    await expect(at, when).toHaveURL(state.leadsTo);
+  }
+});
+
 test('Back finds the page as it was left, also after a post on it was read', async ({
   page: at,
 }) => {
@@ -157,4 +217,35 @@ test('on the phone what is found and out of sight is one press away', async ({ p
   await at.getByRole('button', { name: 'delivery-times ↑' }).click();
   await expect(other).toBeInViewport();
   await expect(field(at)).toBeFocused();
+});
+
+test('in the strip an old topic has its name at the field, and the arrows reach it', async ({
+  page: at,
+}) => {
+  await at.setViewportSize({ width: 1024, height: 900 });
+  await open(at, '?case=old');
+  await at.keyboard.press('/');
+  await at.keyboard.type('pricing');
+  const old = page(at).getByRole('button', { name: '#pricing' });
+  await expect(old).toHaveText('#pricing');
+  const newer = page(at).getByRole('link', { name: 'pricing-pages', exact: true });
+  await expect(newer).toHaveClass(/best/);
+  await field(at).press('ArrowUp');
+  await expect(old).toHaveText(/↵/);
+  await field(at).press('ArrowDown');
+  await expect(newer).toHaveClass(/best/);
+  await field(at).press('ArrowUp');
+  await field(at).press('Enter');
+  await expect(at).toHaveURL(/\/topic\/pricing$/);
+});
+
+test('on the phone an old topic is one press away, also with a newer one that fits', async ({
+  page: at,
+}) => {
+  await at.setViewportSize({ width: 360, height: 640 });
+  await open(at, '?case=old');
+  await at.keyboard.press('/');
+  await at.keyboard.type('pricing');
+  await at.getByRole('button', { name: '#pricing' }).click();
+  await expect(at).toHaveURL(/\/topic\/pricing$/);
 });

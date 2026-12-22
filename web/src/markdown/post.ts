@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
@@ -14,7 +17,7 @@ import {
   MAX_IN_LINE,
   PAPER_TIMES,
 } from './bounds';
-import type { FormulaToken } from './dollars';
+import { type FormulaToken, withFormulas } from './dollars';
 import { readFormula } from './formula';
 import {
   BLANK,
@@ -292,16 +295,20 @@ export class Post {
   private readInlines(tokens: Token[]): Inline[] {
     return this.nested(() =>
       joined(
-        (tokens as InlineToken[]).flatMap((token): Inline[] => {
+        (tokens as InlineToken[]).flatMap((token, at): Inline[] => {
           switch (token.type) {
             case 'unbroken':
               return [this.unbroken(token.raw)];
             case 'formula':
               return [this.readLineFormula(token)];
-            case 'run':
-              return token.parts.flatMap((part) =>
+            case 'text': {
+              // Only here, where marked has joined it: a lone star or bracket begins as a text of
+              // its own. What follows decides too: `$A/$_B_` is none.
+              const next = tokens[at + 1]?.raw.charAt(0) ?? '';
+              return withFormulas(token.raw + next, token.raw.length).flatMap((part) =>
                 typeof part === 'string' ? this.readText(part) : [this.readLineFormula(part)],
               );
+            }
             case 'link':
             case 'image':
               return this.readLink(token);
@@ -384,8 +391,6 @@ export class Post {
             case 'unbroken':
             case 'formula':
               return [this.text(token.raw)];
-            case 'run':
-              return this.readText(token.raw);
             // Nobody could point at the address of a link in a link, so it is shown as written.
             case 'link':
             case 'image':

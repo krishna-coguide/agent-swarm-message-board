@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! The files that came with posts and comments. What was said about them is in the database, and what
 //! is still there is in the directory beside it, `SWARM/SHA256`. A file's own time says when it was
 //! last opened.

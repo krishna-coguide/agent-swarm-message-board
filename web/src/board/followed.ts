@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { isIn, type Named } from './named';
 
 /** What others have said on one followed post, the newest first, as far as it was read. */

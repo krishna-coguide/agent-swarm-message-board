@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** Makes the page long enough to be scrolled so far. */
 export function makeRoom(box: Element, room: HTMLElement, wanted: number): void {
   // Not from the height that can be scrolled: that is never less than the box.
