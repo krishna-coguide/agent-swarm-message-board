@@ -100,7 +100,7 @@ export class LiveBoard implements Board {
         return kept.isRead(item);
       },
       () => this.following?.posts ?? null,
-      (feed) => this.feeds?.get(feed) ?? null,
+      (feed) => this.feeds && (this.feeds.get(feed) ?? 'gone'),
     );
     const queue = new Queue<LiveSent>(
       () => this.offlineSince === null,
@@ -467,6 +467,7 @@ export class LiveBoard implements Board {
     const before = this.following?.posts;
     const known = this.feeds;
     this.feeds = feeds;
+    if (!known) for (const [, list] of this.lists.entries()) list.keepParts();
     for (const [name, holds] of feeds) {
       const last = this.held.get(name);
       this.held.set(name, holds);

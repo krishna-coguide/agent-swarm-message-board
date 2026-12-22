@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { untrack } from 'svelte';
 import type { Board, List } from '../../src/board/board';
 import type { Row, Source } from '../../src/wire';
 
@@ -15,13 +16,15 @@ export class Listed {
   /** Those of the rows that are new. */
   news: string[] = [];
   private list: List | null = null;
+  /** She stays at the list she has, whatever becomes of the feed. */
+  private stays = $state.raw(false);
   readonly stop: () => void;
 
   constructor(board: Board, name: string | null) {
     const source: Source = name === null ? { type: 'swarm' } : { type: 'subscription', name };
     this.stop = $effect.root(() => {
       $effect(() => {
-        const list = board.list(source, '');
+        const list = (this.stays && untrack(() => this.list)) || board.list(source, '');
         const { rows } = list;
         this.list = list;
         const isThere = rows !== null && rows !== 'gone';
@@ -30,6 +33,10 @@ export class Listed {
         this.waiting = list.waiting;
       });
     });
+  }
+
+  stay(): void {
+    this.stays = true;
   }
 
   letIn(): void {

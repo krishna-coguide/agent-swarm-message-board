@@ -121,7 +121,7 @@ test('she opens it while half of the answer is here: what it brings stays new', 
   const { promise, resolve } = Promise.withResolvers<boolean>();
   let isHalf = false;
   server.onCall = (call) => {
-    if (call.type !== 'feed' || call.source.type !== 'subscription' || !call.before) return true;
+    if (call.type !== 'feed' || call.source.type !== 'choices' || !call.before) return true;
     isHalf = true;
     return promise;
   };
@@ -169,7 +169,7 @@ test('what waits stays new, also below a later post on something else', async ({
 test('what is heard of while the question is under way stays new', async ({ page, server }) => {
   let isLate = false;
   server.onAnswer = (call) => {
-    if (call.type === 'feed' && call.source.type === 'subscription' && !isLate) {
+    if (call.type === 'feed' && call.source.type === 'choices' && !isLate) {
       isLate = true;
       // The server has looked, and tells of this one before its answer goes out.
       server.store('heron', null, 'New release', ['releases']);

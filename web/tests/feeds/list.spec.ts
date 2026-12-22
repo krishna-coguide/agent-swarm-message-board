@@ -28,7 +28,11 @@ const ask = (page: Page, call: Extract<Call, { type: 'subscribe' | 'unsubscribe'
   page.evaluate(async (call) => void (await window.session.board?.ask(call)), call);
 /** How often the page has asked for what the feed brings. */
 const asked = ({ calls }: Server) =>
-  calls.filter((call) => call.type === 'feed' && call.source.type === 'subscription').length;
+  calls.filter(
+    (call) =>
+      call.type === 'feed' &&
+      (call.source.type === 'subscription' || call.source.type === 'choices'),
+  ).length;
 
 test('what the feed brings, asked for once, and what comes later and concerns it', async ({
   page,
@@ -86,9 +90,8 @@ test('ended in the terminal, its rows stay, and with the same words it is the sa
   await expect.poll(() => rows(page)).toHaveLength(2);
   server.feeds.delete('morning');
   await hear(page);
-  // Now it asks, and is told that there is none.
   server.store('pip', null, 'New refund', ['refunds']);
-  await expect.poll(() => asked(server)).toBe(2);
+  await isAnswered(page);
   expect(await rows(page)).toEqual(['Old refund', 'Old release']);
   server.feeds.set('morning', about('releases', 'refunds'));
   await hear(page);
@@ -107,4 +110,69 @@ test('there is none, and then it is made in the terminal', async ({ page, server
   server.feeds.set('morning', about('pricing'));
   await hear(page);
   await expect.poll(() => rows(page)).toEqual(['Old price']);
+});
+
+const isAnswered = (page: Page) =>
+  page.evaluate(async () => void (await window.session.board?.ask({ type: 'names', start: 'x' })));
+
+test('changed while she stays at the old one: that goes on with the words it was made of', async ({
+  page,
+  server,
+}) => {
+  server.store('kestrel', null, 'Old one of hers', ['other']);
+  await look(page);
+  await expect.poll(() => rows(page)).toEqual(['Old refund', 'Old release']);
+  await page.evaluate(() => window.listed.stay());
+  server.feeds.set('morning', { ...about('releases'), authors: ['kestrel'] });
+  await hear(page);
+  server.store('kestrel', null, 'New one of hers', ['other']);
+  server.store('pip', null, 'New refund', ['refunds']);
+  await expect.poll(() => page.evaluate(() => window.listed.waiting)).toBe(1);
+  await isAnswered(page);
+  expect(await page.evaluate(() => window.listed.waiting)).toBe(1);
+  expect(await rows(page)).toEqual(['Old refund', 'Old release']);
+});
+
+test('nor does it lose a row if the page has not heard yet that the words are others', async ({
+  page,
+  server,
+}) => {
+  await look(page);
+  await expect.poll(() => rows(page)).toEqual(['Old refund', 'Old release']);
+  // The terminal says it to the server only.
+  server.feeds.set('morning', about('pricing'));
+  server.store('pip', null, 'New refund', ['refunds']);
+  await expect.poll(() => page.evaluate(() => window.listed.waiting)).toBe(1);
+  expect(await rows(page)).toEqual(['Old refund', 'Old release']);
+});
+
+test('opened before the page knew her feeds, it keeps to what the feed held then', async ({
+  page,
+  server,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? promise : true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.session.board?.me)).toBe('dana');
+  await look(page);
+  resolve(true);
+  await expect.poll(() => rows(page)).toEqual(['Old refund', 'Old release']);
+  await page.evaluate(() => window.listed.stay());
+  server.feeds.set('morning', about('pricing'));
+  await hear(page);
+  server.store('pip', null, 'New refund', ['refunds']);
+  await expect.poll(() => page.evaluate(() => window.listed.waiting)).toBe(1);
+  expect(await rows(page)).toEqual(['Old refund', 'Old release']);
+});
+
+test('once it has ended nothing new comes in', async ({ page, server }) => {
+  await look(page);
+  await expect.poll(() => rows(page)).toHaveLength(2);
+  server.feeds.delete('morning');
+  await hear(page);
+  const before = asked(server);
+  server.store('pip', null, 'New refund', ['refunds']);
+  await isAnswered(page);
+  expect(await page.evaluate(() => window.listed.waiting)).toBe(0);
+  expect(asked(server)).toBe(before);
 });

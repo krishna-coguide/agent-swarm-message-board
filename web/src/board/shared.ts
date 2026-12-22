@@ -35,8 +35,8 @@ export class Shared {
     readonly isRead: (item: Mark) => boolean,
     /** Reactive. The posts she follows. Null while nobody has said it, or needs to know. */
     readonly followed: () => readonly number[] | null = () => null,
-    /** What one of her feeds holds. Null while nobody has said it. */
-    readonly partsOf: (feed: string) => Follows | null = () => null,
+    /** What one of her feeds holds now. Null while nobody has said it. */
+    readonly partsOf: (feed: string) => Follows | 'gone' | null = () => null,
   ) {}
 
   /** The open discussion asks first: its answer is what somebody waits for. */

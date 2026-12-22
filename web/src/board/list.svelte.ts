@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createSubscriber } from 'svelte/reactivity';
-import type { Follows, Listed, Row, Source, TalksWith } from '../wire';
+import type { Choices, Follows, Listed, Row, Source, TalksWith } from '../wire';
 import type { List } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
@@ -65,6 +65,10 @@ export class LiveList implements List, Live {
       .filter((row) => this.isNewer(row)),
   );
 
+  /** Of one of her feeds: what it held when the list was made. When it is changed the board has another
+   * list for it, and this one goes on with these, or its rows would go under her eyes. */
+  private parts: Follows | null = null;
+
   // A list that only gives a number stands behind one that somebody looks at.
   private lookers = 0;
   /** Of a feed: what the last question about it covers. */
@@ -88,6 +92,7 @@ export class LiveList implements List, Live {
     private readonly shared: Shared,
   ) {
     this.mark = words ? null : shared.kept.lastOpened(source);
+    this.keepParts();
     this.keeper = new ListKeeper(
       this.held,
       (before) => this.ask(before),
@@ -218,7 +223,12 @@ export class LiveList implements List, Live {
   }
 
   knock(row: Row, isForInbox: boolean): void {
-    if (isAbout(this.source, row, isForInbox, this.shared.partsOf)) this.keeper.knock();
+    const { source } = this;
+    const isAsked =
+      source.type === 'subscription'
+        ? isIn(this.partsOf(source.name), row.listed)
+        : isAbout(source, row, isForInbox);
+    if (isAsked) this.keeper.knock();
     const { kind } = row.listed;
     const isOnFollowed = kind.type === 'comment' && this.shared.followed()?.includes(kind.on);
     if (isOnFollowed && this.mark) this.talks?.ask();
@@ -273,13 +283,39 @@ export class LiveList implements List, Live {
     };
   }
 
+  /** Also before it asks for the first time, or it would begin with what the feed has become since. */
+  keepParts(): void {
+    if (this.source.type === 'subscription') this.partsOf(this.source.name);
+  }
+
+  private partsOf(feed: string): Follows | null {
+    const now = this.shared.partsOf(feed);
+    if (now !== 'gone') this.parts ??= now;
+    return this.parts;
+  }
+
+  /** By its name only while nobody has said what the feed holds. */
+  private get question(): Source | Choices {
+    const { source } = this;
+    const parts = source.type === 'subscription' && this.partsOf(source.name);
+    return parts ? { type: 'choices', ...parts } : source;
+  }
+
+  /** Her feed has ended. The posts stay, and so do the rows that stand there. */
+  private get isEnded(): boolean {
+    const { source, held } = this;
+    const isGone = source.type === 'subscription' && this.shared.partsOf(source.name) === 'gone';
+    return isGone && Array.isArray(held.shown);
+  }
+
   private async ask(before: number | null): ReturnType<AskPage<Held>> {
     const { calls, items } = this.shared;
+    if (this.isEnded) return 'lost';
     // One that is heard of while the question is under way may be missing in the answer.
     const newest = items.last;
     const answer = await calls
       .ask(
-        { type: 'feed', source: this.source, words: this.words || null, before },
+        { type: 'feed', source: this.question, words: this.words || null, before },
         { wished: this.lookers > 0, signal: this.unused.signal },
       )
       // Nobody looks at it any more.
@@ -288,9 +324,8 @@ export class LiveList implements List, Live {
     if (answer.type === 'refused') {
       // Words without a letter, or too many, are found nowhere.
       if (answer.refusal.code === 'invalid') return { rows: [], next: null };
-      // Her feed has ended, and the posts stay: so do the rows that stand there.
-      const isEnded = answer.refusal.code === 'subscription_gone';
-      if (isEnded) return Array.isArray(this.held.shown) ? 'lost' : 'gone';
+      if (answer.refusal.code === 'subscription_gone')
+        return Array.isArray(this.held.shown) ? 'lost' : 'gone';
       return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
@@ -336,10 +371,9 @@ const later = (one: Mark | undefined, other: Mark | undefined) =>
   one && other ? (isNewer(other, one) ? other : one) : (one ?? other);
 
 function isAbout(
-  source: Source,
+  source: Exclude<Source, { type: 'subscription' }>,
   { listed }: Row,
   isForInbox: boolean,
-  partsOf: Shared['partsOf'],
 ): boolean {
   switch (source.type) {
     case 'swarm':
@@ -350,8 +384,6 @@ function isAbout(
       return listed.topics.includes(source.name);
     case 'author':
       return listed.author === source.name;
-    case 'subscription':
-      return isIn(partsOf(source.name), listed);
   }
 }
 
