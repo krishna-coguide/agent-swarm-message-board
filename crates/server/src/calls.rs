@@ -234,7 +234,7 @@ async fn fetch_part(
     sha256: String,
     from: u32,
 ) -> Result<Answer, Fault> {
-    let Fetched { file, size } = written(&context.writes, |reply| Write::FetchFile {
+    let Fetched { file, size, .. } = written(&context.writes, |reply| Write::FetchFile {
         member: member.clone(),
         sha256,
         opens: from == 0,

@@ -97,6 +97,8 @@ pub struct Fetched {
     pub file: fs::File,
     /// Bytes.
     pub size: u32,
+    /// What its bytes say.
+    pub kind: FileKind,
 }
 
 impl Files {
@@ -369,8 +371,11 @@ impl Files {
         }
         let held = &self.held[place];
         let file = fs::File::open(held.path(&self.directory)).map_err(unreadable)?;
-        let size = held.size;
-        return Ok(Fetched { file, size });
+        return Ok(Fetched {
+            file,
+            size: held.size,
+            kind: held.kind,
+        });
     }
 
     /// Also in the file's own time, for the next start.

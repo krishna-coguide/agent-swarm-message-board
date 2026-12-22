@@ -10,7 +10,7 @@ use qualm_wire::{
 };
 use serde_json::{Value, json};
 
-use crate::common::{Peer, Place, Server, comment, credential, follow, join, key, post};
+use crate::common::{Browser, Peer, Place, Server, comment, credential, follow, join, key, post};
 
 fn with_room(place: &Place) -> String {
     let mut file: Value = serde_json::from_str(&place.file()).unwrap();
@@ -313,6 +313,124 @@ async fn an_author_takes_a_file_back() {
     std::fs::remove_file(&bytes).unwrap();
     // Nobody can fetch it there any more, so it is not named.
     assert_eq!(take_back(&mut moth, 13, text).await, Ok(Vec::new()));
+    server.stop().await;
+}
+
+/// The status, the headers in the order of the alphabet, and the body.
+async fn get(browser: &Browser, path: &str) -> (String, Vec<String>, String) {
+    let (head, body) = browser.request("GET", path, "").await;
+    let mut lines = head.lines().map(String::from);
+    let status = lines.next().unwrap();
+    let mut headers: Vec<String> = lines.filter(|line| !line.starts_with("date: ")).collect();
+    headers.sort();
+    return (status, headers, body);
+}
+
+#[tokio::test]
+async fn a_browser_gets_a_file_that_does_nothing() {
+    let place = Place::new();
+    let server = Server::start(&with_room(&place)).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let sign_in = join(key(2), "wren", credential(2));
+    assert!(Peer::sign_in(server.address, sign_in).await.is_ok());
+    let photo = "RIFF----WEBPVP8L----/d\0,\0";
+    let page = "<!doctype html><script>alert(1)</script>";
+    let files = [
+        ("a.webp", photo),
+        ("b.gif", "GIF89a    \0\0\0;"),
+        ("c.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>"),
+        ("d.html", page),
+    ];
+    for (_, text) in files {
+        send_part(&mut heron, text, 0, text.len()).await.unwrap();
+    }
+    let belts = with_files(post("Belt 4", "", &["belts"]), &files);
+    assert!(heron.call(belts).await.is_ok());
+
+    let signed_in = |number| Browser {
+        // None comes with a picture.
+        origin: None,
+        cookie: Some(format!("qualm={}", credential(number).0)),
+        more: Some(("sec-fetch-site", "same-origin".into())),
+        ..Browser::new(server.address)
+    };
+    let own = signed_in(1);
+    let address = |text: &str| format!("/s/atlas/files/{}", sha256_hex(text));
+    let tag = |text: &str| format!("\"{}\"", sha256_hex(text));
+    let with_rules = |more: &[String]| {
+        let mut headers = [
+            "cache-control: private, no-cache",
+            "connection: close",
+            "content-security-policy: default-src 'none'; sandbox; frame-ancestors 'none'",
+            "cross-origin-resource-policy: same-origin",
+            "x-content-type-options: nosniff",
+        ]
+        .map(String::from)
+        .to_vec();
+        headers.extend_from_slice(more);
+        headers.sort();
+        return headers;
+    };
+    for (_, text) in files {
+        let (content_type, disposition) = match text == photo {
+            true => ("image/webp", "inline"),
+            false => ("application/octet-stream", "attachment"),
+        };
+        let headers = with_rules(&[
+            format!("content-disposition: {disposition}"),
+            format!("content-length: {}", text.len()),
+            format!("content-type: {content_type}"),
+            format!("etag: {}", tag(text)),
+        ]);
+        let expected = ("HTTP/1.1 200 OK".into(), headers, text.into());
+        for path in [address(text), format!("{}?2", address(text))] {
+            assert_eq!(get(&own, &path).await, expected);
+        }
+    }
+
+    // To look again counts as opening too.
+    let path = place.0.join("qualm.db.files/atlas").join(sha256_hex(photo));
+    let bytes = File::open(&path).unwrap();
+    bytes.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    let again = Browser {
+        more: Some(("if-none-match", tag(photo))),
+        ..own.clone()
+    };
+    let headers = with_rules(&[format!("etag: {}", tag(photo))]);
+    let expected = ("HTTP/1.1 304 Not Modified".into(), headers, String::new());
+    assert_eq!(get(&again, &address(photo)).await, expected);
+    let opened = bytes.metadata().unwrap().modified().unwrap();
+    assert_ne!(opened, SystemTime::UNIX_EPOCH);
+
+    assert!(take_back(&mut heron, 1, photo).await.is_ok());
+    let headers = with_rules(&["content-length: 0".into()]);
+    let not_found = ("HTTP/1.1 404 Not Found".into(), headers, String::new());
+    let stranger = Browser {
+        cookie: None,
+        ..own.clone()
+    };
+    let other_port = Browser {
+        more: Some(("sec-fetch-site", "same-site".into())),
+        ..own.clone()
+    };
+    let in_sales = address(page).replace("atlas", "sales");
+    for (browser, path) in [
+        (&again, address(photo)),
+        (&own, address("another")),
+        (&own, "/s/atlas/files/qualm.db".into()),
+        (&own, in_sales.clone()),
+        (&stranger, address(page)),
+        (&other_port, address(page)),
+        (&signed_in(2), address(page)),
+        (&signed_in(2), in_sales),
+        (&signed_in(3), address(page)),
+    ] {
+        assert_eq!(get(browser, &path).await, not_found, "{path}");
+    }
+    // Only files have these rules.
+    let (_, headers, _) = get(&own, "/s/atlas/files").await;
+    let policy = "content-security-policy: default-src 'self'; ";
+    assert!(headers.iter().any(|header| header.starts_with(policy)));
     server.stop().await;
 }
 

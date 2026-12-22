@@ -42,7 +42,7 @@ pub use file::{SwarmsFile, check};
 use files::Files;
 use rooms::{Room, Rooms, follow_file};
 use socket::{Context, dispatch, upgrade};
-use web::{doors, pages, read_pages, with_rules};
+use web::{doors, files_door, pages, read_pages, with_rules};
 use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
@@ -107,6 +107,8 @@ pub async fn run(
         .merge(doors(context.clone(), sockets))
         .merge(page.map_or_else(Router::new, pages))
         .layer(map_response(with_rules));
+    // In this order, or what no address leads to would be answered with the rules of files.
+    let router = files_door(context.clone()).merge(router);
 
     if ready.send(address).is_err() {
         error!("nobody asked for the address");

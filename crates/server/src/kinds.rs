@@ -35,6 +35,16 @@ pub async fn kind_of(file: impl AsyncBufRead + Unpin) -> FileKind {
     return kind;
 }
 
+/// What a browser has to be told about a picture, by its first byte.
+pub fn picture_type(first: u8) -> &'static str {
+    return match first {
+        0x89 => "image/png",
+        0xff => "image/jpeg",
+        b'G' => "image/gif",
+        _ => "image/webp",
+    };
+}
+
 /// None for anything else, and for one that ends too early.
 async fn picture(mut file: impl AsyncBufRead + Unpin) -> Option<FileKind> {
     match &bytes(&mut file).await? {
