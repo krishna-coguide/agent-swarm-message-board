@@ -24,6 +24,7 @@
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   let lost = $state<string | null>(null);
   const isLost = $derived(lost === shown.address || motion?.isLost);
+  const canRun = $derived(motion && !motion.source && !isLost);
   // It covers the list and the post, and the side stays.
   let room = $state.raw<DOMRect>();
   let dialog: HTMLDialogElement;
@@ -87,14 +88,16 @@
     {#if author}<b>{author}</b>{/if}
     {#if shown.file.state === 'there'}
       <span>{shown.file.name}</span>
-      <a
-        href={shown.address}
-        download={shown.file.name}
-        aria-label="Save {shown.file.name}"
-        onclick={readAgain}
-      >
-        <Icon name="save" size={17} />
-      </a>
+      {#if shown.address}
+        <a
+          href={shown.address}
+          download={shown.file.name}
+          aria-label="Save {shown.file.name}"
+          onclick={readAgain}
+        >
+          <Icon name="save" size={17} />
+        </a>
+      {/if}
     {:else}
       <span>{lineOf(shown.file)}</span>
     {/if}
@@ -110,9 +113,9 @@
     {:else}
       <img src={shown.address} alt="" onerror={lose} {@attach onGround(shown.file.name)} />
     {/if}
-    {#if shown.sentence || (motion && !isLost) || owner?.takeBack}
+    {#if shown.sentence || canRun || owner?.takeBack}
       <figcaption class={{ roomy: owner?.takeBack }}>
-        {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
+        {#if motion && canRun}<p class="small"><Play {motion} /></p>{/if}
         {shown.sentence}
         {#key shown.file.name}
           <div class="taking"><Taking file={shown.file} hasSentence={shown.sentence !== ''} /></div>

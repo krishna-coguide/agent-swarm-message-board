@@ -35,8 +35,11 @@
 
   const motions: Record<string, Motion> = {};
   function motionOf({ file, address }: Shown): Motion | null {
-    if (file.kind.type !== 'picture' || !file.kind.moves) return null;
-    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
+    if (file.kind.type !== 'picture') return null;
+    // Whatever runs needs its address.
+    const source = file.kind.moves && address ? null : (owner?.sourceOf?.(file.name) ?? null);
+    if (!file.kind.moves && !source) return null;
+    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain(), source));
   }
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
 </script>

@@ -22,7 +22,7 @@
 {/snippet}
 
 <!-- A file that has gone leaves its words. The router would take any other link for a page. -->
-{#if around.swarm && file?.state === 'there'}
+{#if around.swarm && file?.file && file.state === 'there'}
   <a
     href={addressOf(around.swarm, file)}
     target={isPicture ? '_blank' : undefined}
