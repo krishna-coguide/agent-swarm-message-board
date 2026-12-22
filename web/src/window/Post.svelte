@@ -16,6 +16,7 @@
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
+  import { onceDrawn } from './drawn';
   import Gap from './Gap.svelte';
   import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
@@ -374,11 +375,11 @@
     newest.focus({ preventScroll: true });
   });
 
-  /** Runs once every text is drawn. */
-  const triesRoom: Attachment = (element) => {
-    const settle = () => {
-      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      while (folding < FOLDED.earlier && scroll.scrollHeight > scroll.clientHeight) {
+  /** Until then the conversation is invisible. */
+  const triesRoom: Attachment<HTMLElement> = (comments) => {
+    const box = comments.parentElement ?? comments;
+    return onceDrawn(box, () => {
+      while (folding < FOLDED.earlier && box.scrollHeight > box.clientHeight) {
         folding += 1;
         flushSync();
       }
@@ -389,20 +390,7 @@
       opened = gaps.map(({ id }) => id);
       isTried = true;
       for (const gap of gaps) gap.readLast();
-    };
-    let frame = 0;
-    const watcher = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
-    // height while the browser reports sizes, and the browser would complain of a loop.
-    for (const child of element.parentElement?.children ?? [])
-      if (child !== room) watcher.observe(child);
-    return () => {
-      watcher.disconnect();
-      cancelAnimationFrame(frame);
-    };
   };
 
   /** A comment counts as read once it has stood on the screen. */
