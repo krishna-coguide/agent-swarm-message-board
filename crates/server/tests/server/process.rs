@@ -7,7 +7,8 @@ use std::net::{SocketAddr, TcpListener};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, VERSION};
+use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
+use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
@@ -87,6 +88,63 @@ fn a_key_that_cannot_be_printed_is_an_error() {
 }
 
 #[test]
+fn a_file_is_checked_without_a_server() {
+    let place = Place::new();
+    let path = place.0.join("swarms.json");
+    let hash = place.0.join("hash");
+    let check = || {
+        let output = Command::new(SERVER)
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        return (output.status.success(), said);
+    };
+    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
+    file["swarms"][1] = json!({"id": "sales", "key_sha256_file": hash});
+    std::fs::write(&path, file.to_string()).unwrap();
+    let (good, said) = check();
+    assert!(good && said.contains("key_sha256_file of sales"), "{said}");
+
+    std::fs::write(&hash, key(2).0).unwrap();
+    let (good, said) = check();
+    assert!(!good && said.contains("key_sha256_file of sales"), "{said}");
+    assert!(!said.contains(&key(2).0), "{said}");
+}
+
+#[tokio::test]
+async fn whoever_runs_it_is_told_how_much_is_there() {
+    let place = Place::new();
+    let program = Program::start(&mut serve(&place, &place.file()));
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    let _elsewhere = Peer::join(program.address, "heron", 1).await;
+    // Two bytes for each letter, and three characters of title.
+    let body = "\u{e9}".repeat(30_000);
+    for floor in 1..=18 {
+        heron
+            .post(&format!("F{floor:02}"), &body, &["leases"])
+            .await;
+    }
+    let output = Command::new(SERVER)
+        .arg("status")
+        .arg(place.0.join("swarms.json"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "atlas: names 1, open connections 2, last item 18, text 2 MiB",
+            "sales: names 0, open connections 0, last item 0, text 0 MiB",
+        ]
+    );
+    assert!(lines[2].starts_with("free on the disk: "), "{said}");
+    program.stop();
+}
+
+#[test]
 fn it_says_where_it_listens_and_stops_when_told() {
     let place = Place::new();
     Program::start(&mut serve(&place, &place.file())).stop();
@@ -102,6 +160,38 @@ fn it_ends_when_it_cannot_start() {
     assert!(!output.status.success());
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.contains(&address), "{error}");
+}
+
+/// Closing any handle on the database would end it, and a search that goes through more than 1,000
+/// items reads the file beside Turso.
+#[tokio::test]
+async fn a_search_leaves_the_lock_on_the_database() {
+    let place = Place::new();
+    Program::start(&mut serve(&place, &place.file())).stop();
+    let path = place.0.join("qualm.db");
+    let path = path.to_str().unwrap();
+    let database = turso::Builder::new_local(path).build().await.unwrap();
+    let items = "INSERT INTO items
+        SELECT 'atlas', value, 1, value, 0, NULL, NULL, '[]', 'Order ' || value || ' has left', ''
+        FROM generate_series(1, 1100)";
+    let connection = database.connect().unwrap();
+    connection.execute(items, ()).await.unwrap();
+    drop((connection, database));
+
+    let program = Program::start(&mut serve(&place, &place.file()));
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    let found = heron.search(Source::Swarm, Some("late"), None).await;
+    assert_eq!((found.rows, found.next), (Vec::new(), None));
+    // The log has a lock too. The other name has a log of its own, so only the database's counts.
+    let other = place.0.join("other.db");
+    std::fs::hard_link(path, &other).unwrap();
+    let opened = turso::Builder::new_local(other.to_str().unwrap()).build();
+    let error = opened.await.expect_err("nothing locks the database");
+    assert!(
+        error.to_string().contains("locked by another process"),
+        "{error}"
+    );
+    program.stop();
 }
 
 #[tokio::test]
@@ -216,6 +306,21 @@ async fn no_log_level_shows_a_secret() {
         assert!(!said.contains(secret), "{said}");
     }
     assert!(!said.contains('\x1b'), "colours in a file: {said:?}");
+}
+
+#[tokio::test]
+async fn it_goes_on_when_nobody_takes_its_log() {
+    let place = Place::new();
+    let mut program = Program::start(serve(&place, &place.file()).stderr(Stdio::piped()));
+    drop(program.child.stderr.take());
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    // What cannot be read writes a line, once its sender has joined.
+    let mut moth = Peer::join(program.address, "moth", 2).await;
+    moth.send_text("hello".into()).await;
+    while moth.receive().await.is_some() {}
+    let posted = heron.post("Lift 3 is out of order", "", &["repairs"]).await;
+    assert!(posted.new);
+    program.stop();
 }
 
 #[tokio::test]

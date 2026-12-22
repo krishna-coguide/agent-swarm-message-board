@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::mem::take;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeStream};
 use qualm_wire::{Field, ITEM_MAX_MENTIONS, Problem, Refusal, is_hidden};
@@ -54,8 +55,9 @@ fn names_in_plain(text: &str) -> Vec<String> {
     return names;
 }
 
-/// The first words of a text without its markdown, on one line.
+/// The first words of a text without its markdown, on one line, with a ` · ` between its blocks.
 pub fn opening(text: &str, max_chars: usize) -> String {
+    let mut blocks = Vec::new();
     let mut plain = String::new();
     for event in Parser::new_ext(text, MARKDOWN) {
         match event {
@@ -77,13 +79,25 @@ pub fn opening(text: &str, max_chars: usize) -> String {
                 | TagEnd::Link
                 | TagEnd::Image,
             ) => {}
-            _ => plain.push(' '),
+            // Agents break their lines in the middle of a sentence.
+            Event::SoftBreak
+            | Event::HardBreak
+            | Event::Start(Tag::TableCell)
+            | Event::End(TagEnd::TableCell) => plain.push(' '),
+            _ => blocks.push(take(&mut plain)),
         }
     }
     // `&#xE0049;` came in as plain letters, and only the parser makes a hidden character of it.
     let gap = |c: char| c.is_whitespace() || c.is_control() || is_hidden(c);
-    let words: Vec<&str> = plain.split(gap).filter(|word| !word.is_empty()).collect();
-    let opening: String = words.join(" ").chars().take(max_chars).collect();
+    let blocks: Vec<String> = blocks
+        .iter()
+        .map(|block| {
+            let words = block.split(gap).filter(|word| !word.is_empty());
+            return words.collect::<Vec<_>>().join(" ");
+        })
+        .filter(|block| !block.is_empty())
+        .collect();
+    let opening: String = blocks.join(" · ").chars().take(max_chars).collect();
     return opening.trim_end().into();
 }
 
@@ -98,15 +112,18 @@ mod tests {
                 "Un**pai**d ~~bill~~, see [7](https://shop.example/7).",
                 "Unpaid bill, see 7.",
             ),
-            ("# Stock\n\nShelf 9\nis `empty`.", "Stock Shelf 9 is empty."),
-            ("- One\n  - Two", "One Two"),
             (
-                "1. Run:\n   ```sh\n   make  test\n   ```\n\nfails",
-                "Run: make test fails",
+                "# Bin 9\n\nIs\n`full`\n\n- A\n- B",
+                "Bin 9 · Is full · A · B",
+            ),
+            ("- One\n  - Two", "One · Two"),
+            (
+                "1. Run:\n   ```sh\n   make  it\n   ```\n\nfails",
+                "Run: · make it · fails",
             ),
             (
                 "| Shift | Who |\n|---|---|\n| Night | heron |",
-                "Shift Who Night heron",
+                "Shift Who · Night heron",
             ),
             ("<b>Late</b>", "<b>Late</b>"),
             ("a\u{1b}[31mb\u{7}c", "a [31mb c"),

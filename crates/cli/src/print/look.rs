@@ -1,8 +1,10 @@
+use std::mem::take;
+
 use qualm_client::Address;
 use qualm_wire::{Discussion, INBOX, Item, Row, Subscription, Subscriptions, Topic, Topics};
 use serde::Serialize;
 
-use super::pull::{OUTPUT_MAX_CHARS, chars};
+use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, plural, quoted, ways_on,
 };
@@ -69,7 +71,16 @@ impl Discussed {
     /// The bars in front of every line can make too much of an answer that fitted. Then the last
     /// comments wait for the next command.
     pub fn text(&self, flag: &str, now: u64) -> String {
-        let about = self.about(flag, now);
+        let mut about = self.about(flag, now);
+        if chars(&about) + chars(&self.answers(0, flag, now)) >= OUTPUT_MAX_CHARS
+            && let [next, ..] = self.way_on(&self.comments, flag).as_slice()
+        {
+            let follow = match self.after() {
+                1 => "1 comment follows".into(),
+                after => format!("{after} comments follow"),
+            };
+            about = format!("{follow} this long text. If it was cut: {next}\n\n{about}");
+        }
         let with = |count| format!("{about}{}", self.answers(count, flag, now));
         let mut all = (1..=self.comments.len()).rev().map(with);
         return all
@@ -107,21 +118,31 @@ impl Discussed {
     /// The first `count` comments, and the way to the others.
     fn answers(&self, count: usize, flag: &str, now: u64) -> String {
         let (shown, hidden) = self.comments.split_at(count);
-        let left = self.left + hidden.len() as u64;
-        let all = left + shown.len() as u64;
         let mut text = String::new();
-        if matches!(self.what, What::Post) && all > 0 {
-            text += &format!("\n{}\n", plural(all, "comment"));
+        let counted = matches!(self.what, What::Post) && self.after() > 0;
+        if counted {
+            text += &format!("\n{}\n", plural(self.after(), "comment"));
         }
         for comment in shown {
             text += &comment.text(now);
         }
-        if left > 0 {
+        let left = self.left + hidden.len() as u64;
+        // With none shown, these are all that were counted above.
+        if left > 0 && !(counted && shown.is_empty()) {
             text += &format!("\n{}.\n", plural(left, "more comment"));
         }
+        return text + &ways_on(&self.way_on(hidden, flag));
+    }
+
+    fn after(&self) -> u64 {
+        return self.left + self.comments.len() as u64;
+    }
+
+    /// The command for the first of `hidden`, or for what the server left out.
+    fn way_on(&self, hidden: &[Comment], flag: &str) -> Vec<String> {
         return match hidden {
-            [first, ..] => text + &ways_on(&[format!("qualm read {}{flag}", first.id)]),
-            [] => text + &ways_on(&self.next),
+            [first, ..] => vec![format!("qualm read {}{flag}", first.id)],
+            [] => self.next.clone(),
         };
     }
 }
@@ -198,9 +219,9 @@ impl Newest {
             (None, Some(_)) => vec![format!("qualm topics{flag}")],
             (None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
-        let item = |row: Row| NewestItem {
+        let item = |mut row: Row| NewestItem {
+            topics: take(&mut row.listed.topics),
             line: Line::new(row.listed),
-            topics: row.topics,
             comments: row.comments,
             last: row.last,
         };
@@ -458,6 +479,10 @@ impl Waiting {
                 unread => format!("  {name:width$}  {unread} unread\n"),
             };
         }
+        let mut feeds = self.feeds.iter();
+        if feeds.any(|feed| feed.name != INBOX && feed.unread > BACKLOG) {
+            text += &format!("  {}", too_much("", flag));
+        }
         if let Some(again) = self.again {
             text += &format!("  To see your last pull again: qualm pull --again {again}{flag}\n");
         }
@@ -473,7 +498,7 @@ mod tests {
     use std::ops::Range;
 
     use qualm_client::Proxy;
-    use qualm_wire::{Follows, Kind, Listed};
+    use qualm_wire::{Follows, Kind, Listed, Votes};
 
     use super::super::tests::who;
     use super::*;
@@ -487,6 +512,9 @@ mod tests {
             topics: vec!["refunds".into(), "payments".into()],
             body: body.into(),
             mentions: Vec::new(),
+            files: Vec::new(),
+            rating: None,
+            votes: Votes::default(),
         };
     }
 
@@ -570,6 +598,34 @@ mod tests {
         assert!(text.ends_with("\n2 more comments.\nNext: qualm read 76\n"));
     }
 
+    /// Many programs cut a long output, and with it the last line.
+    #[test]
+    fn a_text_that_fills_the_screen_says_first_what_follows_it() {
+        let text = |item, comments, left, next| {
+            let discussion = Discussion {
+                item,
+                earlier: 0,
+                comments,
+                left,
+                next,
+            };
+            return Discussed::new(discussion, "").text("", 0);
+        };
+        // The text alone would fit, but not with the count and the command below it.
+        let long = "x".repeat(OUTPUT_MAX_CHARS - 70);
+        let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
+        assert!(all.starts_with(
+            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth, in "
+        ));
+        assert!(all.ends_with("x\n\n8 comments\nNext: qualm read 59\n"));
+        let all = text(comment(74, 58, &long), Vec::new(), 1, Some(80));
+        assert!(all.starts_with(
+            "1 comment follows this long text. If it was cut: qualm read 80\n\nOn 58 │ "
+        ));
+        assert!(all.ends_with("x\n\n1 more comment.\nNext: qualm read 80\n"));
+        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth, in "));
+    }
+
     fn rows(ids: Range<u64>, title: &str) -> Vec<Row> {
         let row = |id| Row {
             listed: Listed {
@@ -581,9 +637,15 @@ mod tests {
                 },
                 opening: Some("Since Monday.".into()),
                 body: None,
+                topics: vec!["refunds".into(), "payments".into()],
+                files: 0,
+                rating: None,
+                votes: Votes::default(),
             },
-            topics: vec!["refunds".into(), "payments".into()],
+            on_author: None,
+            to_author: None,
             comments: (id % 3) as u32,
+            last_item: 0,
             last: 0,
         };
         return ids.rev().map(row).collect();
@@ -600,7 +662,11 @@ mod tests {
             before,
             flag: " --as reviewer".into(),
         };
-        let feed = qualm_wire::Feed { rows, next };
+        let feed = qualm_wire::Feed {
+            rows,
+            next,
+            talks_with: None,
+        };
         return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
     }
 
@@ -653,6 +719,7 @@ mod tests {
         let topic = |number| Topic {
             name: format!("topic-{number}"),
             posts: 41,
+            last_item: 0,
             last: 0,
             hours: Vec::new(),
             recent_authors: Vec::new(),
@@ -693,6 +760,7 @@ mod tests {
             follows: Follows::default(),
             position: 0,
             unread,
+            held: 0,
         };
         let waits = |subscriptions, again| {
             let all = Subscriptions {
@@ -708,6 +776,10 @@ mod tests {
             (
                 waits(vec![feed(INBOX, 2), feed("work", 0)], Some(61)),
                 "answers\n  inbox  2 unread\n  work   nothing unread\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
+            ),
+            (
+                waits(vec![feed(INBOX, 0), feed("work", 201)], None),
+                "answers\n  inbox  nothing unread\n  work   201 unread\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),

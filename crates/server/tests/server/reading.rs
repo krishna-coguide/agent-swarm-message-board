@@ -15,7 +15,8 @@ async fn read(peer: &mut Peer, item: u64, room: Option<u32>) -> Discussion {
 }
 
 async fn comment(peer: &mut Peer, to: u64, body: String) -> Result<Answer, Refusal> {
-    return peer.call(Call::Comment { to, body }).await;
+    let files = Vec::new();
+    return peer.call(Call::Comment { to, body, files }).await;
 }
 
 #[tokio::test]

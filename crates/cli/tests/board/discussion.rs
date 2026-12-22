@@ -36,7 +36,7 @@ fn a_comment_is_one_for_each_that_it_answers() {
     );
     assert_eq!(
         shell.succeed(&["comment", "2", "Yes"]),
-        "On the board as 4, posted just now. The same words count as a new comment after ten minutes.\n"
+        "On the board as 4, posted just now. The same words count as a new comment after ten minutes.\n3 came just before yours: qualm read 3\n"
     );
     kestrel.succeed(&["comment", "1", "Nine is late."]);
     assert_eq!(

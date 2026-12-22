@@ -238,8 +238,12 @@ async fn a_wait_hears_of_subscriptions_that_come_and_go() {
 }
 
 async fn comment(peer: &mut Peer, to: u64, body: &str) -> u64 {
-    let body = body.into();
-    match peer.call(Call::Comment { to, body }).await {
+    let call = Call::Comment {
+        to,
+        body: body.into(),
+        files: Vec::new(),
+    };
+    match peer.call(call).await {
         Ok(Answer::Commented(commented)) => return commented.item,
         other => panic!("{other:?}"),
     }
@@ -335,6 +339,8 @@ async fn a_direct_wait_ends_with_what_is_meant_for_the_agent() {
         room: None,
     };
     let wait = heron.ask(work).await;
+    // By its end the wait has looked, and hears of one more that it leaves out.
+    moth.post("@heron found it", "", &["keys"]).await;
     let both = moth.post("@heron the lift again", "", &["repairs"]).await;
     let ended = pulled(&mut heron, wait).await.unwrap();
     assert_eq!(items(&ended), [both.item]);
@@ -373,6 +379,7 @@ async fn again_gives_the_last_return_that_had_items() {
     // Part by part, each item once: the inbox has 3, days 1 and 3, work 1 and 2.
     assert_eq!(items(&kept), [3, 1, 2]);
     assert_eq!(kept.items[2].body.as_deref(), Some(text));
+    assert_eq!(kept.items[2].topics, ["repairs"]);
 
     // None of these is a return that had items and can be trusted.
     moth.post("The leak is closed, @heron", "", both).await;

@@ -1,22 +1,31 @@
 use qualm_wire::{
-    Answer, Call, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row, Source,
+    Answer, Call, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
+    RankedRow, Refusal, Row, Source, Watched,
 };
 use tokio::task::yield_now;
+use turso::Connection;
 
+use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
+use crate::search::search;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item};
+use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
 use crate::text::{names_in, opening};
-use crate::writer::{NewPost, Write, written};
+use crate::votes::Standing;
+use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
+        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
+            Err(Fault::Refused(Refusal::TakesNoFiles))
+        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
+            files: _,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -38,7 +47,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body } => {
+        Call::Comment { to, body, files: _ } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
             written(&context.writes, |reply| Write::Comment {
                 member: member.clone(),
@@ -97,11 +106,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::LookedBack)
         }
-        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            same_run: run == context.run,
-            parts,
-            reply,
+        Call::Confirm { run, parts } => written(&context.writes, |reply| {
+            return Write::Confirm(Confirm {
+                member: member.clone(),
+                same_run: run == context.run,
+                parts,
+                reply,
+            });
         })
         .await
         .map(|()| Answer::Confirmed),
@@ -117,57 +128,176 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Vote { item, vote } => written(&context.writes, |reply| Write::Vote {
+            member: member.clone(),
+            item,
+            vote,
+            reply,
+        })
+        .await
+        .map(Answer::Voted),
+        Call::Swarm => written(&context.writes, |reply| Write::Swarm {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(|(names, recent_names)| Answer::Swarm {
+            names,
+            recent_names,
+        }),
+        Call::Names { start } => {
+            let connection = connect(&context.database)?;
+            let names = names(&connection, &member.swarm, &start).await?;
+            Ok(Answer::Names { names })
+        }
         Call::Feed {
             source,
-            words: None,
+            words,
             before,
-        } => feed(context, member, source, before)
+        } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
+        Call::Ranked { source, after } => ranked(context, member, source, after)
+            .await
+            .map(Answer::Ranked),
+        Call::Watch { source } => watchable(context, member, &source)
+            .await
+            .map(|()| Answer::Watching),
+        Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
-            Err(Fault::Refused(Refusal::Malformed))
-        }
+        Call::SendPart { .. }
+        | Call::FetchPart { .. }
+        | Call::TakeBack { .. }
+        | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
-/// The board says which posts, and the texts are read here, where they hold up no write.
+/// The board, or a search, says which items. Texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
+    words: Option<String>,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
-    let page = written(&context.writes, |reply| Write::Page {
-        swarm: member.swarm.clone(),
-        source,
-        before,
-        reply,
-    })
-    .await?;
     let connection = connect(&context.database)?;
+    let swarm = member.swarm.clone();
+    let page = match words {
+        None => {
+            let within = within(&connection, member, source).await?;
+            written(&context.writes, |reply| Write::Page {
+                swarm,
+                within,
+                before,
+                reply,
+            })
+            .await?
+        }
+        Some(words) => {
+            let items = search(context, member, source, &words, before).await?;
+            written(&context.writes, |reply| Write::PageOf {
+                swarm,
+                items,
+                reply,
+            })
+            .await?
+        }
+    };
+    let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
-    for post in page.posts {
-        let found = item(&connection, &member.swarm, post.item).await?;
-        let found = found.expect("the board knows only what is stored");
-        rows.push(Row {
-            listed: Listed {
-                item: found.item,
-                author: found.author,
-                posted_at: found.posted_at,
-                kind: found.kind,
-                opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
-                body: None,
-            },
-            topics: found.topics,
-            comments: post.comments,
-            last: post.last,
-        });
+    for shown in page.items {
+        rows.push(row(&connection, member, &standing, shown).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
+}
+
+/// As `feed`, in another order.
+async fn ranked(
+    context: &Context,
+    member: &Member,
+    source: Source,
+    after: Option<Place>,
+) -> Result<Ranked, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
+    let reader = reader(&connection, member.agent).await?;
+    let page = written(&context.writes, |reply| Write::Ranked {
+        swarm: member.swarm.clone(),
+        within,
+        after,
+        reader,
+        reply,
+    })
+    .await?;
+    let standing = member.room.standing.borrow().clone();
+    let mut rows = Vec::new();
+    for (shown, rank) in page.items {
+        let row = row(&connection, member, &standing, shown).await?;
+        rows.push(RankedRow { row, rank });
+        yield_now().await;
+    }
+    return Ok(Ranked {
+        rows,
+        next: page.next,
+    });
+}
+
+/// The row of an item that is stored.
+pub async fn row(
+    connection: &Connection,
+    member: &Member,
+    standing: &Standing,
+    shown: OnPage,
+) -> Result<Row, Fault> {
+    let found = item(connection, member, standing, shown.item).await?;
+    let found = found.expect("the board and the news know only what is stored");
+    let swarm = member.swarm.as_str();
+    let (on_author, to_author) = match &found.kind {
+        Kind::Post { .. } => (None, None),
+        Kind::Comment { on, to, .. } => {
+            let on_author = author_of(connection, swarm, *on).await?;
+            let to_author = match to == on {
+                true => None,
+                false => author_of(connection, swarm, *to).await?,
+            };
+            (on_author, to_author)
+        }
+    };
+    return Ok(Row {
+        listed: Listed {
+            item: found.item,
+            author: found.author,
+            posted_at: found.posted_at,
+            kind: found.kind,
+            opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
+            body: None,
+            topics: found.topics,
+            files: 0,
+            rating: found.rating,
+            votes: found.votes,
+        },
+        on_author,
+        to_author,
+        comments: shown.comments,
+        last_item: shown.last_item,
+        last: shown.last,
+    });
+}
+
+async fn watchable(context: &Context, member: &Member, source: &Watched) -> Result<(), Fault> {
+    let Watched::Post { item } = source else {
+        return Ok(());
+    };
+    let connection = connect(&context.database)?;
+    return match place_and_author(&connection, &member.swarm, *item).await? {
+        Some((None, _)) => Ok(()),
+        // Nothing stands on a comment itself.
+        Some((Some(_), _)) | None => Err(Fault::Refused(Refusal::NotFound)),
+    };
 }

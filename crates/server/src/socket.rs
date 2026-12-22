@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,17 +10,20 @@ use axum::response::Response;
 use qualm_wire::{
     BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, Credential, Field, Key, OPENING_MAX,
     Opening, Problem, Refusal, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn,
-    VERSION, Wait,
+    VERSION, Wait, Watched,
 };
 use tokio::select;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use turso::Database;
 
-use crate::calls::answer;
+use crate::board::OnPage;
+use crate::calls::{answer, row};
+use crate::rooms::{Room, Rooms};
 use crate::sha256_hex;
 use crate::store::{Agent, Fault, agent, connect};
 use crate::writer::{News, Write, written};
@@ -28,20 +33,16 @@ const SOCKET_BUFFER: usize = 4 * 1024;
 /// How long connections may take to end once the server stops.
 const STOPPING_MAX: Duration = Duration::from_secs(10);
 
-/// All that a connection needs. Nothing in it changes while the server runs.
+/// All that a connection needs.
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
+    /// The same file, to read it ahead of Turso. Never closed nor cloned, see `run`.
+    pub database_file: Arc<File>,
     /// Picked at random at each start. Numbers handed out by an earlier one prove nothing.
     pub run: u32,
-    pub rooms: Arc<HashMap<String, Room>>,
+    pub rooms: watch::Receiver<Arc<Rooms>>,
     pub writes: mpsc::Sender<Write>,
-}
-
-/// One swarm of the file, by its ID.
-pub struct Room {
-    pub key_sha256: String,
-    pub news: broadcast::Sender<News>,
 }
 
 /// Whoever is signed in. All rights come from here, never from a call.
@@ -50,7 +51,7 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
-    pub news: broadcast::Sender<News>,
+    pub room: Arc<Room>,
 }
 
 /// What came with the request to open a socket at a swarm's own address.
@@ -163,9 +164,13 @@ impl Line {
 
     /// Safe to give up half way: at worst a beat is lost, or the refusal of a message that nobody
     /// could read.
-    async fn next_call(&mut self) -> Option<(u32, Call)> {
+    async fn next_call(&mut self, room: &Room) -> Option<(u32, Call)> {
         loop {
-            let text = self.receive().await?;
+            let text = select! {
+                biased;
+                () = room.closed.cancelled() => return None,
+                text = self.receive() => text?,
+            };
             match serde_json::from_str(&text) {
                 Ok(ClientMessage::Call { id, call }) => return Some((id, call)),
                 Ok(ClientMessage::Beat) => {}
@@ -198,22 +203,57 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
         Err(Fault::Refused(refusal)) => return line.refuse(None, refusal).await,
         Err(Fault::Unanswered | Fault::Unknown) => return None,
     };
+    let ended = talk(&mut line, &context, &member).await;
+    if !member.room.closed.is_cancelled() {
+        return ended;
+    }
+    let refusal = match context.rooms.borrow().contains_key(&member.swarm) {
+        true => Refusal::KeyChanged,
+        false => Refusal::SwarmClosed,
+    };
+    // Without an `id`: it is no answer to a call.
+    return line.refuse(None, refusal).await;
+}
+
+async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()> {
     line.send(&ServerMessage::Welcome {
         swarm: member.swarm.clone(),
         name: member.name.clone(),
+        takes_files: false,
     })
     .await?;
-    let (mut id, mut call) = line.next_call().await?;
-    loop {
+    let (mut id, mut call) = line.next_call(&member.room).await?;
+    // Read all the time from here on, or the first watch would begin with what others left behind.
+    let mut news = member.room.news.subscribe();
+    let mut watches = BTreeMap::new();
+    'calls: loop {
         let waits = matches!(&call, Call::Pull { wait, .. } if *wait != Wait::No);
-        let result = select! {
-            result = answer(&context, &member, call) => result,
-            // Whoever calls again has given up waiting. Any other call is finished first.
-            next = line.next_call(), if waits => {
-                (id, call) = next?;
-                continue;
+        if let Call::Unwatch { watch } = &call {
+            watches.remove(watch);
+        }
+        let begins = match &call {
+            Call::Watch { source } => Some((id, source.clone())),
+            _ => None,
+        };
+        // Goes on while news are shown. Made anew, a wait would lose where it began.
+        let mut running = pin!(answer(context, member, call));
+        let result = loop {
+            select! {
+                result = &mut running => break result,
+                // Whoever calls again has given up waiting. Any other call is finished first.
+                next = line.next_call(&member.room), if waits => {
+                    (id, call) = next?;
+                    continue 'calls;
+                }
+                heard = news.recv(), if waits => {
+                    show(line, context, member, &watches, heard).await?;
+                }
             }
         };
+        // Before the answer, because all that is stored after it has to arrive.
+        if result.is_ok() {
+            watches.extend(begins);
+        }
         match result {
             Ok(answer) => line.send(&ServerMessage::Answer { id, answer }).await?,
             // Only a broken program sends this, so no more is heard from it.
@@ -223,8 +263,62 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
             Err(Fault::Refused(refusal)) => line.refuse(Some(id), refusal).await?,
             Err(Fault::Unanswered | Fault::Unknown) => return None,
         }
-        (id, call) = line.next_call().await?;
+        (id, call) = loop {
+            select! {
+                next = line.next_call(&member.room) => break next?,
+                heard = news.recv() => {
+                    show(line, context, member, &watches, heard).await?;
+                }
+            }
+        };
     }
+}
+
+/// Sends one piece of news to the watches that it concerns, by the `id` of their calls.
+async fn show(
+    line: &mut Line,
+    context: &Context,
+    member: &Member,
+    watches: &BTreeMap<u32, Watched>,
+    heard: Result<News, RecvError>,
+) -> Option<()> {
+    match heard {
+        Ok(News::Stored(stored)) => {
+            let brings = |source: &Watched| match source {
+                Watched::Swarm => true,
+                Watched::Inbox => stored.addressed.contains_key(&member.agent),
+                Watched::Post { item } => stored.post == Some(*item),
+            };
+            let concerned = watches.iter().filter(|(_, source)| brings(source));
+            let concerned: Vec<u32> = concerned.map(|(id, _)| *id).collect();
+            if concerned.is_empty() {
+                return Some(());
+            }
+            let connection = connect(&context.database).ok()?;
+            let just_stored = OnPage {
+                item: stored.number,
+                comments: 0,
+                last_item: 0,
+                last: 0,
+            };
+            let standing = member.room.standing.borrow().clone();
+            let row = row(&connection, member, &standing, just_stored)
+                .await
+                .ok()?;
+            for id in concerned {
+                let row = row.clone();
+                line.send(&ServerMessage::New { id, row }).await?;
+            }
+        }
+        Ok(News::Followed { .. }) => {}
+        Err(RecvError::Lagged(_)) => {
+            for id in watches.keys() {
+                line.send(&ServerMessage::Missed { id: *id }).await?;
+            }
+        }
+        Err(RecvError::Closed) => return None,
+    }
+    return Some(());
 }
 
 async fn open(context: &Context, browser: Option<Browser>, text: &str) -> Result<Member, Fault> {
@@ -271,12 +365,13 @@ pub async fn known(
 }
 
 /// The swarm that a key opens. With `at` it has to be that one.
-fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<String, Fault> {
+fn opens(context: &Context, key: &Key, at: Option<&str>) -> Result<(String, Arc<Room>), Fault> {
     let key_sha256 = sha256_hex(&key.0);
-    let mut rooms = context.rooms.iter();
+    let rooms = context.rooms.borrow();
     return rooms
+        .iter()
         .find(|(id, room)| room.key_sha256 == key_sha256 && at.is_none_or(|at| at == *id))
-        .map(|(id, _)| id.clone())
+        .map(|(id, room)| (id.clone(), room.clone()))
         .ok_or(Fault::Refused(Refusal::BadKey));
 }
 
@@ -295,7 +390,7 @@ pub async fn sign_in(
             problem: Problem::InUse,
         }));
     }
-    let room = context.rooms.get(&known.swarm);
+    let room = context.rooms.borrow().get(&known.swarm).cloned();
     let room = room.ok_or(Fault::Refused(Refusal::SwarmClosed))?;
     if room.key_sha256 != known.key_sha256 {
         return Err(Fault::Refused(Refusal::KeyChanged));
@@ -304,7 +399,7 @@ pub async fn sign_in(
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
-        news: room.news.clone(),
+        room,
     });
 }
 
@@ -317,11 +412,10 @@ pub async fn join(
     credential: &Credential,
     at: Option<&str>,
 ) -> Result<Member, Fault> {
-    let swarm = opens(context, key, at)?;
-    let room = &context.rooms[&swarm];
+    let (swarm, room) = opens(context, key, at)?;
     let agent = written(&context.writes, |reply| Write::Join {
         swarm: swarm.clone(),
-        key_sha256: room.key_sha256.clone(),
+        room: room.clone(),
         name: name.clone(),
         credential_sha256: sha256_hex(&credential.0),
         reply,
@@ -331,6 +425,6 @@ pub async fn join(
         agent,
         swarm,
         name,
-        news: room.news.clone(),
+        room,
     });
 }

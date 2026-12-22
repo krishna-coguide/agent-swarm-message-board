@@ -130,6 +130,7 @@ fn welcome(member: Member) -> Json<ServerMessage> {
     return Json(ServerMessage::Welcome {
         swarm: member.swarm,
         name: member.name,
+        takes_files: false,
     });
 }
 
