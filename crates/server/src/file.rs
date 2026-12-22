@@ -1,12 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::read_to_string;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::os::unix::net;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 
 use qualm_wire::{KEY_PREFIX, NAME_MAX_CHARS, is_hex_64, name_problem};
 use serde::Deserialize;
+use toml::Spanned;
 
 use crate::store::{directory_of, with_suffix};
 
@@ -17,14 +18,15 @@ pub struct SwarmsFile {
     listen: SocketAddr,
     pub(crate) database: PathBuf,
     files_gib: Option<NonZeroU32>,
-    swarms: Vec<Swarm>,
+    /// By their ID. Needed also when there are none: a file that is cut off while somebody writes it
+    /// would else close every swarm.
+    swarms: BTreeMap<Spanned<String>, Swarm>,
 }
 
 /// It has one of the two, never both.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a table with `key_sha256`")]
 struct Swarm {
-    id: String,
     key_sha256: Option<String>,
     /// Holds nothing but the hash.
     key_sha256_file: Option<PathBuf>,
@@ -81,22 +83,43 @@ impl Swarms {
 impl SwarmsFile {
     pub fn read(path: &Path) -> Result<SwarmsFile, String> {
         let shown = path.display();
-        let text = read_to_string(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
-        return SwarmsFile::parse(&text).map_err(|error| format!("{shown}: {error}"));
+        let failed = |error| format!("cannot read {shown}: {error}");
+        let text = read_to_string(path).map_err(failed)?;
+        // If it is a link, the directory of the link.
+        let path = absolute(path).map_err(failed)?;
+        return SwarmsFile::parse(&text, directory_of(&path))
+            .map_err(|error| format!("{shown}: {error}"));
     }
 
-    fn parse(text: &str) -> Result<SwarmsFile, String> {
-        // Before decoding, because the decoder's own words quote what stands in the wrong place.
-        if text.contains(KEY_PREFIX) {
-            return Err(HOLDS_A_KEY.into());
+    /// Paths that do not begin with `/` count from `directory`.
+    fn parse(text: &str, directory: &Path) -> Result<SwarmsFile, String> {
+        if let Some(at) = text.find(KEY_PREFIX) {
+            return Err(format!("line {}: {HOLDS_A_KEY}", line(text, at)));
         }
-        let file: SwarmsFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let mut file: SwarmsFile =
+            toml::from_str(text).map_err(|error| without_values(text, &error))?;
+        for (id, swarm) in &mut file.swarms {
+            if name_problem(id.get_ref()).is_some() {
+                // Not what stands there: it could be the key without its prefix.
+                return Err(format!(
+                    "line {}: the ID of a swarm is 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, and does not start with -",
+                    line(text, id.span().start)
+                ));
+            }
+            if let Some(path) = &mut swarm.key_sha256_file {
+                *path = directory.join(&path);
+            }
+        }
         if file.database.starts_with("~") {
             return Err("`database` begins with `~`: write that path out".into());
         }
+        file.database = directory.join(file.database);
         // As `Admin::open` will bind it.
         if net::SocketAddr::from_pathname(with_suffix(&file.database, ".admin")).is_err() {
-            return Err("the path of `database` is too long: it can have 101 bytes".into());
+            return Err(
+                "the path of `database`, with its directory, is too long: it can have 101 bytes"
+                    .into(),
+            );
         }
         return Ok(file);
     }
@@ -112,23 +135,13 @@ impl SwarmsFile {
     /// Also says which files with a hash cannot be read.
     fn readable_keys(&self) -> Result<(Keys, Vec<String>), String> {
         let (mut keys, mut unread) = (Keys::new(), Vec::new());
-        let mut ids = BTreeSet::new();
-        for (place, swarm) in (1..).zip(&self.swarms) {
-            let id = &swarm.id;
-            if name_problem(id).is_some() {
-                // Not what stands there: it could be the key without its prefix.
-                return Err(format!(
-                    "the ID of swarm {place} is not 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, or starts with -"
-                ));
-            }
-            if !ids.insert(id) {
-                return Err(format!("two swarms have the ID {id}"));
-            }
+        for (id, swarm) in &self.swarms {
+            let id = id.get_ref();
             let (field, hash) = match (&swarm.key_sha256, &swarm.key_sha256_file) {
                 (Some(hash), None) => ("key_sha256", hash.clone()),
                 (None, Some(path)) => match read_to_string(path) {
                     Ok(text) => ("key_sha256_file", text.trim_end().into()),
-                    // Without the path, for the same reason.
+                    // Without the path, which could be the key.
                     Err(error) => {
                         unread.push(format!("key_sha256_file of {id} cannot be read: {error}"));
                         continue;
@@ -157,20 +170,35 @@ impl SwarmsFile {
     }
 }
 
+/// Counted from 1.
+fn line(text: &str, at: usize) -> usize {
+    return 1 + text.bytes().take(at).filter(|byte| *byte == b'\n').count();
+}
+
+/// The decoder's words without what stands in the file, which could be the key without its prefix.
+/// They quote it only before the last `, expected `.
+fn without_values(text: &str, error: &toml::de::Error) -> String {
+    let message = match error.message().rsplit_once(", expected ") {
+        Some((_, expected)) => format!("expected {expected}"),
+        None => error.message().into(),
+    };
+    return match error.span() {
+        Some(span) => format!("line {}: {message}", line(text, span.start)),
+        None => message,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use qualm_wire::Key;
-    use serde_json::{Value, json};
 
     use super::*;
     use crate::store::tests::place;
 
-    fn file(swarms: Value) -> Value {
-        return json!({"listen": "127.0.0.1:0", "database": "/tmp/qualm.db", "swarms": swarms});
-    }
+    const HEAD: &str = "listen = \"127.0.0.1:0\"\ndatabase = \"qualm.db\"\n";
 
-    fn keys(file: &Value) -> Result<Keys, String> {
-        return SwarmsFile::parse(&file.to_string())?.keys();
+    fn keys(text: &str) -> Result<Keys, String> {
+        return SwarmsFile::parse(text, Path::new("/tmp"))?.keys();
     }
 
     #[test]
@@ -178,33 +206,39 @@ mod tests {
         let (_place, path) = place();
         let (one, two) = ("1".repeat(64), "2".repeat(64));
         std::fs::write(&path, format!("{two}\n")).unwrap();
-        let good = file(json!([
-            {"id": "atlas", "key_sha256": one}, {"id": "sales", "key_sha256_file": path},
-        ]));
+        let atlas = format!("{HEAD}[swarms.atlas]\nkey_sha256 = \"{one}\"\n");
+        let good = format!("{atlas}[swarms.sales]\nkey_sha256_file = {path:?}\n");
         let expected =
             [("atlas", &one), ("sales", &two)].map(|(id, hash)| (id.into(), hash.clone()));
         assert_eq!(keys(&good), Ok(expected.into()));
 
-        let mut unknown_field = good.clone();
-        unknown_field["port"] = json!(7117);
-        let mut no_room = good.clone();
-        no_room["files_gib"] = json!(0);
-        for broken in [
-            unknown_field,
-            file(json!([{"id": "atlas", "key_sha256": one, "name": "Atlas"}])),
-            file(json!([{"id": "Atlas", "key_sha256": one}])),
-            file(json!([{"id": "atlas", "key_sha256": "A".repeat(64)}])),
-            file(json!([{"id": "atlas", "key_sha256": one}, {"id": "atlas", "key_sha256": two}])),
-            file(json!([{"id": "atlas", "key_sha256": one}, {"id": "sales", "key_sha256": one}])),
-            file(json!([{"id": "atlas"}])),
-            file(json!([{"id": "atlas", "key_sha256": two, "key_sha256_file": path}])),
-            file(
-                json!([{"id": "atlas", "key_sha256": two}, {"id": "sales", "key_sha256_file": path}]),
+        for (broken, words) in [
+            (format!("port = 7117\n{good}"), "line 1: expected one of"),
+            (
+                format!("files_gib = 0\n{good}"),
+                "line 1: expected a nonzero",
             ),
-            file(json!([{"id": "atlas", "key_sha256_file": "/nowhere"}])),
-            no_room,
+            (format!("{atlas}name = \"Atlas\"\n"), "line 5: expected"),
+            (atlas.replace("atlas", "Atlas"), "line 3: the ID"),
+            (format!("{atlas}{atlas}"), "line 7: duplicate key"),
+            (atlas.replace(&format!("\"{one}\""), &one), "line 4: "),
+            // Cut off while somebody writes it.
+            (HEAD.into(), "missing field `swarms`"),
+            (atlas.replace(&one, &"A".repeat(64)), "64 lowercase hex"),
+            (
+                format!("{atlas}[swarms.sales]\nkey_sha256 = \"{one}\""),
+                "the same key",
+            ),
+            (format!("{HEAD}[swarms.atlas]"), "either"),
+            (format!("{atlas}key_sha256_file = {path:?}"), "either"),
+            (good.replace(&one, &two), "the same key"),
+            (
+                format!("{HEAD}[swarms.atlas]\nkey_sha256_file = \"gone\""),
+                "cannot be read",
+            ),
         ] {
-            assert!(keys(&broken).is_err(), "{broken}");
+            let error = keys(&broken).unwrap_err();
+            assert!(error.contains(words), "{broken}{error}");
         }
     }
 
@@ -215,15 +249,17 @@ mod tests {
         let of_length = |length: usize| format!("{here}/{}", "x".repeat(length - here.len() - 1));
         for (database, found) in [
             (format!("{here}/qualm.db"), Ok(" is good.")),
+            // Wherever this runs, it counts from the directory of the file.
+            ("qualm.db".into(), Ok(" is good.")),
             (of_length(101), Ok(" is good.")),
             (of_length(102), Err("101 bytes")),
+            ("x".repeat(101), Err("101 bytes")),
             ("~/qualm/qualm.db".into(), Err("`~`")),
             // While a system is being built.
-            (format!("{here}/later/qualm.db"), Ok("directory")),
+            ("later/qualm.db".into(), Ok("directory")),
         ] {
-            let mut swarms = file(json!([]));
-            swarms["database"] = json!(database);
-            std::fs::write(&path, swarms.to_string()).unwrap();
+            let text = format!("listen = \"127.0.0.1:0\"\ndatabase = \"{database}\"\n[swarms]\n");
+            std::fs::write(&path, text).unwrap();
             match (check(&path), found) {
                 (Ok(said), Ok(words)) | (Err(said), Err(words)) => {
                     assert!(said.contains(words), "{database}: {said}");
@@ -236,28 +272,35 @@ mod tests {
     #[test]
     fn a_key_in_the_file_is_not_shown() {
         let (_place, path) = place();
-        let key = Key::from_random([1; 32]).0;
-        // What `qualm-server key` prints.
-        std::fs::write(&path, format!("{key}\n{}\n", "1".repeat(64))).unwrap();
-        for misplaced in [
-            file(json!([key])),
-            file(json!([{"id": key, "key_sha256": "1".repeat(64)}])),
-            file(json!([{"id": "atlas", "key_sha256": key}])),
-            file(json!([{"id": "atlas", key.as_str(): "1".repeat(64)}])),
-            file(json!([{"id": "atlas", "key_sha256_file": path}])),
-        ] {
-            let error = keys(&misplaced).unwrap_err();
-            assert!(error.contains("the key's hash"), "{error}");
-            assert!(!error.contains(&key), "{error}");
-        }
-
+        let (key, hash) = (Key::from_random([1; 32]).0, "1".repeat(64));
         let bare = key.strip_prefix(KEY_PREFIX).unwrap();
         for misplaced in [
-            json!({"id": bare, "key_sha256": "1".repeat(64)}),
-            json!({"id": "atlas", "key_sha256_file": bare}),
+            // What `qualm-server key` prints.
+            format!("KEY\n{hash}\n"),
+            format!("KEY = 1\n{HEAD}[swarms]"),
+            format!("files_gib = \"KEY\"\n{HEAD}[swarms]"),
+            format!("files_gib = \"x, expected KEY\"\n{HEAD}[swarms]"),
+            format!("{HEAD}[swarms]\natlas = \"KEY\""),
+            format!("{HEAD}[swarms.\"KEY, expected KEY\"]\nkey_sha256 = \"{hash}\""),
+            format!("{HEAD}[swarms.KEY]\nkey_sha256 = \"{hash}\""),
+            format!("{HEAD}[swarms.atlas]\nKEY = \"{hash}\""),
+            format!("{HEAD}[swarms.atlas]\nkey_sha256 = KEY"),
+            format!("{HEAD}[swarms.atlas]\nkey_sha256_file = \"KEY\""),
         ] {
-            let error = keys(&file(json!([misplaced]))).unwrap_err();
+            let error = keys(&misplaced.replace("KEY", &key)).unwrap_err();
+            assert!(error.contains("the key's hash"), "{error}");
             assert!(!error.contains(bare), "{error}");
+            // Then only the decoder can find the fault.
+            let error = keys(&misplaced.replace("KEY", bare)).unwrap_err();
+            assert!(!error.contains(bare), "{misplaced}: {error}");
         }
+
+        std::fs::write(&path, &key).unwrap();
+        let file = format!("{HEAD}[swarms.atlas]\nkey_sha256_file = {path:?}");
+        let error = keys(&file).unwrap_err();
+        assert!(
+            error.contains("the key's hash") && !error.contains(bare),
+            "{error}"
+        );
     }
 }

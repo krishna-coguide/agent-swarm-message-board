@@ -481,7 +481,7 @@ fn fits(size: u64, free: u64) -> Result<(), String> {
 /// copy is known to be whole, one after the other, and each is on disk before the next: whatever
 /// interrupts it, the old board is still there or the server refuses to start.
 pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String> {
-    let database = &std::path::absolute(&file.database).map_err(|error| error.to_string())?;
+    let database = &file.database;
     not_for_another(directory_of(database))?;
     let _claim = Claim::new(database)?;
     let restored = with_suffix(database, ".restored");

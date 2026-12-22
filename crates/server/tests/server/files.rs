@@ -8,16 +8,13 @@ use qualm_wire::{
     Answer, Attached, Call, ClientMessage, FILE_PART_MAX_BYTES, FileKind, FileState, Item, Refusal,
     ServerMessage, Source, VERSION, base64,
 };
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::common::{Browser, Peer, Place, Server, comment, credential, follow, join, key, post};
 use crate::credential::replace;
 
 fn with_room(place: &Place) -> String {
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["files_gib"] = json!(1);
-    return file.to_string();
+    return format!("files_gib = 1\n{}", place.file());
 }
 
 async fn send_part(peer: &mut Peer, text: &str, from: usize, to: usize) -> Result<u32, Refusal> {

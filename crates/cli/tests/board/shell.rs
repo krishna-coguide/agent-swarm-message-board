@@ -10,7 +10,7 @@ use std::thread::panicking;
 use qualm_client::{Address, Client};
 use qualm_server::{replace_credential, run, sha256_hex};
 use qualm_wire::{Credential, Key};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -60,17 +60,17 @@ impl Board {
 
     /// Also after `stop`, and then at the same address.
     pub fn start(&mut self, key: &str) {
-        let file = json!({
-            "listen": self.address,
-            "database": self.dir.join("board.db"),
-            "files_gib": self.files_gib,
-            "swarms": [
-                {"id": "atlas", "key_sha256": sha256_hex(key)},
-                {"id": "sales", "key_sha256": sha256_hex(&sales_key())},
-            ],
-        });
-        let path = self.dir.join("swarms.json");
-        fs::write(&path, file.to_string()).unwrap();
+        let mut file = String::new();
+        if let Some(room) = self.files_gib {
+            file += &format!("files_gib = {room}\n");
+        }
+        file += &format!("listen = \"{}\"\ndatabase = \"board.db\"\n", self.address);
+        for (id, key) in [("atlas", key), ("sales", &sales_key())] {
+            let hash = sha256_hex(key);
+            file += &format!("[swarms.{id}]\nkey_sha256 = \"{hash}\"\n");
+        }
+        let path = self.dir.join("qualm.toml");
+        fs::write(&path, file).unwrap();
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
         let running = self.runtime.spawn(run(path, None, stop.clone(), ready));
@@ -88,7 +88,7 @@ impl Board {
     /// Gives a name a new credential, as whoever runs the server does.
     pub fn replace_credential(&self, name: &str, number: u8) -> String {
         let credential = Credential::from_random([number; 32]).0;
-        let file = self.dir.join("swarms.json");
+        let file = self.dir.join("qualm.toml");
         replace_credential(&file, "atlas", name, sha256_hex(&credential)).unwrap();
         return credential;
     }

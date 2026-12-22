@@ -8,7 +8,6 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
-use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
@@ -17,7 +16,7 @@ pub const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
 /// The program, ready to be started with this file.
 pub fn serve(place: &Place, file: &str) -> Command {
-    let path = place.0.join("swarms.json");
+    let path = place.path();
     std::fs::write(&path, file).unwrap();
     let mut command = Command::new(SERVER);
     command.arg("serve").arg(path);
@@ -90,7 +89,7 @@ fn a_key_that_cannot_be_printed_is_an_error() {
 #[test]
 fn a_file_is_checked_without_a_server() {
     let place = Place::new();
-    let path = place.0.join("swarms.json");
+    let path = place.path();
     let hash = place.0.join("hash");
     let check = || {
         let output = Command::new(SERVER)
@@ -101,9 +100,9 @@ fn a_file_is_checked_without_a_server() {
         let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         return (output.status.success(), said);
     };
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"][1] = json!({"id": "sales", "key_sha256_file": hash});
-    std::fs::write(&path, file.to_string()).unwrap();
+    // From the directory of the file, wherever the server is started.
+    let file = place.file_with(&[("atlas", 1)]) + "[swarms.sales]\nkey_sha256_file = \"hash\"\n";
+    std::fs::write(&path, file).unwrap();
     let (good, said) = check();
     assert!(good && said.contains("key_sha256_file of sales"), "{said}");
 
@@ -128,7 +127,7 @@ async fn whoever_runs_it_is_told_how_much_is_there() {
     }
     let output = Command::new(SERVER)
         .arg("status")
-        .arg(place.0.join("swarms.json"))
+        .arg(place.path())
         .output()
         .unwrap();
     let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
@@ -224,7 +223,7 @@ async fn it_hands_out_the_page_and_nothing_else() {
         ("/assets/page.js", 200, script, for_good, "start()"),
         // As HTML it would arrive as a broken script.
         ("/assets/gone.js", 404, "", None, ""),
-        ("/../swarms.json", 404, "", None, ""),
+        ("/../qualm.toml", 404, "", None, ""),
         ("/s/atlas/join", 405, "", Some("no-store"), ""),
     ] {
         let (head, got) = browser.request("GET", path, "").await;

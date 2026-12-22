@@ -62,6 +62,8 @@ pub async fn run(
 ) -> Result<(), String> {
     let file = Swarms::load(&path)?;
     let page = web.as_deref().map(read_pages).transpose()?;
+    // Whole, because a swarms file that is a link counts from the directory of the link.
+    info!(database = %file.database.display(), "opening the board");
     let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
     // Both stay open to the end, also after the last connection: the backup reads the log, a search
