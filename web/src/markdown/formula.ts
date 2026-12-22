@@ -206,14 +206,21 @@ class Signs {
       const ems = emsOf(settings.width);
       settings.width = `${ems > MAX_LENGTH_EM ? ems : this.take(ems)}em`;
     }
+    // A browser tells their children by their number: without one, 5 to the power of 2 reads 52.
+    const isCounted = type === 'mfrac' || SCRIPTS.test(type);
     // Some only hold a place, and we draw the line of others ourselves.
     const drawn =
       type === 'mphantom' || isLine
         ? []
-        : children.flatMap((child, at) => this.read(child, level + 1, depthOf(at)));
+        : children.flatMap((child, at) => {
+            const parts = this.read(child, level + 1, depthOf(at));
+            return isCounted && (parts.length !== 1 || typeof parts[0] === 'string')
+              ? [rowOf(parts)]
+              : parts;
+          });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
-    if (isEmpty && (type === 'mfrac' || (type !== 'mroot' && SCRIPTS.test(type)))) return drawn;
+    if (isEmpty && isCounted && type !== 'mroot') return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
@@ -250,6 +257,14 @@ class Signs {
     return taken;
   }
 }
+
+const rowOf = (children: Part[]): Sign => ({
+  element: 'mrow',
+  settings: {},
+  styles: {},
+  looks: [],
+  children,
+});
 
 const hasSign = (part?: Part) => part !== undefined && VISIBLE.test(wordsOf([part]));
 

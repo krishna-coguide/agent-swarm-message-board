@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { MAX_FORMULAS } from '../src/markdown/bounds';
 import { readFormula, signsOf, wordsOf } from '../src/markdown/formula';
 import { Post } from '../src/markdown/post';
-import type { Block, Inline } from '../src/markdown/tree';
+import type { Block, Inline, Part } from '../src/markdown/tree';
 
 /** The formulas of a body, as they were written, and what is code because it could not be drawn. */
 function formulasIn(body: string): { drawn: string[]; written: string[] } {
@@ -127,10 +127,54 @@ test('no empty place is wider than two of the widest letters', () => {
       0,
     );
     const letters = signs.match(/[ \u00a0]/g)?.length ?? 0;
-    const wide = signs.match(/[\u2003\u2800\u{16fe4}]/gu)?.length ?? 0;
+    const wide = signs.match(/\u2003|\u2800|\u{16fe4}/gu)?.length ?? 0;
     expect(spaces + letters / 4 + wide, room).toBeLessThanOrEqual(2);
     expect(spaces + letters + wide, room).toBeGreaterThan(0);
   }
+});
+
+test('what is empty moves nothing to the place of another', () => {
+  const COUNTS: Record<string, number> = {
+    ...{ mfrac: 2, mroot: 2, msub: 2, msup: 2, munder: 2, mover: 2 },
+    ...{ msubsup: 3, munderover: 3 },
+  };
+  const empties = [
+    '',
+    '{}',
+    '\\frac{}{}',
+    '{}^{}',
+    '\\operatorname{}',
+    '\\,',
+    '~',
+    '\\text{ }',
+    '\\mathbin{}',
+  ];
+  const wrong: string[] = [];
+  const check = (tex: string, part: Part) => {
+    if (typeof part === 'string') return;
+    const { element, children } = part;
+    const isOff = element in COUNTS && children.length !== COUNTS[element];
+    if (isOff || (element in COUNTS && children.some((child) => typeof child === 'string')))
+      wrong.push(`${tex}: ${element} has ${children.length}`);
+    for (const child of children) check(tex, child);
+  };
+  for (const empty of empties)
+    for (const tex of [
+      `5${empty}^{2}`,
+      `5${empty}_{1}^{2}`,
+      `{${empty}}^{2}`,
+      `5^{${empty}}`,
+      `5_{${empty}}^{2}`,
+      `5\\frac{${empty}}{7}`,
+      `5\\frac{7}{${empty}}`,
+      `5\\sqrt[${empty}]{7}`,
+      `5\\sqrt[3]{${empty}}`,
+      `\\overset{${empty}}{7}`,
+      `\\underset{7}{${empty}}`,
+      `\\hat{${empty}}`,
+    ])
+      for (const part of signsOf(tex, true) ?? []) check(tex, part);
+  expect(wrong).toEqual([]);
 });
 
 test('an arrow keeps the length that Temml gives it', () => {
