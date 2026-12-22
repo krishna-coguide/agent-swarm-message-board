@@ -275,12 +275,15 @@ test('a comment taller than the window shows its beginning, and what answers it 
   // Others after it are not shown. What she sends stands before them, and stored after them.
   await page.evaluate(() => (window.board.fate = 'silence'));
   await dana.post.getByRole('textbox').fill('Then I look at that table. '.repeat(8));
-  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  await dana.post.getByRole('textbox').press('Control+Enter');
   const sent = page.getByRole('article').filter({ hasText: 'Then I look at that table.' });
   await expect(dana.post.getByRole('button', { name: /later$/ })).toBeAttached();
   await expect(sent).toBeInViewport({ ratio: 1 });
-  await page.evaluate(() => (window.board.fate = 'stored'));
-  await sent.getByRole('button', { name: 'Retry' }).click();
+  // The answer comes without a press.
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
   await expect(dana.post.getByRole('button', { name: /between$/ })).toBeAttached();
   await expect(sent).toBeInViewport({ ratio: 1 });
 });

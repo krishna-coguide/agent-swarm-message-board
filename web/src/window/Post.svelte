@@ -402,8 +402,13 @@
     if (followed.state.type === 'stored') followed = null;
     untrack(goToEnd);
     const acting = new AbortController();
+    const { signal } = acting;
+    const act = (event: Event) => {
+      if (!('repeat' in event && event.repeat)) followed = null;
+    };
+    // The press that has sent it is past the window by now, and only its way up is left.
     for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove'])
-      addEventListener(type, () => (followed = null), { passive: true, signal: acting.signal });
+      addEventListener(type, act, { capture: true, passive: true, signal });
     return () => acting.abort();
   });
 
