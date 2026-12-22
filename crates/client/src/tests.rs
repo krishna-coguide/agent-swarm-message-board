@@ -22,10 +22,10 @@ pub fn closed_port() -> TcpSocket {
 }
 
 /// A server that does what the test says, line by line.
-struct Peer(TcpListener);
+pub struct Peer(TcpListener);
 
 impl Peer {
-    async fn new() -> Peer {
+    pub async fn new() -> Peer {
         return Peer(TcpListener::bind("127.0.0.1:0").await.unwrap());
     }
 
@@ -33,7 +33,7 @@ impl Peer {
         return address(self.0.local_addr().unwrap());
     }
 
-    fn client(&self) -> Client {
+    pub fn client(&self) -> Client {
         return Client::new(self.address(), Credential::from_random([1; 32]));
     }
 
@@ -42,7 +42,7 @@ impl Peer {
         return Line(accept_async(stream).await.unwrap());
     }
 
-    async fn welcome(&self) -> Line {
+    pub async fn welcome(&self) -> Line {
         let mut line = self.accept().await;
         line.hear().await;
         line.say(welcome()).await;
@@ -50,7 +50,7 @@ impl Peer {
     }
 }
 
-struct Line(WebSocketStream<TcpStream>);
+pub struct Line(WebSocketStream<TcpStream>);
 
 impl Line {
     async fn hear(&mut self) -> String {
@@ -65,7 +65,7 @@ impl Line {
             .to_string();
     }
 
-    async fn hear_call(&mut self) -> (u32, Call) {
+    pub async fn hear_call(&mut self) -> (u32, Call) {
         let ClientMessage::Call { id, call } = serde_json::from_str(&self.hear().await).unwrap()
         else {
             panic!("not a call");
@@ -73,19 +73,19 @@ impl Line {
         return (id, call);
     }
 
-    async fn say(&mut self, message: ServerMessage) {
+    pub async fn say(&mut self, message: ServerMessage) {
         let text = serde_json::to_string(&message).unwrap();
         self.0.send(Message::text(text)).await.unwrap();
     }
 
     /// Hears one call, answers it and returns it.
-    async fn answer(&mut self, answer: Answer) -> Call {
+    pub async fn answer(&mut self, answer: Answer) -> Call {
         let (id, call) = self.hear_call().await;
         self.say(ServerMessage::Answer { id, answer }).await;
         return call;
     }
 
-    async fn refuse(&mut self, refusal: Refusal) {
+    pub async fn refuse(&mut self, refusal: Refusal) {
         let (id, _) = self.hear_call().await;
         let id = Some(id);
         self.say(ServerMessage::Refused { id, refusal }).await;
@@ -371,6 +371,23 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 total: 812,
             }),
         ),
+        (
+            Call::SendPart {
+                file: "3f".repeat(32),
+                size: 2_048,
+                from: 0,
+                bytes: Vec::new(),
+            },
+            // Half of it, which is not the file.
+            Answer::Has { has: 1_024 },
+        ),
+        (
+            Call::TakeBack {
+                item: 52,
+                file: "3f".repeat(32),
+            },
+            Answer::TakenBack,
+        ),
     ];
 }
 
@@ -422,6 +439,16 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.read(52, Some(128_000)).await.map(Answer::Read),
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
         client.topics().await.map(Answer::Topics),
+        client
+            .has_file(&"3f".repeat(32), 2_048)
+            .await
+            .map(|there| Answer::Has {
+                has: if there { 2_048 } else { 1_024 },
+            }),
+        client
+            .take_back(52, "3f".repeat(32))
+            .await
+            .map(|()| Answer::TakenBack),
     ];
 }
 
@@ -550,8 +577,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Twelve calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 12);
+    // Fourteen calls.
+    assert_eq!(start.elapsed().as_secs(), 30 * 14);
 }
 
 #[tokio::test(start_paused = true)]
