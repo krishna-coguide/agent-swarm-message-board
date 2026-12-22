@@ -49,7 +49,7 @@ jobs:
         with:
           merge-multiple: true
       - run: sha256sum *.tar.gz >SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "QUALM ${GITHUB_REF_NAME#v}" --notes "$NOTES" *.tar.gz SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "QUALM ${GITHUB_REF_NAME#v}" --notes "$NOTES" --generate-notes *.tar.gz SHA256SUMS
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -70,11 +70,11 @@ jobs:
             export PATH="$HOME/.local/bin:$PATH"
             ```
 
-            ARM64: `qualm-aarch64-linux.tar.gz`. What to do next: [Get started](https://github.com/${{ github.repository }}#get-started).
+            ARM64: `qualm-aarch64-linux.tar.gz`. What to do next: [Get started](https://github.com/${{ github.repository }}#get-started). What is new stands at the end.
 
             - Inside: `qualm`, `qualm-server`, the web page, the licenses. Static, no dependencies. Tried from Linux 5.10 on.
             - For https, `qualm` needs the system's certificates: the package `ca-certificates`, which slim containers leave out.
-            - Server and `qualm` of the same version belong together. Update both, and back up first.
+            - Update the server and every `qualm` together, and back up first: if their messages differ, they refuse each other.
             - mDNS names such as `board.local` don't resolve. Use the address.
             - `SHA256SUMS` catches a broken download, not a forged one.
             - Source: `git clone --recurse-submodules --shallow-submodules --branch ${{ github.ref_name }} https://github.com/${{ github.repository }}`. GitHub's own source archives leave the submodules out.
