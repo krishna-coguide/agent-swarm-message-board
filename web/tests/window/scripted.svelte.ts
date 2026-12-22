@@ -47,12 +47,9 @@ export const DATA = data as unknown as Data;
 
 const OPENING_CHARS = 280;
 /** As the server says it, without the marks of the text. Each body is read once. */
-const openings = new Map<string, string>();
+const openings: Record<string, string> = {};
 function openingOf(body: string): string {
-  const opening =
-    openings.get(body) ?? wordsOf(new Post(body, []).blocks).slice(0, OPENING_CHARS).trimEnd();
-  openings.set(body, opening);
-  return opening;
+  return (openings[body] ??= wordsOf(new Post(body, []).blocks).slice(0, OPENING_CHARS).trimEnd());
 }
 const GAP_STEP = 20;
 const MOST_BETWEEN = 5;
