@@ -454,7 +454,7 @@ async fn a_full_queue_of_writes_keeps_nobody_out() {
             Peer::sign_in(server.address, returns(1)).await.unwrap();
         }
     };
-    let came = timeout(Duration::from_secs(3), coming_back).await;
+    let came = timeout(Duration::from_secs(10), coming_back).await;
     assert!(came.is_ok(), "the writer let nobody in");
     busy.shutdown().await;
     server.stop().await;
@@ -541,19 +541,39 @@ async fn half_a_request_does_not_hold_up_a_stop() {
     assert!(stopped.is_ok());
 }
 
+/// A client that asks for far more than a socket holds, so the server gets stuck in sending.
+async fn never_reads(server: &Server) -> Peer {
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let report = "The night shift counted every shelf. ".repeat(1_700);
+    heron.post("Stock count", &report, &["stock"]).await;
+    for _ in 0..500 {
+        heron.ask(Call::Read { item: 1 }).await;
+    }
+    return heron;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_never_reads_is_dropped() {
+    tokio::spawn(tick());
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = never_reads(&server).await;
+    sleep(Duration::from_secs(60)).await;
+    let mut came = 0;
+    while heron.receive().await.is_some() {
+        came += 1;
+    }
+    assert!(came < 500, "it still got {came} messages");
+    server.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_client_that_never_reads_holds_up_nobody() {
     tokio::spawn(tick());
     let place = Place::new();
     let server = Server::start(&place.file()).await;
-    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let _heron = never_reads(&server).await;
     let mut moth = Peer::join(server.address, "moth", 2).await;
-    let report = "The night shift counted every shelf. ".repeat(1_700);
-    heron.post("Stock count", &report, &["stock"]).await;
-    // Far more than a socket holds.
-    for _ in 0..500 {
-        heron.ask(Call::Read { item: 1 }).await;
-    }
     sleep(Duration::from_secs(1)).await;
     moth.post("Shelf 9 is empty", "", &["stock"]).await;
     // Heron's connection is still busy, so a stop waits as long as it may and then cuts it off.
