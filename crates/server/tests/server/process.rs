@@ -4,10 +4,12 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::net::{SocketAddr, TcpListener};
+use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
+use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Key, Kind, Source, VERSION};
 use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
@@ -84,6 +86,57 @@ fn a_key_that_cannot_be_printed_is_an_error() {
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.starts_with("cannot print the key"), "{error}");
+}
+
+#[tokio::test]
+async fn a_new_board_opens_with_the_printed_key() {
+    let place = Place::new();
+    let output = Command::new(SERVER)
+        .arg("new")
+        .arg(place.0.join("support"))
+        .output()
+        .unwrap();
+    let printed = String::from_utf8(output.stdout).unwrap();
+    let words = String::from_utf8(output.stderr).unwrap();
+    assert!(words.contains("/support/qualm.toml"), "{words}");
+    let path = place.0.join("support/qualm.toml");
+    let file = std::fs::read_to_string(&path).unwrap();
+    let key = printed.trim_end();
+    assert!(!file.contains(key) && !words.contains(key), "{words}");
+
+    // Another port, because a board of whoever runs this test may have that one.
+    assert!(file.contains("\"127.0.0.1:7117\""), "{file}");
+    std::fs::write(&path, file.replace(":7117", ":0")).unwrap();
+    let program = Program::start(Command::new(SERVER).arg("serve").arg(&path));
+    let sign_in = join(Key(key.into()), "heron", credential(1));
+    let mut heron = Peer::sign_in(program.address, sign_in).await.unwrap();
+    assert!(heron.post("Refunds doubled", "", &["refunds"]).await.new);
+    program.stop();
+}
+
+#[test]
+fn a_new_board_is_made_whole_or_not_at_all() {
+    let place = Place::new();
+    let directory = place.0.join("support");
+    let new = |directory: &Path, stdout: Stdio| {
+        let mut command = Command::new(SERVER);
+        let output = command.arg("new").arg(directory).stdout(stdout).output();
+        return output.unwrap().status.success();
+    };
+    let full = File::options().write(true).open("/dev/full").unwrap();
+    assert!(!new(&directory, full.into()));
+    assert!(!new(&place.0.join("Support desk"), Stdio::piped()));
+    assert_eq!(std::fs::read_dir(&place.0).unwrap().count(), 0);
+
+    assert!(new(&directory, Stdio::piped()));
+    let files = ["qualm.toml", ".gitignore"].map(|name| directory.join(name));
+    let before = files.each_ref().map(|file| std::fs::read(file).unwrap());
+    assert!(!new(&directory, Stdio::piped()));
+    assert_eq!(
+        files.each_ref().map(|file| std::fs::read(file).unwrap()),
+        before
+    );
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
 }
 
 #[test]
@@ -247,6 +300,27 @@ async fn it_hands_out_the_page_and_nothing_else() {
     for line in ["set-cookie: qualm=", "cache-control: no-store"] {
         assert!(head.contains(line), "{head}");
     }
+    program.stop();
+}
+
+#[tokio::test]
+async fn the_page_beside_the_program_needs_no_option() {
+    let place = Place::new();
+    let (bin, web) = (place.0.join("bin"), place.0.join("share/qualm/web"));
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
+    // Not by this process: a program that is started elsewhere meanwhile would hold the copy open for
+    // writing, and it could not run.
+    let copied = Command::new("cp").arg(SERVER).arg(&bin).status().unwrap();
+    assert!(copied.success());
+    // As somebody has it on the PATH who unpacked the archive elsewhere.
+    let link = place.0.join("qualm-server");
+    symlink(bin.join("qualm-server"), &link).unwrap();
+    std::fs::write(place.path(), place.file()).unwrap();
+    let program = Program::start(Command::new(link).arg("serve").arg(place.path()));
+    let (_, page) = Browser::new(program.address).request("GET", "/", "").await;
+    assert_eq!(page, "<title>Qualm</title>");
     program.stop();
 }
 

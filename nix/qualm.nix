@@ -92,6 +92,8 @@ rec {
       server
       page
     ];
+    # The server looks for the page beside itself, and a link would lead it out of here.
+    postBuild = "cp --remove-destination ${server}/bin/qualm-server $out/bin";
     meta.mainProgram = "qualm";
   };
 }

@@ -92,7 +92,7 @@ impl SwarmsFile {
     }
 
     /// Paths that do not begin with `/` count from `directory`.
-    fn parse(text: &str, directory: &Path) -> Result<SwarmsFile, String> {
+    pub(crate) fn parse(text: &str, directory: &Path) -> Result<SwarmsFile, String> {
         if let Some(at) = text.find(KEY_PREFIX) {
             return Err(format!("line {}: {HOLDS_A_KEY}", line(text, at)));
         }
