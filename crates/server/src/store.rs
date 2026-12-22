@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Kind, Listed, Refusal};
+use qualm_wire::{Follows, INBOX, Item, Kind, Listed, Refusal};
+use tokio::task::yield_now;
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
+use crate::board::Board;
 use crate::socket::Member;
 
 const SCHEMA_VERSION: i64 = 2;
@@ -64,8 +66,67 @@ pub struct Agent {
 /// A subscription as it is stored. What is unread in it has to be counted.
 pub struct Followed {
     pub name: String,
-    pub topics: Vec<String>,
     pub position: u64,
+    /// The inbox has none.
+    pub parts: BTreeSet<Follow>,
+}
+
+/// One thing that a subscription follows.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Follow {
+    Topic(String),
+    Author(String),
+    Post(u64),
+    Everything,
+}
+
+impl Follow {
+    /// Its `kind` and `value` in `subscription_parts`.
+    pub fn row(&self) -> (&'static str, String) {
+        return match self {
+            Follow::Topic(name) => ("topic", name.clone()),
+            Follow::Author(name) => ("author", name.clone()),
+            Follow::Post(item) => ("post", item.to_string()),
+            Follow::Everything => ("everything", String::new()),
+        };
+    }
+
+    fn from_row(kind: &str, value: &str) -> Option<Follow> {
+        let any = [
+            Follow::Topic(value.into()),
+            Follow::Author(value.into()),
+            Follow::Post(value.parse().unwrap_or(0)),
+            Follow::Everything,
+        ];
+        return any
+            .into_iter()
+            .find(|follow| follow.row() == (kind, value.into()));
+    }
+
+    pub fn from_wire(follows: Follows) -> BTreeSet<Follow> {
+        let topics = follows.topics.into_iter().map(Follow::Topic);
+        let authors = follows.authors.into_iter().map(Follow::Author);
+        let posts = follows.posts.into_iter().map(Follow::Post);
+        let everything = follows.everything.then_some(Follow::Everything);
+        return topics
+            .chain(authors)
+            .chain(posts)
+            .chain(everything)
+            .collect();
+    }
+
+    pub fn to_wire(parts: BTreeSet<Follow>) -> Follows {
+        let mut follows = Follows::default();
+        for part in parts {
+            match part {
+                Follow::Topic(name) => follows.topics.push(name),
+                Follow::Author(name) => follows.authors.push(name),
+                Follow::Post(item) => follows.posts.push(item),
+                Follow::Everything => follows.everything = true,
+            }
+        }
+        return follows;
+    }
 }
 
 /// Opens the database, or makes it. Turso can lose what follows an interrupted first write, so a
@@ -85,6 +146,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
+    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
+    // Not once Turso has it open: closing the file would end Turso's lock on it.
+    // ponytail: helps while the file fits in memory.
+    File::open(path)
+        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+        .map_err(|error| format!("cannot read {shown}: {error}"))?;
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
@@ -163,6 +230,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     return PathBuf::from(name);
 }
 
+/// Rows after which a long read lets others go on. Turso never does so by itself.
+const ROWS_AT_ONCE: usize = 20;
+
 /// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
 /// transaction. After a failed commit it is of no more use.
 pub fn connect(database: &Database) -> Result<Connection, Fault> {
@@ -185,6 +255,9 @@ pub async fn all<T>(
     let mut found = Vec::new();
     while let Some(row) = rows.next().await.map_err(unanswered)? {
         found.push(decode(&row).map_err(unanswered)?);
+        if found.len().is_multiple_of(ROWS_AT_ONCE) {
+            yield_now().await;
+        }
     }
     return Ok(found);
 }
@@ -201,6 +274,18 @@ pub async fn one<T>(
 pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
     let stored: i64 = row.get(column)?;
     return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
+}
+
+pub fn some_number(row: &Row, column: usize) -> turso::Result<Option<u64>> {
+    let stored: Option<i64> = row.get(column)?;
+    return stored.map(|_| number(row, column)).transpose();
+}
+
+/// The names in `items.mentions`.
+pub fn mentions(row: &Row, column: usize) -> turso::Result<Vec<String>> {
+    let stored: String = row.get(column)?;
+    return serde_json::from_str(&stored)
+        .map_err(|error| Error::ConversionFailure(error.to_string()));
 }
 
 /// SQLite's integers end at `i64::MAX`. No item gets that far, so what is beyond is not there.
@@ -228,6 +313,70 @@ pub async fn agent(
     .await;
 }
 
+pub async fn agent_named(
+    connection: &Connection,
+    swarm: &str,
+    name: &str,
+) -> Result<Option<i64>, Fault> {
+    let sql = "SELECT id FROM agents WHERE swarm = ?1 AND name = ?2";
+    return one(connection, sql, (swarm, name), |row| row.get(0)).await;
+}
+
+/// What a swarm's board knew when the server stopped.
+pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
+    let rows = async {
+        let connection = connect(database)?;
+        let agents = all(
+            &connection,
+            "SELECT id, name FROM agents WHERE swarm = ?1",
+            (swarm,),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        );
+        let agents: Vec<(i64, String)> = agents.await?;
+        let topics = all(
+            &connection,
+            "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
+            (swarm,),
+            |row| Ok((number(row, 0)?, row.get(1)?)),
+        );
+        let topics: Vec<(u64, String)> = topics.await?;
+        let items = all(
+            &connection,
+            "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
+            (swarm,),
+            |row| {
+                let post = some_number(row, 3)?;
+                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
+            },
+        );
+        return Ok::<_, Fault>((agents, topics, items.await?));
+    };
+    let Ok((agents, topics, items)) = rows.await else {
+        return Err(format!("the items of swarm {swarm} cannot be read"));
+    };
+    let mut board = Board::default();
+    for (agent, name) in agents {
+        board.add_agent(agent, name);
+    }
+    let mut topics = topics.into_iter().peekable();
+    for (item, agent, posted_at, post) in items {
+        let expected = board.newest() + 1;
+        if item != expected {
+            return Err(format!("item {expected} of swarm {swarm} is missing"));
+        }
+        if let Some(post) = post {
+            board.add_comment(item, agent, posted_at, post);
+            continue;
+        }
+        let mut names = Vec::new();
+        while let Some((_, name)) = topics.next_if(|(of, _)| *of == item) {
+            names.push(name);
+        }
+        board.add_post(item, agent, posted_at, &names);
+    }
+    return Ok(board);
+}
+
 /// The swarm's last item, or 0.
 pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> {
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
@@ -235,59 +384,104 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
-/// Without the inbox, which no call can read yet.
+/// The inbox first, then the others by name.
 pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Followed>, Fault> {
     let mut found = all(
         connection,
-        "SELECT name, position FROM subscriptions WHERE agent = ?1 AND name <> 'inbox'",
+        "SELECT name, position FROM subscriptions WHERE agent = ?1",
         (agent,),
         |row| {
             return Ok(Followed {
                 name: row.get(0)?,
-                topics: Vec::new(),
                 position: number(row, 1)?,
+                parts: BTreeSet::new(),
             });
         },
     )
     .await?;
-    for subscription in &mut found {
-        subscription.topics = all(
-            connection,
-            "SELECT value FROM subscription_parts WHERE agent = ?1 AND name = ?2 AND kind = 'topic'
-             ORDER BY value",
-            (agent, subscription.name.as_str()),
-            |row| row.get(0),
-        )
-        .await?;
+    let parts = all(
+        connection,
+        "SELECT name, kind, value FROM subscription_parts WHERE agent = ?1",
+        (agent,),
+        |row| {
+            let (kind, value): (String, String) = (row.get(1)?, row.get(2)?);
+            let part = Follow::from_row(&kind, &value);
+            let unknown = || Error::ConversionFailure(format!("nobody follows a {kind}"));
+            return Ok((row.get::<String>(0)?, part.ok_or_else(unknown)?));
+        },
+    )
+    .await?;
+    for (name, part) in parts {
+        if let Some(one) = found.iter_mut().find(|one| one.name == name) {
+            one.parts.insert(part);
+        }
     }
+    found.sort_by_key(|one| (one.name != INBOX, one.name.clone()));
     return Ok(found);
 }
 
-/// Items after `after` and up to `newest` that others posted on these topics, one range for each
-/// topic. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items in an agent's inbox after `after` and up to `newest` that name it or answer it.
+pub async fn direct(
+    connection: &Connection,
+    agent: i64,
+    after: u64,
+    newest: u64,
+) -> Result<Vec<u64>, Fault> {
+    let sql = "SELECT number FROM addressed
+               WHERE agent = ?1 AND number > ?2 AND number <= ?3 AND direct = 1";
+    let params = (agent, to_sql(after), to_sql(newest));
+    return all(connection, sql, params, |row| number(row, 0)).await;
+}
+
+/// Items after `after` and up to `newest` that others stored and this subscription brings, one
+/// range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
-    topics: &[String],
+    followed: &Followed,
     after: u64,
     newest: u64,
 ) -> Result<BTreeSet<u64>, Fault> {
+    let (swarm, me) = (member.swarm.as_str(), member.agent);
+    let (after, newest) = (to_sql(after), to_sql(newest));
+    let first = |row: &Row| number(row, 0);
+    if followed.name == INBOX {
+        let sql = "SELECT number FROM addressed
+                   WHERE agent = ?1 AND number > ?2 AND number <= ?3";
+        let found = all(connection, sql, (me, after, newest), first).await?;
+        return Ok(BTreeSet::from_iter(found));
+    }
     let mut numbers = BTreeSet::new();
-    for topic in topics {
-        let on_topic = all(
-            connection,
-            "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
-             AND number > ?3 AND number <= ?4 AND agent <> ?5",
-            (
-                member.swarm.as_str(),
-                topic.as_str(),
-                to_sql(after),
-                to_sql(newest),
-                member.agent,
-            ),
-            |row| number(row, 0),
-        );
-        numbers.extend(on_topic.await?);
+    for part in &followed.parts {
+        // Hundreds of short reads in a row are one long one.
+        yield_now().await;
+        numbers.extend(match part {
+            Follow::Topic(topic) => {
+                let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
+                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
+                let params = (swarm, topic.as_str(), after, newest, me);
+                all(connection, sql, params, first).await?
+            }
+            Follow::Author(name) => match agent_named(connection, swarm, name).await? {
+                Some(author) if author != me => {
+                    let sql = "SELECT number FROM items
+                               WHERE agent = ?1 AND number > ?2 AND number <= ?3";
+                    all(connection, sql, (author, after, newest), first).await?
+                }
+                _ => Vec::new(),
+            },
+            Follow::Post(post) => {
+                let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2
+                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
+                let params = (swarm, to_sql(*post), after, newest, me);
+                all(connection, sql, params, first).await?
+            }
+            Follow::Everything => {
+                let sql = "SELECT number FROM items
+                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent <> ?4";
+                all(connection, sql, (swarm, after, newest, me), first).await?
+            }
+        });
     }
     return Ok(numbers);
 }
@@ -320,21 +514,43 @@ pub async fn listed(
     .await;
 }
 
+/// The post that an item stands on, which on a post is None, and the item's author.
+pub async fn place_and_author(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<(Option<u64>, i64)>, Fault> {
+    let sql = "SELECT post, agent FROM items WHERE swarm = ?1 AND number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| {
+        return Ok((some_number(row, 0)?, row.get(1)?));
+    })
+    .await;
+}
+
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, i.body
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body, i.post, i.answers, p.title
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
             return Ok(Item {
                 item,
                 author: row.get(0)?,
                 posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
+                kind: match some_number(row, 5)? {
+                    None => Kind::Post { title: row.get(2)? },
+                    Some(on) => Kind::Comment {
+                        on,
+                        on_title: row.get(7)?,
+                        to: number(row, 6)?,
+                    },
+                },
                 topics: Vec::new(),
-                body: row.get(3)?,
-                mentions: Vec::new(),
+                mentions: mentions(row, 3)?,
+                body: row.get(4)?,
             });
         },
     )
@@ -342,10 +558,14 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
     let Some(mut found) = found else {
         return Ok(None);
     };
+    let post = match &found.kind {
+        Kind::Post { .. } => item,
+        Kind::Comment { on, .. } => *on,
+    };
     found.topics = all(
         connection,
         "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(item)),
+        (swarm, to_sql(post)),
         |row| row.get(0),
     )
     .await?;
@@ -354,7 +574,10 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
 
 #[cfg(test)]
 pub mod tests {
+    use std::future::ready;
     use std::os::unix::fs::PermissionsExt;
+
+    use tokio::select;
 
     use super::*;
 
@@ -400,6 +623,47 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn a_board_is_read_back_from_its_swarm_alone() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        for sql in [
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential-1', 'key', NULL),
+             (2, 'atlas', 'moth', 'credential-2', 'key', NULL),
+             (3, 'sales', 'heron', 'credential-3', 'key', NULL)",
+            "INSERT INTO items VALUES
+             ('sales', 1, 3, 'a', 7000, NULL, NULL, '[]', 'New price list', ''),
+             ('atlas', 2, 1, 'b', 6000, NULL, NULL, '[]', 'Toner is out', ''),
+             ('atlas', 1, 1, 'c', 5000, NULL, NULL, '[]', 'Paper jam', ''),
+             ('atlas', 3, 2, 'd', 7000, 1, 1, '[]', '', 'It is clear again')",
+            "INSERT INTO item_topics VALUES ('atlas', 'toner', 2, 1),
+             ('atlas', 'repairs', 1, 1), ('atlas', 'floor-2', 1, 1), ('sales', 'prices', 1, 3)",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let read = board(&database, "atlas").await.unwrap();
+        assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
+        let topics = read.topics(7_000).topics.into_iter();
+        let topics: Vec<(String, u64, Vec<String>)> = topics
+            .map(|topic| (topic.name, topic.last, topic.recent_authors))
+            .collect();
+        let both = || vec!["moth".into(), "heron".into()];
+        assert_eq!(
+            topics,
+            [
+                ("floor-2".into(), 7_000, both()),
+                ("repairs".into(), 7_000, both()),
+                ("toner".into(), 6_000, vec!["heron".into()]),
+            ]
+        );
+
+        let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
+        connection.execute(lost, ()).await.unwrap();
+        let error = board(&database, "atlas").await.err().unwrap();
+        assert_eq!(error, "item 2 of swarm atlas is missing");
+    }
+
+    #[tokio::test]
     async fn a_nul_does_not_make_a_long_body_short() {
         let (_place, path) = place();
         let connection = open(&path).await.unwrap().connect().unwrap();
@@ -419,6 +683,23 @@ pub mod tests {
             };
             assert_eq!(listed.body, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn a_long_read_lets_others_go_on() {
+        let (_place, path) = place();
+        let connection = open(&path).await.unwrap().connect().unwrap();
+        let topic = "INSERT INTO item_topics VALUES ('atlas', 'orders', ?1, 1)";
+        for item in 1..=20 {
+            connection.execute(topic, (item,)).await.unwrap();
+        }
+        let sql = "SELECT number FROM item_topics";
+        let gave_way = select! {
+            biased;
+            _ = all(&connection, sql, (), |row| number(row, 0)) => false,
+            () = ready(()) => true,
+        };
+        assert!(gave_way);
     }
 
     #[tokio::test]

@@ -237,7 +237,8 @@ pub struct Commented {
     /// As in `Posted`.
     pub new: bool,
     pub on: u64,
-    /// The comment just before this one. Its writer may not have seen it.
+    /// The comment just before this one, if another agent wrote it. Whoever wrote this one may not
+    /// have seen it.
     pub before: Option<u64>,
     pub unknown_mentions: Vec<String>,
 }

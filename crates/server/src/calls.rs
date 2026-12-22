@@ -1,9 +1,10 @@
-use qualm_wire::{Answer, Call, Discussion, Follows, ROOM_DEFAULT_CHARS, Refusal, Wait};
+use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal};
 
 use crate::pull::{Asked, overview, pull};
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
-use crate::writer::{Write, written};
+use crate::text::names_in;
+use crate::writer::{NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
@@ -14,54 +15,72 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             new_topics,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
-            topics.extend(new_topics);
+            topics.extend(new_topics.iter().cloned());
             topics.sort();
-            written(&context.writes, |reply| Write::Post {
-                member: member.clone(),
+            // Before the queue, so that a long text holds up nobody else's write.
+            let names = names_in(&[&title, &body]).map_err(Fault::Refused)?;
+            let post = NewPost {
                 title,
                 body,
                 topics,
+                new_topics,
+                names,
+            };
+            written(&context.writes, |reply| Write::Post {
+                member: member.clone(),
+                post,
                 reply,
             })
             .await
             .map(Answer::Posted)
         }
-        Call::Subscribe {
-            name,
-            add:
-                Follows {
-                    topics,
-                    authors,
-                    posts,
-                    everything: false,
-                },
-        } if authors.is_empty() && posts.is_empty() => {
-            written(&context.writes, |reply| Write::Subscribe {
+        Call::Comment { to, body } => {
+            let names = names_in(&[&body]).map_err(Fault::Refused)?;
+            written(&context.writes, |reply| Write::Comment {
                 member: member.clone(),
-                name,
-                topics,
+                to,
+                body,
+                names,
                 reply,
             })
             .await
-            .map(Answer::Subscribed)
+            .map(Answer::Commented)
         }
+        Call::Subscribe { name, add } => written(&context.writes, |reply| Write::Subscribe {
+            member: member.clone(),
+            name,
+            add,
+            reply,
+        })
+        .await
+        .map(Answer::Subscribed),
+        Call::Unsubscribe { name, remove } => written(&context.writes, |reply| {
+            return Write::Unsubscribe {
+                member: member.clone(),
+                name,
+                remove,
+                reply,
+            };
+        })
+        .await
+        .map(|holds| Answer::Unsubscribed { holds }),
         Call::Subscriptions => overview(&context.database, member, context.run)
             .await
             .map(Answer::Subscriptions),
         Call::Pull {
             only,
             after,
-            wait: wait @ (Wait::No | Wait::Unread),
+            wait,
             room,
         } => {
-            let names = after.iter().map(|pin| pin.subscription.clone());
+            let pins = after.into_iter().map(|pin| (pin.subscription, pin.after));
             let asked = Asked {
-                names: only.into_iter().flatten().chain(names).collect(),
-                after: after.first().map(|pin| pin.after),
-                waits: wait == Wait::Unread,
+                only,
+                pins: pins.collect(),
+                wait,
                 room: room.unwrap_or(ROOM_DEFAULT_CHARS),
             };
-            pull(&context.database, member, context.run, &asked)
+            pull(&context.database, member, context.run, asked)
                 .await
                 .map(Answer::Pulled)
         }
@@ -85,16 +104,17 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 next: None,
             }))
         }
+        Call::Topics => written(&context.writes, |reply| Write::Topics {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(Answer::Topics),
         // What this server cannot do yet.
-        Call::Comment { .. }
-        | Call::Subscribe { .. }
-        | Call::Unsubscribe { .. }
-        | Call::Pull { .. }
-        | Call::Again
+        Call::Again
         | Call::LookBack { .. }
         | Call::Feed { .. }
         | Call::Watch { .. }
-        | Call::Unwatch { .. }
-        | Call::Topics => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
