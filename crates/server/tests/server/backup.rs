@@ -129,7 +129,8 @@ async fn a_restored_backup_has_all_that_was_answered_before_it_began() {
     program.stop();
 
     let elsewhere = Place::new();
-    done(&command(&elsewhere, "restore", &backup).output().unwrap());
+    let said = done(&command(&elsewhere, "restore", &backup).output().unwrap());
+    assert!(said.contains("qualm-server credential"), "{said}");
     let program = start(&elsewhere);
     let mut heron = Peer::join(program.address, "heron", 1).await;
     for (item, expected) in (1..).zip(&answered) {
