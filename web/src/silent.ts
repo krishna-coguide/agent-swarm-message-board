@@ -2,7 +2,7 @@ import type { Board, List, Thread } from './board/board';
 
 const LIST: List = {
   rows: null,
-  mine: null,
+  talksWith: null,
   waiting: 0,
   hasMore: false,
   letIn: () => {},
@@ -20,6 +20,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   swarm,
   me,
   offlineSince: null,
+  takesFiles: false,
   topics: null,
   busy: null,
   following: null,
@@ -30,6 +31,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   row: () => undefined,
   isRead: () => true,
   markRead: () => {},
+  holdRead: () => () => {},
   ask: () => new Promise(() => {}),
   draft: () => {
     throw new Error('nothing is open yet');

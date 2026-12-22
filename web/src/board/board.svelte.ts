@@ -1,4 +1,4 @@
-import { createSubscriber } from 'svelte/reactivity';
+import { createSubscriber, SvelteSet } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, List, Refused, Sent, Thread } from './board';
@@ -24,6 +24,7 @@ const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false 
 /** One swarm as one name sees it, for as long as the page is open. */
 export class LiveBoard implements Board {
   offlineSince = $state.raw<number | null>(null);
+  takesFiles = $state.raw(false);
   topics = $state.raw<Answers['topics'] | null>(null);
   busy = $state.raw<Answers['swarm'] | null>(null);
   following = $state.raw<Follows | null>(null);
@@ -42,6 +43,8 @@ export class LiveBoard implements Board {
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
 
+  /** Read, and still lying open. */
+  private readonly held = new SvelteSet<string>();
   private marksChanged = () => {};
   private readonly watchMarks = createSubscriber((update) => {
     this.marksChanged = update;
@@ -65,7 +68,7 @@ export class LiveBoard implements Board {
     this.kept = kept;
     this.shared = new Shared(calls, items, kept, me, (item) => {
       this.watchMarks();
-      return kept.isRead(item);
+      return !this.held.has(`${item.item} ${item.posted_at}`) && kept.isRead(item);
     });
     this.post = {
       calls,
@@ -111,14 +114,36 @@ export class LiveBoard implements Board {
     return this.shared.isRead(listed);
   }
 
-  markRead(item: Pick<Item, 'item' | 'posted_at'>): void {
+  markRead({ item, posted_at }: Pick<Item, 'item' | 'posted_at'>): void {
+    const mark = { item, posted_at };
     if (document.visibilityState === 'hidden') {
       // It arrived behind somebody's back.
-      document.addEventListener('visibilitychange', () => this.markRead(item), { once: true });
+      document.addEventListener('visibilitychange', () => this.markRead(mark), { once: true });
       return;
     }
-    this.kept.markRead(item);
+    this.kept.markRead(mark);
     this.marksChanged();
+  }
+
+  holdRead({ item, posted_at }: Mark): () => void {
+    const mark = { item, posted_at };
+    if (this.kept.isRead(mark)) return () => {};
+    const name = `${item} ${posted_at}`;
+    this.held.add(name);
+    const kept = new AbortController();
+    const keep = (): void => {
+      if (document.visibilityState === 'hidden' || !navigator.userActivation.hasBeenActive) return;
+      this.kept.markRead(mark);
+      kept.abort();
+    };
+    for (const sign of ['click', 'keydown', 'visibilitychange'])
+      document.addEventListener(sign, keep, { signal: kept.signal, capture: true });
+    keep();
+    return () => {
+      if (!kept.signal.aborted) keep();
+      kept.abort();
+      this.held.delete(name);
+    };
   }
 
   async ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
@@ -168,8 +193,9 @@ export class LiveBoard implements Board {
 
   // What the connection brings.
 
-  connected(connection: Connection): void {
+  connected(connection: Connection, takesFiles: boolean): void {
     this.offlineSince = null;
+    this.takesFiles = takesFiles;
     this.calls.connected((id, call) => connection.call(id, call));
     // Before anything is read, or what is stored in between would never be heard of.
     for (const type of ['swarm', 'inbox'] as const) {

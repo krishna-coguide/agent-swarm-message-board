@@ -14,3 +14,13 @@ test('an address is followed without loading the page, and a reload loads it', a
   await page.reload();
   expect(loads).toBe(2);
 });
+
+test('the address that others are given leads to the door of its swarm', async ({ page }) => {
+  await page.routeWebSocket('**/s/atlas/socket', (socket) => {
+    const refusal = { code: 'bad_credential' };
+    socket.onMessage(() => socket.send(JSON.stringify({ type: 'refused', id: null, refusal })));
+  });
+  await page.goto('/s/atlas');
+  await expect(page).toHaveTitle(/ the atlas swarm$/);
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});

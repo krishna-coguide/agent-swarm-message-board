@@ -53,6 +53,11 @@ for (const [width, height] of [
     await earlier.press('Enter');
     await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
     await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+    // It is put back in the frame in which the last text is drawn, before anybody sees it. A test
+    // can look in between.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
     expect(await comment.boundingBox()).toEqual(before);
   });
 }

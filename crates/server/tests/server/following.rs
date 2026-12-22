@@ -339,6 +339,8 @@ async fn a_direct_wait_ends_with_what_is_meant_for_the_agent() {
         room: None,
     };
     let wait = heron.ask(work).await;
+    // By its end the wait has looked, and hears of one more that it leaves out.
+    moth.post("@heron found it", "", &["keys"]).await;
     let both = moth.post("@heron the lift again", "", &["repairs"]).await;
     let ended = pulled(&mut heron, wait).await.unwrap();
     assert_eq!(items(&ended), [both.item]);

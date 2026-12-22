@@ -42,7 +42,9 @@
 {#if board && list && thread}
   <p>In the topic: {rows?.length}</p>
   <p>Inbox: {inbox?.news}</p>
-  <p>Of heron: {heron?.rows?.length}, her side: {heron?.mine}</p>
+  <p>Of heron: {heron?.rows?.length}</p>
+  <p>Heron talks with {heron?.talksWith?.names.join()} of {heron?.talksWith?.total}</p>
+  <button onclick={() => heron?.letIn()}>{heron?.waiting} new of heron</button>
   <p>{board.hasUnkept ? 'Something stands only here' : 'All is kept'}</p>
   <button onclick={() => list.letIn()}>{list.waiting} new</button>
   <ul aria-label="Posts">

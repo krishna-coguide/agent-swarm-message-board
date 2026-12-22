@@ -24,6 +24,13 @@
 
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
+  const isInbox = $derived(view.source.type === 'inbox' && !view.words);
+  // Whoever opens the Inbox has seen its number, and comes for what is new. Before the first one is
+  // chosen below.
+  $effect.pre(() => {
+    if (!isInbox) return;
+    untrack(() => list.waiting && list.letIn());
+  });
   const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
   const firstInFeed = $derived.by(() => {
@@ -45,8 +52,8 @@
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
-      const isInbox = view.source.type === 'inbox' && !view.words;
-      const isQuiet = !isFeed && (!rows.length || (isInbox && !rows.some(shown.isNew)));
+      const isQuiet =
+        !isFeed && (!rows.length || (isInbox && !rows.some((row) => shown.isNew(row))));
       if (lastOpen !== null && (isQuiet || numbers.includes(lastOpen))) return lastOpen;
       return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
     });
@@ -177,6 +184,7 @@
           {board}
           item={open}
           isWhole={whole.includes(open)}
+          isInInbox={isInbox}
           isCovering={width === 'phone'}
           {covered}
           onunfold={unfold}

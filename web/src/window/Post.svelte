@@ -29,6 +29,8 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** Beside the Inbox it still counts as unread as long as it lies open. */
+    isInInbox: boolean;
     /** It lies over the list, as on the phone. */
     isCovering: boolean;
     /** How much lies under the keyboard of a phone, in px. */
@@ -37,7 +39,7 @@
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
   };
-  let { board, item, isWhole, isCovering, covered, onunfold, ontouch }: Props = $props();
+  let { board, item, isWhole, isInInbox, isCovering, covered, onunfold, ontouch }: Props = $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
@@ -112,8 +114,17 @@
     isCovering || BIRD_AND_GAPS_PX + nameWidth + ratedWidth + followWidth > byWidth,
   );
 
+  const held: (() => void)[] = [];
+  function read(seen: Item): void {
+    if (isInInbox) held.push(board.holdRead(seen));
+    else board.markRead(seen);
+  }
   $effect(() => {
-    if (post && !isLine) board.markRead(post);
+    if (!isInInbox) return;
+    return () => held.splice(0).forEach((show) => show());
+  });
+  $effect(() => {
+    if (post && !isLine) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
@@ -199,7 +210,7 @@
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
     const watcher = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return;
-      board.markRead(comment);
+      read(comment);
       watcher.disconnect();
     });
     watcher.observe(element);

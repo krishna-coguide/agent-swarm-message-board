@@ -1,9 +1,11 @@
 <script lang="ts">
   import Entry from './Entry.svelte';
   import { openedLast } from './remembered';
-  import { followLinks, lostIn, type Page, pageAt } from './router';
+  import { followLinks, lostIn, type Page, pageAt, wholeOf } from './router';
 
-  let url = $state.raw(new URL(location.href));
+  const opened = wholeOf(new URL(location.href));
+  if (opened.href !== location.href) history.replaceState(null, '', opened);
+  let url = $state.raw(opened);
   const page = $derived.by((): Place => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
