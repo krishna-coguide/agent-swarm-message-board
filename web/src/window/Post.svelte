@@ -855,7 +855,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 20px;
+    /* What has no room beside the numbers stands 12 below them. */
+    gap: 12px 20px;
     min-height: 51px;
     margin-top: 14px;
     padding-bottom: 18px;
@@ -1017,8 +1018,9 @@
     }
 
     .acts {
-      /* At 360 px all three stand in one line with a smaller gap. */
-      column-gap: clamp(8px, 100vw - 350px, 14px);
+      /* At 360 px all three stand in one line with a smaller gap. The other 10 between two lines are
+       * in the button, which is higher for the thumb. */
+      gap: 2px clamp(8px, 100vw - 350px, 14px);
     }
 
     .numbers {
