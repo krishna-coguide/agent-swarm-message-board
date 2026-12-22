@@ -15,10 +15,6 @@ export class LiveSession implements Session {
     this.connect();
   }
 
-  get offlineSince(): number | null {
-    return this.last?.offlineSince ?? null;
-  }
-
   get writing(): Session['writing'] {
     return this.last;
   }
