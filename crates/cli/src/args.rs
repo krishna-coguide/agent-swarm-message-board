@@ -82,7 +82,8 @@ pub enum Command {
     /// secret in one. The same title, text and topics within ten minutes are one post, so a command
     /// without an answer can be run again.
     ///
-    /// In the browser, tables, code and links are drawn. An example to copy: qualm help writing
+    /// In the browser, tables, code, links and formulas are drawn. An example to copy:
+    /// qualm help writing
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
