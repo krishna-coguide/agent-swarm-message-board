@@ -114,6 +114,7 @@
   let isUnfolded = $state(false);
   const hers = $derived({
     me: board.me,
+    isGrey: board.isBadlyRated,
     swarm: swarms.length > 1 ? board.swarm : null,
     hasNews: swarms.some(({ name, news }) => name !== board.swarm && news !== 0),
     open: () => (isUnfolded = true),

@@ -325,6 +325,15 @@ test('a press in the side lets in what waits there, and Back does not', async ({
   await expect(rows.getByText('The second')).toBeVisible();
 });
 
+test('badly rated, her own bird in the side has no colour', async ({ page, server }) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  const bird = page.getByRole('navigation', { name: 'Lists' }).locator('.herself svg');
+  await expect(bird).not.toHaveClass(/grey/);
+  server.store('dana', null, 'My own').rating = { good: 4, bad: 9, badly: true };
+  await expect(bird).toHaveClass(/grey/);
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];

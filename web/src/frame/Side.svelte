@@ -331,7 +331,7 @@
       aria-current={isHere(herself) ? 'page' : undefined}
       onclick={fold}
     >
-      <Bird name={board.me} size={24} />
+      <Bird name={board.me} size={24} grey={board.isBadlyRated} />
       {#if !isStrip}<span class="name">{board.me}</span>{/if}
     </a>
     {#if !isStrip}<Menu me={board.me} {signOut} {onkeys} />{/if}
