@@ -101,6 +101,12 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// The page that a search has found.
+    PageOf {
+        swarm: String,
+        items: Vec<u64>,
+        reply: Reply<Page>,
+    },
     /// As `Topics`.
     Ranked {
         swarm: String,
@@ -139,6 +145,7 @@ impl Write {
             | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
+            | Write::PageOf { .. }
             | Write::Ranked { .. }
             | Write::Board { .. }
             | Write::Room { .. }
@@ -366,6 +373,13 @@ pub async fn write(
                 reply,
             } => {
                 answer(reply, Ok(boards[&swarm].page(&within, before)))?;
+            }
+            Write::PageOf {
+                swarm,
+                items,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].page_of(items)))?;
             }
             Write::Ranked {
                 swarm,
