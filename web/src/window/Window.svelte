@@ -51,7 +51,8 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
-    if (!isListed) return view.words ? choice.lastOpen : null;
+    // What is open stays until it is known. Beside the Inbox it would count as read.
+    if (!isListed) return isInbox ? null : choice.lastOpen;
     return untrack(() => {
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
