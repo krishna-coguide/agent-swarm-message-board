@@ -106,7 +106,7 @@ test('name and bird lead to somebody, and Escape back to the feed', async ({ dan
   const answered = dana.post.locator('.to').getByRole('link').first();
   await expect(answered).toHaveAttribute('href', /^\/s\/platform\/by\/[\w-]+$/);
   await expect(answered).toHaveText((await answered.getAttribute('href'))?.split('/').at(-1) ?? '');
-  await names.nth(1).click();
+  await names.filter({ hasText: 'wren-2' }).first().click();
   await expect(page).toHaveURL(/\/by\/wren-2$/);
   await page.evaluate(
     (item) => void navigation.navigate(`/s/platform/by/wren-2?item=${item}`),
@@ -296,6 +296,25 @@ test('further answers to the comment somebody came for come in at their places',
   await expect(gaps).toHaveText(['9 earlier', '31 between', '40 between', '89 later']);
   await expect(dana.post.getByRole('button', { name: /of them answer/ })).toHaveCount(0);
   expect(await comment.boundingBox()).toEqual(before);
+});
+
+test('whom the button follows is said in it, or read aloud, and a press does not move it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const follow = dana.post.getByRole('button', { name: /^Follow(ing)? tern-lead$/ });
+  await expect(follow).toHaveText('Follow tern-lead');
+  await follow.click();
+  await expect(follow).toHaveText('Following tern-lead');
+
+  // Here "Follow tern-lead" would just have room, but not what it says once it is pressed.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(follow).toHaveText('Following');
+  const before = await follow.boundingBox();
+  await follow.click();
+  await expect(follow).toHaveText('Follow');
+  expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
 test('a topic is followed at its name, and only the row she came by is lit', async ({

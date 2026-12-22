@@ -5,6 +5,7 @@
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import { reasonOf } from '../parts/refusal';
+  import { findUnheard, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
@@ -29,7 +30,9 @@
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
   let isAtEnd = $state(true);
 
-  const { said, sent, others, draft, line, addressee } = $derived(morning);
+  const { said, sent, others, draft, line, greeting, addressee } = $derived(morning);
+  /** What stands in the line. */
+  const shown = $derived(line || greeting);
   const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
   /** What ends the room stands there last, by itself. */
   const news = $derived(morning.end && morning.end.item !== morning.on ? morning.end : null);
@@ -48,7 +51,12 @@
     const refusal = sent?.state.type === 'refused' ? sent.state.refusal : null;
     return refusal?.code === 'near_topic' ? refusal.near : null;
   });
-  const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft));
+  /** She has chosen a topic herself, or taken it away. */
+  let hasChosen = $state(false);
+  /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
+   * under New post too. */
+  const given = $derived(isPost && !sent && !now && !hasChosen && shown.trim() ? 'hello' : '');
+  const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft) || given);
   const label = $derived.by(() => {
     if (!isPost && addressee) return `Reply to ${addressee}`;
     return `${invitation.name ?? ''}${invitation.words}`;
@@ -61,17 +69,34 @@
     if (!answered && others[0]) return { name: others[0], words: ' has joined. Say hello' };
     return { words: 'Say more' };
   });
-  const letters = $derived(lettersFor(line || invitation.words, { width, isPhone }));
+  const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
+  /** Whom she calls by name without an `@`, or has not named at all though nobody else is here, and
+   * where it is missing. An answer tells all who have spoken here. */
+  const unheard = $derived.by(() => {
+    if (sent || problem || greeting || board.offlineSince !== null) return null;
+    const isToldAnyway = (name: string) => !isPost && said.some(({ author }) => author === name);
+    const called = findUnheard(
+      line,
+      others.filter((name) => !isToldAnyway(name)),
+    );
+    if (called) return { ...called, words: `@${called.name}` };
+    const [name] = others;
+    if (!isPost || !name || others.length > 1 || readText(line).names.includes(name)) return null;
+    return { name, start: 0, end: 0, words: `@${name}, ` };
+  });
   /** Something has to be said about the line. */
   const isTold = $derived(
     (sent !== null && progress !== 'sending') ||
       problem !== null ||
+      unheard !== null ||
       (line !== '' && board.offlineSince !== null),
   );
+  /** More than the name of somebody. */
+  const hasWords = $derived(line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
   const canSend = $derived(
     !sent &&
-      line.trim() !== '' &&
+      hasWords &&
       !problem &&
       board.offlineSince === null &&
       // What else is in the draft would be lost.
@@ -84,7 +109,7 @@
 
   function write(next: string): void {
     if (isPost) {
-      draft.title = next.replaceAll(/\s*\n\s*/g, ' ');
+      morning.write(next.replaceAll(/\s*\n\s*/g, ' '));
       return;
     }
     // Whom it answers stays as it was at the first letter, whoever says something meanwhile.
@@ -95,6 +120,18 @@
   function change(): void {
     sent?.takeBack();
     field?.focus();
+  }
+
+  /** Puts in what is missing, and she goes on where she was. */
+  function tell({ start, end, words }: NonNullable<typeof unheard>): void {
+    if (!field) return;
+    const { selectionStart, selectionEnd } = field;
+    const moved = (place: number) => (place < end ? place : place + words.length - (end - start));
+    field.focus();
+    field.setSelectionRange(start, end);
+    // Outdated, but nothing else keeps what was typed before within reach of Ctrl+Z.
+    document.execCommand('insertText', false, words);
+    field.setSelectionRange(moved(selectionStart), moved(selectionEnd));
   }
 
   /** The same words once more, where the server could not take them and there is nothing to change. */
@@ -116,7 +153,8 @@
     if (!line.trim()) field?.focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
-      const [topics, new_topics] = [[...draft.topics], [...draft.new_topics]];
+      const topics = topicOf(draft) ? [...draft.topics] : [given];
+      const new_topics = [...draft.new_topics];
       board.send(
         { type: 'post', title: draft.title.trim(), body: '', topics, new_topics, files: [] },
         null,
@@ -146,7 +184,10 @@
     }
   }
 
-  const topicOnly = namesOnly((name) => (draft.topics = name ? [name] : []));
+  const topicOnly = namesOnly((name) => {
+    hasChosen = true;
+    draft.topics = name ? [name] : [];
+  });
 
   const follow: Attachment<HTMLTextAreaElement> = (area) => {
     area.focus({ preventScroll: true });
@@ -167,13 +208,15 @@
       <div class="said" aria-live="polite" bind:offsetHeight={above}>
         {#if isPost}
           <p class="who" aria-live="off">
-            {#if !others.length || line}
+            {#if !others.length || shown}
               <b>{board.me}</b>{#if isAlone}, the first one here{/if}
             {:else}
               <b>{others[0]}</b> has joined
             {/if}
-            {#if line && faster}
-              <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
+            {#if shown && faster}
+              <span class="note">
+                <b>{faster}</b> has {now ? 'posted' : 'joined'}{line ? '' : '. Say hello'}
+              </span>
             {/if}
           </p>
         {:else if now}
@@ -181,10 +224,10 @@
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost && line && faster)}
+    {#if isPhone && !(isPost && shown && faster)}
       <div class="invite"><Invite swarm={board.swarm} /></div>
     {/if}
-    <div class={{ own: true, idle: !line }} style:height={below ? `${below}px` : null}>
+    <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
       <div class="write" bind:offsetHeight={below}>
         <!-- The copy has the height of the text, and the field takes it. -->
         <div
@@ -194,7 +237,12 @@
           style:--letter-track="{letters.track}em"
         >
           <div class="copy" aria-hidden="true">
-            {line}{#if isAtEnd && !sent}<i></i>{/if}{#if !line}<span class="invitation">
+            {#each readText(shown).lines as pieces, row (row)}{row
+                ? '\n'
+                : ''}{#each pieces as { text, name }, at (at)}{#if name}<span class="at">
+                    @
+                  </span>{text.slice(1)}{:else}{text}{/if}{/each}{/each}{#if isAtEnd && !sent}<i
+              ></i>{/if}{#if !shown}<span class="invitation">
                 {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
               </span>{/if}&#8203;
           </div>
@@ -204,12 +252,12 @@
             aria-label={label}
             readonly={sent !== null}
             bind:this={field}
-            bind:value={() => line, write}
+            bind:value={() => shown, write}
             onkeydown={press}
             {@attach follow}></textarea>
         </div>
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
-          {#if isPost && line && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
+          {#if isPost && shown && !near && progress !== 'unconfirmed' && progress !== 'waiting'}
             <label class={{ topic: true, named: topic, sending: sent }}>
               <Icon name="hash" />
               <!-- The copy makes the field as wide as the name. -->
@@ -242,12 +290,24 @@
               {problem}
             {:else if line && board.offlineSince !== null}
               <b>No connection.</b> Go on writing, it is kept here.
-            {:else if isPost && !line}
+            {:else if unheard}
+              <b>{unheard.name} may miss this</b>
+            {:else if isPost && !shown}
               <span class="hint">
                 <span>A hello is enough.</span> <span>The next one will find it.</span>
               </span>
             {/if}
           </p>
+          {#if unheard}
+            <button
+              type="button"
+              class="tell"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => tell(unheard)}
+            >
+              Tell {unheard.name}
+            </button>
+          {/if}
           {#if near}
             <button
               type="button"
@@ -409,6 +469,15 @@
     }
   }
 
+  /* Quieter than her words, which the field itself shows: it lies over the one there. */
+  .at {
+    position: relative;
+    z-index: 1;
+    background: var(--ground);
+    color: var(--text-3);
+    pointer-events: none;
+  }
+
   .invitation {
     margin-left: 7px;
     /* By day the grey of small text would read as already said. */
@@ -502,6 +571,20 @@
         color: var(--text-2);
         opacity: 1;
       }
+    }
+  }
+
+  .tell {
+    flex: none;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px var(--edge-strong);
+    color: var(--text-1);
+    font-weight: 500;
+
+    &:hover {
+      background: var(--hover);
     }
   }
 

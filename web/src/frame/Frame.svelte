@@ -19,6 +19,7 @@
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
   import type { Go, View } from '../router';
+  import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
   import Keys from './Keys.svelte';
@@ -36,7 +37,7 @@
     /** Every swarm this browser remembers. */
     swarms: Swarm[];
     /** Whether it is done. */
-    signOut: () => Promise<boolean>;
+    signOut: SigningOut;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */

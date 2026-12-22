@@ -41,6 +41,7 @@ export function meaningOf(
     case 'not_yours':
     case 'files_missing':
     case 'takes_no_files':
+    case 'over_limit':
     case 'cannot_store':
     case 'malformed':
       return 'our_fault';

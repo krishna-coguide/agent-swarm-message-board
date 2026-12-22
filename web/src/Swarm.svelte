@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
+  import { stakeIn } from './board/stake';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -14,7 +15,7 @@
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
   import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
-  import { signOutOf } from './signOut';
+  import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
@@ -92,15 +93,8 @@
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
   const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about), 'push');
 
-  /** Who still sits together at the field of the post that ended the first morning. */
-  let staying = $state.raw<{ post: number; names: string[] } | null>(null);
-  // Only until something else is opened, or they would come back with every Back.
-  $effect(() => {
-    if (view?.item !== staying?.post || view?.source.type !== 'swarm') staying = null;
-  });
-
   /** The room has said what it had to say. */
-  let leaving = $state.raw<{ post: number; names: string[]; isPhone: boolean } | null>(null);
+  let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
   // Asked for while the last sentence of the room is read. Without them the window would be empty when
   // everybody lands, and without the field of the post what she types would be single keys.
   const last = $derived(morning?.end?.item ?? null);
@@ -113,14 +107,12 @@
   /** The room becomes the window, with the post open that ended it. On the phone it is the list. */
   function leave(): void {
     if (!leaving) return;
-    const { post, names, isPhone } = leaving;
+    const { post, isPhone } = leaving;
     leaving = null;
     void flyInto(async () => {
       if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
         await navigation.transition?.finished;
-        flushSync();
-        staying = { post, names };
       }
       if (morning) morning.isSeen = false;
       await tick();
@@ -135,7 +127,14 @@
     openNewPost(page.type === 'new' ? page.about : null);
   }
 
-  async function signOut(): Promise<boolean> {
+  const signOut = $derived<SigningOut>({
+    swarms: [swarm],
+    isSeveral: remembered.length > 1,
+    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
+    out,
+  });
+
+  async function out(): Promise<boolean> {
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.
@@ -198,14 +197,14 @@
               isPhone={room.width === 'phone'}
               from={seat}
               {uncover}
-              leave={(post, names) => (leaving = { post, names, isPhone: room.width === 'phone' })}
+              leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
             />
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
               <Somebody board={shown} {choice} name={view.source.name} {room} />
             {/key}
           {:else if view && choice && !isUndecided}
-            <Window board={shown} {choice} {view} {go} {room} {staying} />
+            <Window board={shown} {choice} {view} {go} {room} />
           {/if}
         {/snippet}
       </Frame>

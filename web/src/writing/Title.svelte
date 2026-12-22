@@ -92,7 +92,9 @@
     }
   }
 
+  /* What is pale lies above the field, and would take the press that is meant for it. */
   p {
+    pointer-events: none;
     transition: opacity 0.28s;
   }
 

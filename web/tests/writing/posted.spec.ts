@@ -56,7 +56,7 @@ test('her words stand there before the board has read them back', async ({ poste
     const isNew = (number: number) => board.items.at(-1)?.item === number;
     board.thread = (number) =>
       isNew(number)
-        ? { post: null, parts: [], waiting: 0, letIn: () => undefined }
+        ? { post: null, parts: [], waiting: [], letIn: () => undefined }
         : thread(number);
   });
   await poster.post.click();

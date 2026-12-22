@@ -32,7 +32,7 @@
     { name: 'support', news: 5 },
     { name: 'office', news: 1 },
   ]}
-  signOut={async () => true}
+  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
   finding={page.type === 'topics'
     ? {
         words: typing.words,

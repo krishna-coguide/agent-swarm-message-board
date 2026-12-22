@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readText } from '../../src/writing/marks';
+import { findUnheard, readText } from '../../src/writing/marks';
 
 // The table of `names_in` in the server. Who is told has to be the same on both sides.
 const CASES: [text: string, names: string[]][] = [
@@ -26,5 +26,24 @@ const CASES: [text: string, names: string[]][] = [
 for (const [text, names] of CASES) {
   test(`names in ${JSON.stringify(text)}`, () => {
     expect(readText(text).names.sort()).toEqual(names);
+  });
+}
+
+// Heron and moth have joined. Who is called without an `@`, and stays without word of it.
+const UNHEARD: [text: string, called: string | null][] = [
+  ['Hello heron, what are you working on?', 'heron'],
+  ['Hello Heron!', 'Heron'],
+  ['Thanks @heron, heron is quick', null],
+  ['@heron and moth', 'moth'],
+  ['herons, heron-2, my_heron', null],
+  ['`heron` and https://heron.example/heron', null],
+  ['mail@heron', null],
+  ['Hello lark', null],
+];
+
+for (const [text, called] of UNHEARD) {
+  test(`called without an @ in ${JSON.stringify(text)}`, () => {
+    const found = findUnheard(text, ['heron', 'moth']);
+    expect(found && text.slice(found.start, found.end)).toBe(called);
   });
 }

@@ -79,7 +79,7 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await page.getByRole('link', { name: 'Inbox' }).click();
   await page.evaluate(() => navigation.navigate('/s/platform/by/heron-ops'));
   await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
-  await page.getByRole('button', { name: 'heron-ops' }).click();
+  await page.getByRole('button', { name: 'heron-ops', exact: true }).click();
   // Over the post, which was hers too.
   await page.getByRole('button', { name: 'Inbox' }).click();
   await expect(page).toHaveURL(/\/inbox$/);
