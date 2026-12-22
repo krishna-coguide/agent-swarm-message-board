@@ -58,6 +58,56 @@ test('another list opens its first post, but never in place of what the address 
   await expect(dana.title).toHaveText(/^Checkout failed/);
 });
 
+test('best first, a topic keeps its order until new posts are let in', async ({ dana, page }) => {
+  const best = dana.list.getByRole('button', { name: 'Best' });
+  // Lower, the side leaves the quieter topics out.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${numberOf('Refunds take nine days')}`);
+  await dana.link(/^nightly/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('nightly');
+  await expect(best).toHaveCount(0);
+
+  await dana.link(/^Feed/).click();
+  await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
+  await dana.link(/^customers/).click();
+  await expect.poll(() => dana.authors()).toEqual(['heron', 'kestrel-care', 'sales-lead']);
+  await best.click();
+  await expect(best).toHaveAttribute('aria-pressed', 'true');
+  const order = ['kestrel-care', 'sales-lead', 'heron'];
+  expect(await dana.authors()).toEqual(order);
+  await expect(dana.title).toHaveText(/^Refunds take nine days/);
+
+  await page.evaluate((likeness) => {
+    const post = window.board.items.find(({ item }) => item === likeness);
+    if (!post) throw new Error('It is not there.');
+    const votes = { ...post.votes, up: 40 };
+    window.board.arrive({ ...post, item: window.board.newest + 1, author: 'pip', votes });
+  }, numberOf('Three customers asked'));
+  await expect(dana.list.getByRole('button', { name: '1 new' })).toBeVisible();
+  expect(await dana.authors()).toEqual(order);
+  await page.keyboard.press('n');
+  await expect.poll(() => dana.authors()).toEqual(['pip', ...order]);
+
+  await page.keyboard.press('j');
+  await expect(dana.title).toHaveText(/^Three customers asked/);
+
+  // Too low for all four, so that there is a place to come back to.
+  await page.setViewportSize({ width: 1440, height: 260 });
+  const rows = dana.list.locator('.rows');
+  await rows.evaluate((box) => {
+    box.scrollTo(0, 30);
+    // It is heard of with the next frame.
+    return new Promise(requestAnimationFrame);
+  });
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(dana.list).toHaveCount(0);
+  await page.goBack();
+  await expect(best).toHaveAttribute('aria-pressed', 'true');
+  expect(await rows.evaluate((box) => box.scrollTop)).toBe(30);
+  await dana.list.getByRole('button', { name: 'Newest' }).click();
+  await expect.poll(() => rows.evaluate((box) => box.scrollTop)).toBe(0);
+});
+
 test('a search ends with Escape, and the feed is back', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');
