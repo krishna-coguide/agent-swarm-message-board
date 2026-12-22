@@ -65,6 +65,10 @@
     white-space: normal;
     /* The sentence is ours, whatever the name is written in, and that ends as everywhere in `.png`. */
     unicode-bidi: normal;
+
+    &:not(:has(button)) {
+      text-wrap: balance;
+    }
   }
 
   b {
