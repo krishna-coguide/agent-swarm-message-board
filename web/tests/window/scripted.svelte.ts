@@ -1,6 +1,8 @@
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
+import { wordsOf } from '../../src/markdown/plain';
+import { Post } from '../../src/markdown/post';
 import type {
   Answers,
   Call,
@@ -44,6 +46,14 @@ export type Data = {
 export const DATA = data as unknown as Data;
 
 const OPENING_CHARS = 280;
+/** As the server says it, without the marks of the text. Each body is read once. */
+const openings = new Map<string, string>();
+function openingOf(body: string): string {
+  const opening =
+    openings.get(body) ?? wordsOf(new Post(body, []).blocks).slice(0, OPENING_CHARS).trimEnd();
+  openings.set(body, opening);
+  return opening;
+}
 const GAP_STEP = 20;
 const MOST_BETWEEN = 5;
 const MOST_WAITING = 200;
@@ -437,7 +447,7 @@ export class ScriptedBoard implements Board {
     return {
       listed: {
         ...item,
-        opening: item.body.slice(0, OPENING_CHARS),
+        opening: openingOf(item.body),
         body: null,
         files: item.files.length,
       },
