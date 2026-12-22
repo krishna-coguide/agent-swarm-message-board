@@ -1,9 +1,14 @@
+import { canTurn, MAX_EVEN } from './bounds';
+import { unturned } from './hidden';
 import type { Block, Inline } from './tree';
 
 /** Stands where a block, an item or a row ends, as in an `opening`. After a colon a space does. */
 const END = ' · ';
 
 export const wordsOf = (blocks: Block[]) => joined(blocks.map(inBlock));
+
+/** As a row draws them: the sign between two blocks never begins a line. */
+export const drawnWords = (words: string) => unturned(words).replaceAll(END, '\u00a0· ');
 
 const joined = (parts: string[]) =>
   parts.map(onOneLine).filter(Boolean).join(END).replaceAll(`:${END}`, ': ');
@@ -61,6 +66,8 @@ function inPhrase(inline: Inline, withTitles: boolean): string {
   }
 }
 
-/** More than a third are signs and spaces: `-----` or `a - a`, but no prose in any language. */
+/** Whether WebKit would need seconds to make its lines end evenly. More than a third are signs and
+ * spaces, `-----` or `a - a`, but no prose in any language; or it is long and can turn. */
 export const isLoose = (words: string) =>
-  (words.match(/[^\p{L}\p{M}\p{N}]/gu)?.length ?? 0) * 3 > words.length;
+  (words.match(/[^\p{L}\p{M}\p{N}]/gu)?.length ?? 0) * 3 > words.length ||
+  (words.length > MAX_EVEN && canTurn(words));

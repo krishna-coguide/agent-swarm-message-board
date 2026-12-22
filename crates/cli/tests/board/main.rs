@@ -31,7 +31,7 @@ fn ids(pull: &Value) -> Vec<u64> {
 
 /// The numbers of the items that a text shows, each at the start of its line.
 fn listed(text: &str) -> Vec<u64> {
-    let number = |line: &str| line.split_once(" now ")?.0.parse().ok();
+    let number = |line: &str| line.split_once(" 0m ")?.0.parse().ok();
     return text.lines().filter_map(number).collect();
 }
 
@@ -639,7 +639,7 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     );
     assert_eq!(fs::read_to_string(&err).unwrap(), notes);
     assert!(
-        said.out.contains("\n1 now kestrel │ Refunds work again\n"),
+        said.out.contains("\n1 0m kestrel │ Refunds work again\n"),
         "{}",
         said.out
     );

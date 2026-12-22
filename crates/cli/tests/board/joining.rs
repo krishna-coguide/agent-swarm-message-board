@@ -323,6 +323,33 @@ fn a_private_authority_is_trusted_once_it_is_named() {
 }
 
 #[test]
+fn a_machine_without_root_certificates_is_told_so_and_does_not_wait() {
+    let board = Board::new("no-certificates");
+    let shell = board.shell("reviewer");
+    let run = |args: &[&str], certificates| {
+        let mut command = shell.qualm(args);
+        command.env_remove("SSL_CERT_DIR");
+        let output = command.env("SSL_CERT_FILE", certificates).output();
+        return Said::new(output.unwrap());
+    };
+    let lines = (0..4).map(|_| Line::Encrypted(board.address)).collect();
+    let url = format!("https://{}", relay(lines));
+    let said = run(&["join", "reviewer", "--server", &url], AUTHORITY);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+
+    for args in [&["pull"][..], &["pull", "--wait", "--for", "5s"]] {
+        let said = run(args, "/dev/null");
+        assert_eq!(said.code, Some(4));
+        assert_eq!(
+            said.err,
+            "No root certificates were found on this machine, so it cannot check any https server.\n\
+             Next: install the package ca-certificates, then run the same command again\n   \
+             or if SSL_CERT_FILE or SSL_CERT_DIR is set, check that it points to certificates\n"
+        );
+    }
+}
+
+#[test]
 fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     let board = Board::new("proxy");
     let shell = board.shell("reviewer");
@@ -527,7 +554,7 @@ fn a_key_is_not_shown_while_it_is_typed() {
         .stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut shown = Vec::new();
-    while !shown.ends_with(b"credential: ") {
+    while !shown.ends_with(b"have one: ") {
         let mut byte = [0];
         child
             .stdout
@@ -801,12 +828,11 @@ fn a_directory_is_found_as_the_environment_means_it() {
     let said = run(&[], &new);
     assert!(said.out.contains(&message), "{}", said.out);
     let said = run(&["join", "writer", "--server", &board.url()], &new);
-    assert!(
-        said.out.contains("for every command with this QUALM_DIR."),
-        "{}{}",
-        said.out,
-        said.err
+    let lost = format!(
+        "for every command with this QUALM_DIR.\nDeleting {} locks you out;",
+        new.display()
     );
+    assert!(said.out.contains(&lost), "{}{}", said.out, said.err);
     for dir in [&shell.dir, &board.shell("links").dir.join("qualm")] {
         let said = run(&["pull"], dir);
         assert!(
