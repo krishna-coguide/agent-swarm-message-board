@@ -46,10 +46,10 @@ export function inPieces(run: Shown[]): Piece[] {
   let pictures = 0;
   for (const shown of run) {
     const { kind, state } = shown.file;
-    const isPicture = kind.type === 'picture';
-    if (!isPicture) pictures = 0;
-    else if (state === 'there') pictures += 1;
-    const isSmall = isPicture && state === 'there' && pictures > 2;
+    const isSeen = kind.type === 'picture' && state === 'there';
+    if (kind.type !== 'picture') pictures = 0;
+    else if (isSeen) pictures += 1;
+    const isSmall = isSeen && pictures > 2;
     const line = pieces.at(-1)?.small;
     if (isSmall && line) line.push(shown);
     else pieces.push({ first: shown, small: isSmall ? [shown] : null });

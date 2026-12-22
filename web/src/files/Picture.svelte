@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import type { Motion } from './motion.svelte';
+  import Play from './Play.svelte';
   import { getOwner } from './shown';
+  import Still from './Still.svelte';
 
   type Props = {
     name: string;
@@ -11,11 +14,15 @@
     height: number;
     /** One of several in a line, without its sentence. */
     isSmall: boolean;
+    /** Null if it does not move. */
+    motion: Motion | null;
     onlarge: () => void;
   };
-  let { name, address, sentence, width, height, isSmall, onlarge }: Props = $props();
+  let { name, address, sentence, width, height, isSmall, motion, onlarge }: Props = $props();
 
-  let isLost = $state(false);
+  let didFail = $state(false);
+  const isLost = $derived(motion ? motion.isLost : didFail);
+  const alt = $derived(isSmall ? sentence || name : '');
   const id = $props.id();
   const owner = getOwner();
 
@@ -23,13 +30,14 @@
 
   // The button goes, and the focus with it to the picture.
   async function tryAgain() {
-    isLost = false;
+    didFail = false;
+    void motion?.load();
     await tick();
     print?.focus();
   }
 
   function lose() {
-    isLost = true;
+    didFail = true;
     owner?.readAgain();
   }
 </script>
@@ -49,14 +57,11 @@
       aria-describedby={isSmall ? null : id}
       onclick={onlarge}
     >
-      <img
-        src={address}
-        {width}
-        {height}
-        loading="lazy"
-        alt={isSmall ? sentence || name : ''}
-        onerror={lose}
-      />
+      {#if motion}
+        <Still {motion} {width} {height} {alt} fills />
+      {:else}
+        <img src={address} {width} {height} loading="lazy" {alt} onerror={lose} />
+      {/if}
     </button>
   {/if}
   {#if !isSmall || isLost}
@@ -67,9 +72,12 @@
           <span role="status">This picture did not load.</span>
           <button type="button" aria-describedby={id} onclick={tryAgain}> Try again </button>
         {:else}
-          <button type="button" class="quiet" aria-describedby={id} onclick={onlarge}>
-            Show large
-          </button>
+          {#if motion}<Play {motion} describedby={id} />{/if}
+          {#if !motion?.running}
+            <button type="button" class="quiet" aria-describedby={id} onclick={onlarge}>
+              Show large
+            </button>
+          {/if}
         {/if}
       </p>
     </figcaption>
@@ -98,7 +106,8 @@
     cursor: zoom-in;
   }
 
-  img {
+  img,
+  .print > :global(canvas) {
     display: block;
     width: 100%;
     height: 100%;
@@ -131,7 +140,7 @@
     font-size: 13px;
     line-height: 18px;
 
-    button {
+    :global(button) {
       position: relative;
       color: var(--text-1);
       font-weight: 500;
@@ -149,7 +158,7 @@
       }
     }
 
-    [role='status'] + button {
+    :global(span) + button {
       margin-left: 12px;
     }
 
@@ -169,7 +178,7 @@
     .small {
       line-height: 26px;
 
-      button {
+      :global(button) {
         font-size: 14px;
       }
     }

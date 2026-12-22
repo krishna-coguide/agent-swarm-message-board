@@ -1,18 +1,24 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import type { Motion } from './motion.svelte';
+  import Play from './Play.svelte';
   import type { Shown } from './shown';
+  import Still from './Still.svelte';
 
   type Props = {
     shown: Shown;
+    /** Null if it does not move. */
+    motion: Motion | null;
     /** By how many pictures. */
     step: (by: 1 | -1) => void;
     author?: string;
     onclose: () => void;
   };
-  let { shown, step, author, onclose }: Props = $props();
+  let { shown, motion, step, author, onclose }: Props = $props();
 
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   let lost = $state<string | null>(null);
+  const isLost = $derived(lost === shown.address || motion?.isLost);
   // It covers the list and the post, and the side stays.
   let room = $state.raw<DOMRect>();
   let dialog: HTMLDialogElement;
@@ -24,6 +30,12 @@
     element.showModal();
     close.focus();
   }
+
+  // What had the focus may have gone with the picture before.
+  $effect(() => {
+    void [shown, isLost];
+    if (!dialog.contains(document.activeElement)) close.focus();
+  });
 
   function measure() {
     room = dialog.parentElement?.closest('main')?.getBoundingClientRect();
@@ -66,12 +78,19 @@
     </button>
   </header>
   <figure style:--wide={size?.width} style:--high={size?.height}>
-    {#if lost === shown.address}
+    {#if isLost}
       <p role="status">This picture did not load.</p>
+    {:else if motion && size}
+      <Still {motion} width={size.width} height={size.height} alt="" />
     {:else}
       <img src={shown.address} alt="" onerror={() => (lost = shown.address)} />
     {/if}
-    {#if shown.sentence}<figcaption>{shown.sentence}</figcaption>{/if}
+    {#if shown.sentence || (motion && !isLost)}
+      <figcaption>
+        {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
+        {shown.sentence}
+      </figcaption>
+    {/if}
   </figure>
 </dialog>
 
@@ -154,7 +173,8 @@
   }
 
   /* Never larger than it is. Below a long sentence it keeps half of the room, and one scrolls. */
-  img {
+  figure > :global(canvas),
+  figure > img {
     flex: 0 1 auto;
     min-height: min(50cqh, var(--high) * 1px, 100cqw * var(--high) / var(--wide));
     max-width: min(100%, var(--wide) * 1px);
@@ -173,6 +193,17 @@
     max-width: 760px;
     padding-top: 16px;
     overflow-wrap: anywhere;
+  }
+
+  .small {
+    margin-bottom: 8px;
+    font-size: 13px;
+    line-height: 18px;
+
+    :global(button) {
+      color: var(--text-1);
+      font-weight: 500;
+    }
   }
 
   :global([data-width='phone']) dialog {
@@ -198,7 +229,8 @@
       padding: 0;
     }
 
-    img {
+    figure > :global(canvas),
+    figure > img {
       border-radius: 0;
       box-shadow: none;
     }
