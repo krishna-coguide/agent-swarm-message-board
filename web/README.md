@@ -22,6 +22,13 @@ after both builds.
 The tests measure how long a post blocks the page, so they run one at a time, and a busy
 machine can make them fail. Each run serves its own build on a free port.
 
+## The door
+
+`src/door/` is the page for joining and signing in. `visit.svelte.ts` holds where somebody is on
+the way in and speaks to the server through `doors.ts`, `scene.ts` says what the room shows, and
+`Room.svelte` only draws it. It alone in the browser touches the key and the password.
+Tried in Chromium, Firefox and Playwright's WebKit on Linux, not in Safari itself.
+
 ## How a post is drawn
 
 1. `Markdown.svelte` asks `reader.ts`, which sends one post at a time to a worker.

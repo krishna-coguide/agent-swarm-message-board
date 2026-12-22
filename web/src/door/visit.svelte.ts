@@ -1,7 +1,14 @@
 import { limits } from '../../../crates/wire/examples.json';
 import { openedLast, remember, swarms } from '../remembered';
 import type { Refusal } from '../wire';
-import { isReachable, knock, newCredential, whoIsHere, type Reply } from './doors';
+import {
+  isReachable,
+  knock,
+  newCredential,
+  seesForeignCookie,
+  whoIsHere,
+  type Reply,
+} from './doors';
 import type { Guest, Scene } from './scene';
 import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 
@@ -9,6 +16,9 @@ const ASK_AGAIN_MS = 3_000;
 // A quick answer comes first, so that the form does not flicker at every wrong key.
 const QUICK_MS = 250;
 const WALL_MS = 420;
+
+/** Whether the browser is signed in after the yes. `foreign`: by the cookie of another program. */
+type Kept = 'yes' | 'no' | 'foreign' | 'old page';
 
 /** Where somebody is on the way in. */
 type Step =
@@ -18,8 +28,7 @@ type Step =
   /** `sent` is false while it is still asked who is signed in here. */
   | { at: 'sending'; sent: boolean; slow: boolean }
   | { at: 'unanswered' }
-  /** `kept`: whether the browser stays signed in. */
-  | { at: 'joined'; swarm: string; kept: 'yes' | 'no' | 'old page'; seated: boolean }
+  | { at: 'joined'; swarm: string; kept: Kept; seated: boolean }
   | { at: 'returned'; seated: boolean }
   | { at: 'closed' };
 
@@ -30,6 +39,9 @@ type As =
   /** The key has changed. The cookie or the password just typed says who it is. */
   | 'known by cookie'
   | 'known by password';
+
+/** What the page then says. */
+export const NOT_IN = { no: 'not_kept', foreign: 'in_the_way', 'old page': 'old_page' } as const;
 
 /** One person at the door, from the first letter until going in. */
 export class Visit {
@@ -144,8 +156,7 @@ export class Visit {
         if (!step.seated) break;
         beside = 'only you fit in';
         says = SAYS.madeForYou(name);
-        if (step.kept === 'no') says = TROUBLES.not_kept.says(name, narrow);
-        if (step.kept === 'old page') says = TROUBLES.old_page.says(name, narrow);
+        if (step.kept !== 'yes') says = TROUBLES[NOT_IN[step.kept]].says(name, narrow);
         if (this.askedToSave && !this.saved) says = SAYS.isItSaved();
         break;
       case 'returned':
@@ -441,19 +452,18 @@ export class Visit {
   }
 
   async #letIn({ swarm, name }: { swarm: string; name: string }): Promise<void> {
-    // A browser can drop the cookie without a word, and only the socket shows it.
+    // Only the socket shows whether the browser keeps the cookie. It can drop it without a word, and
+    // another program on the same host can have set one that stands in its way.
     const here = await whoIsHere(swarm);
     if (this.#gone) return;
-    const refused = here.type === 'refused' ? here.refusal.code : null;
-    if (refused !== 'bad_credential') remember({ swarm, name });
-    if (refused === 'bad_credential' && this.as !== 'new') {
-      this.step = { at: 'form', trouble: 'not_kept' };
+    const kept = keptBy(here, name);
+    if (kept === 'yes' || kept === 'old page') remember({ swarm, name });
+    else if (this.as !== 'new') {
+      this.step = { at: 'form', trouble: NOT_IN[kept] };
       return;
     }
     switch (this.as) {
       case 'new': {
-        const kept =
-          refused === 'bad_credential' ? 'no' : refused === 'version' ? 'old page' : 'yes';
         const joined = { at: 'joined', swarm, kept } as const;
         this.step = { ...joined, seated: false };
         this.#later(460, () => {
@@ -490,6 +500,14 @@ export class Visit {
   #sleep(ms: number): Promise<void> {
     return new Promise((resolve) => this.#later(ms, resolve));
   }
+}
+
+function keptBy(here: Reply, name: string): Kept {
+  if (here.type === 'welcome') return here.name === name ? 'yes' : 'foreign';
+  if (here.type === 'lost') return 'yes';
+  if (here.refusal.code === 'version') return 'old page';
+  if (here.refusal.code !== 'bad_credential') return 'yes';
+  return seesForeignCookie() ? 'foreign' : 'no';
 }
 
 export const together = (names: string[]) => new Intl.ListFormat('en').format(names);

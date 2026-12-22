@@ -10,12 +10,13 @@ export type Trouble =
   | 'too_long'
   | 'old_page'
   | 'our_fault'
-  | 'not_kept';
+  | 'not_kept'
+  | 'in_the_way';
 
 /** What a refusal at a door means for the page. */
 export function meaningOf(
   refusal: Refusal,
-): Exclude<Trouble, 'not_kept'> | 'key_changed' | 'swarm_closed' {
+): Exclude<Trouble, 'not_kept' | 'in_the_way'> | 'key_changed' | 'swarm_closed' {
   switch (refusal.code) {
     case 'bad_key':
     case 'name_taken':
@@ -42,10 +43,6 @@ export function meaningOf(
       return 'our_fault';
   }
 }
-
-/** The server said yes, but the browser did not keep the cookie. */
-export const NOT_KEPT =
-  'You are a member. Save your password, then allow cookies for this page and sign in.';
 
 type Told = {
   /** Which field it turns down, if any. */
@@ -106,7 +103,18 @@ export const TROUBLES: Record<Trouble, Told> = {
       ...(narrow ? [`This browser did\nnot keep you, ${name}.`] : []),
       'This browser did not keep you.',
     ],
-    text: () => NOT_KEPT,
+    text: () =>
+      'You are a member. Save your password, then allow cookies for this page and sign in.',
+  },
+  in_the_way: {
+    field: null,
+    says: (name, narrow) => [
+      `You are not signed in as ${name}.`,
+      ...(narrow ? [`You are not\nsigned in as ${name}.`] : []),
+      'You are not signed in.',
+    ],
+    text: () =>
+      'Another program at this address gets in the way. Whoever runs this server can help. Your password is good, keep it.',
   },
 };
 
