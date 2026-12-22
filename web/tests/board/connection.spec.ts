@@ -1,0 +1,107 @@
+import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
+
+const HELLO = { type: 'hello', version: 3, sign_in: { type: 'cookie' } };
+const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana' };
+
+/** The server's end. Each connection is one more line. */
+class Server {
+  readonly lines: { route: WebSocketRoute; got: unknown[] }[] = [];
+
+  constructor(private readonly page: Page) {}
+
+  async open(): Promise<void> {
+    await this.page.clock.install();
+    await this.page.routeWebSocket('**/s/atlas/socket', (route) => {
+      const got: unknown[] = [];
+      this.lines.push({ route, got });
+      route.onMessage((message) => got.push(JSON.parse(String(message))));
+    });
+    await this.page.goto('/board/');
+  }
+
+  say(message: unknown): void {
+    this.lines.at(-1)?.route.send(JSON.stringify(message));
+  }
+
+  async expectSaid(...said: string[]): Promise<void> {
+    await expect.poll(() => this.page.evaluate('said')).toEqual(said);
+  }
+
+  /** Waits for the hello on the line with this number, counted from 1. */
+  async welcome(line: number): Promise<void> {
+    await expect.poll(() => this.lines[line - 1]?.got).toEqual([HELLO]);
+    this.say(WELCOME);
+  }
+}
+
+const base = test.extend<{ server: Server }>({
+  server: async ({ page }, use) => {
+    const server = new Server(page);
+    await server.open();
+    await server.welcome(1);
+    await server.expectSaid('welcome dana');
+    await use(server);
+  },
+});
+
+base('it answers each sign of life, and connects again after a drop', async ({ page, server }) => {
+  server.say({ type: 'beat' });
+  await expect.poll(() => server.lines[0]?.got).toEqual([HELLO, { type: 'beat' }]);
+  await server.lines[0]?.route.close();
+  await server.expectSaid('welcome dana', 'lost');
+  await page.clock.runFor(1_000);
+  await server.welcome(2);
+  await server.expectSaid('welcome dana', 'lost', 'welcome dana');
+});
+
+base('a line that is silent for 45 seconds is given up', async ({ page, server }) => {
+  await page.clock.runFor(40_000);
+  server.say({ type: 'beat' });
+  await expect.poll(() => server.lines[0]?.got).toHaveLength(2);
+  await page.clock.runFor(40_000);
+  expect(server.lines).toHaveLength(1);
+  await page.clock.runFor(12_000);
+  await server.welcome(2);
+  await server.expectSaid('welcome dana', 'lost', 'welcome dana');
+});
+
+base('a line without a welcome is given up after ten seconds', async ({ page, server }) => {
+  await server.lines[0]?.route.close();
+  await server.expectSaid('welcome dana', 'lost');
+  await page.clock.runFor(1_000);
+  await expect.poll(() => server.lines[1]?.got).toEqual([HELLO]);
+  await page.clock.runFor(18_000);
+  await server.welcome(3);
+});
+
+base('after a sleep somebody who looks does not wait for the clock', async ({ page, server }) => {
+  await page.clock.pauseAt(Date.now() + 3_600_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await server.welcome(2);
+});
+
+base('a server that is gone is asked less and less often', async ({ page, server }) => {
+  await server.lines[0]?.route.close();
+  await page.routeWebSocket('**/s/atlas/socket', (route) => {
+    server.lines.push({ route, got: [] });
+    void route.close();
+  });
+  await server.expectSaid('welcome dana', 'lost');
+  for (let second = 0; second < 300; second += 1) await page.clock.runFor(1_000);
+  expect(server.lines.length).toBeGreaterThan(9);
+  expect(server.lines.length).toBeLessThan(28);
+});
+
+for (const [what, message, said] of [
+  ['a refusal', { type: 'refused', id: null, refusal: { code: 'key_changed' } }, 'key_changed'],
+  ['a message that does not fit', { type: 'new', id: 1 }, 'unexpected'],
+  ['another answer than was asked for', { type: 'answer', id: 1, answer: {} }, 'unexpected'],
+] as const) {
+  base(`${what}: it stops, and does not ask again and again`, async ({ page, server }) => {
+    server.say(message);
+    const heard = message.type === 'answer' ? ['answer'] : [];
+    await server.expectSaid('welcome dana', ...heard, 'lost', said);
+    await page.clock.runFor(120_000);
+    expect(server.lines).toHaveLength(1);
+  });
+}
