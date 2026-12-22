@@ -1,7 +1,7 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { MAX_BLOCK, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import { isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
 import { lex } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
@@ -83,7 +83,7 @@ export class Post {
   private readWritten(raw: string): Block {
     return {
       kind: 'written',
-      children: raw.length > MAX_BLOCK ? [this.long(raw)] : this.readRaw(raw),
+      children: isTooLong(raw) ? [this.long(raw)] : this.readRaw(raw),
     };
   }
 

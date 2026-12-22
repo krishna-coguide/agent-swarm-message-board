@@ -29,7 +29,7 @@ build on a free port.
 
 Every honest post of 64 KB is drawn. A browser lays out a paragraph at once, and for some
 writing its time grows with the square of the length. So a paragraph, heading, cell or line of a
-list over `MAX_BLOCK` stands in its place as it was written, and long text (such a block, plain
+list that `isTooLong` stands in its place as it was written, and long text (such a block, plain
 code, the source) stands in the boxes of `Text.svelte`, which are laid out apart.
 
 Only what `bounds.ts` counts makes a whole post show its source: cells that `marked` makes up,

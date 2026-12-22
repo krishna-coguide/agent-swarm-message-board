@@ -1,5 +1,5 @@
 import { Marked, type Token, Tokenizer } from 'marked';
-import { MAX_BLOCK, MAX_CELLS } from './bounds';
+import { isTooLong, MAX_CELLS } from './bounds';
 
 /** A paragraph, heading, cell or line of a list that is too long comes back without tokens. */
 export function lex(body: string): Token[] {
@@ -43,7 +43,7 @@ export function lex(body: string): Token[] {
   const lexer = new marked.Lexer(marked.defaults);
   lexer.blockTokens(body.replace(/\r\n?/g, '\n'), lexer.tokens);
   // Before marked reads inside them: some it reads as slowly as a browser lays them out.
-  lexer.inlineQueue = lexer.inlineQueue.filter(({ src }) => src.length <= MAX_BLOCK);
+  lexer.inlineQueue = lexer.inlineQueue.filter(({ src }) => !isTooLong(src));
   // Nothing more to find: this reads the queue.
   return lexer.lex('');
 }
