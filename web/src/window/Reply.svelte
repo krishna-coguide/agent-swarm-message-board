@@ -56,9 +56,14 @@
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const answered = $derived(answers ?? post.author);
-  const whom = $derived(
-    `Reply${answered === board.me ? '' : ` to ${answered}`}${isSeveral ? ` in ${board.swarm}` : ''}`,
-  );
+  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
+  const where = $derived(isSeveral ? `${whom} in ${board.swarm}` : whom);
+  // Without room the swarm goes, whole: it stands at the top of the same screen, and whom she answers
+  // stands nowhere else.
+  const BOX_PADDING_PX = 10;
+  let boxWidth = $state(Infinity);
+  let whereWidth = $state(0);
+  const asks = $derived(whereWidth > boxWidth - BOX_PADDING_PX ? whom : where);
   let field = $state<Text>();
   let isReading = $state(false);
   let input = $state<HTMLInputElement>();
@@ -268,8 +273,12 @@
   <span class="me"><Bird name={board.me} size={isNarrow ? 28 : 26} /></span>
   <div
     class={{ box: true, reading: isReading, scrolled: isScrolled }}
+    bind:clientWidth={boxWidth}
     onscroll={({ currentTarget }) => (isScrolled = currentTarget.scrollTop > 0)}
   >
+    {#if isSeveral}
+      <span class="measure" aria-hidden="true"><b bind:clientWidth={whereWidth}>{where}</b></span>
+    {/if}
     <Text
       bind:this={field}
       bind:text={draft.body}
@@ -279,8 +288,8 @@
       onfiles={addFiles}
       isStuck={isOffline || uploads.isCrowdedOut}
       isSaidBeside
-      label={whom}
-      placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
+      label={where}
+      placeholder={isOpen && draft.to !== null ? 'Reply' : asks}
       note={left}
       {people}
       find={names.find}
@@ -459,6 +468,21 @@
     scrollbar-width: thin;
     font-size: 15px;
     line-height: 22px;
+  }
+
+  .measure {
+    position: absolute;
+    overflow: hidden;
+    width: 0;
+    height: 0;
+    /* As the field has it. */
+    font-kerning: none;
+    white-space: nowrap;
+
+    b {
+      display: inline-block;
+      font-weight: inherit;
+    }
   }
 
   .reading {

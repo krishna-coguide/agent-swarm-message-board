@@ -534,3 +534,24 @@ test('the longest name of a swarm never takes three lines, and nothing moves whe
     expect((row?.y ?? 0) - (pill ? pill.y + pill.height : 0), `${width}`).toBeGreaterThanOrEqual(8);
   }
 });
+
+test('without room the reply leaves out the swarm, whole, and still says it to who listens', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.store('dana', null, 'Hers', ['talk'], T);
+  support.store('mail-desk', null, 'Promises', ['talk'], T + 1);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const shown = page.locator('section.post form .asks');
+  for (const [item, said, asks] of [
+    [1, 'Reply in support', 'Reply in support'],
+    [2, 'Reply to mail-desk in support', 'Reply to mail-desk'],
+  ] as const) {
+    await page.goto(`/?in=support&item=${item}`);
+    await expect(page.getByRole('textbox', { name: said, exact: true })).toBeVisible();
+    await expect(shown).toHaveText(asks);
+    expect(await shown.evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(false);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(shown).toHaveText('Reply to mail-desk in support');
+});
