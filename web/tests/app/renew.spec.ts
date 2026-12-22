@@ -183,6 +183,9 @@ test('the answer comes late: another tab waits without the door, another browser
   await press(page, 'End the old one');
   await expect(door(elsewhere)).toBeVisible();
   await expect(second.getByRole('status', { name: 'Loading' })).toBeVisible();
+  // The old one has ended by now, and the page does not know it yet.
+  await expect(heading(page)).toHaveAccessibleName('The new one works. The old one may, too.');
+  await expect(page.getByRole('button', { name: 'End the old one' })).toBeVisible();
   const third = await context.newPage();
   await third.goto(`${server.origin}/s/atlas/`);
   await expect(third.getByRole('status', { name: 'Loading' })).toBeVisible();

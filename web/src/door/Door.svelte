@@ -463,7 +463,7 @@
           <!-- What she pressed is gone with the page before. -->
           {#key stage === 'ending' ? 'both' : stage}
             <h1 tabindex="-1" {@attach takeFocus}>
-              {#if stage === 'cut'}
+              {#if stage === 'cut' || (renewed.stage === 'ending' && renewed.late)}
                 The new one works.<br />The old one may, too.
               {:else if stage === 'ended'}
                 The old one has ended.<br />Only this one works.

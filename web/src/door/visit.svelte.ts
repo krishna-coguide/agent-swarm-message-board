@@ -19,6 +19,7 @@ import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 const ASK_AGAIN_MS = 3_000;
 // A quick answer comes first, so that the form does not flicker at every wrong key.
 const QUICK_MS = 250;
+const LATE_MS = 1000;
 const WALL_MS = 420;
 
 /** What the server said to the cookie of this browser, if it was asked and it was no yes. `foreign`:
@@ -45,7 +46,8 @@ type Step =
 type Stage =
   /** Both work until somebody uses the new one. `failed`: the server could not end the old one. */
   | { stage: 'both'; failed: boolean }
-  | { stage: 'ending'; slow: boolean }
+  /** `late`: the server may have ended the old one by now, and only its answer be on the way. */
+  | { stage: 'ending'; slow: boolean; late: boolean }
   /** No answer. The new one works, and the old one may have ended. */
   | { stage: 'cut' }
   | { stage: 'ended' }
@@ -463,10 +465,14 @@ export class Visit {
   async #end(swarm: string): Promise<void> {
     const { name, credential } = this;
     const renewed = { at: 'renewed', swarm } as const;
-    this.step = { ...renewed, stage: 'ending', slow: false };
+    this.step = { ...renewed, stage: 'ending', slow: false, late: false };
     this.#later(QUICK_MS, () => {
       if (this.step.at === 'renewed' && this.step.stage === 'ending')
         this.step = { ...this.step, slow: true };
+    });
+    this.#later(LATE_MS, () => {
+      if (this.step.at === 'renewed' && this.step.stage === 'ending')
+        this.step = { ...this.step, late: true };
     });
     this.inside.rest();
     const others = this.#agreed ? [] : await this.#others(swarm);
