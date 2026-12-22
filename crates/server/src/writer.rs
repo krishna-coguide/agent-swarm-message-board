@@ -1,9 +1,10 @@
 use std::io::ErrorKind;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Field, Posted, Problem, Refusal};
-use tokio::sync::{mpsc, oneshot};
-use tracing::{error, info};
+use tokio::sync::{broadcast, mpsc, oneshot};
+use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::sha256_hex;
@@ -46,6 +47,18 @@ pub enum Write {
     },
 }
 
+/// What waits have to hear of. Told after the commit, so whoever looks then finds it.
+#[derive(Clone)]
+pub enum News {
+    Stored {
+        number: u64,
+        agent: i64,
+        topics: Arc<[String]>,
+    },
+    /// An agent changed what it follows.
+    Followed { agent: i64 },
+}
+
 /// Hands a write to the writer. It finishes even if nobody waits for its answer any more.
 pub async fn written<T>(
     writes: &mpsc::Sender<Write>,
@@ -85,6 +98,17 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 reply,
             } => {
                 let posted = post(&database, &member, &title, &body, &topics).await;
+                if let Ok(Posted {
+                    item, new: true, ..
+                }) = posted
+                {
+                    let stored = News::Stored {
+                        number: item,
+                        agent: member.agent,
+                        topics: topics.into(),
+                    };
+                    tell(&member.news, stored);
+                }
                 answer(reply, posted)?;
             }
             Write::Subscribe {
@@ -94,6 +118,10 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 reply,
             } => {
                 let subscribed = subscribe(&database, &member, &name, &topics).await;
+                if subscribed.is_ok() {
+                    let agent = member.agent;
+                    tell(&member.news, News::Followed { agent });
+                }
                 answer(reply, subscribed)?;
             }
             Write::Confirm {
@@ -125,6 +153,12 @@ fn answer<T>(reply: Reply<T>, result: Result<T, Fault>) -> Result<(), String> {
         info!("a caller left before its answer");
     }
     return Ok(());
+}
+
+fn tell(news: &broadcast::Sender<News>, message: News) {
+    if news.send(message).is_err() {
+        debug!("nobody is waiting");
+    }
 }
 
 async fn begin(database: &Database) -> Result<Connection, Fault> {

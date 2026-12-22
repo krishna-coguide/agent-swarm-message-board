@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Key, Part, Posted, Refusal, ServerMessage, SignIn,
-    VERSION,
+    Answer, Call, ClientMessage, Credential, Key, PULLED_MAX_CHARS, Part, Posted, Refusal,
+    ServerMessage, SignIn, VERSION,
 };
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -171,7 +171,17 @@ impl Peer {
     /// None once the server has closed.
     pub async fn receive(&mut self) -> Option<ServerMessage> {
         return match self.socket.next().await {
-            Some(Ok(Message::Text(text))) => Some(serde_json::from_str(&text).unwrap()),
+            Some(Ok(Message::Text(text))) => {
+                let message = serde_json::from_str(&text).unwrap();
+                if let ServerMessage::Answer {
+                    answer: Answer::Pulled { .. },
+                    ..
+                } = message
+                {
+                    assert!(text.chars().count() <= PULLED_MAX_CHARS);
+                }
+                Some(message)
+            }
             Some(Ok(Message::Close(_)) | Err(_)) | None => None,
             Some(Ok(other)) => panic!("{other:?}"),
         };
@@ -207,7 +217,17 @@ impl Peer {
     }
 
     pub async fn pull(&mut self, after: Option<u64>) -> Result<Part, Refusal> {
-        match self.call(Call::Pull { after, wait: false }).await? {
+        let id = self.ask(Call::Pull { after, wait: false }).await;
+        return self.pulled(id).await;
+    }
+
+    /// Starts a wait. `pulled` ends it.
+    pub async fn wait(&mut self, after: Option<u64>) -> u32 {
+        return self.ask(Call::Pull { after, wait: true }).await;
+    }
+
+    pub async fn pulled(&mut self, id: u32) -> Result<Part, Refusal> {
+        match self.answer(id).await.expect("an answer")? {
             Answer::Pulled { mut parts } if parts.len() == 1 => return Ok(parts.remove(0)),
             other => panic!("{other:?}"),
         }

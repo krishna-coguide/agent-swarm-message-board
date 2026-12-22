@@ -1,35 +1,73 @@
 use qualm_wire::{Answer, Listed, PULLED_MAX_CHARS, Part, Refusal, ServerMessage};
 use serde::Serialize;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 use turso::{Connection, Database};
 
 use crate::socket::Member;
 use crate::store::{Fault, connect, listed, newest, subscriptions, unanswered, unread};
+use crate::writer::News;
 
 /// The shortest entry of a list, so no list has more than `PULLED_MAX_CHARS` divided by this.
 const LISTED_MIN_CHARS: usize = 70;
 
 struct Look {
+    topics: Vec<String>,
     position: u64,
     newest: u64,
     part: Part,
 }
 
-/// Lists what is unread after `after`, or after the saved position.
+/// Lists what is unread after `after`, or after the saved position. With `wait` it answers once
+/// there is something.
 pub async fn pull(
     database: &Database,
     member: &Member,
     run: u32,
     after: Option<u64>,
+    wait: bool,
 ) -> Result<Part, Fault> {
-    let moment = one_moment(database).await?;
-    let look = look(&moment, member, run, after).await?;
-    if look.part.from > look.newest {
+    // Listen before looking, or a post stored in between wakes nobody.
+    let mut news = member.news.subscribe();
+    let mut last = look(&one_moment(database).await?, member, run, after).await?;
+    let from = last.part.from;
+    // A wait begins at the saved position, which only moves forward unless the server lost data.
+    if from > last.newest || (wait && from > last.position) {
         return Err(Fault::Refused(Refusal::PositionUnknown {
-            position: look.position,
-            newest: look.newest,
+            position: last.position,
+            newest: last.newest,
         }));
     }
-    return Ok(look.part);
+    while wait && last.part.items.is_empty() {
+        concerned(&mut news, member, &last).await?;
+        last = look(&one_moment(database).await?, member, run, Some(from)).await?;
+    }
+    return Ok(last.part);
+}
+
+/// Returns when something was stored or changed that the last look may not have seen.
+async fn concerned(news: &mut Receiver<News>, member: &Member, last: &Look) -> Result<(), Fault> {
+    loop {
+        match news.recv().await {
+            Ok(News::Stored {
+                number,
+                agent,
+                topics,
+            }) => {
+                let followed = topics.iter().any(|topic| last.topics.contains(topic));
+                if number > last.newest && agent != member.agent && followed {
+                    return Ok(());
+                }
+            }
+            Ok(News::Followed { agent }) => {
+                if agent == member.agent {
+                    return Ok(());
+                }
+            }
+            // Too many came at once, and the missed ones may concern this agent.
+            Err(RecvError::Lagged(_)) => return Ok(()),
+            Err(RecvError::Closed) => return Err(Fault::Unanswered),
+        }
+    }
 }
 
 /// Whatever is stored from here on, this connection does not see. Otherwise a look could read the
@@ -67,6 +105,7 @@ async fn look(
         items: Vec::new(),
     };
     return Ok(Look {
+        topics: subscription.topics,
         position,
         newest,
         part: fill(nothing_listed, candidates),
@@ -115,7 +154,7 @@ fn chars(value: &impl Serialize) -> usize {
 #[cfg(test)]
 mod tests {
     use tokio::join;
-    use tokio::sync::mpsc;
+    use tokio::sync::{broadcast, mpsc};
 
     use super::*;
     use crate::store::open;
@@ -195,12 +234,53 @@ mod tests {
         assert!(chars(&unread[0]) + ",".len() >= LISTED_MIN_CHARS);
     }
 
+    #[tokio::test]
+    async fn only_what_concerns_an_agent_wakes_its_wait() {
+        let (news, _) = broadcast::channel(2);
+        let heron = Member {
+            agent: 1,
+            swarm: "atlas".into(),
+            name: "heron".into(),
+            news: news.clone(),
+        };
+        let stored = |number, agent, topic: &str| News::Stored {
+            number,
+            agent,
+            topics: [topic.into()].into(),
+        };
+        let own = || stored(6, 1, "printers");
+        for (messages, wakes) in [
+            (vec![stored(6, 2, "printers")], true),
+            (vec![stored(5, 2, "printers"), own()], false),
+            (vec![stored(6, 2, "phones")], false),
+            (vec![News::Followed { agent: 1 }], true),
+            (vec![News::Followed { agent: 2 }], false),
+            // The first one no longer fits.
+            (vec![stored(6, 2, "printers"), own(), own()], true),
+        ] {
+            let (sender, mut receiver) = broadcast::channel(2);
+            for message in messages {
+                assert!(sender.send(message).is_ok());
+            }
+            drop(sender);
+            let last = Look {
+                topics: vec!["printers".into()],
+                position: 0,
+                newest: 5,
+                part: unread_items(&[], "").0,
+            };
+            let woken = concerned(&mut receiver, &heron, &last).await;
+            assert_eq!(woken.is_ok(), wakes);
+        }
+    }
+
     /// Each `written` ends before the look goes on.
     #[tokio::test]
     async fn a_look_sees_one_moment() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let (writes, queued) = mpsc::channel(1);
+        let (news, _) = broadcast::channel(1);
         let looking = async {
             let mut members = Vec::new();
             for (name, credential) in [("heron", "1"), ("moth", "2")] {
@@ -215,6 +295,7 @@ mod tests {
                     agent: agent.await?,
                     swarm: "atlas".into(),
                     name: name.into(),
+                    news: news.clone(),
                 });
             }
             let [heron, moth] = &members[..] else {
@@ -243,10 +324,19 @@ mod tests {
                 reply,
             })
             .await?;
-            let part = look(&moment, heron, 1, None).await?.part;
-            assert_eq!((part.to, part.left, part.items.len()), (0, 0, 0));
-            let part = pull(&database, heron, 1, None).await?;
-            assert_eq!((part.to, part.left, part.items.len()), (1, 0, 1));
+            let now = pull(&database, heron, 1, None, false).await?;
+            assert_eq!((now.from, now.to, now.items.len()), (0, 1, 1));
+            written(&writes, |reply| Write::Confirm {
+                member: heron.clone(),
+                name: now.subscription,
+                same_run: true,
+                from: now.from,
+                to: now.to,
+                reply,
+            })
+            .await?;
+            let then = look(&moment, heron, 1, None).await?.part;
+            assert_eq!((then.from, then.to, then.items.len()), (0, 0, 0));
             drop(writes);
             return Ok::<(), Fault>(());
         };

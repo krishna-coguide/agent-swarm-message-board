@@ -5,6 +5,7 @@ use qualm_wire::{Answer, Call, Field, Problem, Refusal, ServerMessage, SignIn, S
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, interval, sleep, timeout};
 
 use crate::common::{Peer, Place, Server, confirm, credential, follow, items, join, key, post};
@@ -168,6 +169,9 @@ async fn a_position_never_passes_what_was_not_handed_over() {
     for after in [8, u64::MAX] {
         assert_eq!(heron.pull(Some(after)).await, Err(unknown(1)));
     }
+    // A wait never starts beyond the saved position, unless the server has lost data.
+    let wait = heron.wait(Some(4)).await;
+    assert_eq!(heron.pulled(wait).await, Err(unknown(1)));
 
     let confirm_with = |run, from, to| Call::Confirm {
         subscription: "helpdesk".into(),
@@ -196,6 +200,51 @@ async fn a_position_never_passes_what_was_not_handed_over() {
         to: 7,
     };
     assert_eq!(heron.call(not_followed).await, Err(Refusal::NoSubscription));
+    server.stop().await;
+}
+
+/// A power cut takes the last commits, and their numbers go to other items.
+#[tokio::test]
+async fn what_a_power_cut_took_is_never_passed() {
+    let place = Place::new();
+    let files = ["qualm.db", "qualm.db-wal"].map(|name| place.0.join(name));
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    heron.call(follow(&["orders"])).await.unwrap();
+    moth.post("Order 1 has left", "", &["orders"]).await;
+    let part = heron.pull(None).await.unwrap();
+    heron.call(confirm(&part)).await.unwrap();
+    server.stop().await;
+    let on_disk = files.each_ref().map(|file| std::fs::read(file).unwrap());
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    moth.post("Order 2 has left", "", &["orders"]).await;
+    let lost = heron.pull(None).await.unwrap();
+    assert_eq!((lost.from, items(&lost)), (1, vec![2]));
+    heron.call(confirm(&lost)).await.unwrap();
+    server.stop().await;
+    for (file, bytes) in files.iter().zip(on_disk) {
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let unknown = |newest| Refusal::PositionUnknown {
+        position: 1,
+        newest,
+    };
+    let wait = heron.wait(Some(lost.to)).await;
+    assert_eq!(heron.pulled(wait).await, Err(unknown(1)));
+    moth.post("Order 3 has left", "", &["orders"]).await;
+    let wait = heron.wait(Some(lost.to)).await;
+    assert_eq!(heron.pulled(wait).await, Err(unknown(2)));
+    assert_eq!(heron.call(confirm(&lost)).await, Err(unknown(2)));
+    let part = heron.pull(None).await.unwrap();
+    assert_eq!(part.items[0].title, "Order 3 has left");
     server.stop().await;
 }
 
@@ -264,6 +313,83 @@ async fn a_long_backlog_comes_once_and_in_order() {
 }
 
 #[tokio::test]
+async fn what_ends_a_wait() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut shell = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    heron.call(follow(&["printers"])).await.unwrap();
+
+    // Two waits, one item. Neither its own posts nor other topics count.
+    let (one, two) = (heron.wait(None).await, shell.wait(None).await);
+    let mut own = Peer::join(server.address, "heron", 1).await;
+    own.post("My own", "", &["printers"]).await;
+    moth.post("No dial tone", "", &["phones"]).await;
+    moth.post("Paper jam", "", &["printers", "repairs"]).await;
+    let part = heron.pulled(one).await.unwrap();
+    assert_eq!((part.from, part.to, items(&part)), (0, 3, vec![3]));
+    assert_eq!(shell.pulled(two).await.unwrap(), part);
+
+    // Something is there already.
+    let wait = heron.wait(Some(0)).await;
+    assert_eq!(items(&heron.pulled(wait).await.unwrap()), [3]);
+
+    // Another shell adds a topic that has an unread post.
+    heron.call(confirm(&part)).await.unwrap();
+    moth.post("New leads from the fair", "", &["leads"]).await;
+    let wait = heron.wait(None).await;
+    shell.call(follow(&["printers", "leads"])).await.unwrap();
+    let part = heron.pulled(wait).await.unwrap();
+    assert_eq!(items(&part), [4]);
+    heron.call(confirm(&part)).await.unwrap();
+
+    // Another call ends it, and no late answer follows: `call` would meet it and fail.
+    heron.wait(None).await;
+    let missing = || Call::Read { item: 9 };
+    assert_eq!(heron.call(missing()).await, Err(Refusal::NotFound));
+    moth.post("Toner is low", "", &["printers"]).await;
+    assert_eq!(heron.call(missing()).await, Err(Refusal::NotFound));
+    server.stop().await;
+}
+
+/// In each round the waits begin spread over the time in which one post is stored.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_post_falls_between_looking_and_waiting() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut shells = Vec::new();
+    for _ in 0..20 {
+        shells.push(Peer::join(server.address, "heron", 1).await);
+    }
+    shells[0].call(follow(&["orders"])).await.unwrap();
+    for order in 0..150 {
+        let mut waits = JoinSet::new();
+        for (looks, mut shell) in shells.drain(..).enumerate() {
+            waits.spawn(async move {
+                for _ in 0..looks {
+                    shell.pull(Some(order)).await.unwrap();
+                }
+                let wait = shell.wait(Some(order)).await;
+                let part = timeout(Duration::from_secs(5), shell.pulled(wait)).await;
+                let part = part.expect("a wait slept through a post").unwrap();
+                return (shell, part);
+            });
+        }
+        let title = format!("Order {order} has left");
+        moth.post(&title, "", &["orders"]).await;
+        while let Some(ended) = waits.join_next().await {
+            let (mut shell, part) = ended.unwrap();
+            assert_eq!(items(&part), [order + 1]);
+            shell.call(confirm(&part)).await.unwrap();
+            shells.push(shell);
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn a_version_or_a_message_that_is_not_ours_ends_the_connection() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -321,9 +447,11 @@ async fn dead_connections_are_dropped() {
         assert_eq!(start.elapsed().as_secs(), at);
     }
 
-    // Whoever answers each beat stays.
+    // Whoever answers each beat stays, also while a wait runs.
     let mut heron = Peer::join(server.address, "heron", 1).await;
-    let ended = timeout(Duration::from_secs(100), heron.answer(0)).await;
+    heron.call(follow(&["printers"])).await.unwrap();
+    let wait = heron.wait(None).await;
+    let ended = timeout(Duration::from_secs(100), heron.pulled(wait)).await;
     assert!(ended.is_err(), "{ended:?}");
     server.stop().await;
 }

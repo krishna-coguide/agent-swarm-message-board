@@ -14,7 +14,7 @@ use axum::Router;
 use axum::routing::any;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::error;
@@ -25,6 +25,8 @@ use writer::write;
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
 const QUEUE: usize = 64;
+/// News that a wait may fall behind by before it has to look for itself.
+const NEWS_KEPT: usize = 256;
 
 /// Serves until `stop` is cancelled. Sends its address to `ready` once it takes connections. An
 /// error says why it stopped by itself.
@@ -46,8 +48,10 @@ pub async fn run(
         .swarms
         .into_iter()
         .map(|swarm| {
+            let (news, _) = broadcast::channel(NEWS_KEPT);
             let room = Room {
                 key_sha256: swarm.key_sha256,
+                news,
             };
             return (swarm.id, room);
         })

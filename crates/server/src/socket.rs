@@ -10,7 +10,7 @@ use qualm_wire::{
     SILENCE_MAX, ServerMessage, SignIn, VERSION,
 };
 use tokio::select;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -20,7 +20,7 @@ use turso::Database;
 use crate::pull::pull;
 use crate::sha256_hex;
 use crate::store::{Fault, agent, connect, item, subscriptions};
-use crate::writer::{Write, written};
+use crate::writer::{News, Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
 const SOCKET_BUFFER: usize = 4 * 1024;
@@ -40,6 +40,7 @@ pub struct Context {
 /// One swarm of the file, by its ID.
 pub struct Room {
     pub key_sha256: String,
+    pub news: broadcast::Sender<News>,
 }
 
 /// Whoever is signed in. All rights come from here, never from a call.
@@ -48,6 +49,7 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
+    pub news: broadcast::Sender<News>,
 }
 
 pub async fn upgrade(
@@ -119,7 +121,8 @@ struct Line {
 }
 
 impl Line {
-    /// The next text, with the signs of life going on meanwhile.
+    /// The next text, with the signs of life going on meanwhile. If it is given up half way, at
+    /// worst one beat is lost, and the other side allows for that.
     async fn receive(&mut self) -> Option<Utf8Bytes> {
         loop {
             let message = select! {
@@ -181,13 +184,23 @@ async fn serve(mut line: Line, context: Context) -> Option<()> {
         name: member.name.clone(),
     })
     .await?;
+    let (mut id, mut call) = line.next_call().await?;
     loop {
-        let (id, call) = line.next_call().await?;
-        match answer(&context, &member, call).await {
+        let waits = matches!(call, Call::Pull { wait: true, .. });
+        let result = select! {
+            result = answer(&context, &member, call) => result,
+            // Whoever calls again has given up waiting. Any other call is finished first.
+            next = line.next_call(), if waits => {
+                (id, call) = next?;
+                continue;
+            }
+        };
+        match result {
             Ok(answer) => line.send(&ServerMessage::Answer { id, answer }).await?,
             Err(Fault::Refused(refusal)) => line.refuse(Some(id), refusal).await?,
             Err(Fault::Unanswered | Fault::Unknown) => return None,
         }
+        (id, call) = line.next_call().await?;
     }
 }
 
@@ -215,6 +228,7 @@ async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
                 agent: known.id,
                 swarm: known.swarm,
                 name: known.name,
+                news: room.news.clone(),
             })
         }
         SignIn::Join {
@@ -225,7 +239,7 @@ async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
             let key_sha256 = sha256_hex(&key.0);
             let mut rooms = context.rooms.iter();
             let room = rooms.find(|(_, room)| room.key_sha256 == key_sha256);
-            let (swarm, _) = room.ok_or(Fault::Refused(Refusal::BadKey))?;
+            let (swarm, room) = room.ok_or(Fault::Refused(Refusal::BadKey))?;
             let agent = written(&context.writes, |reply| Write::Join {
                 swarm: swarm.clone(),
                 key_sha256,
@@ -238,6 +252,7 @@ async fn open(context: &Context, text: &str) -> Result<Member, Fault> {
                 agent,
                 swarm: swarm.clone(),
                 name,
+                news: room.news.clone(),
             })
         }
     };
@@ -271,10 +286,8 @@ async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer
             let subscriptions = subscriptions(&connection, member.agent).await?;
             Ok(Answer::Subscriptions { subscriptions })
         }
-        // Not served yet.
-        Call::Pull { wait: true, .. } => Err(Fault::Unanswered),
-        Call::Pull { after, wait: false } => {
-            let part = pull(&context.database, member, context.run, after).await?;
+        Call::Pull { after, wait } => {
+            let part = pull(&context.database, member, context.run, after, wait).await?;
             Ok(Answer::Pulled { parts: vec![part] })
         }
         Call::Confirm {
