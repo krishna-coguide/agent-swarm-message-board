@@ -162,7 +162,9 @@
       type="button"
       class={{ post: true, pale: foot.says === 'left' }}
       disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && foot.says !== 'left')}
-      onclick={isRetry ? onretry : onpost}
+      onclick={({ detail }) => {
+        if (detail < 2) (isRetry ? onretry : onpost)();
+      }}
     >
       <!-- It keeps its width whatever it says. -->
       <span>Post to {swarm}</span>

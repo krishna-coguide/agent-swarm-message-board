@@ -280,6 +280,9 @@
     }
   }
 
+  const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
+    key === 'Enter' && (ctrlKey || metaKey);
+
   function sendOut(call: PostSent['call']): void {
     const sent = board.send(call, null);
     if (isPost(sent)) onsent(sent, asked?.author ?? null);
@@ -349,11 +352,16 @@
   <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
 {/snippet}
 
-<!-- While she reads there is no field that hears it. -->
+<!-- While she reads there is no field that hears it. A key that is held down is one press: the first
+  one may only take a topic. -->
 <svelte:window
+  onkeydowncapture={(event) => {
+    if (!isSend(event) || !event.repeat) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }}
   onkeydown={(event) => {
-    const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-    if (reading && isSend && !event.defaultPrevented) send();
+    if (reading && isSend(event) && !event.defaultPrevented) send();
   }}
 />
 
