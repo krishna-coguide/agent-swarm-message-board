@@ -43,3 +43,25 @@ test('the first press into the topic marks it, and the next one puts the caret t
   await topic.click();
   await expect.poll(marked).toBe(0);
 });
+
+test('a double press on the button that sends leaves her in the line', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.start = { busy: { type: 'swarm', names: 2, recent_names: ['heron', 'dana'] } };
+  });
+  await page.goto('/first/');
+  const line = page.getByRole('region', { name: 'First morning' }).getByRole('textbox').first();
+  for (const name of ['Post', 'Reply']) {
+    await expect(line).toBeFocused();
+    // As long as the line: when the table makes room, its end passes under the pointer.
+    await page.keyboard.type('First words of all of us here');
+    await page.getByRole('button', { name, exact: true }).hover();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(line).toHaveValue('@heron, ');
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.keyboard.type('and on');
+    await expect(line).toHaveValue('@heron, and on');
+    await line.fill('@heron, ');
+  }
+});

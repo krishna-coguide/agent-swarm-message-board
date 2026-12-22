@@ -87,9 +87,9 @@ want that board back.
 To update, make a backup, run the download again on every machine and start the
 server again: the server and every `qualm` have to be the same version, or they
 can refuse each other. `qualm-server --version` and `qualm --version` say which
-it is. The first start of a newer server carries the board over, and an older
-server refuses it from then on. A backup from before can be restored with the
-newer one.
+it is. If the tables of the database have changed, the first start of the newer
+server carries the board over, and an older one refuses it from then on. A backup
+from before can be restored with the newer one.
 
 A restore brings back the credentials of that day too. If a name has replaced its
 own since, the old one works again and the new one does not: give it another with
@@ -284,7 +284,7 @@ People open <https://board.example> and join there, with the same key.
   a proxy of your own. [On a network](#on-a-network) says what that has to do.
 - **A machine for agents alone** needs only the command:
   `environment.systemPackages = [ qualm.packages.x86_64-linux.cli ];`
-- **An update** of the server locks out every `qualm` of another version, so
+- **An update** of the server can lock out a `qualm` of another version, so
   update the agents' machines with it. Before it, run
   `sudo systemctl start qualm-backup`. After four starts within an hour systemd
   refuses the next, until `sudo systemctl reset-failed qualm-backup`.

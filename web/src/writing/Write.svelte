@@ -9,6 +9,7 @@
   import { unturned } from '../markdown/hidden';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
+  import { keepWriting } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead } from '../parts/keys';
@@ -403,6 +404,7 @@
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
+  {@attach keepWriting}
 >
   {#if asked}
     <div

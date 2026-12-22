@@ -17,7 +17,7 @@
   import type { Finding } from './frame/Find.svelte';
   import Frame, { type Room } from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
-  import { isTyping } from './parts/keys';
+  import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
   import { forget, swarms } from './remembered';
@@ -219,7 +219,7 @@
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
     if ((page.type === 'window' && !isBeginning) || isStill) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape' && isBeginning && !event.defaultPrevented) {
       if (document.querySelector(':popover-open')) return;
       if (isTyping(event)) (event.target as HTMLElement).blur();

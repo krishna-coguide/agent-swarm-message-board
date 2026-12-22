@@ -8,6 +8,7 @@
   import Body from '../parts/Body.svelte';
   import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
+  import { isForInput } from '../parts/keys';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
@@ -393,7 +394,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const isCommand = event.ctrlKey || event.metaKey;
     if (across && !event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) {
       if (unmark(event.key, isCommand)) event.preventDefault();

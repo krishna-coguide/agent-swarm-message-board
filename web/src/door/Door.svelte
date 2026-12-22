@@ -11,6 +11,7 @@
   import Credit from '../parts/Credit.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
@@ -45,6 +46,8 @@
     isAway?: boolean;
     /** It has waited a while for another tab that holds a new password. */
     waitsForTab?: boolean;
+    /** To the swarm, for somebody who is signed in. */
+    hasLine?: boolean;
   };
   let {
     swarm,
@@ -60,6 +63,7 @@
     renewal = null,
     isAway = false,
     waitsForTab = false,
+    hasLine = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
@@ -71,6 +75,16 @@
   });
   $effect(() => {
     if (isAway) untrack(() => void end(() => visit.lineEnded()));
+  });
+  // Said at once, it would come and go at every loading.
+  let isLineLate = $state(false);
+  $effect(() => {
+    if (hasLine) return;
+    const timer = setTimeout(() => (isLineLate = true), 500);
+    return () => {
+      clearTimeout(timer);
+      isLineLate = false;
+    };
   });
   const narrow = new MediaQuery('max-width: 1279px');
 
@@ -235,7 +249,7 @@
   // The key's field never fires `submit`, or browsers offer to keep the key as a password. Only a
   // returning person's password goes that way.
   function onEnter(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || event.isComposing || isBack) return;
+    if (event.key !== 'Enter' || isForInput(event) || isBack) return;
     event.preventDefault();
     if (event.currentTarget === nameField && visit.secret === '') keyField?.focus();
     else void press();
@@ -362,11 +376,15 @@
 {#snippet makeNew(isIn: boolean)}
   <button
     type="button"
-    class="quiet"
-    disabled={!isIn || visit.making === 'waiting'}
+    class={['quiet', { still: isIn && !hasLine && !isLineLate }]}
+    disabled={!isIn || !hasLine || visit.making === 'waiting'}
     onclick={makeAnew}
   >
-    {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
+    {#if isIn && isLineLate}
+      Waiting for the connection
+    {:else}
+      {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
+    {/if}
   </button>
 {/snippet}
 
@@ -1011,7 +1029,7 @@
   }
 
   .main:disabled,
-  .quiet:disabled {
+  .quiet:disabled:not(.still) {
     background: var(--field);
     box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--text-3);
