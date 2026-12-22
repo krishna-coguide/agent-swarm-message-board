@@ -73,8 +73,20 @@ export function hold(
   watcher.observe(comments);
   if (text) watcher.observe(text);
 
+  // A text can be shorter than the bars that stood for it, and at the end of the page the browser
+  // then cuts the scrolling. That was not the reader either, but once the next text has come nobody
+  // can tell.
+  const texts = new MutationObserver(() => {
+    const wanted = top - place;
+    if (!find() || wanted <= box.scrollHeight - box.clientHeight + 1) return;
+    makeRoom(box, room, wanted);
+    box.scrollTo({ top: wanted, behavior: 'instant' });
+  });
+  if (isSeen()) texts.observe(comments, { childList: true, subtree: true });
+
   return () => {
     leaving.abort();
     watcher.disconnect();
+    texts.disconnect();
   };
 }
