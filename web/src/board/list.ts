@@ -84,11 +84,9 @@ export async function refresh<T extends Named>(
     if (page.rows.some((row) => isIn(held, row))) {
       const stays = (row: T) => row.item < end || isIn(loaded, row);
       const fresh = loaded.filter((row) => row.item > oldest && !isIn(held, row));
-      list.shown = inOrder([...shown.filter(stays), ...fresh.filter(isOurs)]);
-      list.waiting = inOrder([
-        ...list.waiting.filter(stays),
-        ...fresh.filter((row) => !isOurs(row)),
-      ]);
+      const news = [...list.waiting.filter(stays), ...fresh];
+      list.shown = inOrder([...shown.filter(stays), ...news.filter(isOurs)]);
+      list.waiting = inOrder(news.filter((row) => !isOurs(row)));
       list.many = false;
       return 'done';
     }

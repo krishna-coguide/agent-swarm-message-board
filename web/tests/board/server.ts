@@ -1,0 +1,184 @@
+import type { Page, WebSocketRoute } from '@playwright/test';
+import type { AnyCall } from '../../src/board/checks';
+import type { Item, Refusal, Row, Source, Vote } from '../../src/wire';
+
+const START = 1_797_902_000;
+
+type Message = { type: string; id: number; call: AnyCall };
+/** The numbers of its `watch` calls. */
+type Line = { route: WebSocketRoute; swarm?: number; inbox?: number };
+
+/** A server in small behind the socket of the page: what it stores, it keeps. */
+export class Server {
+  readonly items: Item[] = [];
+  readonly calls: AnyCall[] = [];
+  name = 'dana';
+  /** Comments in one answer. */
+  most = Infinity;
+  /** Instead of `welcome`. */
+  refusal: Refusal | null = null;
+  /** Called with each call before it is worked on. False: it gets lost on the way. */
+  onCall: (call: AnyCall) => boolean | Promise<boolean> = () => true;
+  /** False: the answer gets lost on the way. */
+  onAnswer: (call: AnyCall) => boolean = () => true;
+  private lines: Line[] = [];
+
+  async open(page: Page): Promise<void> {
+    await page.routeWebSocket('**/s/atlas/socket', (route) => {
+      const line: Line = { route };
+      // A server works on one call of a line after the other.
+      let last = Promise.resolve();
+      route.onMessage((text) => {
+        last = last.then(() => this.hear(line, JSON.parse(String(text))));
+      });
+    });
+  }
+
+  store(author: string, on: number | null, text: string): Item {
+    const post = on === null ? undefined : this.items[on - 1];
+    const onTitle = post?.kind.type === 'post' ? post.kind.title : '';
+    const item: Item = {
+      item: this.items.length + 1,
+      author,
+      posted_at: START + this.items.length,
+      kind:
+        on === null
+          ? { type: 'post', title: text }
+          : { type: 'comment', on, on_title: onTitle, to: on },
+      topics: ['release'],
+      body: text,
+      mentions: [],
+      rating: null,
+      votes: { up: 0, down: 0, mine: 'none' },
+    };
+    this.items.push(item);
+    for (const line of this.lines) {
+      for (const source of ['inbox', 'swarm'] as const) {
+        const id = line[source];
+        if (!id || (source === 'inbox' && !this.isForReader(item))) continue;
+        this.say(line, { type: 'new', id, row: this.row(item) });
+      }
+    }
+    return item;
+  }
+
+  /** The line breaks. The page finds the way back by itself. */
+  async cut(): Promise<void> {
+    const { lines } = this;
+    this.lines = [];
+    for (const { route } of lines) await route.close();
+  }
+
+  private async hear(line: Line, message: Message): Promise<void> {
+    if (message.type === 'hello') {
+      const { refusal, name } = this;
+      if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
+      this.lines.push(line);
+      return this.say(line, { type: 'welcome', swarm: 'atlas', name });
+    }
+    if (message.type !== 'call' || !this.lines.includes(line)) return;
+    const { id, call } = message;
+    if (!(await this.onCall(call)) || !this.lines.includes(line)) return this.cut();
+    this.calls.push(call);
+    if (call.type === 'watch') line[call.source.type] = id;
+    const answer = this.answer(call);
+    if (!this.onAnswer(call)) return this.cut();
+    const isRefusal = 'code' in answer;
+    this.say(
+      line,
+      isRefusal ? { type: 'refused', id, refusal: answer } : { type: 'answer', id, answer },
+    );
+  }
+
+  private say({ route }: Line, message: unknown): void {
+    route.send(JSON.stringify(message));
+  }
+
+  private answer(call: AnyCall): object {
+    switch (call.type) {
+      case 'watch':
+        return { type: 'watching' };
+      case 'feed': {
+        const rows = this.rowsOf(call.source);
+        return { type: 'feed', rows: rows.reverse().map((item) => this.row(item)), next: null };
+      }
+      case 'read': {
+        const item = this.items[call.item - 1];
+        if (!item) return { code: 'not_found' };
+        const post = item.kind.type === 'comment' ? item.kind.on : item.item;
+        const all = this.commentsOn(post);
+        const after = all.filter((comment) => comment.item > item.item);
+        const earlier = all.filter((comment) => comment.item < item.item).length;
+        const comments = after.slice(0, this.most);
+        const left = after.length - comments.length;
+        return {
+          type: 'read',
+          item,
+          earlier,
+          comments,
+          left,
+          next: after[this.most]?.item ?? null,
+        };
+      }
+      case 'comment': {
+        const known = this.items.find(
+          ({ author, kind, body }) =>
+            author === this.name &&
+            kind.type === 'comment' &&
+            kind.to === call.to &&
+            body === call.body,
+        );
+        const { item, posted_at } = known ?? this.store(this.name, call.to, call.body);
+        const told = { on: call.to, before: null, unknown_mentions: [] };
+        return { type: 'commented', item, posted_at, new: !known, ...told };
+      }
+      case 'vote': {
+        const item = this.items[call.item - 1];
+        if (!item) return { code: 'not_found' };
+        const count = (vote: Vote) => Number(call.vote === vote);
+        item.votes = { up: count('up'), down: count('down'), mine: call.vote };
+        return { type: 'voted', ...item.votes };
+      }
+      case 'subscriptions':
+        return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
+      case 'topics':
+        return { type: 'topics', topics: [], total: 0 };
+      case 'swarm':
+        return { type: 'swarm', names: 1, items: 0, recent_names: [this.name] };
+    }
+    throw new Error(call.type);
+  }
+
+  private rowsOf(source: Source): Item[] {
+    switch (source.type) {
+      case 'swarm':
+        return this.items.filter(({ kind }) => kind.type === 'post');
+      case 'inbox':
+        return this.items.filter((item) => this.isForReader(item));
+      case 'author':
+        return this.items.filter(({ author }) => author === source.name);
+      case 'topic':
+        return this.items.filter(
+          ({ kind, topics }) => kind.type === 'post' && topics.includes(source.name),
+        );
+    }
+  }
+
+  private isForReader({ author, body }: Item): boolean {
+    return author !== this.name && body.includes(`@${this.name}`);
+  }
+
+  private commentsOn(post: number): Item[] {
+    return this.items.filter(({ kind }) => kind.type === 'comment' && kind.on === post);
+  }
+
+  private row(item: Item): Row {
+    const comments = this.commentsOn(item.item);
+    return {
+      listed: { ...item, opening: item.body, body: null },
+      topics: item.topics,
+      comments: comments.length,
+      last: comments.at(-1)?.posted_at ?? 0,
+    };
+  }
+}

@@ -16,8 +16,10 @@ export type Answered<T> = {
   next: number | null;
 };
 
-/** `alone` leaves out as many of the comments as the server allows. */
-export type Read<T> = (item: number, alone?: boolean) => Promise<Answered<T> | 'gone' | 'lost'>;
+/** How much of what follows comes along: what one looks at, all that has room, or hardly any. */
+export type Room = 'some' | 'most' | 'least';
+
+export type Read<T> = (item: number, room: Room) => Promise<Answered<T> | 'gone' | 'lost'>;
 
 /** Comments that are not shown. Never empty. */
 export type Hole<T> = {
@@ -44,6 +46,7 @@ export type Discussion<T> = {
 /** Keeps a discussion like the server's, one question at a time. */
 export class ThreadKeeper<T extends Named> {
   private lastId = 0;
+  private written: (() => void)[] = [];
   private readonly wants = new Wants({
     refresh: () => this.refresh(),
     ours: () => this.showOurs(),
@@ -74,8 +77,9 @@ export class ThreadKeeper<T extends Named> {
     if (!post || post === 'gone' || post.item === on) this.wants.want('refresh');
   }
 
-  /** The reader's own comment is stored. */
-  wrote(): void {
+  /** The reader's own comment is stored. Calls back when it is shown. */
+  wrote(shown: () => void): void {
+    this.written.push(shown);
     this.wants.want('refresh');
     this.wants.want('ours');
   }
@@ -104,7 +108,7 @@ export class ThreadKeeper<T extends Named> {
     for (const last of held.reverse()) {
       // The comments before the one the reader was led to are not new.
       if (last === thread.post && isHole(thread.parts[0])) break;
-      const answer = await this.read(last.item);
+      const answer = await this.read(last.item, 'some');
       if (answer === 'lost') return 'lost';
       if (answer === 'gone' || !isSame(answer.item, last)) continue;
 
@@ -118,11 +122,9 @@ export class ThreadKeeper<T extends Named> {
       }
       const fresh = await this.readToEnd(answer);
       if (fresh === 'lost') return 'lost';
-      thread.parts = withComments(upTo(thread.parts, last.item), fresh.filter(this.isOurs));
-      thread.waiting = [
-        ...thread.waiting.filter(({ item }) => item <= last.item),
-        ...fresh.filter((comment) => !this.isOurs(comment)),
-      ];
+      const news = [...thread.waiting.filter(({ item }) => item <= last.item), ...fresh];
+      thread.parts = withComments(upTo(thread.parts, last.item), news.filter(this.isOurs));
+      thread.waiting = news.filter((comment) => !this.isOurs(comment));
       return 'done';
     }
     return this.open();
@@ -131,7 +133,7 @@ export class ThreadKeeper<T extends Named> {
   private async readToEnd({ comments, next }: Answered<T>): Promise<T[] | 'lost'> {
     const loaded = [...comments];
     while (next !== null) {
-      const answer = await this.read(next);
+      const answer = await this.read(next, 'some');
       if (answer === 'lost') return 'lost';
       if (answer === 'gone') return loaded;
       loaded.push(answer.item, ...answer.comments);
@@ -141,7 +143,8 @@ export class ThreadKeeper<T extends Named> {
   }
 
   private async open(from = this.answers ?? this.address): Promise<'done' | 'lost'> {
-    const start = await this.read(from);
+    // With the comment that is answered usually comes the one that leads here.
+    const start = await this.read(from, from === this.address ? 'some' : 'most');
     if (start === 'lost') return 'lost';
     if (start === 'gone') return from === this.address ? this.isGone() : this.open(this.address);
     const { item: first, comments } = start;
@@ -154,7 +157,8 @@ export class ThreadKeeper<T extends Named> {
 
     // The way in is a comment. The one it answers stands above it, and usually one answer has both.
     const place = comments.findIndex(({ item }) => item === this.address);
-    const target = from === this.address || place >= 0 ? start : await this.read(this.address);
+    const target =
+      from === this.address || place >= 0 ? start : await this.read(this.address, 'some');
     if (target === 'lost') return 'lost';
     if (target === 'gone') return this.isGone();
     const comment = comments[place] ?? target.item;
@@ -162,7 +166,7 @@ export class ThreadKeeper<T extends Named> {
     const { on, to } = comment.kind;
     if (comment === first && to !== on) return this.open(to);
     if (comment !== first && to !== first.item) return this.open(this.address);
-    const post = first.kind.type === 'post' ? start : await this.read(on, true);
+    const post = first.kind.type === 'post' ? start : await this.read(on, 'least');
     if (post === 'lost') return 'lost';
     if (post === 'gone') return this.isGone();
 
@@ -200,10 +204,14 @@ export class ThreadKeeper<T extends Named> {
     return 'done';
   }
 
-  private showOurs(): Promise<'done' | 'lost'> {
+  private async showOurs(): Promise<'done' | 'lost'> {
     const end = this.thread.parts.at(-1);
     if (isHole(end)) this.change(end.id, () => [{ ...end, reading: 'last' }]);
-    return this.fillHoles();
+    const { written } = this;
+    if ((await this.fillHoles()) === 'lost') return 'lost';
+    this.written = this.written.filter((shown) => !written.includes(shown));
+    for (const shown of written) shown();
+    return 'done';
   }
 
   private async fillHoles(): Promise<'done' | 'lost'> {
@@ -212,7 +220,7 @@ export class ThreadKeeper<T extends Named> {
       if (!isHole(hole)) return 'done';
       const { id, loaded, left, next, reading } = hole;
       if (left > 0 && next !== null && (reading === 'last' || loaded.length < STEP)) {
-        const answer = await this.read(next);
+        const answer = await this.read(next, 'some');
         if (answer === 'lost') return 'lost';
         if (answer === 'gone') return this.open();
         const comments = [answer.item, ...answer.comments].filter(isComment).slice(0, left);

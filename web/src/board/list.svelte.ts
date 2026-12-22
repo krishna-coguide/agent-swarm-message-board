@@ -1,0 +1,167 @@
+import { createSubscriber } from 'svelte/reactivity';
+import type { Row, Source } from '../wire';
+import type { List } from './board';
+import type { Held } from './held.svelte';
+import { isNewer } from './kept';
+import { type AskPage, ListKeeper, type Rows } from './list';
+import type { Mark, Named } from './named';
+import type { Live, Shared } from './shared';
+
+/** Rows in one answer. */
+const PAGE = 50;
+
+class LiveRows implements Rows<Held> {
+  shown = $state.raw<Held[] | 'gone' | null>(null);
+  waiting = $state.raw<Held[]>([]);
+  next = $state.raw<number | null>(null);
+  many = $state.raw(false);
+}
+
+export class LiveList implements List, Live {
+  private readonly held = new LiveRows();
+  private readonly keeper: ListKeeper<Held>;
+  /** The newest row when the list was last opened, for the inbox when this browser began. Null
+   * until the first page says what is newest. */
+  private mark = $state.raw<Mark | null>(null);
+  private readonly shownRows = $derived.by(() => {
+    const { shown } = this.held;
+    return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
+  });
+  private readonly newRows = $derived(
+    newestOf(this.held)
+      .slice(0, PAGE)
+      .filter((row) => this.isNewer(row)).length,
+  );
+
+  // A list that only gives a number stands behind one that somebody looks at.
+  private lookers = 0;
+  private users = 0;
+  private unused = new AbortController();
+  private readonly count = createSubscriber(() => this.use());
+  private readonly look = createSubscriber(() => {
+    this.lookers += 1;
+    const stop = this.use();
+    return () => {
+      this.lookers -= 1;
+      stop();
+    };
+  });
+
+  constructor(
+    private readonly source: Source,
+    private readonly words: string,
+    private readonly shared: Shared,
+  ) {
+    this.mark = words ? null : shared.kept.lastOpened(source);
+    this.keeper = new ListKeeper(this.held, (before) => this.ask(before), shared.isOurs);
+  }
+
+  get rows(): readonly Row[] | 'gone' | null {
+    this.look();
+    return this.shownRows;
+  }
+
+  get waiting(): number | 'many' {
+    this.look();
+    return this.held.many ? 'many' : this.held.waiting.length;
+  }
+
+  get hasMore(): boolean {
+    return this.held.next !== null;
+  }
+
+  get news(): number | 'many' {
+    this.count();
+    return this.held.many || this.newRows === PAGE ? 'many' : this.newRows;
+  }
+
+  isNew({ listed }: Row): boolean {
+    return this.isNewer(listed);
+  }
+
+  letIn(): void {
+    this.keeper.letIn();
+    this.opened();
+  }
+
+  more(): void {
+    this.keeper.more();
+  }
+
+  opened(): void {
+    if (this.source.type === 'inbox') return;
+    // Before the rows are there, the first page says what is newest.
+    if (this.held.many || !Array.isArray(this.held.shown)) this.mark = null;
+    else this.setMark(newestOf(this.held)[0]);
+  }
+
+  connected(): void {
+    this.keeper.connected();
+  }
+
+  knock(row: Row, isForInbox: boolean): void {
+    if (isAbout(this.source, row, isForInbox)) this.keeper.knock();
+  }
+
+  private isNewer(row: Named): boolean {
+    if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
+    return this.source.type !== 'inbox' || !this.shared.isRead(row);
+  }
+
+  private setMark(newest: Named | undefined): void {
+    // A search has no number beside it.
+    if (this.words) return;
+    this.mark = newest ?? { item: 0, posted_at: 0 };
+    this.shared.kept.keepOpened(this.source, this.mark);
+  }
+
+  private use(): () => void {
+    this.users += 1;
+    this.shared.live.add(this);
+    this.keeper.connected();
+    return () => {
+      this.users -= 1;
+      if (this.users > 0) return;
+      this.shared.live.delete(this);
+      this.unused.abort();
+      this.unused = new AbortController();
+    };
+  }
+
+  private async ask(before: number | null): ReturnType<AskPage<Held>> {
+    const { calls, items } = this.shared;
+    const answer = await calls
+      .ask(
+        { type: 'feed', source: this.source, words: this.words || null, before },
+        { wished: this.lookers > 0, signal: this.unused.signal },
+      )
+      // Nobody looks at it any more.
+      .catch(() => 'lost' as const);
+    if (answer === 'lost') return 'lost';
+    if (answer.type === 'refused') {
+      // Words without a letter, or too many, are found nowhere.
+      if (answer.refusal.code === 'invalid') return { rows: [], next: null };
+      return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
+    }
+    const rows = answer.rows.map((row) => items.hearRow(row));
+    if (before === null && !this.mark) this.setMark(rows[0]);
+    return { rows, next: answer.next };
+  }
+}
+
+function newestOf({ shown, waiting }: Rows<Held>): Held[] {
+  return [...waiting, ...(Array.isArray(shown) ? shown : [])].sort((a, b) => b.item - a.item);
+}
+
+function isAbout(source: Source, { listed, topics }: Row, isForInbox: boolean): boolean {
+  switch (source.type) {
+    case 'swarm':
+      return true;
+    case 'inbox':
+      return isForInbox;
+    case 'topic':
+      return topics.includes(source.name);
+    case 'author':
+      return listed.author === source.name;
+  }
+}

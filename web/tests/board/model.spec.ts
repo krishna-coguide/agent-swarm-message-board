@@ -3,7 +3,7 @@ import { Calls } from '../../src/board/calls';
 import type { AnyCall } from '../../src/board/checks';
 import { ListKeeper, type Rows } from '../../src/board/list';
 import type { Named } from '../../src/board/named';
-import { type Discussion, isHole, shownIn, ThreadKeeper } from '../../src/board/thread';
+import { type Discussion, isHole, type Room, shownIn, ThreadKeeper } from '../../src/board/thread';
 import type { Item, Row } from '../../src/wire';
 
 // A server, a line and a page in small. Whatever happens in between, at the end the page has what
@@ -53,7 +53,7 @@ class History {
       this.address,
       answers,
       this.thread,
-      (item, postOnly) => this.askRead(item, postOnly),
+      (item, room) => this.askRead(item, room),
       isOurs,
     );
   }
@@ -230,8 +230,12 @@ class History {
     };
   }
 
-  private async askRead(item: number, postOnly = false) {
-    const answer = await this.calls.ask({ type: 'read', item, room: postOnly ? 1_700 : null });
+  private async askRead(item: number, room: Room) {
+    const answer = await this.calls.ask({
+      type: 'read',
+      item,
+      room: room === 'least' ? 1_700 : null,
+    });
     if (answer === 'lost') return 'lost';
     return answer.type === 'refused' ? 'gone' : answer;
   }
@@ -239,7 +243,7 @@ class History {
   private press(button: keyof History['pressed']): void {
     this.pressed[button] = true;
     if (button === 'more') this.listKeeper.more();
-    if (button === 'ours') this.threadKeeper.wrote();
+    if (button === 'ours') this.threadKeeper.wrote(() => undefined);
     if (button === 'first' || button === 'last') {
       const holes = this.thread.parts.filter(isHole);
       const hole = holes[this.pick(holes.length)];
