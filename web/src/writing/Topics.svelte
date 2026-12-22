@@ -254,7 +254,7 @@
         {#if isNew}
           <span class="note">Nobody has spoken here yet</span>
         {:else if last && last.item === lastItem}
-          <span class="said"><Bird name={last.author} size={18} /><span>{last.words}</span></span>
+          <span class="said"><Bird name={last.author} size={18} /><bdi>{last.words}</bdi></span>
         {:else if !isOfferOutside}
           {#each others as name (name)}
             <button
@@ -428,7 +428,7 @@
     gap: 6px;
     min-width: 0;
 
-    > span {
+    > bdi {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

@@ -136,7 +136,7 @@
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
     <span class="title" data-kept={keptTitle}>
-      <span>
+      <bdi>
         {#if words}
           {@render marked(kind.type === 'post' ? inTitle : opening)}
         {:else}
@@ -144,13 +144,13 @@
             {#if index % 2}<span class="you">{part}</span>{:else}<WholeNames text={part} />{/if}
           {/each}
         {/if}
-      </span>
+      </bdi>
     </span>
     <span class="facts" {@attach whole}>
       {#if kind.type === 'comment'}
         <b>{listed.author}</b>
         <Icon name="talk" size={15} />
-        <span class="on">{kind.on_title}</span>
+        <bdi class="on">{kind.on_title}</bdi>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
         {#if sought}
@@ -235,6 +235,7 @@
     margin-bottom: 3px;
     font-size: 14.5px;
     line-height: 20px;
+    text-align: left;
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
@@ -252,7 +253,7 @@
   .title[data-kept] {
     display: grid;
 
-    > span,
+    > bdi,
     &::after {
       grid-area: 1 / 1;
     }
@@ -277,7 +278,7 @@
     overflow: hidden;
     max-height: 2lh;
 
-    > span {
+    > bdi {
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
@@ -398,6 +399,7 @@
   /* It gets only the room that the name leaves. */
   .on {
     flex: 1;
+    text-align: left;
   }
 
   .on,

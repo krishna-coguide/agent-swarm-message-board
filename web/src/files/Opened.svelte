@@ -85,14 +85,14 @@
 <article bind:this={scroll}>
   <div class="way">
     <a class="up" href={back} onclick={(event) => pressBack(event, back)}>
-      <Icon name="back" /><span>{opened.title}</span>
+      <Icon name="back" /><bdi>{opened.title}</bdi>
     </a>
   </div>
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
       <span class="late">{file.name}</span>
     {:else if title && !isTooMuch}
-      {#if isOpened}<Hidden text={title} />{:else}{unturned(title)}{/if}
+      {#if isOpened}<Hidden text={title} />{:else}<bdi>{unturned(title)}</bdi>{/if}
     {:else}
       {file.name}
     {/if}
@@ -171,7 +171,7 @@
       color: var(--text-1);
     }
 
-    span {
+    bdi {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

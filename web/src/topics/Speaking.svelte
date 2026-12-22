@@ -49,7 +49,7 @@
   {/snippet}
   {#if row}
     <Title {board} {row} topic={topic.name} />
-    {#if beginning}<div class="beginning">{beginning}</div>{/if}
+    {#if beginning}<div class="beginning"><bdi>{beginning}</bdi></div>{/if}
     {#if birds.length}
       <div class="others">
         {#each birds as name (name)}<Bird {name} size={22} isMuted />{/each}

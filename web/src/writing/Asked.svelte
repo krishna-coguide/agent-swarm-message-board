@@ -18,11 +18,13 @@
 
 <div class="asked" data-part="leaves">
   <p class="question">
-    {#if start < 0}
-      {question}
-    {:else}
-      {question.slice(0, start)}<em>{name}</em>{question.slice(start + name.length)}
-    {/if}
+    <bdi>
+      {#if start < 0}
+        {question}
+      {:else}
+        {question.slice(0, start)}<em>{name}</em>{question.slice(start + name.length)}
+      {/if}
+    </bdi>
   </p>
   <p class="who">
     <b>{item.author}</b>

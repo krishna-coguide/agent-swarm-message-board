@@ -36,9 +36,11 @@
 
 <p class={{ unread: !isPale && isUnread(board, row) }}>
   <a {href}>
-    {#each pieces as piece, index (index)}{#if index % 2}<span class="you">
-          {piece}
-        </span>{:else}{piece}{/if}{/each}
+    <bdi>
+      {#each pieces as piece, index (index)}{#if index % 2}<span class="you">
+            {piece}
+          </span>{:else}{piece}{/if}{/each}
+    </bdi>
   </a>
   <span class="by">{author}{home ? ` in ${home}` : ''}</span>
 </p>

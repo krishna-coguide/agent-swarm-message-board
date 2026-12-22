@@ -27,7 +27,9 @@
 <!-- One sentence of a name, beside the one that is open. -->
 <a {href} aria-current={isOpen ? 'true' : undefined} data-item={listed.item}>
   <span class="said">
-    <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
+    <bdi>
+      <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
+    </bdi>
   </span>
   <Under {row}>
     {#if balance.count}
