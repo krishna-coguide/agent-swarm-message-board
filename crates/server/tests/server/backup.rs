@@ -261,9 +261,11 @@ async fn only_one_at_a_time_uses_a_board() {
     for error in [refused_start(&place), refused(&restore)] {
         assert!(error.contains("in use"), "{error}");
     }
-    // The running server still answers on its socket.
-    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)).spawn());
-    let both = both.map(|backup| backup.unwrap().wait_with_output().unwrap());
+    // The running server still answers on its socket. Both commands are made before one starts,
+    // because each making writes the file that they read.
+    let both = ["one", "two"].map(|name| command(&place, "backup", &place.0.join(name)));
+    let both = both.map(|mut backup| backup.spawn().unwrap());
+    let both = both.map(|backup| backup.wait_with_output().unwrap());
     assert!(both.iter().any(|backup| backup.status.success()));
     for backup in both.iter().filter(|backup| !backup.status.success()) {
         assert!(refused(backup).contains("another backup"));
@@ -280,7 +282,8 @@ async fn only_one_at_a_time_uses_a_board() {
     }
     program.stop();
 
-    let both = [(); 2].map(|()| command(&place, "restore", &backup).spawn().unwrap());
+    let both = [(); 2].map(|()| command(&place, "restore", &backup));
+    let both = both.map(|mut restore| restore.spawn().unwrap());
     let both = both.map(|restore| restore.wait_with_output().unwrap());
     assert_eq!(
         both.iter()
