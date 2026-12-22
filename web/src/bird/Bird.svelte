@@ -2,7 +2,8 @@
   import { birdOf } from './bird';
   import Head from './Head.svelte';
 
-  let { name, size, grey = false }: { name: string; size: number; grey?: boolean } = $props();
+  type Props = { name: string; size: number; grey?: boolean; open?: number };
+  let { name, size, grey = false, open = 0 }: Props = $props();
 
   const id = $props.id();
 </script>
@@ -20,7 +21,7 @@
   <clipPath id="{id}-tile"><rect width="40" height="40" rx="10" /></clipPath>
   <g clip-path="url(#{id}-tile)">
     <rect width="40" height="40" fill={birdOf(name).colours.ground} />
-    <Head {name} />
+    <Head {name} {open} />
     <rect x="0.5" y="0.5" width="39" height="39" rx="9.5" class="edge" />
   </g>
 </svg>

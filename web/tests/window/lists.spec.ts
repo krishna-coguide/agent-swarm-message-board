@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
+import { fromFirstFound, piecesOf } from '../../src/window/found';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -114,7 +115,9 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await page.keyboard.press('/');
   await page.keyboard.type('own box jun');
   await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue('own box jun');
-  await expect(dana.list.getByText('Nothing found for “own box jun”')).toBeVisible();
+  await expect(
+    dana.list.getByText(/^In no post and no comment|^No post or comment has/),
+  ).toBeVisible();
   await page.getByRole('textbox', { name: 'Search' }).fill('killed HOLDER');
   await expect(dana.list.locator('mark').first()).toHaveText('killed');
   await page.keyboard.press('Escape');
@@ -149,6 +152,73 @@ test('after 30 days an age is a day, with the year if it is another one', () => 
   const now = Date.UTC(2026, 8, 20, 12) / 1000;
   const ages = [30, 32, 300].map((days) => ageOf(now - days * 24 * 3600, now));
   expect(ages).toEqual(['30 d', '19 Aug', '24 Nov 2025']);
+});
+
+test('what is shown of a text begins with the sentence, or a little before the word', () => {
+  const from = (text: string) => fromFirstFound(text, 'restore');
+  expect(from('It ran. A backup nobody has restored.')).toBe('… A backup nobody has restored.');
+  expect(from('Restore it.')).toBe('Restore it.');
+  // A text of 64 KiB without the end of a sentence, and one full of the word.
+  expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
+  expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
+});
+
+test('a word further down than a row reaches is shown there, and no row moves', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('storing');
+  const row = dana.list.getByRole('link').filter({ hasText: 'wren-2' });
+  await expect(row.locator('mark')).toHaveText('storing');
+  await field.fill('polite');
+  await expect(dana.list.locator('mark')).toHaveText('polite');
+});
+
+test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  const head = dana.list.getByRole('heading', { level: 1 });
+  await field.fill('storing Refnud');
+  await expect(head).toHaveText('Refnud');
+  await expect(dana.list.getByText('In no post and no comment')).toBeVisible();
+  await expect(dana.list.getByRole('heading', { level: 2 })).toHaveText(['storing']);
+  await expect(dana.list.locator('mark')).toHaveText('storing');
+
+  await field.fill('storing polite');
+  await expect(dana.list.getByText('No post or comment has both')).toBeVisible();
+  await expect(head).toHaveText('storing polite');
+  await expect(dana.list.getByRole('heading', { level: 2 })).toHaveText(['storing', 'polite']);
+  expect(await dana.authors()).toEqual(['wren-2', 'kestrel-care']);
+
+  // One slip away from #refunds, and nobody says so.
+  await field.fill('refnud');
+  await expect(head).toHaveText('refnud');
+  expect(await dana.authors()).toEqual([]);
+  await expect(dana.list.getByRole('link')).toHaveText([/^New post/, /^\s*refunds Topic$/]);
+  // What was being read is still there, and so is the caret.
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(field).toBeFocused();
+});
+
+test('a search without a connection says when it starts', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => {
+    window.board.offlineSince = Date.now();
+    window.board.isAnswered = false;
+  });
+  await page.getByRole('textbox', { name: 'Search' }).fill('token');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('token');
+  await expect(dana.list.getByText('The search starts when the connection is back')).toBeVisible();
+  await page.evaluate(() => {
+    window.board.offlineSince = null;
+    window.board.isAnswered = true;
+  });
+  await expect(dana.list.locator('mark').first()).toHaveText('token');
 });
 
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
@@ -339,6 +409,37 @@ test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) 
   await expect(page.getByText('heron-ops').and(page.locator('[aria-live]'))).toBeAttached();
   await page.keyboard.press('ArrowLeft');
   await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
+});
+
+test('an empty place says what is missing, and takes nothing else away', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const go = (address: string) => page.evaluate((to) => void navigation.navigate(to), address);
+  await go('/s/platform/topic/refund-rules');
+  await expect(dana.list.getByText('Nobody has posted here yet')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Follow refund-rules' })).toBeVisible();
+  await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute(
+    'href',
+    `/s/platform/new?item=${CHECKOUT}&topic=refund-rules`,
+  );
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+
+  await go('/s/platform/psot/412');
+  const name = dana.list.getByRole('heading', { level: 1 });
+  await expect(name).toHaveText('Nothing at this address');
+  await expect(dana.list.getByText('/s/platform/psot/412')).toBeVisible();
+  await expect(dana.link(/^Feed/)).toHaveAttribute('aria-current', 'page');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await dana.link(/^Feed/).click();
+  await expect(name).toHaveText('Feed');
+
+  await page.evaluate(() => {
+    const { board } = window;
+    board.items = board.items.filter(({ author, mentions, kind }) => {
+      return kind.type === 'post' && author !== board.me && !mentions.includes(board.me);
+    });
+  });
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByText('Nobody has named you or answered you yet')).toBeVisible();
 });
 
 test('after more than 200 new posts the feed begins anew, with six most agreed', async ({

@@ -25,8 +25,8 @@
     /** The outline of the page on a phone. */
     outline: string;
     onclose: () => void;
-    /** With whom it will tell. */
-    onsent: (sent: PostSent, told: string[]) => void;
+    /** Whom it will tell, and who had asked. */
+    onsent: (sent: PostSent, told: string[], asker: string | null) => void;
   };
   let { board, about, isPhone, outline, onclose, onsent }: Props = $props();
 
@@ -221,7 +221,7 @@
   function sendOut(call: PostSent['call']): void {
     const { told } = who;
     const sent = board.send(call, null);
-    if (isPost(sent)) onsent(sent, told);
+    if (isPost(sent)) onsent(sent, told, asked?.author ?? null);
   }
 
   function sendDraft(): void {
@@ -280,11 +280,11 @@
 </script>
 
 {#snippet small()}
-  <span class="me"><Bird name={board.me} size={isPhone ? 32 : 36} /></span>
+  <span class="me" data-part="me"><Bird name={board.me} size={isPhone ? 32 : 36} /></span>
 {/snippet}
 
 {#snippet large(name: string, grey = false)}
-  <span class="word"><Bird {name} size={148} {grey} /></span>
+  <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
 {/snippet}
 
 <div
@@ -293,7 +293,12 @@
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
 >
   {#if asked}
-    <div class="question" style:min-height="{asking + 38}px" style:opacity={isPhone ? null : fade}>
+    <div
+      class="question"
+      data-part="question"
+      style:min-height="{asking + 38}px"
+      style:opacity={isPhone ? null : fade}
+    >
       {@render large(asked.author, asked.rating?.badly)}
       <div bind:clientHeight={asking}>
         <Asked
@@ -305,14 +310,14 @@
       </div>
     </div>
   {/if}
-  <div class="card">
+  <div class="card" data-part="card">
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
     {:else if !isPhone}
       {@render small()}
     {/if}
-    <p class="end">
+    <p class="end" data-part="leaves">
       {#if !sent && draft.changedAt !== null}<span>Draft kept</span>{/if}
       <button type="button" aria-label="Close" onclick={onclose}>
         <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
@@ -325,7 +330,7 @@
     >
       <!-- There she goes up with her words. -->
       {#if asked && isPhone}{@render small()}{/if}
-      <div class="title">
+      <div class="title" data-part="title">
         <Title
           bind:this={title}
           bind:text={() => text.title, (title) => change({ title })}
