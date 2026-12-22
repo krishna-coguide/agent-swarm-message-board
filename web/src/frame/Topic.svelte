@@ -11,6 +11,8 @@
 
   type Props = {
     topic: Topic;
+    /** Its swarm, if another one has a topic of this name here. */
+    swarm: string | null;
     href: string;
     isLit: boolean;
     /** Those who spoke last, as many as are shown. */
@@ -31,6 +33,7 @@
   };
   let {
     topic,
+    swarm,
     href,
     isLit,
     birds,
@@ -45,6 +48,18 @@
 
   const names = $derived(`${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`);
   const last = $derived(topic.recent_authors.slice(0, Math.min(voices, 3)).join(', '));
+
+  /** The swarm stands on a line of its own, whole. In the strip it always does. */
+  let isBelow = $derived.by(() => {
+    void [topic.name, swarm, birds, voices, isWide];
+    return isSmall;
+  });
+  /** Beside the name it would take the room of the birds, as a long name does. */
+  function fit(beside: HTMLElement): void {
+    void [voices, isWide];
+    const isPushed = crowd && seats().length < birds.length;
+    if (isPushed || beside.scrollWidth > beside.clientWidth) isBelow = true;
+  }
 
   let line = $state<HTMLElement>();
   let crowd = $state<HTMLElement>();
@@ -87,7 +102,7 @@
   }}
   {href}
   aria-current={isLit ? 'page' : undefined}
-  aria-label="{topic.name}, {names}, last {last}"
+  aria-label="{topic.name}{swarm ? ` in ${swarm}` : ''}, {names}, last {last}"
   {onclick}
   onkeydown={step}
   onblur={() => (asked = null)}
@@ -102,10 +117,12 @@
       {#if said}<span class="who">{said.name}</span>{/if}
       <span class="what">
         <span class="name">{topic.name}</span>
+        {#if swarm && !isBelow}<span class="swarm" {@attach fit}>{swarm}</span>{/if}
         <span class="number"><span class="voices" title={names}>{voices}</span></span>
       </span>
     </span>
   </span>
+  {#if swarm && isBelow}<span class="swarm below">{swarm}</span>{/if}
   <span class={{ crowd: true, single: birds.length === 1 }} bind:this={crowd}>
     {#each birds as name (name)}
       <span
@@ -211,6 +228,32 @@
     padding-left: 6px;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
+  }
+
+  .swarm {
+    flex-shrink: 9999;
+    overflow: hidden;
+    padding-left: 8px;
+    color: var(--text-3);
+  }
+
+  .topic:not(.small, .wide):has(> .below) {
+    flex-wrap: wrap;
+    row-gap: 0;
+
+    /* However long the name is, the birds stay beside it. */
+    > .line {
+      max-width: calc(100% - var(--face) - 6px);
+    }
+  }
+
+  .below {
+    flex-basis: 100%;
+    order: 1;
+    margin-top: -5px;
+    padding: 0 0 5px 29px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
   }
 
   .topic:is(:hover, .ringed, [aria-current]) .voices {
@@ -326,6 +369,10 @@
   .wide {
     display: block;
 
+    .below {
+      display: block;
+    }
+
     /* The number stops where the crowd below it stops. */
     .line:not(.asked) {
       padding-right: 17px;
@@ -365,6 +412,14 @@
     .name,
     .who {
       font-size: 11.5px;
+      text-align: center;
+    }
+
+    .below {
+      order: 3;
+      padding: 0 4px;
+      font-size: 11.5px;
+      line-height: 14px;
       text-align: center;
     }
 

@@ -56,6 +56,7 @@ export default defineConfig({
       'place',
       'somebody',
       'topics',
+      'unheard',
       'window',
       'writing',
     ].map((name) => ({

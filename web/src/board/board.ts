@@ -57,9 +57,10 @@ export type Together = {
   /** Those that nobody hears now. One of which something is loaded is in `boards` too. */
   readonly silent: readonly {
     readonly swarm: string;
+    /** As `whoIn` says it. */
     readonly name: string;
     readonly silence: Silence;
-    /** `wordsIn` has something, or it is the last swarm and `draft` does. */
+    /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
@@ -80,9 +81,13 @@ export type Together = {
    * `files` names those that would not: no server of the others has them, nor this page. Asked at the
    * press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
-  /** What she has written there and not posted, the latest first, also while nobody is let in. Without
-   * a text that this page cannot read, which `stake` counts. */
+  /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
+   * is not posted, and with the last swarm each New post that was begun without one. Without a text that
+   * this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
+  /** The `source` of a file could not be read: it was changed or moved on the disk. From then on it is
+   * null, and closing the page loses nothing by it. */
+  forgetBytes(source: Blob): void;
   /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
    * one with this ID, or with null any that was begun while no swarm was open. */
   isPostToCome(id: string | null): boolean;
@@ -91,6 +96,9 @@ export type Together = {
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
    * changed, ended or brought back as soon as there is a line. */
   readonly isOnItsWay: boolean;
+  /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
+   * if the browser remembers nobody. */
+  whoIn(swarm: string): { swarm: string; name: string } | undefined;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };

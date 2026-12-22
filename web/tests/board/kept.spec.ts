@@ -310,7 +310,7 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
   remember({ swarm: 'support', name: 'moss' });
   forget(support);
   expect(JSON.parse(localStorage.getItem('anywhere/a') ?? '')).toMatchObject({ place: null });
-  expect(hasAnywhere()).toBe(true);
+  expect(hasAnywhere([atlas])).toBe(true);
   remember({ swarm: 'atlas', name: 'heron' });
   forget(atlas);
   const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));

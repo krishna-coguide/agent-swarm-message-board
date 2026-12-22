@@ -6,7 +6,7 @@ import { isSame } from '../feeds/parts';
 import { Presses } from '../feeds/presses.svelte';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
-import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept, Words } from './board';
+import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept } from './board';
 import type { Anywhere } from './anywhere.svelte';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
@@ -20,7 +20,7 @@ import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
-import { draftKey, wordsOf } from './words';
+import { draftKey, type Timed, wordsOf } from './words';
 import { type BringBack, LiveDraft, LiveSent, type Post, type Shelf } from './writing.svelte';
 
 const ASK_EVERY_MS = 60_000;
@@ -332,7 +332,7 @@ export class LiveBoard implements Board {
   }
 
   /** Also while the server lets nobody in. What another tab has kept is not reactive. */
-  get words(): Words[] {
+  get words(): Timed[] {
     return wordsOf(this.kept, {
       drafts: this.drafts.entries(),
       sents: this.sents,
@@ -347,6 +347,11 @@ export class LiveBoard implements Board {
   /** Refused, and to go back to where they were begun. */
   get returning(): readonly LiveSent[] {
     return this.sents.filter(({ returning }) => returning);
+  }
+
+  forgetBytes(source: Blob): void {
+    for (const [, uploads] of this.files.entries()) uploads.forgetBytes(source);
+    this.uplink.forgetBytes(source);
   }
 
   /** She signs out here, and what was begun while no swarm was open may stay. */

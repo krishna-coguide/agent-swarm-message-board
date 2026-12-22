@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Found } from './begun';
 import type { DraftFile, Sent, Words } from './board';
 import type { Kept, Text } from './kept';
 import type { Mark } from './named';
@@ -20,8 +21,18 @@ type Open = {
 };
 const NOTHING_OPEN: Open = { drafts: [], sents: [], sourceOf: () => null };
 
-/** Everything she has written there that is not posted, the latest first. */
-export function wordsOf(kept: Kept, open: Open = NOTHING_OPEN): Words[] {
+/** `at`: when she last wrote it, in ms. */
+export type Timed = { readonly at: number; readonly words: Words };
+
+/** Without what is only blanks. */
+export const latestFirst = (all: readonly Timed[]): Words[] =>
+  [...all]
+    .sort((a, b) => b.at - a.at)
+    .map(({ words }) => words)
+    .filter(({ title, body, files }) => `${title}${body}`.trim() !== '' || files.length > 0);
+
+/** Everything she has written there that is not posted. */
+export function wordsOf(kept: Kept, open: Open = NOTHING_OPEN): Timed[] {
   const drafts = new Map(kept.drafts().map(({ on, text }) => [draftKey(on), text]));
   for (const [key, { written }] of open.drafts) {
     if (written) drafts.set(key, written);
@@ -43,8 +54,17 @@ export function wordsOf(kept: Kept, open: Open = NOTHING_OPEN): Words[] {
     const files = filesOf(call.files, null);
     return { at: written, words: { id, isReply, title, body: call.body, files } };
   });
-  return [...begun, ...sent]
-    .sort((a, b) => b.at - a.at)
-    .map(({ words }) => words)
-    .filter(({ title, body, files }) => `${title}${body}`.trim() !== '' || files.length > 0);
+  return [...begun, ...sent];
+}
+
+/** A New post that belongs to no swarm yet. */
+export function wordsAnywhere(
+  { id, text }: Found,
+  sourceOf: (file: DraftFile) => Blob | null,
+): Timed {
+  const { title, body, changedAt } = text;
+  const files = text.files.map((file) => {
+    return { name: file.name, size: file.size, source: sourceOf(file) };
+  });
+  return { at: changedAt, words: { id, isReply: false, title, body, files } };
 }
