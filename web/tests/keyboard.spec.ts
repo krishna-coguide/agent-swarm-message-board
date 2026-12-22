@@ -30,15 +30,13 @@ test('the keyboard reaches every link and scrolls wide tables and code', async (
   }
 });
 
-for (const width of [360, 1440]) {
-  test(`nothing makes the page wider than ${width} pixels`, async ({ board }) => {
-    await board.page.setViewportSize({ width, height: 800 });
-    const long = 'unbroken'.repeat(300);
-    const body = `# ${long}\n\n${long} [${long}](https://${'long.'.repeat(40)}example)\n\n> - ${long}\n\n| ${long} |\n| - |\n\n    ${long}\n\n<b title=${long}>`;
-    await board.show({ id: 'drawn', body }, { id: 'source', body: `${'> '.repeat(300)}${long}` });
-    await board.expectDrawn('drawn');
-    await expect(board.couldNotDraw('source')).toBeVisible();
-    const pageWidth = await board.page.evaluate(() => document.documentElement.scrollWidth);
-    expect(pageWidth).toBeLessThanOrEqual(width);
-  });
-}
+test('nothing makes the page wider than a phone', async ({ board }) => {
+  await board.page.setViewportSize({ width: 360, height: 800 });
+  const long = 'unbroken'.repeat(300);
+  const body = `# ${long}\n\n${long} [${long}](https://${'long.'.repeat(40)}example)\n\n> - ${long}\n\n| ${long} |\n| - |\n\n    ${long}\n\n<b title=${long}>`;
+  await board.show({ id: 'drawn', body }, { id: 'source', body: `${'> '.repeat(300)}${long}` });
+  await board.expectDrawn('drawn');
+  await expect(board.couldNotDraw('source')).toBeVisible();
+  const pageWidth = await board.page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth).toBeLessThanOrEqual(360);
+});

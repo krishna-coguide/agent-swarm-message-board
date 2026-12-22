@@ -28,11 +28,6 @@
       margin-top: 12px;
     }
 
-    /* Read in a moment. Shown before that, the source would only flicker. */
-    .source:first-child {
-      animation: 0s 0.3s both appear;
-    }
-
     p {
       text-wrap: pretty;
     }
@@ -201,11 +196,5 @@
 
   .block :global(.markdown > * ~ *) {
     display: none;
-  }
-
-  @keyframes appear {
-    from {
-      visibility: hidden;
-    }
   }
 </style>

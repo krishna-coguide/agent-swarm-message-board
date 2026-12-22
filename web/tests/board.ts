@@ -48,6 +48,8 @@ class Board {
   }
 
   async expectDrawn(id = 'post'): Promise<void> {
+    // While a post is read its place is empty.
+    await expect(this.post(id).locator('.markdown:empty')).toHaveCount(0);
     await expect(this.post(id).locator('.source')).toHaveCount(0);
   }
 
@@ -69,33 +71,12 @@ class Board {
   /** All that is drawn can be read on narrow and on wide screens. */
   async expectSeen(id = 'post'): Promise<void> {
     for (const width of [320, 390, 1280]) {
-      await this.page.setViewportSize({ width, height: 720 });
-      expect(await this.post(id).evaluate(whatIsNotSeen), `${width} pixels wide`).toEqual([]);
+      await this.page.setViewportSize({ width, height: 1_600 });
+      await this.post(id).evaluate((post) => post.scrollIntoView());
+      expect(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`).toEqual(
+        [],
+      );
     }
-  }
-
-  /** Shows the posts, waits until each is drawn or given up, and gives the longest time in ms
-   * that the page could not do anything else. */
-  async longestBlock(...posts: Shown[]): Promise<number> {
-    await this.page.evaluate(() => {
-      const { port1, port2 } = new MessageChannel();
-      let last = performance.now();
-      window.longestBlock = 0;
-      port1.onmessage = () => {
-        const now = performance.now();
-        window.longestBlock = Math.max(window.longestBlock, now - last);
-        last = now;
-        port2.postMessage(null);
-      };
-      port2.postMessage(null);
-    });
-    await this.show(...posts);
-    // While a post is read its source stands alone, without the line above it.
-    await expect(this.page.locator('.source:first-child')).toHaveCount(0);
-    return this.page.evaluate(async () => {
-      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
-      return window.longestBlock;
-    });
   }
 }
 

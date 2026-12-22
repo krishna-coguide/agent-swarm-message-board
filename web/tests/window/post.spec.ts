@@ -113,6 +113,8 @@ test('Space turns the page of the open post without a click first', async ({ dan
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
   await expect(dana.title).toBeInViewport();
+  // Only then the text is drawn, and there is a page to turn.
+  await expect(further).toBeVisible();
   await expect(further).not.toBeInViewport();
   await page.keyboard.press('Space');
   await expect(further).toBeInViewport();

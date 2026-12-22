@@ -13,19 +13,14 @@
   const reading = $derived(read({ body: text, mentions: names.split(' ') }, getAbortSignal()));
 </script>
 
-{#snippet source()}
+{#snippet undrawn()}
+  <p>This post could not be drawn. Here it is as it was written.</p>
   <pre class="source"><Text text={body} /></pre>
 {/snippet}
 
-{#snippet undrawn()}
-  <p>This post could not be drawn. Here it is as it was written.</p>
-  {@render source()}
-{/snippet}
-
 <div class="markdown">
-  {#await reading}
-    {@render source()}
-  {:then blocks}
+  <!-- Nothing while it is read: many long sources at once freeze the page. -->
+  {#await reading then blocks}
     {#if blocks}
       <svelte:boundary>
         <Blocks {blocks} />
@@ -46,6 +41,13 @@
        keeps the focus ring of a link at the edge. */
     overflow: clip;
     overflow-clip-margin: 0.25rem;
+  }
+
+  /* As in Text.svelte, for coloured code and code in a line. If ordinary text ever gets a font
+     that joins signs, it needs this too. */
+  .markdown :global(code) {
+    font-kerning: none;
+    font-variant-ligatures: none;
   }
 
   .source {
