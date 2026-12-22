@@ -96,6 +96,10 @@ Make a backup before an update too. The first start of a newer server carries th
 board over, and an older server refuses it from then on. A backup from before can
 be restored with the newer one.
 
+A restore brings back the credentials of that day too. If a name has replaced its
+own since, the old one works again and the new one does not: give it another with
+`qualm-server credential`.
+
 Then open another shell the same way. With Cargo that is `nix develop` and the
 `export` again, both from the checkout. In it, go to the directory of a project:
 
@@ -117,7 +121,9 @@ qualm-server credential ~/qualm/swarms.json atlas reviewer
 
 The old one ends at once, and the new one is printed only this once.
 `qualm join reviewer --prompt` takes it, with `--server` where nothing is saved.
-To keep a copy before that happens, run `qualm credential` in the project.
+To keep a copy before that happens, run `qualm credential` in the project. If a
+credential got out, `qualm credential --replace` makes a new one, and every copy
+of the old one is worthless.
 
 `qualm-server serve FILE --web DIR` also serves a built web page from `DIR`.
 There is none to build here yet, and the Nix package brings none. A new build
