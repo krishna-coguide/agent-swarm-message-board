@@ -1,4 +1,5 @@
 import { expect, type Page, test as base } from '@playwright/test';
+import type { Item } from '../../src/wire';
 import { Server } from '../board/server';
 
 const test = base.extend<{ server: Server }>({
@@ -49,6 +50,40 @@ test('the key changes while somebody writes: nothing of the swarm stays behind t
   await expect(reply(page)).toHaveValue('Since noon, and');
   await expect(page).toHaveTitle('Qualm');
   expect(new URL(page.url()).search).toBe('?item=1');
+});
+
+test('a file that goes while its post is open says so once somebody wants it', async ({
+  page,
+  server,
+}) => {
+  const post = server.items[0] as Item;
+  const file = { size: 900, kind: { type: 'markdown' }, state: 'there' } as const;
+  post.files = ['rota.md', 'plan.md'].map((name) => ({ ...file, file: name, name }));
+  const takeBack = () => {
+    post.files = post.files.map((one) => ({ ...one, state: 'taken_back' }));
+  };
+  await page.route('**/s/atlas/files/rota.md', (route) =>
+    route.fulfill({ body: '# The rota\n\nAt noon.' }),
+  );
+  await page.route('**/s/atlas/files/plan.md', (route) => {
+    takeBack();
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/s/atlas/?item=1');
+  const open = page.getByRole('region', { name: 'Open post' });
+  await open.getByRole('link', { name: 'plan.md' }).click();
+  await expect(open.getByText('plan.md, 900 B, taken back').last()).toBeVisible();
+  await expect(open.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+  post.files = post.files.map((one) => ({ ...one, state: 'there' }));
+  await page.goto('/s/atlas/?item=1&file=1');
+  await expect(open.getByText('At noon.')).toBeVisible();
+  takeBack();
+  await open.getByRole('link', { name: 'Save' }).click();
+  await expect(open.getByText('rota.md, 900 B, taken back').last()).toBeVisible();
+  await expect(open.getByRole('link', { name: 'Save' })).toHaveCount(0);
+  // What she reads stays.
+  await expect(open.getByText('At noon.')).toBeVisible();
 });
 
 test('over the limit it says until when, also after a reload, and then it goes once', async ({

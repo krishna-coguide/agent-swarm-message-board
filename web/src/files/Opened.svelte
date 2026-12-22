@@ -1,24 +1,34 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import type { Board } from '../board/board';
   import Hidden from '../markdown/Opened.svelte';
   import Paper from '../markdown/Paper.svelte';
   import Age from '../parts/Age.svelte';
+  import { readAgain } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import Prose from '../parts/Prose.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import ShowHidden from '../window/ShowHidden.svelte';
   import type { Opened } from './opened';
-  import { addressOf, sizeOf } from './shown';
+  import { addressOf, lineOf, setOwner } from './shown';
 
   type Props = {
-    swarm: string;
+    board: Board;
     opened: Opened;
     /** The address of the post. */
     back: string;
   };
-  let { swarm, opened, back }: Props = $props();
+  let { board, opened, back }: Props = $props();
+  const { swarm } = $derived(board);
   const { owner, file } = $derived(opened);
   const address = $derived(addressOf(swarm, file));
+  const again = () => readAgain(board, owner);
+  setOwner({
+    get author() {
+      return owner.author;
+    },
+    readAgain: again,
+  });
 
   let tries = $state(0);
   let title = $state<string | null>();
@@ -30,7 +40,10 @@
   /** Null if it is no text. */
   async function read(address: string): Promise<string | null> {
     const response = await fetch(address);
-    if (!response.ok) throw new Error(response.statusText);
+    if (!response.ok) {
+      again();
+      throw new Error(response.statusText);
+    }
     const bytes = await response.arrayBuffer();
     try {
       return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -84,9 +97,13 @@
     </Somebody>
     <div>
       <p><b><Somebody {swarm} name={owner.author}>{owner.author}</Somebody></b></p>
-      <p><Age at={owner.posted_at} /><span>{file.name}, {sizeOf(file.size)}</span></p>
+      <p><Age at={owner.posted_at} /><span>{lineOf(file)}</span></p>
     </div>
-    <a class="save" href={address} download={file.name}><Icon name="save" size={17} />Save</a>
+    {#if file.state === 'there'}
+      <a class="save" href={address} download={file.name} onclick={again}>
+        <Icon name="save" size={17} />Save
+      </a>
+    {/if}
   </div>
   {#if hidden}
     <div class="hidden"><ShowHidden count={hidden} {isOpened} onclick={look} /></div>
@@ -113,10 +130,12 @@
       </Prose>
     {/if}
   {:catch}
-    <p class="nil">
-      <span role="status">This file did not load.</span>
-      <button type="button" onclick={() => (tries += 1)}>Try again</button>
-    </p>
+    {#if file.state === 'there'}
+      <p class="nil">
+        <span role="status">This file did not load.</span>
+        <button type="button" onclick={() => (tries += 1)}>Try again</button>
+      </p>
+    {/if}
   {/await}
 </article>
 

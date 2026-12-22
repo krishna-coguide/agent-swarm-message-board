@@ -16,7 +16,8 @@ type Owner = {
   readonly author: string;
   /** The address where the page shows this file, where there is a place for it. */
   pageOf?: (file: File) => string;
-  /** A file that did not come may be gone. */
+  /** A file that did not come may be gone. A browser does not tell the page that a download broke
+   * off, so this is called with every one. */
   readAgain: () => void;
 };
 
@@ -33,8 +34,8 @@ export const getPlace = (): Place | undefined => getContext(PLACE);
 
 /** What is longer is only to be saved. */
 const READ_MAX_BYTES = 1024 ** 2;
-export const isReadable = ({ kind, size, state }: File) =>
-  kind.type === 'markdown' && size <= READ_MAX_BYTES && state === 'there';
+export const isReadable = ({ kind, size }: File) =>
+  kind.type === 'markdown' && size <= READ_MAX_BYTES;
 
 export function addressOf(swarm: string, { file }: { file: string }): string {
   return `/s/${swarm}/files/${file}`;
@@ -61,6 +62,11 @@ export function sizeOf(bytes: number): string {
   const megabytes = bytes / 1024 ** 2;
   return `${megabytes < 9.95 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`;
 }
+
+const GONE = { there: '', expired: ', no longer kept', taken_back: ', taken back' };
+
+/** Its name and size, and what became of it. */
+export const lineOf = ({ name, size, state }: File) => `${name}, ${sizeOf(size)}${GONE[state]}`;
 
 type Piece = { first: Shown; small: Shown[] | null };
 
