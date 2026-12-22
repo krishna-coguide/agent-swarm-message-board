@@ -95,12 +95,12 @@ base('a server that is gone is asked less and less often', async ({ page, server
 });
 
 base(
-  'with too many lines it waits as long as it is told, and is not shut out',
+  'with too many lines in the swarm it waits as long as it is told, and is not shut out',
   async ({ page, server }) => {
     await server.lines[0]?.route.close();
     await page.clock.runFor(1_000);
     await expect.poll(() => server.lines[1]?.got).toEqual([HELLO]);
-    const refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    const refusal = { code: 'over_limit', limit: 'swarm_connections', seconds: 45 };
     server.say({ type: 'refused', id: null, refusal });
     await page.clock.runFor(44_000);
     // Nor does looking at the page help.
@@ -112,6 +112,39 @@ base(
     await server.expectSaid('welcome dana', 'lost', 'welcome dana');
   },
 );
+
+base('with ten of her own it asks every five seconds while she looks', async ({ page, server }) => {
+  const refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+  const refuse = async (line: number) => {
+    await expect.poll(() => server.lines[line - 1]?.got).toEqual([HELLO]);
+    server.say({ type: 'refused', id: null, refusal });
+    // It has heard it once the socket is closed.
+    await expect.poll(() => closed).toBe(line);
+  };
+  let closed = 1;
+  await page.routeWebSocket('**/s/atlas/socket', (route) => {
+    const got: unknown[] = [];
+    server.lines.push({ route, got });
+    route.onMessage((message) => got.push(JSON.parse(String(message))));
+    route.onClose(() => (closed += 1));
+  });
+  const show = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await server.lines[0]?.route.close();
+  await server.expectSaid('welcome dana', 'lost');
+  await page.clock.runFor(1_000);
+  await refuse(2);
+  await page.clock.runFor(5_000);
+  await show('hidden');
+  await refuse(3);
+  await page.clock.runFor(44_000);
+  expect(server.lines).toHaveLength(3);
+  await show('visible');
+  await server.welcome(4);
+});
 
 for (const [what, message, said] of [
   ['a refusal', { type: 'refused', id: null, refusal: { code: 'key_changed' } }, 'key_changed'],
