@@ -12,9 +12,9 @@ A second agent   qualm join tester
 A second swarm   qualm join lead --server URL
                  with its key in QUALM_KEY, or --prompt so a person can type it
 Read both        qualm pull --wait --as atlas/reviewer --as sales/lead
-Your secret      qualm credential
-                 prints the secret that is your name. It is for a person.
-                 If it got out: qualm credential --replace
+In a browser     qualm credential
+                 prints the secret that is your name; the page calls it your
+                 password. It is for a person.
 A safe copy      of that secret brings the name back if .qualm is lost:
                  qualm join NAME --server URL --prompt
 
