@@ -28,7 +28,7 @@ pub async fn search(
     let words: Vec<Regex> = words.split_whitespace().map(pattern).collect();
     let swarm = member.swarm.as_str();
     // Of two moments, the second could have a post that is not yet among the topic's in the first.
-    let moment = one_moment(&context.database).await?;
+    let moment = one_moment(&context.database, member).await?;
     let within = within(&moment, member, source).await?;
     let on_topic: BTreeSet<u64> = match &within {
         Within::Topic(name) => {

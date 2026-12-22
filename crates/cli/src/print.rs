@@ -3,7 +3,7 @@ pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{Commented, Credential, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
@@ -23,6 +23,12 @@ pub struct Joined {
     pub swarm: String,
     pub name: String,
     pub saved_in: String,
+}
+
+#[derive(Serialize)]
+pub struct Secret {
+    pub r#as: String,
+    pub credential: Credential,
 }
 
 #[derive(Serialize)]
@@ -164,20 +170,37 @@ pub fn flag(who: &Saved, names: &[Saved]) -> String {
     };
 }
 
+pub enum Entered {
+    New,
+    Already,
+    /// With a new credential in place of the saved one.
+    Back,
+}
+
 /// `saved_in` also says for whom it is saved there.
-pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> String {
+pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) -> String {
     let Saved { swarm, name } = who;
     let flag = flag(who, names);
-    if !is_new {
-        return format!(
-            "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
-             Next: qualm pull{flag}\n"
-        );
+    match entered {
+        Entered::New => {}
+        Entered::Already => {
+            return format!(
+                "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
+                 Next: qualm pull{flag}\n"
+            );
+        }
+        Entered::Back => {
+            return format!(
+                "You are {name} in {swarm} again. The new credential is saved in {saved_in}.\n\
+                 Next: qualm pull{flag}\n"
+            );
+        }
     }
     let about = match names.len() {
         1 => format!(
             "Saved in {saved_in}.\n\
-             Deleting that directory loses the name for good."
+             Deleting that directory locks you out; only whoever runs the server can let you back in.\n\
+             To keep a copy somewhere safe, a person runs: qualm credential"
         ),
         names => format!(
             "{} are saved here now, so every command needs --as NAME.",
@@ -600,6 +623,7 @@ mod tests {
             posted_at: 0,
             new,
             new_topics: Vec::new(),
+            told: Vec::new(),
             unknown_mentions: vec!["kestrl".into(), "mothh".into()],
         };
         let post = |new| {
@@ -648,6 +672,7 @@ mod tests {
                     posted_at: 0,
                     new,
                     before,
+                    told: Vec::new(),
                     unknown_mentions: Vec::new(),
                 };
                 return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);
@@ -751,7 +776,7 @@ mod tests {
             saved("sales", "tester"),
         ];
         for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
-            assert!(joined(&names[who], "/work/shop/.qualm", &names, true).ends_with(flag));
+            assert!(joined(&names[who], "/work/shop/.qualm", &names, Entered::New).ends_with(flag));
         }
     }
 

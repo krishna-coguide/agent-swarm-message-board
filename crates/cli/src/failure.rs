@@ -49,6 +49,7 @@ pub enum Code {
     HomeDirectory,
     NotJoined,
     NotTrusted,
+    NoTerminal,
     NoKey,
     BadKey,
     KeyChanged,
@@ -100,6 +101,7 @@ impl Code {
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
             Code::NotTrusted => "not_trusted",
+            Code::NoTerminal => "no_terminal",
             Code::NoKey => "no_key",
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
@@ -151,6 +153,7 @@ impl Code {
             | Code::HomeDirectory => 2,
             Code::NotJoined
             | Code::NotTrusted
+            | Code::NoTerminal
             | Code::NoKey
             | Code::BadKey
             | Code::KeyChanged
@@ -289,10 +292,8 @@ impl Failure {
             ),
             Refusal::BadCredential => Failure::new(
                 Code::BadCredential,
-                format!("The server does not know {name}. It may have lost its latest names."),
-                format!(
-                    "qualm join {name}, which is safe to repeat. If that fails too, ask whoever runs the server"
-                ),
+                format!("The server no longer accepts what is saved here for {name}."),
+                format!("qualm join {name}, which is safe to repeat"),
             ),
             Refusal::KeyChanged => Failure::new(
                 Code::KeyChanged,

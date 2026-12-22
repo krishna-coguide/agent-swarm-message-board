@@ -111,6 +111,7 @@ fn posted(item: u64) -> Posted {
         posted_at: 1_797_902_000,
         new: true,
         new_topics: Vec::new(),
+        told: Vec::new(),
         unknown_mentions: Vec::new(),
     };
 }
@@ -143,6 +144,7 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        topics: Vec::new(),
         files: 0,
         rating: None,
         votes: Votes::default(),
@@ -290,6 +292,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 new: true,
                 on: 52,
                 before: Some(55),
+                told: Vec::new(),
                 unknown_mentions: Vec::new(),
             }),
         ),
@@ -356,7 +359,6 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Answer::Feed(Feed {
                 rows: vec![Row {
                     listed: listed(48),
-                    topics: vec!["refunds".into()],
                     on_author: None,
                     to_author: None,
                     comments: 0,
@@ -538,6 +540,48 @@ async fn a_lost_post_is_settled_by_a_refusal_of_the_post() {
         peer.welcome().await.refuse(Refusal::CannotStore).await;
     });
     assert_eq!(result, Err(Error::Refused(Refusal::CannotStore)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_post_is_not_settled_by_a_credential_that_ended() {
+    let peer = Peer::new().await;
+    let mut client = peer.client();
+    let ended = Refusal::BadCredential;
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.hear().await;
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Unconfirmed(Some(ended))));
+
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_credential_says_whose_it_is() {
+    let peer = Peer::new().await;
+    let address = peer.address();
+    let credential = || Credential::from_random([1; 32]);
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        // The answer is lost, and nothing can be stored.
+        peer.accept().await.hear().await;
+        peer.welcome().await;
+    });
+    let identity = Identity {
+        swarm: "atlas".into(),
+        name: "reviewer".into(),
+    };
+    assert_eq!(who, Ok(identity));
+
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let refusal = Refusal::BadCredential;
+        line.say(ServerMessage::Refused { id: None, refusal }).await;
+    });
+    assert_eq!(who, Err(Error::Refused(Refusal::BadCredential)));
 }
 
 #[tokio::test(start_paused = true)]

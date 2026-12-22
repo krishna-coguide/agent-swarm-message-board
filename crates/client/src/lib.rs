@@ -67,6 +67,14 @@ pub enum Link {
     Back,
 }
 
+/// Whom a credential belongs to.
+#[derive(Debug, PartialEq)]
+pub struct Identity {
+    /// The ID of the swarm.
+    pub swarm: String,
+    pub name: String,
+}
+
 /// What a pull, a wait or a look back reads.
 #[derive(Default)]
 pub struct Reading {
@@ -98,7 +106,8 @@ impl Client {
     }
 
     /// Returns the ID of the swarm that the key opens. Save the credential before, and use the
-    /// same one again until there is an answer, or the name can be lost for good.
+    /// same one again until there is an answer, or only whoever runs the server can bring the name
+    /// back.
     pub async fn join(
         server: &Address,
         key: Key,
@@ -110,19 +119,12 @@ impl Client {
             name,
             credential,
         };
-        let hello = encode(&ClientMessage::Hello {
-            version: VERSION,
-            sign_in: join.validate().map_err(Error::Refused)?,
-        });
-        return repeat(true, async |unanswered| {
-            let result = Connection::open(server, &hello, unanswered).await;
-            if matches!(result, Err(Error::Refused(_))) {
-                *unanswered = None;
-            }
-            let (_, swarm) = result?;
-            return Ok(swarm);
-        })
-        .await;
+        return Ok(sign_in(server, join, true).await?.swarm);
+    }
+
+    /// Asks the server whose credential this is, and keeps nothing open.
+    pub async fn who(server: &Address, credential: Credential) -> Result<Identity, Error> {
+        return sign_in(server, SignIn::Credential { credential }, false).await;
     }
 
     pub async fn post(
@@ -272,9 +274,15 @@ impl Client {
         let (id, message) = self.number(call)?;
         return repeat(stores, async |unanswered| {
             let mut connection = self.open().await?;
-            *unanswered = Some(Cause::Silent);
+            let repeated = unanswered.replace(Cause::Silent).is_some();
             let result = connection.exchange(id, &message).await;
-            if matches!(result, Ok(_) | Err(Error::Refused(_))) {
+            let settled = match &result {
+                // The server decides this before it looks for an earlier try, which may be stored.
+                Err(Error::Refused(Refusal::BadCredential)) => !repeated,
+                Ok(_) | Err(Error::Refused(_)) => true,
+                Err(_) => false,
+            };
+            if settled {
                 *unanswered = None;
             }
             if result.is_ok() {
@@ -312,6 +320,23 @@ impl Reading {
             room: self.room,
         };
     }
+}
+
+/// `stores` as in `repeat`.
+async fn sign_in(server: &Address, sign_in: SignIn, stores: bool) -> Result<Identity, Error> {
+    let hello = encode(&ClientMessage::Hello {
+        version: VERSION,
+        sign_in: sign_in.validate().map_err(Error::Refused)?,
+    });
+    return repeat(stores, async |unanswered| {
+        let result = Connection::open(server, &hello, unanswered).await;
+        if matches!(result, Err(Error::Refused(_))) {
+            *unanswered = None;
+        }
+        let (_, identity) = result?;
+        return Ok(identity);
+    })
+    .await;
 }
 
 /// Save it before joining with it.

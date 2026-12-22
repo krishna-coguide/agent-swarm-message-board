@@ -126,7 +126,10 @@ pub async fn follow_file(
             let board = match board(&database, &swarm, &room).await {
                 Ok(board) => board,
                 Err(error) => {
-                    error!(swarm, %error, "its board cannot be loaded, so this swarm stays closed");
+                    error!(
+                        swarm, %error,
+                        "its board cannot be loaded, so this swarm stays closed until a restart"
+                    );
                     continue;
                 }
             };

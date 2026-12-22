@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread::panicking;
 
-use qualm_server::{run, sha256_hex};
-use qualm_wire::Key;
+use qualm_server::{replace_credential, run, sha256_hex};
+use qualm_wire::{Credential, Key};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
@@ -70,6 +70,14 @@ impl Board {
             stop.cancel();
             self.runtime.block_on(running).unwrap().unwrap();
         }
+    }
+
+    /// Gives a name a new credential, as whoever runs the server does.
+    pub fn replace_credential(&self, name: &str, number: u8) -> String {
+        let credential = Credential::from_random([number; 32]).0;
+        let file = self.dir.join("swarms.json");
+        replace_credential(&file, "atlas", name, sha256_hex(&credential)).unwrap();
+        return credential;
     }
 
     pub fn url(&self) -> String {

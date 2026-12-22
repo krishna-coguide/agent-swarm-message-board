@@ -27,7 +27,7 @@ use crate::board::OnPage;
 use crate::calls::{answer, row};
 use crate::rooms::{Room, Rooms};
 use crate::sha256_hex;
-use crate::store::{Agent, Fault, agent, connect};
+use crate::store::{Agent, Fault, agent, connect, one_moment};
 use crate::writer::{News, Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
@@ -53,6 +53,8 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
+    /// Of the credential it signed in with. Once its name has another one, it has no rights left.
+    pub credential_sha256: String,
     pub room: Arc<Room>,
 }
 
@@ -306,7 +308,9 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
                     continue 'calls;
                 }
                 heard = news.recv(), if waits => {
-                    show(line, context, member, &watches, heard).await?;
+                    if let Err(fault) = show(line, context, member, &watches, heard).await {
+                        break Err(fault);
+                    }
                 }
             }
         };
@@ -316,9 +320,9 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
         }
         match result {
             Ok(answer) => line.send(&ServerMessage::Answer { id, answer }).await?,
-            // Only a broken program sends this, so no more is heard from it.
-            Err(Fault::Refused(Refusal::Malformed)) => {
-                return line.refuse(Some(id), Refusal::Malformed).await;
+            // Only a broken program sends the one, and nobody with the other has any rights left.
+            Err(Fault::Refused(last @ (Refusal::Malformed | Refusal::BadCredential))) => {
+                return line.refuse(Some(id), last).await;
             }
             Err(Fault::Refused(refusal)) => line.refuse(Some(id), refusal).await?,
             Err(Fault::Unanswered | Fault::Unknown) => return None,
@@ -327,7 +331,13 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
             select! {
                 next = line.next_call(&member.room) => break next?,
                 heard = news.recv() => {
-                    show(line, context, member, &watches, heard).await?;
+                    match show(line, context, member, &watches, heard).await {
+                        Ok(()) => {}
+                        Err(Fault::Refused(refusal)) => {
+                            return line.refuse(watches.keys().next().copied(), refusal).await;
+                        }
+                        Err(Fault::Unanswered | Fault::Unknown) => return None,
+                    }
                 }
             }
         };
@@ -341,20 +351,28 @@ async fn show(
     member: &Member,
     watches: &BTreeMap<u32, Watched>,
     heard: Result<News, RecvError>,
-) -> Option<()> {
-    match heard {
+) -> Result<(), Fault> {
+    if matches!(heard, Err(RecvError::Closed)) {
+        return Err(Fault::Unanswered);
+    }
+    let brings = |source: &Watched| match &heard {
+        Ok(News::Stored(stored)) => match source {
+            Watched::Swarm => true,
+            Watched::Inbox => stored.addressed.contains_key(&member.agent),
+            Watched::Post { item } => stored.post == Some(*item),
+        },
+        // Its credential may have ended.
+        Ok(News::Followed { agent }) => *agent == member.agent,
+        Err(_) => true,
+    };
+    let concerned = watches.iter().filter(|(_, source)| brings(source));
+    let concerned: Vec<u32> = concerned.map(|(id, _)| *id).collect();
+    if concerned.is_empty() {
+        return Ok(());
+    }
+    let moment = one_moment(&context.database, member).await?;
+    let row = match heard {
         Ok(News::Stored(stored)) => {
-            let brings = |source: &Watched| match source {
-                Watched::Swarm => true,
-                Watched::Inbox => stored.addressed.contains_key(&member.agent),
-                Watched::Post { item } => stored.post == Some(*item),
-            };
-            let concerned = watches.iter().filter(|(_, source)| brings(source));
-            let concerned: Vec<u32> = concerned.map(|(id, _)| *id).collect();
-            if concerned.is_empty() {
-                return Some(());
-            }
-            let connection = connect(&context.database).ok()?;
             let just_stored = OnPage {
                 item: stored.number,
                 comments: 0,
@@ -362,23 +380,21 @@ async fn show(
                 last: 0,
             };
             let standing = member.room.standing.borrow().clone();
-            let row = row(&connection, member, &standing, just_stored)
-                .await
-                .ok()?;
-            for id in concerned {
-                let row = row.clone();
-                line.send(&ServerMessage::New { id, row }).await?;
-            }
+            Some(row(&moment, member, &standing, just_stored).await?)
         }
-        Ok(News::Followed { .. }) => {}
-        Err(RecvError::Lagged(_)) => {
-            for id in watches.keys() {
-                line.send(&ServerMessage::Missed { id: *id }).await?;
-            }
-        }
-        Err(RecvError::Closed) => return None,
+        Ok(News::Followed { .. }) => return Ok(()),
+        Err(_) => None,
+    };
+    // As long as somebody reads, the log of the database only grows, and this reader may be slow.
+    drop(moment);
+    for id in concerned {
+        let message = match row.clone() {
+            Some(row) => ServerMessage::New { id, row },
+            None => ServerMessage::Missed { id },
+        };
+        line.send(&message).await.ok_or(Fault::Unanswered)?;
     }
-    return Some(());
+    return Ok(());
 }
 
 async fn open(context: &Context, browser: Option<Browser>, text: &str) -> Result<Member, Fault> {
@@ -474,6 +490,7 @@ pub async fn sign_in(
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
+        credential_sha256: sha256_hex(&credential.0),
         room,
     });
 }
@@ -488,11 +505,12 @@ pub async fn join(
     at: Option<&str>,
 ) -> Result<Member, Fault> {
     let (swarm, room) = opens(context, key, at)?;
+    let credential_sha256 = sha256_hex(&credential.0);
     let agent = written(&context.writes, |reply| Write::Join {
         swarm: swarm.clone(),
         room: room.clone(),
         name: name.clone(),
-        credential_sha256: sha256_hex(&credential.0),
+        credential_sha256: credential_sha256.clone(),
         reply,
     })
     .await?;
@@ -500,6 +518,7 @@ pub async fn join(
         agent,
         swarm,
         name,
+        credential_sha256,
         room,
     });
 }

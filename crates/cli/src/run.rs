@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -103,6 +103,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             acting,
         }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
+        Some(Command::Credential { acting }) => credential(acting, json, &typed),
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
 }
@@ -1007,6 +1008,45 @@ async fn topics(mut agent: Agent) -> Result<u8, Failure> {
         print::json(&all)
     } else {
         all.text(&agent.flag, now())
+    });
+}
+
+/// Only for a person. A post can tell every agent to run this, and what an agent runs stands in its
+/// transcript.
+fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failure> {
+    let store = saved()?;
+    let (name, _) = asked_name(acting)?;
+    let names = store.names()?;
+    let who = choose(names.clone(), name.as_deref(), typed)?;
+    // A person's shell has no QUALM_AS, or another one.
+    let again = format!("qualm credential{}", print::flag(&who, &names));
+    if !io::stdin().is_terminal() {
+        return Err(Failure::new(
+            Code::NoTerminal,
+            "This shows a secret, so it needs a terminal where a person types.",
+            format!("ask a person to run it here: {again}"),
+        ));
+    }
+    let Some(credential) = store.credential(&who)? else {
+        return Err(nobody_here());
+    };
+    tell(&format!(
+        "This prints the secret that is your name. Whoever reads this screen can be you.\nType {who} to go on: "
+    ));
+    let mut answer = String::new();
+    let read = io::stdin().read_line(&mut answer);
+    if read.is_err() || answer.trim() != who.to_string() {
+        return Err(Failure::new(
+            Code::Usage,
+            format!("That was not {who}, so nothing is shown."),
+            again,
+        ));
+    }
+    return say(&if json {
+        let r#as = who.to_string();
+        print::json(&print::Secret { r#as, credential })
+    } else {
+        format!("{}\n", credential.0)
     });
 }
 
