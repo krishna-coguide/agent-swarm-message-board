@@ -109,6 +109,17 @@ test('a post stays a post when somebody else is faster', async ({ dana, page }) 
   ]);
 });
 
+test('a question she has not seen yet still counts in her inbox', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good morning');
+  const question = post(1, 'heron', 'Nightly', '@dana, who looks after it?');
+  await dana.arrive({ ...question, mentions: ['dana'] });
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(dana.window).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Inbox, 1 new' })).toBeVisible();
+});
+
 test('an answer goes to whom it was begun for', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));

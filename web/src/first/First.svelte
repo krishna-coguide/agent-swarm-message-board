@@ -118,10 +118,12 @@
   });
 
   $effect(() => morning.letIn());
-  // It stands large before her, so it is no news in her inbox.
+  // It stands large before her, so it is no news in her inbox. Of a post with a text only the title
+  // does, and once the room ends something else.
   $effect(() => {
     const now = morning.said.at(-1);
-    if (morning.on !== null && now) untrack(() => board.markRead(now));
+    const isWhole = now && (now.kind.type === 'comment' || now.body === '');
+    if (morning.on !== null && !morning.end && isWhole) untrack(() => board.markRead(now));
   });
 </script>
 
