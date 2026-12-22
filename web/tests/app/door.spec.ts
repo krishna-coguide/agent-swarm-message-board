@@ -549,6 +549,28 @@ test('too many new names this hour: until when, and the same key goes out again'
   expect(server.sent[1]).toEqual(server.sent[0]);
 });
 
+test('the Enter that ends a composition in Safari sends no half-written name', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  server.answers = [welcome('dana')];
+  await keyField(page).fill(KEY);
+  await nameField(page).fill('da');
+  // It comes when the composition is over, and only its number tells it from a real one.
+  const number = await nameField(page).evaluate((field) => {
+    const last = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true });
+    field.dispatchEvent(last);
+    return last.keyCode;
+  });
+  expect(number).toBe(229);
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.type('na');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading')).toHaveText(/You are dana\./);
+  expect(server.sent.map(({ body }) => body.name)).toEqual(['dana']);
+});
+
 test('a name takes only what a name can have, and says when it is too long', async ({ page }) => {
   for (const [typed, name] of [
     ['Dana Smith', 'dana-smith'],

@@ -249,6 +249,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await page.evaluate(() => {
     const seen = new Set<string>();
     const look = () => {
+      // Firefox leaves a text out that has changed and is not laid out yet.
+      document.body.getBoundingClientRect();
       const { innerText } = document.body;
       const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
@@ -324,9 +326,11 @@ test('a file that the server lets go while its text waits goes up once more with
 
 test('a row that stood there before its typeface finds its order once that has come', async ({
   page,
+  browserName,
 }) => {
   const server = new Server();
-  // Her name has just no room beside the rest. In the typeface that stands in for it, it has.
+  // In Chromium her name has just no room beside the rest, and in the typeface that stands in for it,
+  // it has. In the others it is the other way round.
   server.name = 'otter-3';
   server.store('heron', null, 'Refunds fail');
   server.store('amber', 1, 'Local time of the site?');
@@ -346,7 +350,8 @@ test('a row that stood there before its typeface finds its order once that has c
     await promise;
     await route.continue();
   });
-  await page.reload();
+  // WebKit calls it loaded only once the typeface is there.
+  await page.reload({ waitUntil: 'commit' });
   const row = page.getByRole('article', { name: /not posted yet/ });
   const name = row.getByText('otter-3', { exact: true });
   const state = row.getByText('Not posted yet');
@@ -354,7 +359,7 @@ test('a row that stood there before its typeface finds its order once that has c
   resolve(null);
   await expect
     .poll(async () => ((await state.boundingBox())?.y ?? 0) - ((await name.boundingBox())?.y ?? 0))
-    .toBeGreaterThan(10);
+    .toBe(browserName === 'chromium' ? 20 : 0);
   expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 
@@ -1617,6 +1622,36 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to the feed' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
+test('Escape that only takes back what an input method offers leaves her in the field', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => call.type !== 'names';
+  const takeBack = (field: Locator) =>
+    field.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Search' }).click();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Night');
+  await takeBack(search);
+  await page.keyboard.type(' 2');
+  await expect(search).toHaveValue('Night 2');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+
+  await page.goto('/s/atlas/topic/refund-rules');
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Ninety');
+  await takeBack(field);
+  await page.keyboard.type(' days');
+  await expect(field).toHaveValue('Ninety days');
+  await page.keyboard.press('Escape');
+  await expect(field).not.toBeFocused();
 });
 
 test('whoever goes on by keyboard stands at the heading of the new page', async ({

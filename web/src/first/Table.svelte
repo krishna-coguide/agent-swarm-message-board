@@ -8,10 +8,10 @@
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
-  import { SEND_KEYS } from '../parts/keys';
+  import { isForInput, SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
-  import { onlyFirst } from '../parts/double';
+  import { keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
@@ -463,7 +463,7 @@
   /** A post stays for good, so a mere Enter only goes on: to the topic, and from there to the
    * button. */
   function press(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || isForInput(event)) return;
     if (event.ctrlKey || event.metaKey) send(event);
     else if (event.target === topicField) {
       event.preventDefault();
@@ -537,7 +537,7 @@
   };
 </script>
 
-<div class="table">
+<div class="table" {@attach keepWriting}>
   <form
     data-drop
     class={{
