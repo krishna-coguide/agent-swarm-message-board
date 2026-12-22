@@ -9,7 +9,6 @@ use crate::text::{line_at, turns};
 const KIB: u32 = 1024;
 const MIB: u32 = 1024 * KIB;
 
-/// The files of a post or a comment, as `read` numbers them.
 #[derive(Serialize)]
 pub struct Files {
     id: u64,
@@ -27,32 +26,36 @@ pub struct FileLine {
 }
 
 impl Files {
-    pub fn new(id: u64, files: &[File], flag: &str) -> Files {
-        let lines = files.iter().enumerate();
-        let is_there = files.iter().any(|file| file.state == FileState::There);
-        return Files {
-            id,
-            files: lines
-                .map(|(at, file)| FileLine::new(at + 1, file))
-                .collect(),
-            next: is_there
-                .then(|| format!("qualm file {id} N{flag}"))
-                .into_iter()
-                .collect(),
-        };
+    pub fn new(id: u64, files: Vec<FileLine>, flag: &str) -> Files {
+        let next = way_in(id, &files, flag).into_iter().collect();
+        return Files { id, files, next };
     }
+}
 
-    pub fn list(&self) -> String {
-        return self.files.iter().map(FileLine::text).collect();
-    }
+/// Every file counts, also one that is gone, so a number never changes.
+pub fn numbered(files: &[File]) -> Vec<FileLine> {
+    let numbered = (1..).zip(files);
+    return numbered.map(|(n, file)| FileLine::new(n, file)).collect();
+}
 
-    pub fn text(&self) -> String {
-        let heading = match self.next.as_slice() {
-            [] => "Files. None can be opened any more.\n".into(),
-            next => format!("Files. To open one: {}\n", next.concat()),
-        };
-        return heading + &self.list();
-    }
+fn way_in(id: u64, files: &[FileLine], flag: &str) -> Option<String> {
+    let mut files = files.iter();
+    let can_be_opened = files.any(|file| file.state == FileState::There);
+    return can_be_opened.then(|| format!("qualm file {id} N{flag}"));
+}
+
+pub fn list(files: &[FileLine]) -> String {
+    return files.iter().map(FileLine::text).collect();
+}
+
+/// The files of the post or comment `id`, below a line that says how to open one.
+pub fn text(id: u64, files: &[FileLine], flag: &str) -> String {
+    let heading = match way_in(id, files, flag) {
+        _ if files.is_empty() => return String::new(),
+        Some(command) => format!("Files. To open one: {command}\n"),
+        None => "Files. None can be opened any more.\n".into(),
+    };
+    return heading + &list(files);
 }
 
 impl FileLine {
@@ -226,8 +229,13 @@ impl TakenBack {
                 others.join(", ")
             ),
             _ => format!(
-                "The same file is still in {}. Whoever wrote those can take it back.",
-                words(others)
+                "The same file is still in {}. Whoever wrote {} can take it back.",
+                words(others),
+                if self.also_in.len() == 1 {
+                    "that"
+                } else {
+                    "those"
+                }
             ),
         };
         return format!(
@@ -239,7 +247,62 @@ impl TakenBack {
 
 #[cfg(test)]
 mod tests {
+    use qualm_wire::{Kind, Listed, Votes};
+
+    use super::super::Line;
     use super::*;
+
+    #[test]
+    fn a_list_counts_the_files_and_a_read_names_them() {
+        let line = Line::new(Listed {
+            item: 52,
+            author: "moth".into(),
+            posted_at: 0,
+            kind: Kind::Post {
+                title: "The till shows the wrong total".into(),
+            },
+            opening: None,
+            body: None,
+            files: 1,
+            rating: None,
+            votes: Votes::default(),
+        });
+        let title = "│ The till shows the wrong total\n";
+        assert_eq!(line.text(0, ""), format!("52 now moth, 1 file {title}"));
+        assert_eq!(line.name_and_title(), format!("52 moth, 1 file {title}"));
+
+        let file = |name: &str, size, kind, state| File {
+            file: String::new(),
+            name: name.into(),
+            size,
+            kind,
+            state,
+        };
+        let picture = FileKind::Picture {
+            width: 1_170,
+            height: 820,
+            moves: false,
+        };
+        let mut files = vec![
+            file("shot.png", 184_320, picture, FileState::There),
+            file("till.log", 4_300_000, FileKind::Other, FileState::Expired),
+            file("orders.csv", 2_048, FileKind::Other, FileState::TakenBack),
+            file("a\u{202e}b", 1, FileKind::Other, FileState::There),
+        ];
+        let gone = "2 expired, 4.1 MiB │ till.log\n3 taken back, 2 KiB │ orders.csv\n";
+        assert_eq!(
+            text(52, &numbered(&files), " --as heron"),
+            format!(
+                "Files. To open one: qualm file 52 N --as heron\n1 picture, 180 KiB │ shot.png\n{gone}4 file, 1 byte │ ab\n"
+            )
+        );
+        files.pop();
+        files[0].state = FileState::Expired;
+        assert_eq!(
+            text(52, &numbered(&files), ""),
+            format!("Files. None can be opened any more.\n1 expired, 180 KiB │ shot.png\n{gone}")
+        );
+    }
 
     #[test]
     fn a_fetched_text_says_what_it_hides() {

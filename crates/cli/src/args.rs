@@ -169,6 +169,7 @@ pub enum Command {
     /// Read a post with its comments, or a comment and everything said after it
     ///
     /// Marks nothing read. If not everything fits, the last line has the command that goes on.
+    /// Files are numbered: `qualm file ID N` fetches one.
     Read {
         /// The post or comment
         id: u64,

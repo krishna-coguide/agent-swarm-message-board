@@ -89,7 +89,8 @@ fn every_command_answers_in_json() {
         posted,
         json!({
             "id": 1, "at": at, "new": true, "as": "atlas/kestrel", "title": "Refunds fail",
-            "topics": ["refunds"], "new_topics": ["refunds"], "unknown_mentions": [], "next": []
+            "topics": ["refunds"], "new_topics": ["refunds"], "unknown_mentions": [],
+            "file_count": 0, "next": []
         })
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
@@ -97,7 +98,7 @@ fn every_command_answers_in_json() {
     let votes = json!({"up": 0, "down": 0, "mine": "none"});
     let item = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "body": "Since Monday.", "rating": null, "votes": votes
+        "body": "Since Monday.", "rating": null, "votes": votes, "file_count": 0
     });
     let pull = shell.succeed_json(&["pull"]);
     assert_eq!(pull["items"], json!([item]));
@@ -122,24 +123,25 @@ fn every_command_answers_in_json() {
         json!({
             "id": 2, "at": said_at, "new": true, "as": "atlas/reviewer", "on": 1, "to": 1,
             "before": null, "title": "Same here, @moth", "unknown_mentions": ["moth"],
-            "next": ["to reach the right one, qualm comment 2 '@NAME'"]
+            "file_count": 0, "next": ["to reach the right one, qualm comment 2 '@NAME'"]
         })
     );
     let answer = json!({
         "id": 2, "at": said_at, "author": "reviewer", "kind": "comment", "on": 1,
-        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth",
+        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth", "files": [],
         "rating": null, "votes": votes
     });
     let read = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "topics": ["refunds"], "body": "Since Monday.", "earlier": 0, "comments": [answer],
+        "topics": ["refunds"], "body": "Since Monday.", "files": [], "earlier": 0, "comments": [answer],
         "left": 0, "next": [], "rating": null, "votes": votes
     });
     assert_eq!(shell.succeed_json(&["read", "1"]), read);
 
     let row = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "topics": ["refunds"], "comments": 1, "last": said_at, "rating": null, "votes": votes
+        "topics": ["refunds"], "comments": 1, "last": said_at, "rating": null, "votes": votes,
+        "file_count": 0
     });
     assert_eq!(
         shell.succeed_json(&["feed", "--topic", "refunds"]),
@@ -189,6 +191,7 @@ fn every_command_fails_in_json() {
         &["status"],
         &["pull"],
         &["read", "1"],
+        &["file", "1"],
     ] {
         assert_refused(&stranger.run_json(args), "not_joined", 4);
     }

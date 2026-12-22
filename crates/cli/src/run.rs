@@ -556,11 +556,18 @@ async fn post(
         return failure;
     })?;
     let not_shown = attach::not_shown(&files, posted.item, &agent.flag);
-    let post = print::Post::new(posted, &agent.who, title, all_topics, &agent.flag);
+    let post = print::Post::new(
+        posted,
+        &agent.who,
+        title,
+        all_topics,
+        files.len(),
+        &agent.flag,
+    );
     say(&if agent.json {
         print::json(&post)
     } else {
-        post.text(has_text, files.len(), now())
+        post.text(has_text, now())
     })?;
     if let Some(note) = not_shown {
         tell(&print::note(&note, None, agent.json));
@@ -654,11 +661,11 @@ async fn comment(
         .await
         .map_err(|error| agent.not_said("The comment", error, !files.is_empty(), look))?;
     let not_shown = attach::not_shown(&files, commented.item, &flag);
-    let comment = print::Comment::new(commented, &agent.who, to, words, &flag);
+    let comment = print::Comment::new(commented, &agent.who, to, words, files.len(), &flag);
     say(&if agent.json {
         print::json(&comment)
     } else {
-        comment.text(files.len(), &flag, now())
+        comment.text(&flag, now())
     })?;
     if let Some(note) = not_shown {
         tell(&print::note(&note, None, agent.json));

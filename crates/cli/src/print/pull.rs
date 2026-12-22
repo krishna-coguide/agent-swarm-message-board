@@ -931,6 +931,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                             ..Votes::default()
                         },
                         author: if back == 0 { long(0) } else { "a".into() },
+                        files: 10,
                         kind,
                         opening,
                         ..post(last - back, None)

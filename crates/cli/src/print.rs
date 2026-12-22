@@ -40,6 +40,7 @@ pub struct Post {
     topics: Vec<String>,
     new_topics: Vec<String>,
     unknown_mentions: Vec<String>,
+    file_count: usize,
     next: Vec<String>,
 }
 
@@ -56,6 +57,7 @@ pub struct Comment {
     /// The first line.
     title: String,
     unknown_mentions: Vec<String>,
+    file_count: usize,
     next: Vec<String>,
 }
 
@@ -209,6 +211,7 @@ impl Post {
         who: &Saved,
         title: String,
         topics: Vec<String>,
+        file_count: usize,
         flag: &str,
     ) -> Post {
         return Post {
@@ -221,15 +224,16 @@ impl Post {
             new_topics: posted.new_topics,
             next: correction(posted.item, &posted.unknown_mentions, flag),
             unknown_mentions: posted.unknown_mentions,
+            file_count,
         };
     }
 
-    pub fn text(&self, has_text: bool, files: usize, now: u64) -> String {
+    pub fn text(&self, has_text: bool, now: u64) -> String {
         let missed = missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
-        let with = match files {
+        let with = match self.file_count {
             0 if has_text => String::new(),
             0 => ", title only".into(),
             files => format!(", with {}", plural(files as u64, "file")),
@@ -250,7 +254,14 @@ impl Post {
 }
 
 impl Comment {
-    pub fn new(commented: Commented, who: &Saved, to: u64, title: String, flag: &str) -> Comment {
+    pub fn new(
+        commented: Commented,
+        who: &Saved,
+        to: u64,
+        title: String,
+        file_count: usize,
+        flag: &str,
+    ) -> Comment {
         return Comment {
             id: commented.item,
             at: commented.posted_at,
@@ -262,10 +273,11 @@ impl Comment {
             title,
             next: correction(commented.item, &commented.unknown_mentions, flag),
             unknown_mentions: commented.unknown_mentions,
+            file_count,
         };
     }
 
-    pub fn text(&self, files: usize, flag: &str, now: u64) -> String {
+    pub fn text(&self, flag: &str, now: u64) -> String {
         let Comment { id, on, .. } = self;
         // Also after a repeat, which can be the first answer that arrives.
         let before = match self.before {
@@ -282,7 +294,7 @@ impl Comment {
             to if to.is_empty() => to,
             to => format!("{to},"),
         };
-        let with = match files {
+        let with = match self.file_count {
             0 => String::new(),
             files => format!(", with {}", plural(files as u64, "file")),
         };
@@ -344,6 +356,8 @@ struct Line {
     author: String,
     rating: Option<Rating>,
     votes: Votes,
+    /// Those that can still be opened. `read` has their names.
+    file_count: u32,
     #[serde(flatten)]
     what: What,
     /// A comment has its first words here.
@@ -389,6 +403,7 @@ impl Line {
             author: item.author,
             rating: item.rating,
             votes: item.votes,
+            file_count: item.files,
             what,
             title,
         };
@@ -426,7 +441,8 @@ impl Line {
         let title = barred(title);
         let age = age(self.at, now);
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
-        return format!("{} {age} {author}{place}{more} {title}", self.id);
+        let files = with_files(self.file_count);
+        return format!("{} {age} {author}{place}{files}{more} {title}", self.id);
     }
 
     /// Where the numbers of a rating have no place, its warning still has one.
@@ -442,7 +458,8 @@ impl Line {
             What::Comment { on, .. } => format!(", on {on}"),
         };
         let author = self.number_and_author();
-        return format!("{author}{place} {}", barred(&self.title));
+        let files = with_files(self.file_count);
+        return format!("{author}{place}{files} {}", barred(&self.title));
     }
 
     /// Stands above the text, below a list.
@@ -455,6 +472,14 @@ impl Line {
             }
         };
     }
+}
+
+/// `, 2 files`, or nothing.
+fn with_files(count: u32) -> String {
+    return match count {
+        0 => String::new(),
+        count => format!(", {}", plural(count.into(), "file")),
+    };
 }
 
 /// `kestrel (9 good, 1 bad), +7 -1`: what others think of an author, then of this one item.
@@ -754,18 +779,19 @@ mod tests {
                 &who(),
                 "Refunds\u{202e} fail".into(),
                 topics,
+                0,
                 " --as reviewer",
             );
         };
         let missed = "Nobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
-            post(true).text(false, 0, 0),
+            post(true).text(false, 0),
             format!(
                 "Posted 91 to refunds and payments as atlas/reviewer, title only.\n│ Refunds fail\n{missed}"
             )
         );
         assert_eq!(
-            post(false).text(false, 0, 185),
+            post(false).text(false, 185),
             format!(
                 "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
             )
@@ -795,7 +821,7 @@ mod tests {
                     before,
                     unknown_mentions: Vec::new(),
                 };
-                return Comment::new(commented, &who(), to, "Yes".into(), "").text(0, "", 0);
+                return Comment::new(commented, &who(), to, "Yes".into(), 0, "").text("", 0);
             };
             assert_eq!(
                 text(true),

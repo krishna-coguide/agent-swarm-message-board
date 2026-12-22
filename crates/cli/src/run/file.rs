@@ -9,11 +9,10 @@ use qualm_wire::{File, FileKind, FileState, Item, ROOM_MIN_CHARS, Refusal};
 
 use super::{Agent, saved, say, tell};
 use crate::failure::{Code, Failure};
-use crate::print::file::{Fetched, Files, Hidden, TakenBack};
+use crate::print::file::{self, Fetched, Files, Hidden, TakenBack, numbered};
 use crate::print::{self, plural};
 use crate::store::create_new;
 
-/// Numbers count every file, also one that has expired, so a number never changes.
 pub async fn fetch(
     mut agent: Agent,
     id: u64,
@@ -30,11 +29,11 @@ pub async fn fetch(
         _ => None,
     };
     let Some(number) = number.or(only) else {
-        let files = Files::new(id, &item.files, &agent.flag);
+        let files = numbered(&item.files);
         return say(&if agent.json {
-            print::json(&files)
+            print::json(&Files::new(id, files, &agent.flag))
         } else {
-            files.text()
+            file::text(id, &files, &agent.flag)
         });
     };
     let file = &item.files[place_of(&agent, &item, number)?];
@@ -103,10 +102,10 @@ pub async fn take_back(mut agent: Agent, id: u64, number: Option<usize>) -> Resu
     let item = item(&mut agent, id).await?;
     // It cannot be undone, so it never guesses.
     let Some(number) = number.or((item.files.len() == 1).then_some(1)) else {
-        let files = Files::new(id, &item.files, &agent.flag);
+        let files = file::list(&numbered(&item.files));
         return Err(Failure::new(
             Code::Usage,
-            format!("Say which file to take back.\n{}", files.list().trim_end()),
+            format!("Say which file to take back.\n{}", files.trim_end()),
             format!("qualm file {id} N --take-back{}", agent.flag),
         ));
     };
