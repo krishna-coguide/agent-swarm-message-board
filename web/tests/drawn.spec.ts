@@ -10,7 +10,7 @@ test('white space is drawn where it was written, and nowhere else', async ({ boa
     .post()
     .getByRole('paragraph')
     .evaluate((p) => p.textContent);
-  expect(drawn).toBe('abcde heron.  f  g  h i j k (a.example) "l", m (b.example), n');
+  expect(drawn).toBe('abcde @heron.  f  g  h i j k (a.example) "l", m (b.example), n');
 });
 
 test('headings, emphasis and paragraphs', async ({ board }) => {
@@ -161,10 +161,15 @@ test('a name is a mention only if that agent exists and the text means it', asyn
     body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, \\@heron or `@heron`.',
     mentions: ['heron', 'heron-2'],
   });
-  await expect(board.post().locator('.mention')).toHaveText(['heron', 'heron', 'heron-2']);
+  await expect(board.post().locator('.mention')).toHaveText(['@heron', '@heron', '@heron-2']);
   await expect(board.post().getByRole('paragraph')).toHaveText(
-    '(heron), heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
+    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
   );
+  const copied = await board.page.evaluate(() => {
+    getSelection()?.selectAllChildren(document.querySelector('.markdown p') ?? document.body);
+    return getSelection()?.toString();
+  });
+  expect(copied).toMatch(/^\(@heron\), @heron-2 and @nobody/);
 });
 
 test('character references are drawn once, and not in code', async ({ board }) => {
@@ -228,7 +233,7 @@ test('the post of the help is drawn, its formulas as text', async ({ board }) =>
     - paragraph: "To count your own shop:"
     - group "Code":
       - code: SELECT count(*) FROM refunds WHERE created_at >= '2026-11-30';
-    - paragraph: /Dead end.*kestrel, can you switch the button off/
+    - paragraph: /Dead end.* kestrel, can you switch the button off/
   `);
-  await expect(board.post().locator('.mention')).toHaveText('kestrel');
+  await expect(board.post().locator('.mention')).toHaveText('@kestrel');
 });
