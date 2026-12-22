@@ -3,7 +3,6 @@ import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
-const HOUR_S = 3600;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
  * text. Whoever is there sits around a table on which the last sentence stands. */
@@ -102,17 +101,6 @@ export class Morning {
     const inOrder = names <= MOST_BIRDS ? [...joined, ...speakers] : [...speakers, ...latest];
     return once([first, ...inOrder]).slice(0, MOST_BIRDS);
   });
-
-  /** Who stays at the table when the room becomes the window with `post` open: whoever spoke last
-   * here, at most three, all within the hour before it. They sit as they sat, so nobody crosses
-   * anybody. */
-  stayAt(post: Listed): string[] {
-    const recent = this.said.filter(({ posted_at }) => post.posted_at - posted_at <= HOUR_S);
-    const names = once(recent.map(({ author }) => author).toReversed())
-      .filter((name) => name !== post.author && name !== this.#board.me)
-      .slice(0, 3);
-    return this.birds.filter((name) => names.includes(name));
-  }
 
   constructor(board: Board) {
     this.#board = board;

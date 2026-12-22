@@ -18,8 +18,8 @@
     from?: Seat | null;
     /** The door, which stands under the room until then, is not seen any more. */
     uncover?: () => void;
-    /** Time for the window, with the post that ends the room open. `staying` sit on at its field. */
-    leave?: (post: number, staying: string[]) => void;
+    /** Time for the window, with the post that ends the room open. */
+    leave?: (post: number) => void;
   };
   let { board, morning, isPhone, from = null, uncover, leave }: Props = $props();
 
@@ -97,11 +97,7 @@
   });
   $effect(() => {
     const { end } = morning;
-    if (isRead && end)
-      leave?.(
-        end.item,
-        untrack(() => morning.stayAt(end)),
-      );
+    if (isRead && end) leave?.(end.item);
   });
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.

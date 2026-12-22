@@ -18,10 +18,8 @@
     view: View;
     go: Go;
     room: Room;
-    /** Who sits at the field of this post, on the way out of the first morning. */
-    staying?: { post: number; names: string[] } | null;
   };
-  let { board, choice, view, go, room, staying = null }: Props = $props();
+  let { board, choice, view, go, room }: Props = $props();
   const { width, isUnfolded, isBehind, covered, moving } = $derived(room);
 
   const list = $derived(board.list(view.source, view.words));
@@ -183,7 +181,6 @@
           {covered}
           onunfold={unfold}
           ontouch={() => (touched = open)}
-          staying={staying?.post === open ? staying.names : []}
         />
       {/key}
     {/if}
