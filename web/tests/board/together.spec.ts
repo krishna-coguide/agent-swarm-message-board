@@ -234,6 +234,10 @@ test('another name comes in without a door: nothing of the one before stands the
   await expect(posts(page)).toHaveText(['Refunds fail in platform']);
   support.onCall = () => true;
   answer();
+  // What dana has seen of it, moss has not.
+  await expect(page.getByRole('button', { name: '1 new', exact: true })).toBeVisible();
+  await expect(posts(page)).toHaveCount(1);
+  await press(page, '1 new');
   await expect(posts(page)).toHaveText(['Promises in support', 'Refunds fail in platform']);
 });
 
@@ -265,6 +269,34 @@ test('signed in under another name in another tab: here too', async ({ page, swa
   await other.evaluate(() => localStorage.setItem('name/support', 'moss'));
   await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
   await expect(posts(page)).toHaveText(['Promises in support']);
+});
+
+test('signed in in another tab while she reads far down: nothing moves here', async ({
+  page,
+  swarms,
+  context,
+}) => {
+  const { platform, support } = swarms;
+  platform.mostRows = 2;
+  for (let hour = 0; hour < 6; hour += 1) post(platform, 'heron', `Night ${hour}`, T + 100 * hour);
+  post(support, 'mail-desk', 'Older', T - 100);
+  post(support, 'mail-desk', 'Between', T + 350);
+  post(support, 'mail-desk', 'Newest', T + 1_000);
+  support.refusal = { code: 'bad_credential' };
+  await page.goto('/together/');
+  await expect(posts(page)).toHaveCount(2);
+  await press(page, 'More');
+  const read = [/Night 5/, /Night 4/, /Night 3/, /Night 2/];
+  await expect(posts(page)).toHaveText(read);
+  support.refusal = null;
+  support.name = 'moss';
+  const other = await context.newPage();
+  await other.goto('/together/index.html');
+  await other.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await expect(page.getByRole('button', { name: '2 new', exact: true })).toBeVisible();
+  await expect(posts(page)).toHaveText(read);
+  await press(page, 'More');
+  await expect(posts(page)).toHaveText([...read, /Night 1/, /Night 0/, /Older/]);
 });
 
 test('signed out in another tab: the swarm is gone here too', async ({ page, swarms, context }) => {
@@ -386,7 +418,10 @@ test.describe('a post she follows has one row in the common Inbox', () => {
     await expect(inbox(page)).toHaveText(NEWEST);
   });
 
-  test('another swarm comes in while the newer comment waits', async ({ page, swarms }) => {
+  test('another swarm comes in while the newer comment waits: it goes on waiting', async ({
+    page,
+    swarms,
+  }) => {
     const { platform, support } = swarms;
     support.turnOut({ code: 'key_changed' });
     await expect(inbox(page)).toHaveCount(1);
@@ -394,6 +429,11 @@ test.describe('a post she follows has one row in the common Inbox', () => {
     await expect(page.getByRole('button', { name: '1 new in the inbox' })).toBeVisible();
     support.refusal = null;
     await press(page, 'Into support');
+    await expect(inbox(page)).toHaveText([
+      'The lock is live in platform',
+      'Promises, @dana in support',
+    ]);
+    await page.getByRole('button', { name: 'new in the inbox' }).click();
     await expect(inbox(page)).toHaveText(NEWEST);
   });
 

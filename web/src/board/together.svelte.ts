@@ -113,8 +113,9 @@ class LiveMergedList implements MergedList {
   private readonly late = new SvelteSet<string>();
   private readonly clocks = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly loaded = new Map<string, unknown>();
-  /** Of each swarm that is in it or away for a moment. Null before the first. */
-  private boards = new Map<string, LiveSession['board']>();
+  /** Who reads each swarm. */
+  private readonly names = new Map<string, string>();
+  private isBegun = false;
   isLookedAt = false;
   private readonly merger: Merger<Held>;
 
@@ -180,7 +181,7 @@ class LiveMergedList implements MergedList {
     this.waitForThem();
   }
 
-  /** Each time the list begins at the top: a post that she follows has one row in the Inbox, and that
+  /** When the list begins at the top: a post that she follows has one row in the Inbox, and that
    * is the newer one only once the Inbox of its swarm has let it in. To let in there opens nothing. */
   private letPartsIn(): void {
     if (this.source.type !== 'inbox') return;
@@ -194,31 +195,26 @@ class LiveMergedList implements MergedList {
         this.loaded.set(swarm, loaded);
         this.answered(swarm);
       }
-      const isFirst = this.boards.size === 0;
-      const hasCome = this.hearBoards();
-      if (isFirst || hasCome) this.letPartsIn();
+      this.hearSessions();
+      // Nothing of it is on view yet.
+      if (!this.isBegun) this.letPartsIn();
+      this.isBegun = true;
       this.merger.changed();
-      // Somebody has just gone in there, so nothing moves under her eyes.
-      if (hasCome) this.merger.letIn();
       this.waitForThem();
     });
   }
 
-  /** Whether a swarm has come in. One that was only away for a moment has not. */
-  private hearBoards(): boolean {
-    const { boards: before, inside } = this;
+  /** A swarm can come in from another tab while she reads here. Then its posts wait like those of a
+   * late one, and nothing moves. */
+  private hearSessions(): void {
+    const { inside, names } = this;
     const isIn = (swarm: string) => inside.some((session) => session.swarm === swarm);
     for (const swarm of this.loaded.keys()) if (!isIn(swarm)) this.loaded.delete(swarm);
-    const away = this.known().filter(({ swarm, isAway }) => isAway && before.has(swarm));
-    this.boards = new Map([
-      ...inside.map(({ swarm, board }) => [swarm, board] as const),
-      ...away.map(({ swarm }) => [swarm, before.get(swarm) ?? null] as const),
-    ]);
-    if (before.size === 0) return false;
-    return inside.some(({ swarm, board }) => {
-      const known = before.get(swarm);
-      return known ? known !== board : !before.has(swarm);
-    });
+    for (const { swarm, board } of inside) {
+      if (!board) continue;
+      if (names.has(swarm) && names.get(swarm) !== board.me) this.merger.forget(swarm);
+      names.set(swarm, board.me);
+    }
   }
 
   private waitForThem(): void {

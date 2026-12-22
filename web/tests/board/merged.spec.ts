@@ -191,7 +191,7 @@ class History {
   }
 
   private async step(): Promise<void> {
-    const before = this.shown;
+    let before = this.shown;
     for (const { post } of before) this.seen.add(post);
     const swarm = this.swarms[this.pick(this.swarms.length)];
     const chance = this.random();
@@ -225,8 +225,12 @@ class History {
       this.clock += 1;
     } else if (chance < 0.72) swarm?.leave();
     else if (chance < 0.74 && swarm) {
+      this.merger.forget(swarm.swarm);
+      const isOther = (post: Post) => post.swarm !== swarm.swarm;
+      this.seen = new Set([...this.seen].filter(isOther));
+      before = before.filter(({ post }) => isOther(post));
       swarm.rename();
-      return this.letIn();
+      this.isSmooth = false;
     } else if (chance < 0.82) swarm?.connect();
     else if (chance < 0.86 && swarm) swarm.isLate = !swarm.isLate;
     else return this.letIn();
@@ -236,6 +240,10 @@ class History {
     this.expectStill(before, chance < 0.4);
     this.expectStored();
     if (this.list.waiting.some(({ post }) => this.seen.has(post))) throw new Error('seen, and new');
+    const isShown = (post: Post) => this.shown.some((placed) => placed.post === post);
+    const inside = this.swarms.filter(({ isOut }) => !isOut);
+    const isGone = (post: Post) => this.seen.has(post) && !isShown(post);
+    if (inside.some(({ loaded }) => loaded?.some(isGone))) throw new Error('seen, and gone');
   }
 
   /** The page does it once for each change, so each time everything has to be right. */

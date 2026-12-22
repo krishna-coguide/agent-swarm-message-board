@@ -58,11 +58,14 @@ export class Merger<T extends Named> {
   /** After any part has changed, come or gone. */
   changed(): void {
     const parts = this.parts();
-    const kept = kindsOf(this.list.shown ?? [], parts);
-    const isKnown = (placed: Placed<T>) => this.isOurs(placed) || this.seen.has(keyOf(placed));
-    const known = kept.above.filter(isKnown);
-    this.list.shown = kept.shown.length > 0 ? inOrder([...kept.shown, ...known]) : goOn([], parts);
-    this.list.waiting = kept.above.filter((placed) => !isKnown(placed));
+    const shown = this.list.shown ?? [];
+    const isShown = new Set(shown.map(keyOf));
+    const isBack = (key: string) => this.seen.has(key) && !isShown.has(key);
+    const back = loadedOf(parts).filter((placed) => isBack(keyOf(placed)));
+    const kept = kindsOf(inOrder([...shown, ...back]), parts);
+    const ours = kept.above.filter(this.isOurs);
+    this.list.shown = kept.shown.length > 0 ? inOrder([...kept.shown, ...ours]) : goOn([], parts);
+    this.list.waiting = kept.above.filter((placed) => !this.isOurs(placed));
     this.goAhead(parts);
   }
 
@@ -72,6 +75,11 @@ export class Merger<T extends Named> {
     for (const part of parts) if (part.isMany) part.startAnew();
     this.isComingAnew = true;
     this.goAhead(parts);
+  }
+
+  /** Somebody else reads this swarm now, and has seen nothing of it. */
+  forget(swarm: string): void {
+    for (const key of this.seen) if (key.startsWith(`${swarm} `)) this.seen.delete(key);
   }
 
   more(): void {
@@ -145,10 +153,11 @@ function goOn<T extends Named>(
   return [...shown, ...inOrder(kindsOf(shown, parts).below.filter(isSure))];
 }
 
+const loadedOf = <T extends Named>(parts: readonly Part<T>[]) =>
+  parts.flatMap(({ swarm, loaded }) => (loaded ?? []).map((post): Placed<T> => ({ swarm, post })));
+
 function kindsOf<T extends Named>(shown: readonly Placed<T>[], parts: readonly Part<T>[]) {
-  const loaded = parts.flatMap(({ swarm, loaded }) =>
-    (loaded ?? []).map((post): Placed<T> => ({ swarm, post })),
-  );
+  const loaded = loadedOf(parts);
   const isLoaded = new Set(loaded.map(keyOf));
   /** Not if the server no longer has it, or if its swarm is gone or begins with nothing again. */
   const stays = (placed: Placed<T>) => {
