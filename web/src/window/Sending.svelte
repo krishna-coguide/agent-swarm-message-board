@@ -22,7 +22,7 @@
 
 <article aria-label="Your comment, not posted yet">
   <Bird name={sent.by} size={32} />
-  <div>
+  <div class="said">
     <header
       class={{ long: sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit' }}
     >
@@ -66,7 +66,14 @@
   }
 
   div {
+    --picture-width: 260px;
+    --picture-height: 180px;
+
     min-width: 0;
+  }
+
+  .said :global(.markdown > * + *) {
+    margin-top: 9px;
   }
 
   div :global(.body) {
