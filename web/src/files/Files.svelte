@@ -71,18 +71,18 @@
       {@render one(first)}
     {/if}
   {/each}
+  <!-- In here, or the text around gives it the distance of a paragraph. -->
+  {#if large}
+    <Large
+      shown={large}
+      motion={motionOf(large)}
+      {step}
+      author={owner?.author}
+      readAgain={owner?.readAgain}
+      onclose={() => (opened = null)}
+    />
+  {/if}
 </div>
-
-{#if large}
-  <Large
-    shown={large}
-    motion={motionOf(large)}
-    {step}
-    author={owner?.author}
-    readAgain={owner?.readAgain}
-    onclose={() => (opened = null)}
-  />
-{/if}
 
 <style>
   /* The margins of what stands first in here join that of the text around it. */
