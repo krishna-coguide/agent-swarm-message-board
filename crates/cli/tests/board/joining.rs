@@ -226,14 +226,18 @@ fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     );
 
     // Nobody listens on port 1.
-    let nobody = [("HTTPS_PROXY", "http://clerk:horse@127.0.0.1:1")];
-    let said = run("https://board.example", &nobody);
-    assert_eq!(said.code, Some(5));
-    assert_eq!(
-        said.err,
-        "The proxy 127.0.0.1:1 did not answer. If it asks a person first, allow it there.\n\
-         Next: run the same command again\n"
-    );
+    for name in ["HTTPS_PROXY", "https_proxy"] {
+        let nobody = [(name, "http://clerk:horse@127.0.0.1:1")];
+        let said = run("https://board.example", &nobody);
+        assert_eq!(said.code, Some(5));
+        assert_eq!(
+            said.err,
+            format!(
+                "The proxy 127.0.0.1:1 did not connect this command to board.example.\n\
+                 Next: check the address in {name}. If the proxy asks a person first, allow it there. Then run the same command again\n"
+            )
+        );
+    }
 
     // The small one wins.
     let broken = [
@@ -245,7 +249,7 @@ fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     assert_eq!(
         said.err,
         "https_proxy is not a proxy that qualm can use.\n\
-         Next: set it to http://HOST:PORT, or name the server's host in NO_PROXY\n"
+         Next: set it to http://HOST:PORT or http://USER:PASSWORD@HOST:PORT, with special characters in the password as %XX, such as %40 for @. Or name the server's host in NO_PROXY\n"
     );
     // It does not matter where no proxy is needed.
     assert_eq!(run(&board.url(), &broken).code, Some(0));

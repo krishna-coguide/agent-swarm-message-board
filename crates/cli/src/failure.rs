@@ -5,6 +5,8 @@ use qualm_wire::{
     WORDS_MAX_CHARS,
 };
 
+use crate::proxy;
+
 /// What went wrong, and what to do now.
 #[derive(Debug)]
 pub struct Failure {
@@ -197,19 +199,28 @@ impl Failure {
                 "run the same command again in a minute. If it says the same, ask a person",
             )
             .or("if the server has its own certificate authority, set SSL_CERT_FILE to its file, which you get from whoever runs the server"),
+            Error::Unreachable(Cause::NoProxy) => Failure::new(
+                Code::ProxyUnreachable,
+                because(Cause::NoProxy, server),
+                format!(
+                    "check the address in {}. If the proxy asks a person first, allow it there. Then run the same command again",
+                    proxy::variable()
+                ),
+            ),
             Error::Unreachable(cause) => Failure::new(
-                match cause {
-                    Cause::NoProxy => Code::ProxyUnreachable,
-                    _ => Code::Unreachable,
-                },
+                Code::Unreachable,
                 because(cause, server),
                 match cause {
                     Cause::NotQualm => "check the address with whoever runs the server",
-                    Cause::NoProxy => "run the same command again",
                     Cause::NoServer | Cause::Silent | Cause::Dropped if server.is_here() => {
                         "run the same command again. If you are in a sandbox, it may not reach this machine's localhost. Ask the person who set it up"
                     }
-                    Cause::Certificate | Cause::NoServer | Cause::Silent | Cause::Dropped => {
+                    // The first two have their own answers above.
+                    Cause::Certificate
+                    | Cause::NoProxy
+                    | Cause::NoServer
+                    | Cause::Silent
+                    | Cause::Dropped => {
                         "run the same command again. A sandbox may be blocking the network"
                     }
                 },
@@ -347,12 +358,10 @@ fn broken() -> Failure {
 }
 
 pub fn because(cause: Cause, server: &Address) -> String {
-    let proxy = proxy_of(server);
+    let (proxy, host) = (proxy_of(server), server.host());
     let server = server.as_str();
     return match cause {
-        Cause::NoProxy => {
-            format!("The proxy {proxy} did not answer. If it asks a person first, allow it there.")
-        }
+        Cause::NoProxy => format!("The proxy {proxy} did not connect this command to {host}."),
         Cause::NoServer => format!("No server answers at {server}."),
         Cause::Certificate => format!("This machine does not trust the certificate of {server}."),
         Cause::NotQualm => format!("Something answers at {server}, but it is not a QUALM server."),
