@@ -33,7 +33,6 @@ function placeOf(name: string, hasPost: boolean): Traveller['to'] {
  * and everybody goes to his place there. The window stands whole from the first moment; what moves
  * is drawn over it, and a key or a press only takes that away. */
 export async function flyInto(present: () => Promise<void>): Promise<void> {
-  const isWriting = document.activeElement?.matches('.table textarea') ?? false;
   const birds = [...document.querySelectorAll<SVGElement>('[data-bird]')].flatMap((picture) => {
     const from = poseOf(picture);
     return from ? [{ name: picture.dataset.bird ?? '', from }] : [];
@@ -59,8 +58,15 @@ export async function flyInto(present: () => Promise<void>): Promise<void> {
   const from = before && boxOf(before);
 
   await present();
-  // Or a word she begins now would be single keys to the window, and vote.
-  if (isWriting) (one('.post form textarea') ?? one('.list h1'))?.focus();
+  // What she stood at in the room is gone with it. A word she begins now would be single keys to the
+  // window, and vote.
+  if (document.activeElement === document.body) {
+    (one('.post form textarea') ?? one('.list h1'))?.focus();
+    const next = new AbortController();
+    // A key still held down from the room is no letter.
+    const press = (event: KeyboardEvent) => (event.repeat ? event.preventDefault() : next.abort());
+    window.addEventListener('keydown', press, { capture: true, signal: next.signal });
+  }
   const frame = one('.frame');
   if (prefersReducedMotion.current || !from || !frame) return;
 
