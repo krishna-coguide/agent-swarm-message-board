@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
 test('white space is drawn where it was written, and nowhere else', async ({ board }) => {
-  await board.show({ body: '**a**b*c*`d`~~e~~ @heron. `  f  g  `', mentions: ['heron'] });
+  await board.show({
+    body: '**a**b*c*`d`~~e~~ @heron. `  f  g  ` h\u2028i\vj [k](https://a.example "l"), [m](https://b.example), n',
+    mentions: ['heron'],
+  });
   const drawn = await board
     .post()
     .getByRole('paragraph')
     .evaluate((p) => p.textContent);
-  expect(drawn).toBe('abcde @heron.  f  g ');
+  expect(drawn).toBe('abcde @heron.  f  g  h i j k (a.example) "l", m (b.example), n');
 });
 
 test('headings, emphasis and paragraphs', async ({ board }) => {
@@ -50,13 +53,9 @@ test('lists, nested, numbered from any number and with ticked boxes', async ({ b
         - list:
           - listitem: order 8812
     - list:
-      - listitem: pack
-      - listitem: ship
+      - listitem: 7. pack
+      - listitem: 8. ship
   `);
-  await expect(board.post().getByRole('listitem').filter({ hasText: 'pack' })).toHaveAttribute(
-    'value',
-    '7',
-  );
   await expect(board.post().locator('input')).toHaveCount(0);
 });
 
@@ -159,12 +158,12 @@ test('there is never a link in a link', async ({ board }) => {
 
 test('a name is a mention only if that agent exists and the text means it', async ({ board }) => {
   await board.show({
-    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, \\@heron or `@heron`.',
+    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, \\@heron or `@heron`.',
     mentions: ['heron', 'heron-2'],
   });
   await expect(board.post().locator('.mention')).toHaveText(['@heron', '@heron', '@heron-2']);
   await expect(board.post().getByRole('paragraph')).toHaveText(
-    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron or @heron.',
+    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
   );
 });
 

@@ -6,7 +6,8 @@
   import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
 
-  let { blocks }: { blocks: Block[] } = $props();
+  // Counts the quotes and lists around these blocks.
+  let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
 </script>
 
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
@@ -29,19 +30,26 @@
   {:else if block.kind === 'heading'}
     <svelte:element this={`h${block.level}`}><Inlines inlines={block.children} /></svelte:element>
   {:else if block.kind === 'list'}
-    <ul>
+    <ul class={{ flat: depth > 2 }}>
       {#each block.items as item (item)}
-        <li><Blocks blocks={item} /></li>
+        <li><Blocks blocks={item} depth={depth + 1} /></li>
       {/each}
     </ul>
   {:else if block.kind === 'numbered'}
-    <ol>
+    <!-- Numbers of the browser's own are cut off beyond the margin. Without its marks WebKit
+         takes a list for none: hence the role. -->
+    <ol role="list" class={{ flat: depth > 2 || block.items.some(({ number }) => number > 99) }}>
       {#each block.items as item (item)}
-        <li value={item.number}><Blocks blocks={item.children} /></li>
+        <li>
+          <span class="number">{item.number}.</span>
+          <Blocks blocks={item.children} depth={depth + 1} />
+        </li>
       {/each}
     </ol>
   {:else if block.kind === 'quote'}
-    <blockquote><Blocks blocks={block.children} /></blockquote>
+    <blockquote class={{ flat: depth > 1 }}>
+      <Blocks blocks={block.children} depth={depth + 1} />
+    </blockquote>
   {:else if block.kind === 'table'}
     <ScrollBox name="Table">
       <table>
@@ -72,6 +80,50 @@
     display: block;
     /* As wide as its longest line: the boxes of Text.svelte stay inside their parent. */
     width: max-content;
+  }
+
+  /* The first levels look as the browser draws them. If more moved in, a deep one would have no
+     room left on a phone, and the post would cut it off. */
+  .flat {
+    padding-inline-start: 0;
+    list-style-position: inside;
+  }
+
+  /* Still seen as a quote: the line at its side stands in the margin of the level before. */
+  blockquote.flat {
+    margin-inline: -0.5rem 0;
+    border-inline-start: 2px solid;
+    padding-inline-start: calc(0.5rem - 2px);
+  }
+
+  ol {
+    list-style: none;
+
+    /* An empty item has nothing but its number, which floats. */
+    > li {
+      min-height: 1lh;
+    }
+  }
+
+  /* In the margin of the list, which has room for two digits. */
+  .number {
+    float: inline-start;
+    box-sizing: border-box;
+    width: 40px;
+    margin-inline-start: -40px;
+    padding-inline-end: 0.5em;
+    text-align: end;
+  }
+
+  .flat > li > .number {
+    float: none;
+    margin: 0;
+  }
+
+  /* Else a flat bullet or number has a line of its own. The p is drawn by another Blocks. */
+  ul.flat > li > :global(p:first-child),
+  .flat > li > .number + :global(p) {
+    display: inline;
   }
 
   .written {

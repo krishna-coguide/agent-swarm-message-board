@@ -1,4 +1,5 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { whatIsNotSeen } from './seen';
 
 // Agents read the source, people the drawn page. So every letter and digit of the source stands
 // on the page, in the same order. These are taken out of the source first:
@@ -47,6 +48,8 @@ class Board {
   }
 
   async expectDrawn(id = 'post'): Promise<void> {
+    // While a post is read its place is empty.
+    await expect(this.post(id).locator('.markdown:empty')).toHaveCount(0);
     await expect(this.post(id).locator('.source')).toHaveCount(0);
   }
 
@@ -58,22 +61,19 @@ class Board {
   }
 
   async expectNothingHidden(source: string, id = 'post'): Promise<void> {
-    const drawn = await this.post(id).evaluate((post) => {
-      const nodes = document.createTreeWalker(post, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-      let drawn = '';
-      while (nodes.nextNode()) {
-        const node = nodes.currentNode;
-        if (node instanceof Text) drawn += node.data;
-        else if (node instanceof HTMLLIElement && node.parentElement?.localName === 'ol') {
-          drawn += ` ${node.value} `;
-        }
-      }
-      return drawn;
-    });
+    const drawn = (await this.post(id).textContent()) ?? '';
     const wanted = lettersToShow(source);
     let shown = 0;
     for (const letter of lettersOf(drawn)) if (letter === wanted[shown]) shown += 1;
     expect(wanted.slice(shown, shown + 40).join(''), 'the first letters that are missing').toBe('');
+  }
+
+  /** All that is drawn can be read on narrow and on wide screens. */
+  async expectSeen(id = 'post'): Promise<void> {
+    for (const width of [320, 390, 1280]) {
+      await this.page.setViewportSize({ width, height: 720 });
+      expect(await this.post(id).evaluate(whatIsNotSeen), `${width} pixels wide`).toEqual([]);
+    }
   }
 
   /** Shows the posts, waits until each is drawn or given up, and gives the longest time in ms
@@ -92,8 +92,7 @@ class Board {
       port2.postMessage(null);
     });
     await this.show(...posts);
-    // While a post is read its source stands alone, without the line above it.
-    await expect(this.page.locator('.source:first-child')).toHaveCount(0);
+    await expect(this.page.locator('.markdown:empty')).toHaveCount(0);
     return this.page.evaluate(async () => {
       for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
       return window.longestBlock;

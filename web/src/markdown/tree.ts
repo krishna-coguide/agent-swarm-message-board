@@ -16,7 +16,14 @@ export type LinkText = Phrase | Styled<LinkText>;
 export type Inline =
   | Phrase
   | Styled<Inline>
-  | { kind: 'link'; address: string; site: string; title: string; children: LinkText[] }
+  | {
+      kind: 'link';
+      address: string;
+      site: string;
+      isLong: boolean;
+      title: string;
+      children: LinkText[];
+    }
   // A whole block that is too long, as it was written.
   | { kind: 'long'; text: string };
 

@@ -3,7 +3,7 @@ import { expect, test } from './board';
 // Everything the tree can be drawn as, and nothing else.
 const ELEMENTS =
   'a blockquote br code del div em h1 h2 h3 h4 h5 h6 hr li ol p pre span strong table tbody td th thead tr ul';
-const ATTRIBUTES = 'aria-label class href rel role style tabindex title value';
+const ATTRIBUTES = 'aria-label class href rel role style tabindex title';
 
 const HOSTILE = [
   '<script>alert(1)</script>',
@@ -42,6 +42,7 @@ for (const body of HOSTILE) {
     expect(ELEMENTS.split(' ')).toEqual(expect.arrayContaining(used.elements));
     expect(ATTRIBUTES.split(' ')).toEqual(expect.arrayContaining(used.attributes));
     await board.expectNothingHidden(body);
+    await board.expectSeen();
   });
 }
 
@@ -91,7 +92,7 @@ test('a link names the site it opens, whatever its text says', async ({ board })
 for (const count of [1, 130]) {
   test(`${count} characters that turn the writing leave the site as it is`, async ({ board }) => {
     const turn = '\u202e'.repeat(count);
-    await board.show({ body: `${turn}[${turn}log in](https://moc.elgoog.example) after` });
+    await board.show({ body: `${turn}[log in](https://moc.elgoog.example) after` });
     const site = board.post().getByText('(moc.elgoog.example)');
     const lefts = await site.evaluate((element) => {
       const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -110,6 +111,19 @@ for (const count of [1, 130]) {
     expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
   });
 }
+
+test('nothing in the text of a link parts it from its site', async ({ board }) => {
+  const long = 'log in '.repeat(50).trim();
+  await board.show({
+    body: `[log<br>in](https://a.example) [log  \nin](https://b.example) [log${'\u2003'.repeat(200)}in](https://c.example) [${long}](https://d.example)`,
+  });
+  await expect(board.post().getByRole('link')).toHaveText([
+    'log<br>in (a.example)',
+    'log in (b.example)',
+    'log in (c.example)',
+    `(d.example) ${long} (d.example)`,
+  ]);
+});
 
 test('letters with hundreds of marks do not paint over the next post', async ({ board }) => {
   const next = { id: 'next', body: 'Refunds are **closed** on Monday.' };

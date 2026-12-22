@@ -64,9 +64,6 @@ test('a list of equal numbers is counted, any other keeps its own', async ({ boa
     body: '1. pack\n1. ship\n1. invoice\n\ntext\n\n4. pack\n4. ship\n8. invoice',
   });
   await board.expectDrawn();
-  const numbers = await board
-    .post()
-    .locator('ol > li')
-    .evaluateAll((items) => items.map((item) => (item as HTMLLIElement).value));
-  expect(numbers).toEqual([1, 2, 3, 4, 4, 8]);
+  const numbers = await board.post().locator('.number').allTextContents();
+  expect(numbers).toEqual(['1.', '2.', '3.', '4.', '4.', '8.']);
 });
