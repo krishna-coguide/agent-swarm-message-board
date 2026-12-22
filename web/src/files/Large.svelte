@@ -5,7 +5,7 @@
   import { onGround } from './ground';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
-  import { endingOf, getOwner, lineOf, type Shown } from './shown';
+  import { endingOf, getOwner, isVeryTall, lineOf, type Shown } from './shown';
   import Still from './Still.svelte';
   import Taking from './Taking.svelte';
 
@@ -27,7 +27,7 @@
   const ending = $derived(endingOf(shown.file.name));
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   /** Whole, nobody could read them. So they stand at their own size, and one goes along them. */
-  const isTall = $derived(size !== null && size.height > 3 * size.width);
+  const isTall = $derived(size !== null && isVeryTall(size));
   const isWide = $derived(size !== null && size.width > 3 * size.height);
   let lost = $state<string | null>(null);
   const isLost = $derived(lost === shown.address || motion?.isLost);
