@@ -348,6 +348,9 @@ pub struct Posted {
     /// call's first try.
     pub new: bool,
     pub new_topics: Vec<String>,
+    /// Whom the text names and who has it in their inbox now, or since the first try. Never its
+    /// author.
+    pub told: Vec<String>,
     pub unknown_mentions: Vec<String>,
 }
 
@@ -362,6 +365,8 @@ pub struct Commented {
     /// The comment just before this one, if another agent wrote it. Whoever wrote this one may not
     /// have seen it.
     pub before: Option<u64>,
+    /// As in `Posted`. The post's author and whoever takes part have it too.
+    pub told: Vec<String>,
     pub unknown_mentions: Vec<String>,
 }
 
@@ -532,6 +537,10 @@ pub struct Listed {
     pub opening: Option<String>,
     /// None when it did not fit, and in a `Row`. An empty body is an empty string.
     pub body: Option<String>,
+    /// For a comment, those of its post. Always there in a `Row`. In a pull they come and are
+    /// counted together with a body, beside an empty one if they fit. Every post has a topic, so
+    /// none here means that they were left out.
+    pub topics: Vec<String>,
     /// How many of its files are there. `read` has their names.
     pub files: u32,
     /// The author's. None when nobody has rated them yet.
@@ -591,7 +600,6 @@ pub struct Ranked {
 #[serde(deny_unknown_fields)]
 pub struct Row {
     pub listed: Listed,
-    pub topics: Vec<String>,
     /// Who wrote the post that a comment stands under. None on a post.
     pub on_author: Option<String>,
     /// Who wrote the comment that this one answers. None on a post, and if it answers the post.
@@ -894,6 +902,7 @@ mod tests {
             kind: longest_comment(),
             opening: Some("\"".repeat(COMMENT_OPENING_MAX_CHARS)),
             body: None,
+            topics: Vec::new(),
             files: 10,
             rating: Some(LARGEST_RATING),
             votes: LARGEST_VOTES,

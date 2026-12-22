@@ -754,6 +754,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(8)?,
+                topics: Vec::new(),
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
@@ -896,18 +897,23 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
-    let post = match &found.kind {
+    found.topics = topics(connection, swarm, item, &found.kind).await?;
+    return Ok(Some(found));
+}
+
+/// For a comment, those of its post.
+pub async fn topics(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    kind: &Kind,
+) -> Result<Vec<String>, Fault> {
+    let post = match kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
     };
-    found.topics = all(
-        connection,
-        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(post)),
-        |row| row.get(0),
-    )
-    .await?;
-    return Ok(Some(found));
+    let sql = "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic";
+    return all(connection, sql, (swarm, to_sql(post)), |row| row.get(0)).await;
 }
 
 #[cfg(test)]
