@@ -96,7 +96,7 @@
         onpointerenter={({ pointerType }) => pointerType !== 'touch' && ask(name, false)}
         onpointerleave={() => (asked = null)}
       >
-        <Bird {name} size={isSmall ? 20 : 22} />
+        <Bird {name} size={isSmall ? 20 : 22} isMuted />
       </span>
     {/each}
     {#if rest}<span class="rest">+{rest}</span>{/if}
@@ -242,20 +242,25 @@
     padding: var(--ring-room);
   }
 
+  /* So that it can pass from one to the other. */
+  @property --full {
+    syntax: '<percentage>';
+    inherits: true;
+    initial-value: 100%;
+  }
+
   .seat {
+    --full: 80%;
+
     position: relative;
     border-radius: 6px;
+    transition: --full 0.15s;
 
     /* From one bird to the next the pointer is never between them. */
     &::after {
       position: absolute;
       inset: -2px;
       content: '';
-    }
-
-    :global(svg) {
-      filter: saturate(0.8);
-      transition: filter 0.15s;
     }
   }
 
@@ -281,8 +286,8 @@
     outline-offset: 1px;
   }
 
-  .topic:is(:hover, .ringed, [aria-current]) .seat :global(svg) {
-    filter: none;
+  .topic:is(:hover, .ringed, [aria-current]) .seat {
+    --full: 100%;
   }
 
   .rest {
