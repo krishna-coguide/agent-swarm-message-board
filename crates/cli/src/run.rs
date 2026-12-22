@@ -649,7 +649,10 @@ async fn post(
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let topics = without_repeats(topics);
-    let posted = agent.client.post(title, body, topics.clone()).await;
+    let posted = agent
+        .client
+        .post(title, body, topics.clone(), Vec::new())
+        .await;
     let posted = posted.map_err(|error| {
         let is_long = error
             == Error::Refused(Refusal::Invalid {
@@ -800,7 +803,7 @@ async fn pull_from(client: &mut Client, id: u64) -> Result<Pulled, Error> {
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
-    let result = agent.client.read(id).await;
+    let result = agent.client.read(id, None).await;
     let read = print::Read::new(result.map_err(|error| agent.failed(error))?.item);
     return say(&if agent.json {
         print::json(&read)

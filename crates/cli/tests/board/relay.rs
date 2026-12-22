@@ -153,7 +153,12 @@ fn provider() -> Arc<CryptoProvider> {
     let url = format!("https://{}", listener.local_addr().unwrap());
     let hang_up = thread::spawn(move || drop(listener.accept()));
     let mut client = Client::new(Address::parse(&url).unwrap(), new_credential());
-    assert!(Runtime::new().unwrap().block_on(client.read(1)).is_err());
+    assert!(
+        Runtime::new()
+            .unwrap()
+            .block_on(client.read(1, None))
+            .is_err()
+    );
     hang_up.join().unwrap();
     return CryptoProvider::get_default().unwrap().clone();
 }
