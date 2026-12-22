@@ -146,8 +146,9 @@ function toSend(call: Sent['call']) {
   return { ...call, files: call.files.map(({ file, name }) => ({ file, name })) };
 }
 
-function answerFor({ item, posted_at, kind }: Item) {
-  const known = { item, posted_at, new: false, unknown_mentions: [] };
+function answerFor({ item, posted_at, kind, author, mentions }: Item) {
+  const told = mentions.filter((name) => name !== author);
+  const known = { item, posted_at, new: false, told, unknown_mentions: [] };
   return kind.type === 'post'
     ? { type: 'posted' as const, ...known, new_topics: [] }
     : { type: 'commented' as const, ...known, on: kind.on, before: null };

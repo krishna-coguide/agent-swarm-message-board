@@ -1,13 +1,15 @@
 <script lang="ts">
-  type Props = { mentions: string[]; unknown: string[] | undefined };
-  /** Without `unknown` it was not sent from here just now, and nothing is said. */
-  let { mentions, unknown }: Props = $props();
+  import type { Answers } from '../wire';
+
+  /** Null if it was not sent from here just now. Then nothing is said. */
+  let { answer }: { answer: Answers['post'] | Answers['comment'] | null } = $props();
 
   const LIST = new Intl.ListFormat('en-GB');
-  const told = $derived(mentions.filter((name) => !unknown?.includes(name)));
+  const told = $derived(answer?.told ?? []);
+  const unknown = $derived(answer?.unknown_mentions ?? []);
 </script>
 
-{#if unknown?.length}
+{#if unknown.length}
   <p role="status">
     {#if told.length}
       <b>{LIST.format(told)}</b> {told.length === 1 ? 'is' : 'are'} told.

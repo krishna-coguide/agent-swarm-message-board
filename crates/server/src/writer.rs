@@ -101,6 +101,12 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// The page that a search has found.
+    PageOf {
+        swarm: String,
+        items: Vec<u64>,
+        reply: Reply<Page>,
+    },
     /// As `Topics`.
     Ranked {
         swarm: String,
@@ -139,6 +145,7 @@ impl Write {
             | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
+            | Write::PageOf { .. }
             | Write::Ranked { .. }
             | Write::Board { .. }
             | Write::Room { .. }
@@ -367,6 +374,13 @@ pub async fn write(
             } => {
                 answer(reply, Ok(boards[&swarm].page(&within, before)))?;
             }
+            Write::PageOf {
+                swarm,
+                items,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].page_of(items)))?;
+            }
             Write::Ranked {
                 swarm,
                 within,
@@ -551,6 +565,7 @@ async fn post(
             new: false,
             new_topics: board.new_topics(earlier.number),
             unknown_mentions: unknown(&names, &earlier.mentions),
+            told: told(member, earlier.mentions),
         });
     }
     for topic in topics.iter().filter(|topic| !new_topics.contains(topic)) {
@@ -599,6 +614,7 @@ async fn post(
         new: true,
         new_topics: board.new_topics(number),
         unknown_mentions: unknown(&names, &mentions),
+        told: told(member, mentions),
     });
 }
 
@@ -629,6 +645,7 @@ async fn comment(
             on,
             before: comment_before(&connection, member, on, earlier.number).await?,
             unknown_mentions: unknown(names, &earlier.mentions),
+            told: told(member, earlier.mentions),
         });
     }
     // Whoever takes part, and directly the one who is answered.
@@ -673,6 +690,7 @@ async fn comment(
         on,
         before,
         unknown_mentions: unknown(names, &mentions),
+        told: told(member, mentions),
     });
 }
 
@@ -789,6 +807,12 @@ async fn earlier(
 fn unknown(names: &BTreeSet<String>, mentions: &[String]) -> Vec<String> {
     let unknown = names.iter().filter(|name| !mentions.contains(name));
     return unknown.cloned().collect();
+}
+
+/// Whom an item names and whose inbox has it.
+fn told(author: &Member, mut mentions: Vec<String>) -> Vec<String> {
+    mentions.retain(|name| *name != author.name);
+    return mentions;
 }
 
 struct NewItem {
@@ -1233,6 +1257,7 @@ mod tests {
                 panic!("it is not stored");
             };
             assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
+            assert_eq!(posted.told, ["moth"]);
             stored.push(posted.new);
             // Whoever joins later was not meant, also when the post is sent again.
             let lark = joined(&database, "atlas", "lark").await;

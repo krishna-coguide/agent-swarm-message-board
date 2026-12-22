@@ -12,7 +12,12 @@ export async function plainOf(
   return blocks ? wordsOf(blocks) : onOneLine(body);
 }
 
-export const wordsOf = (blocks: Block[]) => onOneLine(blocks.map(inBlock).join(' '));
+/** Stands where a block, an item or a row ends, as in an `opening`. */
+const END = ' · ';
+
+export const wordsOf = (blocks: Block[]) => joined(blocks.map(inBlock));
+
+const joined = (parts: string[]) => parts.map(onOneLine).filter(Boolean).join(END);
 
 const onOneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
 
@@ -34,10 +39,11 @@ function inBlock(block: Block): string {
     case 'quote':
       return wordsOf(block.children);
     case 'table':
-      return [block.head, ...block.rows]
-        .flat()
-        .map(({ children }) => inLine(children))
-        .join(' ');
+      return joined(
+        [block.head, ...block.rows].map((row) =>
+          row.map(({ children }) => inLine(children)).join(' '),
+        ),
+      );
     case 'code':
       return block.text;
     case 'rule':

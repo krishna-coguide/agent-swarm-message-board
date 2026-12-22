@@ -81,13 +81,13 @@ class Server {
           posted_at,
           new: isNew,
           new_topics: [],
+          told: [],
           unknown_mentions: [],
         };
       }
       case 'feed': {
         const rows = [...this.items].reverse().map((item) => ({
           listed: { ...item, opening: null, body: null, files: 0 },
-          topics: item.topics,
           on_author: null,
           to_author: null,
           comments: 0,

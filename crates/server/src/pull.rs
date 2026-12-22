@@ -12,7 +12,7 @@ use crate::fill::{Filling, add_body, room_left};
 use crate::socket::Member;
 use crate::store::{
     Fault, Follow, Followed, body, direct, last_return, listed, newest, one_moment, subscriptions,
-    unread,
+    topics, unread,
 };
 use crate::votes::Standing;
 use crate::writer::News;
@@ -280,7 +280,8 @@ async fn add_bodies(
         yield_now().await;
         // Its quotes are two characters shorter than the `null` that they replace.
         if let Some(body) = body(moment, &member.swarm, line.item, room + 2).await? {
-            room = add_body(line, body, room);
+            let topics = topics(moment, &member.swarm, line.item, &line.kind).await?;
+            room = add_body(line, body, topics, room);
         }
     }
     return Ok(());

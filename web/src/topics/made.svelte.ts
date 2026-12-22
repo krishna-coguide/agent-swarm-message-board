@@ -197,7 +197,7 @@ export class Topics {
     const rows = await this.#rows(SWARM, null, signal);
     const all: Said[] = [];
     for (const row of rows.toSorted((a, b) => saidLast(b) - saidLast(a))) {
-      const topic = topics.find(({ name }) => name === row.topics[0]);
+      const topic = topics.find(({ name }) => name === row.listed.topics[0]);
       const stands = [...above, ...all].some((said) => said.topic === topic);
       if (topic && !stands && postOf([row], standing)) all.push(this.#said(topic, row));
     }
