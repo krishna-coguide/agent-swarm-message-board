@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Body from '../parts/Body.svelte';
@@ -17,6 +18,8 @@
     /** Rejects if nobody can say. */
     find: (start: string, signal: AbortSignal) => Promise<string[]>;
     known: (name: string) => boolean;
+    /** Stands after the last name that is allowed. */
+    isTooMany?: (name: string) => boolean;
     /** Shows the text as others will see it. */
     reading: boolean;
     /** It is on its way, or may be. */
@@ -32,6 +35,7 @@
     people,
     find,
     known,
+    isTooMany = () => false,
     reading,
     isLocked = false,
     ontouch,
@@ -53,7 +57,9 @@
   /** There is no room for the offer behind the caret. */
   let isBelow = $state(false);
 
-  const looks = $derived(readText(text, known));
+  const looks = $derived(
+    readText(text, (name) => (isTooMany(name) ? 'mark' : known(name) ? 'name' : undefined)),
+  );
   let drawn: Line[] = [];
   const lines = $derived.by(() => {
     drawn = linesOf(drawn, looks.lines);
@@ -78,8 +84,11 @@
     return /(?<![\p{Alphabetic}\p{N}])@([\p{Alphabetic}\p{N}_-]*)$/u.exec(word)?.[1] ?? null;
   });
   const start = $derived(written?.toLowerCase() ?? null);
+  // `people` changes from minute to minute, and Tab must not take another than she has just read.
   const offers = $derived(
-    [...people, ...(found?.names ?? [])].filter((name) => name.startsWith(start ?? '')),
+    [...untrack(() => people), ...(found?.names ?? [])].filter((name) =>
+      name.startsWith(start ?? ''),
+    ),
   );
   const offer = $derived(
     written === null || start === refusedOffer || offers.includes(written) ? undefined : offers[0],
