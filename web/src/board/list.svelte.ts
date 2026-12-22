@@ -109,6 +109,11 @@ export class LiveList implements List, Live {
     else this.setMark(newestOf(this.held)[0]);
   }
 
+  /** Another tab may have opened it. */
+  readOpened(): void {
+    this.mark = this.shared.kept.lastOpened(this.source) ?? this.mark;
+  }
+
   connected(): void {
     this.keeper.connected();
   }
