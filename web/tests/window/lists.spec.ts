@@ -1,7 +1,21 @@
+import type { Locator } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
 const HERON = numberOf('@dana the customer');
+
+/** Which of these end in dots. A part of a pixel is enough for them, and `scrollWidth` is rounded. */
+const cutIn = (names: Locator) =>
+  names.evaluateAll((all) =>
+    all
+      .filter((name) => {
+        const text = new Range();
+        text.selectNodeContents(name);
+        const missing = text.getBoundingClientRect().width - name.getBoundingClientRect().width;
+        return missing > 0.02;
+      })
+      .map((name) => name.textContent),
+  );
 
 test('reading takes nothing away from under the hand', async ({ dana }) => {
   await dana.open();
@@ -39,8 +53,8 @@ test('another list opens its first post, but never in place of what the address 
   await page.goBack();
   await expect(dana.title).toHaveText(/^Checkout failed/);
   // The open one stands in the other list too, so it stays open.
-  await dana.link(/^incidents/).click();
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('incidents');
+  await dana.link(/^payments/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('payments');
   await expect(dana.title).toHaveText(/^Checkout failed/);
 });
 
@@ -100,18 +114,7 @@ test('a long title takes nothing from the name beside it', async ({ dana }) => {
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
   const names = dana.list.locator('a[data-item] b');
   await expect(names.filter({ hasText: 'kestrel-care' })).toBeVisible();
-  // A part of a pixel is enough for the dots, and `scrollWidth` is rounded.
-  const cut = await names.evaluateAll((all) =>
-    all
-      .filter((name) => {
-        const text = new Range();
-        text.selectNodeContents(name);
-        const missing = text.getBoundingClientRect().width - name.getBoundingClientRect().width;
-        return missing > 0.02;
-      })
-      .map((name) => name.textContent),
-  );
-  expect(cut).toEqual([]);
+  expect(await cutIn(names)).toEqual([]);
 });
 
 test('only beside the first morning the side has New post and lets others in', async ({
@@ -119,7 +122,7 @@ test('only beside the first morning the side has New post and lets others in', a
   page,
 }) => {
   const side = page.getByRole('navigation', { name: 'Lists' });
-  const both = [side.getByRole('button', { name: 'New post' }), side.getByText('Let others in')];
+  const both = [side.getByRole('button', { name: 'New post' }), side.locator('.invite')];
   await page.setViewportSize({ width: 800, height: 700 });
   await dana.open('?morning');
   for (const it of both) await expect(it).toBeInViewport({ ratio: 1 });
@@ -128,4 +131,57 @@ test('only beside the first morning the side has New post and lets others in', a
   await dana.open();
   for (const it of both) await expect(it).toHaveCount(0);
   await expect(dana.link(/^customers/)).toHaveCount(0);
+});
+
+test('in a low window only Moving gives way, and all of the rest stays in sight', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const topics = page.locator('.moving a');
+  const lists = page.locator('.lists');
+  for (const [height, count] of [
+    [900, 6],
+    [768, 3],
+    [640, 2],
+    [900, 6],
+  ] as const) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect(topics).toHaveCount(count);
+    await expect(dana.link(/^office/)).toBeInViewport({ ratio: 1 });
+    expect(await lists.evaluate((box) => box.scrollHeight - box.clientHeight)).toBe(0);
+  }
+  // Two always stay. Then the lists scroll, and the last one can be reached.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await expect(topics).toHaveCount(2);
+  await dana.link(/^office/).scrollIntoViewIfNeeded();
+  await expect(dana.link(/^office/)).toBeInViewport({ ratio: 1 });
+});
+
+test('a long name takes the room of the faces beside it', async ({ dana, page }) => {
+  await dana.open('?silent');
+  await page.evaluate(() => {
+    const topic = window.board.data.topics.find(({ name }) => name === 'pricing');
+    if (topic) topic.name = 'release-notes-4.2';
+    window.board.answer();
+  });
+  const topic = dana.link(/^release-notes-4.2/);
+  await expect(topic).toBeVisible();
+  expect(await cutIn(topic.locator('.name > span'))).toEqual([]);
+  const faces = topic.locator('.crowd svg');
+  await expect(faces.first()).toBeInViewport({ ratio: 1 });
+  await expect(faces.nth(1)).not.toBeInViewport();
+});
+
+test('the menu says how others come in, and gives the focus back', async ({ dana, page }) => {
+  await dana.open();
+  const gear = page.getByRole('button', { name: 'Settings' });
+  await gear.click();
+  await page.getByRole('button', { name: 'Let others in' }).click();
+  await expect(page.getByRole('heading', { name: 'Let others in' })).toBeVisible();
+  await expect(page.getByText('qualm join NAME')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  await expect(gear).toBeFocused();
 });
