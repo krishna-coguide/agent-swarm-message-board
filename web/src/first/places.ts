@@ -23,159 +23,95 @@ export type Space = { width: number; height: number; free: number; isPhone: bool
 
 export const GAP = 8;
 export const RADIUS = 12;
-const TABLE_WIDTH = 640;
 /** In a room narrower than this the table takes the whole width. */
 export const FULL_TABLE_BELOW = 696;
 
 const reachOf = (name: string) => (name === EXPECTED ? 14.31 : birdOf(name).beak.reach);
 
-/** Who sits where from three on, by the order in which they came. Whoever comes sits down at an end of
- * the table, first the right one and then the left. When both are taken the room makes a new row,
- * and the ends are free again. */
-type Seats = { above: number[][]; right?: number; left?: number };
-/** Across from the first one, who has the whole height. */
-const TWO_ACROSS: Seats['above'] = [[1], [2]];
-const SIX: [number[], number[]] = [
-  [0, 1, 5],
-  [4, 2, 3],
+/** From three on whoever speaks has the large seat, and the others sit in rows, by the order in which
+ * they came: 1 is the second one here. Nobody ever changes his row. Whoever comes sits down at the
+ * end of one, or a new one begins on top. */
+const ROWS = [
+  [5, 6, 9],
+  [1, 4, 8],
+  [2, 3, 7],
 ];
-const SEVEN: typeof SIX = [SIX[0], [...SIX[1], 6]];
-const EIGHT: typeof SIX = [[...SIX[0], 7], SEVEN[1]];
-const SEATS: Record<number, Seats> = {
-  3: { above: TWO_ACROSS },
-  4: { above: TWO_ACROSS, right: 3 },
-  5: { above: TWO_ACROSS, right: 3, left: 4 },
-  6: { above: SIX },
-  7: { above: SEVEN },
-  8: { above: EIGHT },
-  9: { above: EIGHT, right: 8 },
-  10: { above: EIGHT, right: 8, left: 9 },
-};
+
 /** The tiles are measured for a table of this height. A lower one only shows more of the chest, so
  * nobody gets smaller because somebody answers. */
 const TABLE_HEIGHT = 248;
 /** How far the wall reaches down behind the round corners of the table. */
-export const TABLE_CORNER = 36;
-/** Less is no seat at the end of the table. */
-const NARROWEST_END = 200;
-/** A tile may be so many times as high as it is wide. */
-const HIGHEST = 1.15;
-/** With three to five the first one has this much of the width. */
-const FIRST_SHARE = 0.576;
+const TABLE_CORNER = 36;
 
-/** On the phone and in rooms higher than wide: whoever comes sits down in the free half of a row, and if
- * there is none a new row begins at the table. The first one has his alone until the sixth. */
-const ROWS = [
-  [0, 5],
-  [2, 1],
-  [3, 4],
-  [7, 6],
-  [8, 9],
-];
-
-/** Where up to ten birds stand, in the order of `names`. All of them look at whoever speaks. A
- * bird is as large as its tile allows with its crest in sight: by that one knows who it is. */
-export function placesOf(names: string[], space: Space, speaker: string | null): Place[] {
-  if (names.length < 3) {
-    const isHigh = stackedUnit(space) > halfUnit(space);
-    const place = space.isPhone ? onPhone : isHigh ? above : beside;
-    return names.map((name, index) => place(name, index, space));
-  }
-  const seats = seatsIn(names.length, space);
-  const places = seats ? tiles(names, seats, space) : rows(names, space);
-  return facingWhoSpeaks(names, places, speaker);
-}
-
-/** What is free beside the table at either end. */
-const endOf = ({ width }: Space) => (width - TABLE_WIDTH) / 2;
-
-const hasEnds = (space: Space) => endOf(space) - GAP >= NARROWEST_END;
-
-/** Null on the phone and in a high, narrow room: there they sit in pairs, one above the other. */
-function seatsIn(count: number, space: Space): Seats | null {
-  if (space.isPhone || space.height - TABLE_HEIGHT > space.width) return null;
-  return (hasEnds(space) || count === 3 ? SEATS[count] : null) ?? { above: evenRows(count, space) };
-}
-
-/** All above the table, in as few rows as their tiles allow, the fuller ones below. */
-function evenRows(count: number, { width, height }: Space): number[][] {
-  const isWideEnough = (rows: number) => {
-    const inFullest = Math.ceil(count / rows);
-    const tileWidth = (width - GAP * (inFullest - 1)) / inFullest;
-    return rowHeight(rows, height) <= HIGHEST * tileWidth;
-  };
-  const rows = [2, 3].find(isWideEnough) ?? 4;
-  if (rows === 2 && count > 5) {
-    // Everybody has the seat he has in a wide room, and the last two sit down at the end of a row.
-    const [upper, lower] = count === 6 ? SIX : count === 7 ? SEVEN : EIGHT;
-    return [count > 9 ? [...upper, 9] : upper, count > 8 ? [...lower, 8] : lower];
-  }
-  let next = 0;
-  return Array.from({ length: rows }, (_, row) =>
-    Array.from({ length: Math.floor((count + row) / rows) }, () => next++),
-  );
-}
-
-/** Of `rows` equal ones above the table. */
-const rowHeight = (rows: number, height: number) =>
-  (height - TABLE_HEIGHT - GAP * (rows - 1)) / rows;
-
-/** How far the table stays away from the walls of the room, or null if it stands in the middle as it
- * does with two. */
-export function tableIn(count: number, space: Space): { left: number; right: number } | null {
-  if (space.isPhone || count < 3) return null;
-  const seats = seatsIn(count, space);
-  const end = endOf(space);
-  return {
-    left: seats?.left === undefined ? 0 : end,
-    right: seats?.right === undefined ? 0 : end,
-  };
+/** Where up to ten birds stand, in the order of `names`: hers first, then as they came. `speakers` is
+ * who has spoken, one after the other. */
+export function placesOf(names: string[], space: Space, speakers: string[]): Place[] {
+  if (names.length > 2) return seated(names, space, seatsOf(names, speakers));
+  const isHigh = stackedUnit(space) > halfUnit(space);
+  const place = space.isPhone ? onPhone : isHigh ? above : beside;
+  return names.map((name, index) => place(name, index, space));
 }
 
 type Tile = Pick<Place, 'x' | 'y' | 'width' | 'height'>;
 
-function tiles(names: string[], { above, left, right }: Seats, space: Space): Place[] {
-  const { width, height } = space;
-  const free = height - TABLE_HEIGHT;
-  const high = rowHeight(above.length, height);
-  const end = endOf(space);
-  const places: Place[] = [];
-  const sit = (seat: number, tile: Tile) => (places[seat] = head(names[seat] ?? '', tile, width));
+/** For each name its seat, 0 is the large one. Whoever has finished takes the seat of whoever begins,
+ * and all others stay where they are. */
+function seatsOf(names: string[], speakers: string[]): number[] {
+  const seats = names.map((_, index) => index);
+  for (const speaker of speakers) {
+    const [next, last] = [names.indexOf(speaker), seats.indexOf(0)];
+    if (next < 0) continue;
+    [seats[last], seats[next]] = [seats[next] ?? 0, 0];
+  }
+  return seats;
+}
 
-  const isPair = above === TWO_ACROSS;
-  const large = Math.round(width * FIRST_SHARE);
-  const start = isPair ? large + GAP : 0;
-  for (const [row, inRow] of above.entries()) {
-    const share = (width - start - GAP * (inRow.length - 1)) / inRow.length;
+function seated(names: string[], space: Space, seats: number[]): Place[] {
+  const { width, isPhone } = space;
+  const free = isPhone ? space.free : space.height - TABLE_HEIGHT;
+  // In a high room he sits right above his sentence, in a wide one at the left, and the others have
+  // the rest.
+  const isAbove = isPhone || free > width;
+  const small = Math.round(((free - 2 * GAP) / 3) * 0.94);
+  const top = isAbove ? Math.round(free * 0.511) : 0;
+  const large = isAbove ? width : Math.max(width - 3 * (small + GAP), Math.round(width * 0.44));
+  const start = isAbove ? 0 : large + GAP;
+  const end = isAbove ? top - GAP : free;
+
+  const rows = ROWS.map((row) => row.filter((seat) => seat < names.length)).filter(
+    (row) => row.length > 0,
+  );
+  const height = (end - GAP * (rows.length - 1)) / rows.length;
+  const widthIn = (count: number) => (width - start - GAP * (count - 1)) / count;
+  // All of the others have the measure of the narrowest tile.
+  const narrowest = widthIn(Math.max(isPhone ? 2 : 1, ...rows.map((row) => row.length)));
+  const forHead = narrowest - (isPhone ? 24 : narrowest > 400 ? 80 : 32);
+
+  const places: Place[] = [];
+  const sit = (seat: number, tile: Tile, across: number, over: number) => {
+    const at = seats.indexOf(seat);
+    const name = names[at] ?? '';
+    const unit = Math.min(
+      isAbove ? Infinity : halfUnit(space),
+      across / spanOf(name),
+      tile.height / (crestOf(name) + over),
+    );
+    const isLeft = isAbove && tile.x + tile.width / 2 <= width / 2 + 1;
+    const place = whole(name, tile, unit, seat === 0 || isLeft ? 'right' : 'left');
+    const isAtTable = tile.y + tile.height > free - 1;
+    places[at] = { ...place, height: tile.height + (isAtTable ? TABLE_CORNER : 0) };
+  };
+  const air = isPhone ? 12 : !isAbove && width < 800 ? 24 : 40;
+  const largest = { x: 0, y: top, width: large, height: free - top };
+  sit(0, largest, large - 2 * air, isPhone ? 9.4 : 10);
+  for (const [row, inRow] of rows.entries()) {
+    const tileWidth = widthIn(inRow.length);
     for (const [column, seat] of inRow.entries()) {
-      const x = start + column * (share + GAP);
-      const place = sit(seat, { x, y: row * (high + GAP), width: share, height: high });
-      // Where all sit above the table nobody is larger than the first one.
-      const by = Math.min(1, (places[0]?.unit ?? Infinity) / place.unit);
-      if (!isPair && !hasEnds(space)) {
-        place.unit *= by;
-        place.eyeX = share / 2 + (place.eyeX - share / 2) * by;
-        place.eyeY = high - (high - place.eyeY) * by;
-      }
-      if (isPair) place.eyeX = (share - (11 - reachOf(names[seat] ?? '')) * place.unit) / 2;
-      // Beside whoever sits at the end of the table it is a tile with corners of its own.
-      const isOverEnd =
-        (x === 0 && left !== undefined) || (column === inRow.length - 1 && right !== undefined);
-      if (row === above.length - 1 && !isOverEnd) place.height += TABLE_CORNER;
+      const x = start + column * (tileWidth + GAP);
+      const tile = { x, y: row * (height + GAP), width: tileWidth, height };
+      sit(seat, tile, forHead, !isPhone && tileWidth > 400 ? 11 : 10);
     }
   }
-  if (isPair) {
-    // She stands where she stood with two.
-    places[0] = {
-      ...beside(names[0] ?? '', 0, space),
-      width: large,
-      height: free + (left === undefined ? TABLE_CORNER : 0),
-      radius: RADIUS,
-    };
-  }
-  const atEnd = { y: free + GAP, width: end - GAP, height: TABLE_HEIGHT - GAP };
-  if (right !== undefined) sit(right, { x: width - end + GAP, ...atEnd });
-  if (left !== undefined) sit(left, { x: 0, ...atEnd });
   return places;
 }
 
@@ -187,30 +123,28 @@ const CREST_HEIGHT: Partial<Record<string, number>> = {
 };
 const CREST_HEIGHT_OTHERS = 18.9;
 
-/** A head in its tile, with the crest in sight. It looks to the middle. In a small tile it stands
- * whole, with ground round it: ten that are cut off are a wall and no room. */
-function head(name: string, tile: Tile, roomWidth: number): Place {
-  const { x, width, height } = tile;
-  const crest = name === EXPECTED ? 'none' : birdOf(name).crest.name;
-  const above = CREST_HEIGHT[crest] ?? CREST_HEIGHT_OTHERS;
-  const reach = reachOf(name);
-  const isWhole = width < Math.max(300, HIGHEST * height);
-  const unit = isWhole
-    ? Math.min((width - 24) / (reach + 14.8), height / (above + 10))
-    : Math.min((width - 16) / (reach + 10.8), height / (above + 8.4));
-  const toEye = isWhole
-    ? (width - (reach + 14.6) * unit) / 2 + 14.6 * unit
-    : width - 22 - reach * unit;
-  const left = height - (above + 7.6) * unit;
-  const eyeY = isWhole
-    ? height - Math.max(8.4 * unit, 0.42 * left + 7.6 * unit)
-    : Math.min(
-        height - 7.6 * unit,
-        Math.max(19.4 * unit, (above + 0.7) * unit, height - 44 * unit),
-      );
-  const facing = x + width / 2 < roomWidth / 2 - 1 ? 'right' : 'left';
-  const eyeX = facing === 'right' ? toEye : width - toEye;
-  return { ...tile, radius: RADIUS, unit, eyeX, eyeY, facing };
+const crestOf = (name: string) =>
+  CREST_HEIGHT[name === EXPECTED ? 'none' : birdOf(name).crest.name] ?? CREST_HEIGHT_OTHERS;
+
+/** From the back of the head to the eye. */
+const backOf = (name: string) =>
+  name !== EXPECTED && birdOf(name).crest.name === 'helmet' ? 15.8 : 14.6;
+/** From the back to the tip of the beak. */
+const spanOf = (name: string) => backOf(name) + reachOf(name);
+
+/** The whole head, crest and back too, in the middle of its tile. */
+function whole(name: string, tile: Tile, unit: number, facing: Place['facing']): Place {
+  const { width, height } = tile;
+  const toEye = (width - spanOf(name) * unit) / 2 + backOf(name) * unit;
+  const left = height - (crestOf(name) + 7.6) * unit;
+  return {
+    ...tile,
+    radius: RADIUS,
+    unit,
+    eyeX: facing === 'right' ? toEye : width - toEye,
+    eyeY: height - Math.max(8.4 * unit, 0.42 * left + 7.6 * unit),
+    facing,
+  };
 }
 
 const halfUnit = ({ width, height }: Space) =>
@@ -289,84 +223,8 @@ function onPhone(name: string, index: number, { width, free }: Space): Place {
 const napeOf = (name: string) =>
   name !== EXPECTED && birdOf(name).patch.name === 'nape' ? 1.2 : 0;
 
-function rows(names: string[], space: Space): Place[] {
-  const { width, height, free, isPhone } = space;
-  const all = ROWS.map((row) => row.filter((seat) => seat < names.length)).filter(
-    (row) => row.length > 0,
-  );
-  const half = (width - GAP) / 2;
-  const room = isPhone ? free : height - TABLE_HEIGHT;
-  const isThree = names.length === 3;
-  const even = (room - GAP * (all.length - 1)) / all.length;
-  const heights = isThree ? [room - GAP - half, half] : all.map(() => even);
-  const places: Place[] = [];
-  let y = 0;
-  for (const [row, inRow] of all.entries()) {
-    const seen = heights[row] ?? even;
-    const isAlone = inRow.length === 1;
-    const tileWidth = isAlone ? width : half;
-    for (const [column, seat] of inRow.entries()) {
-      const name = names[seat] ?? EXPECTED;
-      const crest = birdOf(name).crest.name;
-      const [reach, crestHeight] = [reachOf(name), CREST_HEIGHT[crest]];
-      const isFirst = seat === 0;
-      // With three the first one keeps the size she had with two.
-      const [sharing, spare] = !isThree
-        ? [seen, 11.4]
-        : isFirst
-          ? [(room - GAP) / 2, 7.2]
-          : [seen, 7.8];
-      // Nobody is larger than the first one.
-      const unit =
-        Math.min(
-          places[0]?.unit ?? Infinity,
-          (tileWidth - (isAlone ? 40 : 18)) / (reach + (isAlone ? 10.8 : 14.8)),
-          sharing / ((crestHeight ?? 19.3) + spare),
-        ) * (!isAlone && crest === 'tuft' ? 0.94 : 1);
-      const tip = isAlone
-        ? Math.max(20, (tileWidth - (reach + 11) * unit) / 2 - (isFirst ? 10 : 0))
-        : (tileWidth - (reach + 14.6) * unit) / 2;
-      const toEye = tileWidth - tip - (reach + napeOf(name)) * unit;
-      const toCrest = crestHeight ?? CREST_HEIGHT_OTHERS;
-      const facing = (isAlone ? row % 2 : column) ? 'left' : 'right';
-      const isLast = row === all.length - 1;
-      places[seat] = {
-        x: column * (half + GAP),
-        y,
-        width: tileWidth,
-        height: isLast ? seen + TABLE_CORNER : seen,
-        radius: RADIUS,
-        unit,
-        eyeX: facing === 'right' ? toEye : tileWidth - toEye,
-        eyeY: isThree
-          ? Math.min(seen - 7.2 * unit, Math.max(19.4, isFirst ? toCrest : toCrest + 0.6) * unit)
-          : seen - 7.6 * unit - 0.4 * Math.max(0, seen - (toCrest + 7.6) * unit),
-        facing,
-      };
-    }
-    y += seen + GAP;
-  }
-  if (isThree && !isPhone && places[0]) {
-    // In a window she also stands where she stood with two.
-    places[0] = { ...above(names[0] ?? '', 0, space), height: places[0].height };
-  }
-  return places;
-}
-
-function facingWhoSpeaks(names: string[], places: Place[], speaker: string | null): Place[] {
-  const spot = places[names.indexOf(speaker ?? '')];
-  if (!spot) return places;
-  return places.map((place) => {
-    const across = spot.x + spot.width / 2 - place.x - place.width / 2;
-    const facing = across > 0 ? 'right' : 'left';
-    // For less the pupil is enough.
-    if (Math.abs(across) <= 0.6 * place.width || facing === place.facing) return place;
-    return { ...place, facing, eyeX: place.width - place.eyeX };
-  });
-}
-
-/** Where the pupils go, in units of the grid: to the eye of whoever speaks. He himself looks at the
- * first one before him. */
+/** Where the pupils go, in units of the grid: to the eye of whoever speaks. He himself looks at her,
+ * and she at the first one before her. */
 export function looksOf(names: string[], places: Place[], speaker: string): [number, number][] {
   const eyes = places.map((place) => ({
     x: place.x + place.eyeX,
@@ -376,7 +234,7 @@ export function looksOf(names: string[], places: Place[], speaker: string): [num
   const spot = eyes[names.indexOf(speaker)];
   return eyes.map((eye): [number, number] => {
     const before = eyes.find((other) => (other.x - eye.x) * eye.sign > 0);
-    const seen = (eye === spot ? before : spot) ?? eyes[0] ?? eye;
+    const seen = (eye !== spot ? spot : eye === eyes[0] ? before : eyes[0]) ?? eye;
     const [across, down] = [seen.x - eye.x, seen.y - eye.y];
     const far = Math.hypot(across, down) || 1;
     return [(0.95 * across * eye.sign) / far - 0.3, (0.95 * down) / far];
