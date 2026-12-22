@@ -183,6 +183,8 @@
       isFileRefused = false;
       onsent(sent);
     }
+    // Not before: the field of a file goes with it. On a phone the keyboard would come up again.
+    if (!isPhone) void focus();
   }
 
   /** A double click is one press too, and does not take the focus out of the field again. */
@@ -338,11 +340,7 @@
     aria-label="Reply"
     disabled={!canSend}
     onmousedown={onlyFirst}
-    onclick={(event) => {
-      onlyFirst(event);
-      // There is nothing left to press then. On a phone the keyboard would come up again.
-      if (!isPhone) void focus();
-    }}
+    onclick={onlyFirst}
   >
     <Icon name="send" />
   </button>

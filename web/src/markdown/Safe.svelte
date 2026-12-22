@@ -56,7 +56,8 @@
   }
 
   /* Where a line can end nearly everywhere WebKit needs 4 seconds for the prettiest ends of 62,000
-     signs, however many paragraphs they are in. Opened, whole addresses and titles are among them. */
+     signs, however many paragraphs they are in. Opened, whole addresses and titles are among them.
+     It needs longer still for long ones in two directions: see MAX_EVEN. */
   .markdown :global(.loose),
   .markdown[data-opened] :global(p) {
     text-wrap: wrap !important;

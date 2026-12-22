@@ -143,11 +143,6 @@ impl Paint {
         let name = name(ours).filter(|_| (bar.is_some() || is_above_text) && !is_file(ours));
         if let Some(name) = name {
             let (before, after) = (&ours[..name.start], &ours[name.end..]);
-            // The title above a comment's text is the one of the post, by somebody else.
-            let theirs = match is_above_text && is_comment(after) {
-                true => self.quiet(theirs),
-                false => theirs.into(),
-            };
             let after = match after.split_once(BADLY_RATED) {
                 Some((before, after)) => {
                     format!("{}{BADLY_RATED}{}", self.quiet(before), self.quiet(after))
@@ -204,12 +199,6 @@ fn is_file(ours: &str) -> bool {
     return is_unit && has_comma && size.starts_with(|c: char| c.is_ascii_digit());
 }
 
-/// A comment says where it stands before its topics: `, on 58`.
-fn is_comment(after: &str) -> bool {
-    let place = after.split(", on ").nth(1);
-    return place.is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::tests::without_codes;
@@ -233,11 +222,6 @@ mod tests {
                 "1 of 5: 2 kitchen, on 1 │ Rice?",
                 "[2m1 of 5: 2 [mkitchen[2m, on 1 │[m Rice?",
             ),
-            // Above a text the title of a comment's post is quiet, and its own is not.
-            (
-                "23 otter, on 22, in on, 2026-12-20 07:48 UTC │ The backup",
-                "[2m23 [motter[2m, on 22, in on, 2026-12-20 07:48 UTC │[m[2m The backup[m",
-            ),
             (
                 "23 1h otter, in a, on and b, 2026-12-20 07:48 UTC │ The backup",
                 "[2m23 1h [motter[2m, in a, on and b, 2026-12-20 07:48 UTC │[m The backup",
@@ -246,7 +230,7 @@ mod tests {
                 "23 otter, in b, 2026-12-20 07:48 UTC",
                 "[2m23 [motter[2m, in b, 2026-12-20 07:48 UTC[m",
             ),
-            // From `read`.
+            // Above the author of a comment.
             ("On 58 │ Double refunds", "[2mOn 58 │ Double refunds[m"),
             (
                 "2 file, 4.1 MiB │ till.log",

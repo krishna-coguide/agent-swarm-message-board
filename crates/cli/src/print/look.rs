@@ -12,8 +12,8 @@ use super::follow::in_brief;
 use super::paint::Paint;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
-    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
-    options, plural, quoted, ways_in, ways_on,
+    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, commented_on, judged, moment,
+    on_brackets, options, plural, quoted, ways_in, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -113,7 +113,7 @@ impl Discussed {
         let (age, at) = (age(self.at, now), moment(self.at));
         let mut text = match (&self.what, &self.title) {
             (What::Comment { on, on_title, to }, _) => {
-                let mut text = format!("On {on} {}", barred(on_title));
+                let mut text = commented_on(*on, on_title);
                 if self.earlier > 0 {
                     text += &format!(
                         "{} before this one: qualm read {on}{flag}\n",
@@ -830,7 +830,7 @@ mod tests {
         let long = "x".repeat(OUTPUT_MAX_CHARS - 110);
         let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
         assert!(all.starts_with(
-            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth (6 good), +7, in "
+            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 0m moth (6 good), +7, in "
         ));
         assert!(all.ends_with("x\n\n8 comments\nNext: qualm read 59\n"));
         let all = text(comment(74, 58, &long), Vec::new(), 1, Some(80));
@@ -838,7 +838,7 @@ mod tests {
             "1 comment follows this long text. If it was cut: qualm read 80\n\nOn 58 │ "
         ));
         assert!(all.ends_with("x\n\n1 more comment.\nNext: qualm read 80\n"));
-        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth (6 good), "));
+        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 0m moth (6 good), "));
     }
 
     fn rows(ids: Range<u64>, title: &str) -> Vec<Row> {
