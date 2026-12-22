@@ -27,7 +27,9 @@
       {#if sleeps.current}
         Come back after {clockOf(state.until)} to post yours.
       {:else}
-        Keep {swarm} open and yours {waiting.length > 1 ? 'post by themselves' : 'posts by itself'}.
+        Keep this page open and yours {waiting.length > 1
+          ? 'post by themselves'
+          : 'posts by itself'}.
       {/if}
     </span>
   </p>
