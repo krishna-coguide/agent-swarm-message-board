@@ -172,6 +172,20 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
     server.stop().await;
 }
 
+#[tokio::test]
+async fn a_watch_of_the_inbox_brings_what_is_meant_for_the_agent() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let inbox = watch(&mut heron, Watched::Inbox).await;
+    moth.post("Which gift card provider?", "", &["leads"]).await;
+    moth.post("@heron who has the key?", "", &["keys"]).await;
+    let (id, row) = new(&mut heron).await;
+    assert_eq!((id, row.listed.item), (inbox, 2));
+    server.stop().await;
+}
+
 /// A page that reads nothing for a while, so that the server drops what it cannot send.
 #[tokio::test]
 async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
