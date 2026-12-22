@@ -48,15 +48,13 @@
   });
 
   $effect(() => morning.letIn());
-  let visibility = $state<DocumentVisibilityState>();
   // It stands large before her, so it is no news in her inbox.
   $effect(() => {
     const now = morning.said.at(-1);
-    if (visibility === 'visible' && morning.on !== null && now) untrack(() => board.markRead(now));
+    if (morning.on !== null && now) untrack(() => board.markRead(now));
   });
 </script>
 
-<svelte:document bind:visibilityState={visibility} />
 <svelte:window onkeydowncapture={stir} onpointerdowncapture={stir} onpointermove={stir} />
 
 <section aria-label="First morning" bind:clientWidth={width} bind:clientHeight={height}>
@@ -73,8 +71,8 @@
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
+    <Table {board} {morning} {width} {isPhone} />
   {/if}
-  <Table {board} {morning} {width} {isPhone} />
 </section>
 
 <style>

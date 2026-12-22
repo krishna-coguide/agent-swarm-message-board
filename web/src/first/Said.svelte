@@ -1,5 +1,8 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
+  import { cubicInOut } from 'svelte/easing';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { fade, fly, type TransitionConfig } from 'svelte/transition';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
@@ -35,6 +38,31 @@
   const letters = $derived(lettersFor(first, { width, isPhone }));
   const rest = $derived(addressOf(swarm, { source: { type: 'swarm' }, words: '', item: now.item }));
 
+  const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
+
+  /** From where it stood large to its place in the small line. */
+  function shrink(node: HTMLElement, said: string): TransitionConfig {
+    const { size, line, track } = lettersFor(said, { width, isPhone });
+    // On more than one line it cannot become the small one.
+    if (size < lettersFor('', { width, isPhone }).size)
+      return fade(node, { delay: 150, duration: lasts(300) });
+    const by = size / parseFloat(getComputedStyle(node).fontSize) - 1;
+    const high = node.offsetHeight;
+    const x = node.offsetLeft - (node.parentElement?.offsetLeft ?? 0);
+    const y = high + 4 + line / 2 - (high / 2) * (by + 1);
+    return {
+      duration: lasts(500),
+      easing: cubicInOut,
+      css: (_, left) => `
+        transform: translate(${-x * left}px, ${y * left}px) scale(${1 + by * left});
+        font-weight: ${500 + 100 * left};
+        letter-spacing: ${track * left}em;
+        color: color-mix(in srgb, var(--text-1) ${100 * left}%, var(--text-2))`,
+    };
+  }
+
+  const rise = (node: HTMLElement) => fly(node, { y: 14, delay: lasts(150), duration: lasts(300) });
+
   /** Where the last line ends that is shown whole. Null if all of it is. */
   let cut = $state<number | null>(null);
 
@@ -56,29 +84,36 @@
   };
 </script>
 
-{#if before && !isLong}
-  <p class="who before"><b>{before.author}</b> {wordsOf(before)}</p>
-{/if}
-<p class="who">
-  <b>{now.author}</b>
-  {#if addressee && addressee !== now.author}
-    <span class="note">Reply to <b>{addressee}</b></span>
-  {/if}
-</p>
-<div class={{ words: true, alone: !before || isLong }} style:max-height={cut && `${cut}px`}>
-  <div
-    style:--letter-size="{letters.size}px"
-    style:--letter-line="{letters.line}px"
-    style:--letter-track="{letters.track}em"
-    {@attach measure}
-  >
-    {#if now.kind.type === 'post'}
-      <p>{words}</p>
-    {:else}
-      <Body body={words} mentions={now.mentions} />
-    {/if}
+<!-- What was said last is large. When somebody answers it goes up and gets small. -->
+{#each before && !isLong ? [before] : [] as item (item.item)}
+  <p class="who before">
+    <b>{item.author}</b><span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
+  </p>
+{/each}
+{#each [now] as item (item.item)}
+  <div in:rise>
+    <p class="who">
+      <b>{item.author}</b>
+      {#if addressee && addressee !== item.author}
+        <span class="note">Reply to <b>{addressee}</b></span>
+      {/if}
+    </p>
+    <div class={{ words: true, alone: !before || isLong }} style:max-height={cut && `${cut}px`}>
+      <div
+        style:--letter-size="{letters.size}px"
+        style:--letter-line="{letters.line}px"
+        style:--letter-track="{letters.track}em"
+        {@attach measure}
+      >
+        {#if item.kind.type === 'post'}
+          <p>{words}</p>
+        {:else}
+          <Body body={words} mentions={item.mentions} />
+        {/if}
+      </div>
+    </div>
   </div>
-</div>
+{/each}
 {#if cut !== null}<a href={rest}>Read the rest<Icon name="unfold" /></a>{/if}
 
 <style>
@@ -100,15 +135,17 @@
   }
 
   .before {
-    display: block;
-    overflow: hidden;
     margin-bottom: 14px;
     padding-right: 6px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 
     b {
       margin-right: 6px;
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transform-origin: 0 0;
     }
   }
 
