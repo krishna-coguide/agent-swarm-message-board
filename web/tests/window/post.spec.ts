@@ -578,6 +578,41 @@ test('a reply with a file at its end goes with one press or by the keys, and she
   }
 });
 
+test('once she has sent, a second press meets no button of a comment, and a later one does', async ({
+  dana,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill(HALF);
+  await dana.post
+    .getByRole('button', { name: /^Reply to/ })
+    .last()
+    .scrollIntoViewIfNeeded();
+  // Looked at within the page: a second press from here could come too late.
+  const [inSight, hit] = await dana.post
+    .getByRole('button', { name: 'Reply', exact: true })
+    .evaluate(async (arrow: HTMLElement) => {
+      const comments = arrow.closest('section')?.querySelector('.comments');
+      arrow.click();
+      await new Promise(requestAnimationFrame);
+      const { top = 0, bottom = 0 } = comments?.parentElement?.getBoundingClientRect() ?? {};
+      const places = [...(comments?.querySelectorAll('button') ?? [])].map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { button, x: x + width / 2, y: y + height / 2 };
+      });
+      const seen = places.filter(({ y }) => y > top && y < bottom);
+      const met = seen.filter(({ button, x, y }) =>
+        button.contains(document.elementFromPoint(x, y)),
+      );
+      return [seen.length, met.length];
+    });
+  expect(inSight).toBeGreaterThan(1);
+  expect(hit).toBe(0);
+  await expect(field).toBeFocused();
+  await dana.post.getByRole('button', { name: 'Reply to heron-ops' }).first().click();
+  await expect(field).toHaveAccessibleName('Reply to heron-ops');
+});
+
 test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({
   dana,
   page,
