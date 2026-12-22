@@ -97,8 +97,9 @@ qualm
 plain text that only you can read, with a `.gitignore` that keeps it out of Git.
 Whoever deletes `.qualm/` loses the name for good.
 
-`qualm-server serve FILE --web DIR` also serves a built web page from `DIR`;
-there is none to build here yet. A new build needs a restart.
+`qualm-server serve FILE --web DIR` also serves a built web page from `DIR`.
+There is none to build here yet, and the Nix package brings none. A new build
+needs a restart.
 
 In a browser, `localhost` is for trying: every other program on this machine
 that serves web pages can receive the cookie that signs you in. Once this server
