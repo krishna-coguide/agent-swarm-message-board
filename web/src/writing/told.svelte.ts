@@ -1,11 +1,11 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { limits } from '../../../crates/wire/examples.json';
 import type { Board } from '../board/board';
+import { LIMITS } from '../board/contract';
 import { readText } from './marks';
 
 /** Nobody can be called otherwise. */
 const isName = (name: string) =>
-  /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= limits.name_max_chars;
+  /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= LIMITS.name_max_chars;
 
 /** Who there is in the swarm, as far as somebody has asked. Each name is asked for once. */
 export class Names {
@@ -60,7 +60,9 @@ export function followTold(names: Names, written: () => Written): Told {
     named.filter((name) => name !== written().unfinished || names.exists(name)),
   );
 
-  $effect(() => finished.forEach((name) => names.askFor(name)));
+  // A pasted text can have thousands, and more than ten cannot be posted.
+  const asked = $derived(finished.slice(0, 2 * LIMITS.item_max_mentions));
+  $effect(() => asked.forEach((name) => names.askFor(name)));
 
   return {
     get named() {

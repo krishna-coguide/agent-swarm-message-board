@@ -17,7 +17,7 @@
   {view}
   go={() => {}}
   swarms={['platform']}
-  signOut={() => {}}
+  signOut={async () => false}
   isBare={morning.stands === true}
 >
   {#snippet invite()}<Invite swarm={board.swarm} />{/snippet}

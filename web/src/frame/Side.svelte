@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-  import { flushSync, type Snippet } from 'svelte';
+  import { flushSync, type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
@@ -83,6 +83,22 @@
     }));
   });
 
+  const open = $derived(view?.source.type === 'topic' && !view.words ? view.source.name : null);
+  const isFollowingKnown = $derived(board.following !== null);
+  const isFollowed = (name: string) => board.following?.topics.includes(name) ?? false;
+  // A topic that is followed and moves has two rows. The one she came by stays lit, also when she
+  // follows it now.
+  const cameFollowed = $derived.by(() => {
+    void isFollowingKnown;
+    const name = open;
+    return name !== null && untrack(() => isFollowed(name));
+  });
+  // `cameFollowed` is read first and by every row, or it would not notice that she was elsewhere.
+  const isLitInMoving = $derived(
+    !(cameFollowed && open && isFollowed(open)) && topics.some(({ topic }) => topic.name === open),
+  );
+  const isLit = (source: Source) => !(isLitInMoving && source.type === 'topic') && isHere(source);
+
   const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
 
   const isHere = (source: Source) =>
@@ -139,7 +155,7 @@
   <a
     class="link"
     href={hrefOf(source)}
-    aria-current={isHere(source) ? 'page' : undefined}
+    aria-current={isLit(source) ? 'page' : undefined}
     onclick={fold}
     aria-label={count ? `${name}, ${amount(count)} new` : name}
   >
@@ -193,7 +209,7 @@
           <a
             class={{ topic: true, wide: isWide }}
             href={hrefOf({ type: 'topic', name: topic.name })}
-            aria-current={isHere({ type: 'topic', name: topic.name }) ? 'page' : undefined}
+            aria-current={isLitInMoving && topic.name === open ? 'page' : undefined}
             aria-label="{topic.name}, {namesIn(voices)}, last {lastIn(topic)}"
             title={namesIn(voices)}
             onclick={fold}

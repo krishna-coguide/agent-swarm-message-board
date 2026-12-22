@@ -22,6 +22,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   busy: null,
   following: null,
   unsettled: [],
+  hasUnkept: false,
   list: () => LIST,
   thread: () => THREAD,
   row: () => undefined,

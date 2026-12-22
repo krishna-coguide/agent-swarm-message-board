@@ -2,6 +2,9 @@
   import { onMount, untrack } from 'svelte';
   import { LiveSession } from './board/session.svelte';
   import Door from './door/Door.svelte';
+  import First from './first/First.svelte';
+  import Invite from './first/Invite.svelte';
+  import { Morning } from './first/morning.svelte';
   import Frame from './frame/Frame.svelte';
   import { forget, onForgotten, swarms } from './remembered';
   import { addressOf, type Go, goTo, type View } from './router';
@@ -24,6 +27,13 @@
   const shown = $derived(
     board ?? (isSlow && expected && !refusal ? silentBoard(swarm, expected) : null),
   );
+
+  const morning = $derived(board && untrack(() => new Morning(board)));
+  // An address that names something shows it, also on the first morning.
+  const isFeed = $derived(view.source.type === 'swarm' && !view.words && view.item === null);
+  const isRoom = $derived(isFeed && morning?.stands === true);
+  /** Whether it will be the room or the window. A slow server is waited for in the window. */
+  const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
   let isFileGone = $state(false);
   const isTooOld = $derived(
@@ -60,13 +70,34 @@
     return isOut;
   }
 
+  // It comes back with everything that is kept, so nobody has to be asked.
+  let isReloading = false;
+  function reload(): void {
+    isReloading = true;
+    location.reload();
+  }
+
   /** What was sent and may not have arrived. A refused one is only a text that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
+    if (isReloading) return;
     if (board?.unsettled.some(({ state }) => state.type !== 'refused')) event.preventDefault();
   }
 
+  let timer = 0;
+  /** From now on an answer is expected. */
+  function expectAnswer(): void {
+    isSlow = false;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => (isSlow = true), QUICK_MS);
+  }
+
+  function comeIn(): void {
+    expectAnswer();
+    session.connect();
+  }
+
   onMount(() => {
-    const timer = setTimeout(() => (isSlow = true), QUICK_MS);
+    expectAnswer();
     // After an update the server no longer has the files this page would still load.
     const missed = () => (isFileGone = true);
     window.addEventListener('vite:preloadError', missed);
@@ -80,20 +111,38 @@
   });
 </script>
 
+{#snippet invite()}<Invite {swarm} />{/snippet}
+
 <svelte:window onbeforeunload={askBeforeLeaving} />
 
 {#if shown}
   {#key shown}
     <!-- Behind the door all of it stays as it was: the place in each list, what is being written. -->
     <div class={{ behind: shutOut }} inert={isStill}>
-      <Frame board={shown} {view} {go} swarms={known} {signOut} isBehind={isStill}>
-        {#snippet children(room)}<Window board={shown} {view} {go} {room} />{/snippet}
+      <Frame
+        board={shown}
+        {view}
+        {go}
+        swarms={known}
+        {signOut}
+        isBehind={isStill}
+        isBare={isRoom}
+        invite={isRoom ? invite : undefined}
+      >
+        {#snippet children(room)}
+          {#if isRoom && morning}
+            <First board={shown} {morning} isPhone={room.width === 'phone'} />
+          {:else if !isUndecided}
+            <Window board={shown} {view} {go} {room} />
+          {/if}
+        {/snippet}
       </Frame>
     </div>
   {/key}
 {/if}
-{#if shutOut}<Door {swarm} refusal={shutOut} enter={() => session.connect()} />{/if}
-{#if isTooOld || isFileGone}<Updated />{/if}
+{#if shutOut}<Door {swarm} refusal={shutOut} enter={comeIn} />{/if}
+<!-- Not beside the door: a password that nobody has copied may stand there. -->
+{#if isTooOld || (isFileGone && !shutOut)}<Updated {reload} />{/if}
 
 <style>
   .behind {

@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+import { canPost, type Facts, footOf } from '../../src/writing/foot';
+
+const WRITTEN: Facts = {
+  sent: null,
+  isLeft: false,
+  isThrownAway: false,
+  isOffline: false,
+  problem: null,
+  topics: 1,
+  told: ['sales-lead'],
+  nobody: [],
+  above: 'sales-lead',
+};
+const NEAR = { name: 'export', posts: 41, last: 1 };
+
+test('the foot says one thing at a time, and first what stops her', () => {
+  // Each of these is true beside everything below it.
+  const order: [Partial<Facts>, string][] = [
+    [{ sent: { type: 'sending' } }, 'posting'],
+    [{ isLeft: true }, 'left'],
+    [{ isThrownAway: true }, 'thrown away'],
+    [{ isOffline: true }, 'offline'],
+    [{ problem: 'Too long.' }, 'problem'],
+    [{ topics: 0 }, 'no topic'],
+    [{ nobody: ['finch-2'] }, 'nobody'],
+    [{ told: ['heron'] }, 'may miss'],
+  ];
+  let facts = WRITTEN;
+  expect(footOf(facts)).toEqual({ says: 'told', names: ['sales-lead'] });
+  for (const [fact, says] of order.toReversed()) {
+    facts = { ...facts, ...fact };
+    expect(footOf(facts).says).toBe(says);
+  }
+});
+
+test('what became of a post is never said better than it is known', () => {
+  const after = (sent: Facts['sent'], isOffline = false) => footOf({ ...WRITTEN, sent, isOffline });
+  const signedOut = { code: 'key_changed' } as const;
+  expect(after({ type: 'waiting' }, true)).toMatchObject({ says: 'unconfirmed', canRetry: false });
+  expect(after({ type: 'unconfirmed', refusal: signedOut })).toEqual({
+    says: 'unconfirmed',
+    refusal: signedOut,
+    canRetry: true,
+  });
+  expect(after({ type: 'unconfirmed', refusal: null }, true)).toMatchObject({ canRetry: false });
+  expect(after({ type: 'refused', refusal: { code: 'cannot_store' } }).says).toBe('refused');
+  const near = { code: 'near_topic', topic: 'exports', near: NEAR } as const;
+  expect(after({ type: 'refused', refusal: near })).toEqual({
+    says: 'near',
+    topic: 'exports',
+    near: NEAR,
+  });
+});
+
+test('nobody is claimed to be told', () => {
+  const silent = { ...WRITTEN, told: [], above: null };
+  expect(footOf(silent)).toEqual({ says: 'may miss', name: null });
+});
+
+test('a name that nobody has does not stop her, a missing topic does', () => {
+  expect(canPost(footOf({ ...WRITTEN, nobody: ['finch-2'] }))).toBe(true);
+  expect(canPost(footOf({ ...WRITTEN, topics: 0 }))).toBe(false);
+});

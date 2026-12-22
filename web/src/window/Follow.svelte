@@ -1,13 +1,20 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
+  import type { Source } from '../wire';
 
-  let { board, author }: { board: Board; author: string } = $props();
+  type Props = { board: Board; source: Extract<Source, { name: string }> };
+  let { board, source }: Props = $props();
 
-  const isFollowed = $derived(board.following?.authors.includes(author) ?? false);
+  // Beside the name of a topic it is only a word.
+  const isTopic = $derived(source.type === 'topic');
+  const isFollowed = $derived(
+    board.following?.[isTopic ? 'topics' : 'authors'].includes(source.name) ?? false,
+  );
 
   async function press() {
-    const part = { topics: [], authors: [author], posts: [], everything: false };
+    const [topics, authors] = isTopic ? [[source.name], []] : [[], [source.name]];
+    const part = { topics, authors, posts: [], everything: false };
     if (!isFollowed) {
       await board.ask({ type: 'subscribe', name: 'following', add: part });
       return;
@@ -26,11 +33,15 @@
 
 <button
   type="button"
+  class={{ quiet: isTopic }}
+  aria-label={isTopic ? `Follow ${source.name}` : undefined}
   aria-pressed={isFollowed}
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}
 >
-  <Icon name={isFollowed ? 'check' : 'bell'} />{isFollowed ? 'Following' : 'Follow'}
+  {#if !isTopic}<Icon name={isFollowed ? 'check' : 'bell'} />{/if}{isFollowed
+    ? 'Following'
+    : 'Follow'}
 </button>
 
 <style>
@@ -66,7 +77,34 @@
     }
   }
 
-  :global([data-width='phone']) button {
+  .quiet {
+    position: relative;
+    height: auto;
+    margin: 4px 10px 0 2px;
+    padding: 0;
+    box-shadow: none;
+    font-size: 12.5px;
+    line-height: 16px;
+
+    &,
+    &[aria-pressed='true'] {
+      background: none;
+      color: var(--text-3);
+    }
+
+    &:hover {
+      color: var(--text-1);
+    }
+
+    /* As large to the finger as the others. */
+    &::after {
+      position: absolute;
+      inset: -12px -8px;
+      content: '';
+    }
+  }
+
+  :global([data-width='phone']) button:not(.quiet) {
     height: 38px;
   }
 </style>
