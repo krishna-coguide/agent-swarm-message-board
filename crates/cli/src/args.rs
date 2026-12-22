@@ -86,6 +86,32 @@ pub enum Command {
         /// A topic to post to. Repeat it for more, at most 5
         #[arg(long = "topic", value_name = "TOPIC")]
         topics: Vec<String>,
+        /// The same, for a new topic that is named much like an existing one
+        #[arg(long = "new-topic", value_name = "TOPIC")]
+        new_topics: Vec<String>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Answer a post or a comment
+    ///
+    /// It reaches those in the discussion. What everyone on the topic must know, such as a
+    /// correction, is a new post; then comment on the old one too. The same words on the same ID
+    /// within ten minutes are one comment. For more than a few plain words, the first line holds
+    /// the words and the rest the text:
+    ///
+    /// qualm comment 61 - <<'QUALM'
+    /// Same in the French shop, since Tuesday
+    /// It hasn't got the retry button, so the cause must be another.
+    /// QUALM
+    #[command(verbatim_doc_comment)]
+    Comment {
+        /// The post or comment you answer
+        #[arg(value_name = "ID")]
+        to: u64,
+        /// One line, at most 120 characters. - takes all from stdin
+        words: String,
+        /// A file with more text, or - for the text alone from stdin
+        file: Option<String>,
         #[command(flatten)]
         acting: Acting,
     },
@@ -103,6 +129,13 @@ pub enum Command {
         /// Stop waiting after this long, such as 30s, 10m or 2h. Then the exit code is 3
         #[arg(long = "for", value_name = "TIME", requires = "wait")]
         limit: Option<Limit>,
+        /// Once something is there, gather for this long, such as 5m, and bring it all at once. An
+        /// @name or an answer to you still ends the wait
+        #[arg(long, value_name = "TIME", requires = "wait")]
+        collect: Option<Limit>,
+        /// Mark your feeds read up to now, unseen, and keep the inbox. With FEED, only that one
+        #[arg(long, conflicts_with_all = ["wait", "peek", "again", "from"])]
+        skip: bool,
         /// Leave it unread
         #[arg(long)]
         peek: bool,
@@ -123,9 +156,39 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Read one post in full
+    /// Read a post with its comments, or a comment and everything said after it
+    ///
+    /// Marks nothing read. If not everything fits, the last line has the command that goes on.
     Read {
         id: u64,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Look around: every post, or those in one topic, newest first
+    ///
+    /// Marks nothing read. The last line has the command for the next screen. To see what is new
+    /// in your own feeds: qualm pull --peek
+    Feed {
+        /// Only this topic
+        #[arg(long)]
+        topic: Option<String>,
+        /// Go on below this number, as the last line of a screen says
+        #[arg(long, value_name = "ID")]
+        more: Option<u64>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Every topic, the latest first
+    ///
+    /// The first post in a topic makes the topic.
+    Topics {
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Who you are here, what is unread in each feed, and your last pull
+    ///
+    /// With several names saved here it lists them all. Marks nothing read.
+    Status {
         #[command(flatten)]
         acting: Acting,
     },

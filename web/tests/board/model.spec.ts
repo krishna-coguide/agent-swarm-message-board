@@ -364,6 +364,7 @@ const rowOf = (item: Item): Row => ({
   listed: { ...item, opening: '', body: null, files: 0 },
   topics: item.topics,
   on_author: null,
+  to_author: null,
   comments: 0,
   last_item: 0,
   last: 0,

@@ -8,6 +8,7 @@
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
+  import { ownFiles } from '../parts/files';
   import Comment from './Comment.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
@@ -30,6 +31,8 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** Beside the Inbox it still counts as unread as long as it lies open. */
+    isInInbox: boolean;
     /** It lies over the list, as on the phone. */
     isCovering: boolean;
     /** How much lies under the keyboard of a phone, in px. */
@@ -40,13 +43,18 @@
     /** They sit at the field, on the way out of the first morning. */
     staying: string[];
   };
-  let { board, item, isWhole, isCovering, covered, onunfold, ontouch, staying }: Props = $props();
+  let { board, item, isWhole, isInInbox, isCovering, covered, onunfold, ontouch, staying }: Props =
+    $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
 
   const thread = $derived(board.thread(item));
   const post = $derived(thread.post === 'gone' ? null : thread.post);
+  ownFiles(
+    () => board,
+    () => post,
+  );
   // A row brings the title and the first words before the text is here.
   const row = $derived(board.row(item));
   const kind = $derived(row?.listed.kind);
@@ -105,8 +113,17 @@
   let reply = $state<Reply>();
   let votes = $state<Votes>();
 
+  const held: (() => void)[] = [];
+  function read(seen: Item): void {
+    if (isInInbox) held.push(board.holdRead(seen));
+    else board.markRead(seen);
+  }
   $effect(() => {
-    if (post && !isLine) board.markRead(post);
+    if (!isInInbox) return;
+    return () => held.splice(0).forEach((show) => show());
+  });
+  $effect(() => {
+    if (post && !isLine) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
@@ -192,7 +209,7 @@
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
     const watcher = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return;
-      board.markRead(comment);
+      read(comment);
       watcher.disconnect();
     });
     watcher.observe(element);
@@ -338,6 +355,8 @@
     <Body
       body={post.body}
       mentions={post.mentions}
+      swarm={board.swarm}
+      files={post.files}
       opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
       onfound={onunfold}

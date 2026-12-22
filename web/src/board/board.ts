@@ -1,4 +1,14 @@
-import type { Answers, Attached, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import type {
+  Answers,
+  Attached,
+  Call,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  TalksWith,
+} from '../wire';
 import type { Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
@@ -43,6 +53,10 @@ export type Board = {
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
   markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
+  /** For what lies open beside the Inbox. It is kept as read at once, but only after somebody has
+   * done anything on this page, or a tab that the browser opens again would read what nobody saw. It
+   * shows as read when the function given back is called. */
+  holdRead(item: Pick<Item, 'item' | 'posted_at'>): () => void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
@@ -74,6 +88,9 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** Of an author, null for every other source. It changes only when the list is opened and with
+   * `letIn`. */
+  readonly talksWith: TalksWith | null;
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;

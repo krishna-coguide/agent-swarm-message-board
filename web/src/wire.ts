@@ -95,14 +95,17 @@ export type Row = {
   topics: string[];
   /** Who wrote the post that a comment stands under. Null on a post. */
   on_author: string | null;
-  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. Not
-   * there before the server says it. */
-  to_author?: string | null;
+  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. */
+  to_author: string | null;
   /** Comments on the post, and the number and the time of the last one. 0 on a comment. */
   comments: number;
   last_item: number;
   last: number;
 };
+
+/** Whom an author has answered and been answered by, the nearest first. `total` also counts those
+ * that are not named. */
+export type TalksWith = { names: string[]; total: number };
 
 export type Topic = {
   name: string;
@@ -160,7 +163,9 @@ export type Answers = {
     left: number;
     next: number | null;
   };
-  feed: { type: 'feed'; rows: Row[]; next: number | null };
+  /** `talks_with` only on the first page of an author and without words. Not there before the server
+   * says it. */
+  feed: { type: 'feed'; rows: Row[]; next: number | null; talks_with?: TalksWith | null };
   ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };

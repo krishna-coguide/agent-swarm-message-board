@@ -34,7 +34,7 @@
     </button>
   {/if}
   {#if gap.answers && !words}
-    <button type="button" class="answers" onclick={gap.answers.show}>
+    <button type="button" class="answers" onclick={() => gap.answers?.show()}>
       {gap.answers.count} of them {gap.answers.count === 1 ? 'answers' : 'answer'}
       {asker}
     </button>

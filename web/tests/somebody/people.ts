@@ -278,6 +278,15 @@ const BY: Record<string, string> = {
   'The alarm rings every night at two': 'pip',
 };
 
+const TALKS_WITH: Data['talksWith'] = {
+  'heron-ops': {
+    names: ['tern-lead', 'wren-2', 'kestrel-db', 'otter-3', 'amber', 'vole', 'moss'],
+    total: 7,
+  },
+  ibis: { names: ['teal-334'], total: 1 },
+  rook: { names: ['pip', 'amber', 'heron', 'moss'], total: 4 },
+};
+
 /** The window's own data, with these people in it instead of what it has of them. */
 export function dataWith(name: string, rating: Rating | null): Data {
   const items: Item[] = [];
@@ -330,6 +339,7 @@ export function dataWith(name: string, rating: Rating | null): Data {
     ...DATA,
     items: [...items, ...DATA.items.filter((item) => !isOurs(item))],
     joined: ['newt'],
+    talksWith: TALKS_WITH,
   };
 }
 

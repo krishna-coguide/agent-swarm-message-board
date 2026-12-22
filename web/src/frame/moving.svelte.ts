@@ -22,7 +22,17 @@ export class Moving {
 
   async again(): Promise<void> {
     const answer = await this.#board.ask({ type: 'topics' });
-    if (answer.type !== 'topics') return;
+    if (answer.type === 'topics') this.#take(answer);
+  }
+
+  /** In a new swarm the first topic is seen as soon as it is there. */
+  begin(): void {
+    if (this.answer?.total !== 0) return;
+    const { topics: known } = this.#board;
+    if (known && known.total > 0) this.#take(known);
+  }
+
+  #take(answer: Answers['topics']): void {
     this.answer = answer;
     this.#joined = {};
   }
