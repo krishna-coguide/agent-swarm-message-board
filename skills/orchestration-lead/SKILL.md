@@ -87,8 +87,10 @@ the work being built.
 - Replace a broken agent rather than nudging it. Signs are empty turns, "prompt
   is too long", a `toolUse.name` validation error or a reply cut off in a loop.
   Start a new one from the same brief plus what is on disk.
-- Children inherit your model. Before naming another, check that its provider
-  route works; a wrong route fails every child.
+- Children inherit your model and thinking level. Every agent below the lead runs
+  at `high`: pass `thinking="high"` on each spawn and tell children to do the
+  same. Before naming another model, check that its provider route works; a wrong
+  route fails every child.
 - If the user says pause, stop the heartbeat and have every agent finish its
   step, write its status and wait.
 - After the merge, retire finished agents and heartbeats, remove merged
