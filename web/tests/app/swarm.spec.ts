@@ -443,14 +443,18 @@ test('her picture under a second post of her own opens large, and the room stays
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Good morning')).toBeVisible();
-  // From another tab.
-  server.store('dana', null, 'The nightly run is red').body = '';
-  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  // The clock stands still from here, or on a slow computer the room is over before she has pressed.
+  await page.clock.pauseAt(Date.now() + 10_000);
   const kind = { type: 'picture', width: 1600, height: 840, moves: false } as const;
+  // From another tab, and both at once: what comes after the post has been read waits as new.
+  server.store('dana', null, 'The nightly run is red').body = '';
   server.store('dana', 2, 'Look.\n\n![Two tests fail](<build.png>)').files = [
     { file: 'a'.repeat(64), name: 'build.png', size: 2048, kind, state: 'there' },
   ];
-  await room.getByRole('button', { name: 'Show large' }).first().click();
+  const show = room.getByRole('button', { name: 'Show large' }).first();
+  await expect(show).toBeAttached();
+  await page.clock.runFor(1000);
+  await show.click();
   const large = page.getByRole('dialog', { name: 'Two tests fail' });
   await expect(large).toBeVisible();
   await page.clock.fastForward(20_000);
