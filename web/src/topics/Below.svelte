@@ -26,15 +26,16 @@
     {#if typing.away}
       <button class="away" onpointerdown={stay} onclick={typing.away.show}>
         {typing.away.says}
+        {typing.away.arrow}
       </button>
     {/if}
   </div>
 {:else if words}
   <div class="below">
-    {#each typing.under as name, index (name)}
-      <button class={{ lit: index === typing.at }} onclick={() => typing.open(name)}>
+    {#each typing.under as name (name)}
+      <button class={{ lit: name === typing.best }} onclick={() => typing.open(name)}>
         <span class="name">{name}</span>
-        {#if index === typing.at}<kbd>↵</kbd>{/if}
+        {#if name === typing.best}<kbd>↵</kbd>{/if}
       </button>
     {:else}
       {@render none()}

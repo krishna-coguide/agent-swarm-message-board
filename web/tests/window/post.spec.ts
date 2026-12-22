@@ -270,6 +270,9 @@ test('the reply says who will be told, before it is sent', async ({ dana, page }
   await page.keyboard.type(' Or @heron-obs?');
   await expect(status).toContainText('Nobody here is called heron-obs.');
   await expect(send).toBeEnabled();
+  // The words of a picture tell nobody. Whoever has commented hears of it all the same.
+  await dana.post.getByRole('textbox').fill('![@heron-ops and @vole](<hours.png>)');
+  await expect(status).toContainText('vole may miss this.');
 
   const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
   await dana.post.getByRole('textbox').fill(names.join(' '));

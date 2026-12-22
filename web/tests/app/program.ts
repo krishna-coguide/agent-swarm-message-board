@@ -30,7 +30,8 @@ export class Server {
     const file = pathOf(this.folder, 'server.json');
     const swarms = [{ id: 'atlas', key_sha256: this.key.hash }];
     const database = pathOf(this.folder, 'qualm.db');
-    writeFileSync(file, JSON.stringify({ listen: this.address, database, swarms }));
+    const config = { listen: this.address, database, files_gib: 1, swarms };
+    writeFileSync(file, JSON.stringify(config));
     const running = spawn(PROGRAM, ['serve', file, '--web', 'dist']);
     this.running = running;
     running.stderr.on('data', (text) => (this.log += text));

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addressOf } from '../files/shown';
+  import { addressOf, getOwner } from '../files/shown';
   import { getAround } from './around';
   import Inlines from './Inlines.svelte';
   import type { Inline } from './tree';
@@ -7,6 +7,7 @@
   let { word }: { word: Extract<Inline, { kind: 'file' }> } = $props();
 
   const around = getAround();
+  const owner = getOwner();
   const file = $derived(around.files.find(({ name }) => name === word.name));
   const isPicture = $derived(file?.kind.type === 'picture');
 </script>
@@ -24,6 +25,7 @@
     target={isPicture ? '_blank' : undefined}
     rel={isPicture ? 'noopener' : undefined}
     download={isPicture ? undefined : word.name}
+    onclick={isPicture ? undefined : owner?.readAgain}
   >
     {@render words()}
   </a>

@@ -10,8 +10,9 @@
     address: string;
     /** Where it is read, if it can be. */
     opens?: string;
+    onsave?: () => void;
   };
-  let { name, size, isTooLarge, address, opens }: Props = $props();
+  let { name, size, isTooLarge, address, opens, onsave }: Props = $props();
 
   // What it is is said by its ending, so a long name is cut off before it.
   const ending = $derived(/\.[^.]{1,9}$/.exec(name)?.[0] ?? '');
@@ -32,7 +33,7 @@
   <div class="row">
     {@render words()}
     <!-- What it is nobody knows but its name says, so the page never opens it. -->
-    <a class="save" href={address} download={name} aria-label="Save {name}">
+    <a class="save" href={address} download={name} aria-label="Save {name}" onclick={onsave}>
       <Icon name="save" size={17} />
     </a>
   </div>

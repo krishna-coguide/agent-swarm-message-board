@@ -307,8 +307,11 @@
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost ? shown && faster : isNoted)}
-      <div class="invite"><Invite swarm={board.swarm} /></div>
+    {#if isPhone}
+      <!-- Only the button gives way: what it has opened stays until she closes it. -->
+      <div class={{ invite: true, away: isPost ? shown && faster : isNoted }}>
+        <Invite swarm={board.swarm} />
+      </div>
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
       <div class="write" bind:offsetHeight={below}>
@@ -896,6 +899,10 @@
       position: absolute;
       top: 20px;
       right: 20px;
+    }
+
+    .away > :global(button) {
+      visibility: hidden;
     }
 
     .who {

@@ -110,6 +110,11 @@
     return read.names;
   }
 
+  /** Those in the words of a picture, who are not told. */
+  export function namedBeside(): string[] {
+    return read.beside;
+  }
+
   /** The name at the caret, as far as it is written. It may be going on. */
   export function unfinished(): string | null {
     return fields.map((field) => field?.unfinished() ?? null).find((name) => name !== null) ?? null;

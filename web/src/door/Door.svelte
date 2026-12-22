@@ -19,6 +19,8 @@
     refusal: Turned;
     /** Somebody has just signed out here, and may come back. */
     isBack?: boolean;
+    /** She was in the middle of it when the server turned her away. */
+    wasIn?: boolean;
     /** `seat` is there for the very first one, who sees everybody leave. Then it is called within the
      * press, and this goes on until it is taken away. */
     enter: (swarm: string, seat: Seat | null) => void;
@@ -31,13 +33,14 @@
     swarm,
     refusal,
     isBack: comesBack = false,
+    wasIn = false,
     enter,
     joined = () => {},
     isFirst = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
-  const visit = untrack(() => new Visit(swarm, refusal, comesBack, enter, joined));
+  const visit = untrack(() => new Visit(swarm, refusal, comesBack, wasIn, enter, joined));
   const narrow = new MediaQuery('max-width: 1279px');
 
   const step = $derived(visit.step);
@@ -94,7 +97,8 @@
     void Promise.allSettled([document.fonts.load('500 16px "Hanken Grotesk"')]).then(async () => {
       measure();
       await tick();
-      if (!narrow.current) (visit.hasNewKey ? keyField : nameField)?.focus();
+      const isKeyNext = visit.hasNewKey || told?.field === 'key';
+      if (!narrow.current) (isKeyNext ? keyField : nameField)?.focus();
     });
     return () => {
       visit.end();
