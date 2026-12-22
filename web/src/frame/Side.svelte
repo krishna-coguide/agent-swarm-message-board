@@ -136,7 +136,6 @@
     const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
     if (isStrip) shown = voices > 12 ? 6 : Math.min(voices, 4);
-    else if (isWide && width === 'phone') shown = voices > 18 ? 17 : voices;
     else if (isWide) shown = voices > 12 ? 11 : voices > 6 && voices < 12 ? 5 : voices;
     const birds = topic.recent_authors.slice(0, shown);
     const rest = isWide && !isStrip ? voices - birds.length : 0;
@@ -157,7 +156,7 @@
     const { birds, rest, isWide } = crowd;
     if (birds.includes(name)) return crowd;
     const hasRest = isWide && !isStrip;
-    const places = isStrip ? 2 : !isWide ? 3 : width === 'phone' ? 9 : 6;
+    const places = isStrip ? 2 : isWide ? 6 : 3;
     const isFree = rest === 0 && birds.length % places !== 0;
     // The number of the others needs a place as well.
     const kept = isFree ? birds : birds.slice(0, hasRest && rest === 0 ? -2 : -1);
@@ -249,7 +248,7 @@
   >
     {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
-    {#if onnewpost && width !== 'phone'}
+    {#if onnewpost}
       <button class="link" onclick={onnewpost}>
         <Icon name="pen" size={18} /><span class="name">New post</span>
       </button>
@@ -322,7 +321,7 @@
       {/each}
     {/if}
   </div>
-  {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
+  {#if invite}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <a
       class="herself"
@@ -593,49 +592,20 @@
     }
   }
 
+  /* On the phone only the field stands here, above what is found. */
   :global([data-width='phone']) {
     .side {
-      flex: 1;
+      flex: none;
       padding: 12px 10px 0;
     }
 
-    /* What is found stands below the field. */
-    .finding {
-      flex: none;
-
-      .lists,
-      .me {
-        display: none;
-      }
+    .lists,
+    .me {
+      display: none;
     }
 
     .brand {
       margin: 4px 10px 20px;
-    }
-
-    .link {
-      height: 44px;
-      font-size: 16px;
-    }
-
-    .count {
-      font-size: 14px;
-    }
-
-    h2,
-    .head a {
-      margin-top: 16px;
-      font-size: 13.5px;
-    }
-
-    /* Both stand in the bar at the bottom. */
-    .lists > .link:nth-child(-n + 2) {
-      display: none;
-    }
-
-    .me {
-      padding: 10px 4px 12px 8px;
-      border-top: 1px solid var(--edge);
     }
   }
 </style>

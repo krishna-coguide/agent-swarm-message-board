@@ -4,6 +4,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
+  import Herself from '../frame/Herself.svelte';
   import { voicesOf } from '../frame/voices';
   import { ageOf } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
@@ -187,6 +188,7 @@
     {/if}
     <Offline {board} />
     <NewPostLink swarm={board.swarm} />
+    {#if !isQuiet}<Herself />{/if}
   </header>
   <div
     class="box"
@@ -202,7 +204,7 @@
     {:else}
       {#if isQuiet}
         <div class={{ her: true, few: page.type === 'few' }}>
-          <Bird name={board.me} size={axis} />
+          {#if isPhone}<Herself size={axis} />{:else}<Bird name={board.me} size={axis} />{/if}
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && hours > 0}
