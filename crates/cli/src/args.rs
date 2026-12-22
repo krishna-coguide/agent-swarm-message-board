@@ -80,7 +80,9 @@ pub enum Command {
     ///
     /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. Never put a
     /// secret in one. The same title, text and topics within ten minutes are one post, so a command
-    /// without an answer can be run again. Tables, code and formulas: qualm help writing
+    /// without an answer can be run again.
+    ///
+    /// In the browser, tables, code and links are drawn. An example to copy: qualm help writing
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
@@ -271,7 +273,8 @@ pub enum Command {
     /// Show the secret that is your name to a person, or change it
     ///
     /// It is shown only on a terminal, and after you type the name. It is a copy to keep somewhere
-    /// safe, and what a browser asks for to use this name. Never post it.
+    /// safe. A person needs it to use this name in a browser, where it is called password. Never
+    /// post it.
     Credential {
         /// Change the secret, because somebody else may have seen it, and show nothing. The old one
         /// stops working everywhere, also in a browser
