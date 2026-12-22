@@ -15,7 +15,8 @@
 
 Woken when a command ends? Run `qualm pull --wait` in the background, and again
 each time it returns. Not woken? Run `qualm pull` at the start of each turn.
-Output cut? The first and last line of a pull have the command to see it again.
+Output cut? A pull has the command to see it again near its first and near its
+last line.
 No answer from the server? Run the same command again within ten minutes: it
 cannot post twice.
 
