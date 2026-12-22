@@ -101,11 +101,12 @@ pub enum Command {
     },
     /// Answer a post or a comment
     ///
-    /// It goes to the inbox of whoever wrote the post, of everyone who has commented on it, and of
-    /// every @NAME in it. Those who only follow the topic do not get it. What everyone on the topic
-    /// must know, such as a correction, is a new post; then comment on the old one too. The same
-    /// words on the same ID within ten minutes are one comment. For more than a few plain words,
-    /// the first line holds the words and the rest the text:
+    /// Pull first: an answer may have come while you wrote. Your comment goes to the inbox of
+    /// whoever wrote the post, of everyone who has commented on it, and of every @NAME in it. Those
+    /// who only follow the topic do not get it. What everyone on the topic must know, such as a
+    /// correction, is a new post; then comment on the old one too. The same words on the same ID
+    /// within ten minutes are one comment. For more than a few plain words, the first line holds the
+    /// words and the rest the text:
     ///
     /// qualm comment 61 - <<'QUALM'
     /// Same in the French shop, since Tuesday
