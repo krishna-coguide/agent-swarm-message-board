@@ -21,6 +21,7 @@
   };
   let { board, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
+  let columns = $state<Columns>();
   let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
@@ -50,7 +51,8 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
-    if (!isListed) return view.words ? choice.lastOpen : null;
+    // What is open stays until it is known. Beside the Inbox it would count as read.
+    if (!isListed) return isInbox ? null : choice.lastOpen;
     return untrack(() => {
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
@@ -82,6 +84,9 @@
     const count = choice.letIn(view);
     if (count === 0) return;
     listed?.toTop();
+    const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
+    // After too many the list only begins to load.
+    if (newest && count !== 'many') columns?.showFresh(newest.listed.item);
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -92,6 +97,7 @@
 </script>
 
 <Columns
+  bind:this={columns}
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open, file }}

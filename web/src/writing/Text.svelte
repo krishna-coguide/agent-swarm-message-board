@@ -52,9 +52,8 @@
     /** It is on its way, or may be. */
     isLocked?: boolean;
     isOffline: boolean;
-    /** What is written already goes beside the first picture, and what is asked there. */
+    /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
-    asksWords?: string;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -78,7 +77,6 @@
     isLocked = false,
     isOffline,
     isSaidBeside = false,
-    asksWords = 'What does it show?',
     isOfferOutside,
     ontouch,
     onsend,
@@ -108,6 +106,11 @@
   /** Every name in the text once. */
   export function named(): string[] {
     return read.names;
+  }
+
+  /** Those in the words of a picture, who are not told. */
+  export function namedBeside(): string[] {
+    return read.beside;
   }
 
   /** The name at the caret, as far as it is written. It may be going on. */
@@ -167,21 +170,12 @@
     select(caret, caret);
   }
 
-  /** The picture beside whose words the caret stands. */
-  let beside = $state.raw<number | null>(null);
-
-  /** Takes that picture out: on a phone the button for it stands at the thumb. */
-  export function takesOut(): (() => void) | null {
-    const index = beside;
-    return index === null || isLocked ? null : () => takeOut(index);
-  }
-
   // The fields stand in the page in the order of the parts.
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
-  let last = 0;
-  /** The field one writes in, or was writing in. */
+  let last = Infinity;
+  /** The field one writes in, or was writing in. The last one at first. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
     if (active >= 0) last = active;
@@ -400,7 +394,7 @@
   /** From one field into the next. Inside a field all keys are the browser's own. */
   function step(key: string, isShift: boolean): boolean {
     const [part, area] = [parts[current()], areas()[current()]];
-    if (!part || !area || parts.length === 1) return false;
+    if (!part || area !== document.activeElement || parts.length === 1) return false;
     const { selectionStart: start, selectionEnd: end } = area;
     const { index, isWords, text: own } = part;
     if (across && !isShift) {
@@ -481,7 +475,6 @@
   /** In the field with the caret the browser goes on marking, and may say so late. */
   function followSelection(): void {
     const [part, area] = [parts[current()], areas()[current()]];
-    beside = part?.isWords && area === document.activeElement ? part.index : null;
     if (!across || !part || !area || area !== document.activeElement) return;
     const head = placeOf(parts, { ...part, offset: headOf(area) });
     // The caret has gone somewhere without marking anything, by whatever key: nothing is marked any
@@ -560,12 +553,36 @@
   /** Where a press began that may go on into another field. */
   let pressed: Spot | null = null;
 
-  function onpointerdown({ target, pointerType, button }: PointerEvent): void {
-    across = null;
+  function onpointerdown({ target, pointerType, button, shiftKey }: PointerEvent): void {
     pressed = null;
+    // It goes on marking, in `onmousedown`.
+    if (shiftKey) return;
+    across = null;
     const part = parts[areas().findIndex((area) => area === target)];
     if (part && parts.length > 1 && pointerType === 'mouse' && button === 0)
       pressed = { ...part, offset: -1 };
+  }
+
+  /** What stands at this height, which is never the words of a picture. */
+  function textAt(y: number): { over: Part; area: HTMLElement } | null {
+    const all = parts.flatMap((over, index) => {
+      const area = areas()[index];
+      return area && !over.isWords ? [{ over, area }] : [];
+    });
+    return all.find(({ area }) => y < area.getBoundingClientRect().bottom) ?? all.at(-1) ?? null;
+  }
+
+  /** With Shift a press marks from the caret to where it is, also in another field. */
+  function onmousedown(event: MouseEvent): void {
+    const { target, button, shiftKey, clientX: x, clientY: y } = event;
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!shiftKey || button !== 0 || !part || !area || area !== document.activeElement) return;
+    if (!(target instanceof HTMLTextAreaElement) || (!across && target === area)) return;
+    const found = textAt(y);
+    if (!found) return;
+    event.preventDefault();
+    const offset = placeNear(copyOf(found.area), found.over.text, { x, y });
+    selectTo({ ...part, offset: anchorOf(area) }, { ...found.over, offset });
   }
 
   function onpointermove({ clientX: x, clientY: y, buttons }: PointerEvent): void {
@@ -573,12 +590,9 @@
     const own = areas()[parts.findIndex((part) => pressed && isIn(pressed, part))];
     if (!own) return;
     if (pressed.offset < 0) pressed.offset = anchorOf(own);
-    const all = parts.filter(({ isWords }) => !isWords);
-    const areaOf = (part: Part) => areas()[parts.indexOf(part)];
-    const over =
-      all.find((part) => y < (areaOf(part)?.getBoundingClientRect().bottom ?? 0)) ?? all.at(-1);
-    const area = over && areaOf(over);
-    if (!area) return;
+    const found = textAt(y);
+    if (!found) return;
+    const { over, area } = found;
     const { top, bottom } = own.getBoundingClientRect();
     if (area === own || (pressed.isWords && y >= top && y < bottom)) {
       if (!across) return;
@@ -587,6 +601,18 @@
     const offset = placeNear(copyOf(area), over.text, { x, y });
     selectTo(pressed, { ...over, offset });
   }
+
+  /** The empty line she was in when the mouse went down, so that nothing moves away under a press. A
+   * finger brings the mouse too, and only with that the focus goes. */
+  let held = $state<number | null>(null);
+
+  function hold(): void {
+    const part = parts[areas().findIndex((area) => area === document.activeElement)];
+    held = part && !part.isWords ? part.index : null;
+  }
+
+  // The click comes after it.
+  const release = () => setTimeout(() => (held = null));
 
   const listen: Attachment<HTMLElement> = (box) => {
     const leaving = new AbortController();
@@ -597,6 +623,7 @@
     box.addEventListener('cut', oncopy, { signal });
     box.addEventListener('paste', onpaste, { signal });
     box.addEventListener('pointerdown', onpointerdown, { signal });
+    box.addEventListener('mousedown', onmousedown, { signal });
     const area = box.closest<HTMLElement>('[data-drop]') ?? box;
     area.addEventListener('dragover', ondragover, { signal });
     area.addEventListener('drop', ondrop, { signal });
@@ -660,7 +687,12 @@
 </script>
 
 <svelte:document onselectionchange={followSelection} />
-<svelte:window {onpointermove} onpointerup={() => (pressed = null)} />
+<svelte:window
+  {onpointermove}
+  onpointerup={() => (pressed = null)}
+  onmousedowncapture={hold}
+  onmouseupcapture={release}
+/>
 
 <div class={{ text: true, reading }} data-part="text">
   <div class={{ parts: true, across }} bind:this={box} {@attach listen}>
@@ -675,7 +707,7 @@
               text={part.text}
               looks={looksOf(part)}
               label="What {file.name} shows"
-              placeholder={asksWords}
+              placeholder="What does it show?"
               note={null}
               people={() => []}
               find={null}
@@ -706,7 +738,9 @@
       {#if part}
         <div
           class={{
-            empty: !own && pieces.files.length > 0,
+            // The note needs the whole of the line it stands in.
+            empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
+            held: held === index,
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
@@ -784,7 +818,7 @@
   }
 
   /* Nothing is written there yet, so it takes no line of its own until she goes there. */
-  .empty:not(:focus-within) {
+  .empty:not(:focus-within, .held) {
     height: 14px;
     margin-block: -14px 0;
     overflow: hidden;
@@ -795,7 +829,7 @@
   }
 
   /* Rows one below the other. */
-  .empty.between:not(:focus-within) {
+  .empty.between:not(:focus-within, .held) {
     height: 6px;
     margin-block: -14px -12px;
   }

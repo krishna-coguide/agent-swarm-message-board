@@ -67,6 +67,9 @@ export const withoutHidden = (text: string) =>
 export const countIn = (text: string, isExact?: boolean) =>
   hiddenIn(text, isExact).reduce((sum, { 0: run }) => sum + [...run].length, 0);
 
+/** Quick, also for a long text. If not, nobody need go through its tree. */
+export const mayHide = (text: string) => text.search(RUN) >= 0;
+
 /** How many there are in what is drawn of a post. */
 export function countInTree(node: object): number {
   const isExact = 'kind' in node && (node.kind === 'code' || node.kind === 'unbroken');

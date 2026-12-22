@@ -3,21 +3,34 @@
   import Large from './Large.svelte';
   import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
+  import type { Taking as Became } from '../board/takings.svelte';
   import Row from './Row.svelte';
-  import { getOwner, inPieces, isReadable, type Shown, sizeOf } from './shown';
+  import type { File } from '../wire';
+  import { getOwner, inPieces, isReadable, lineOf, type Shown } from './shown';
+  import Taking from './Taking.svelte';
 
   /** Files that stand directly after one another. */
   let { shown }: { shown: Shown[] } = $props();
 
   const owner = getOwner();
-  /** It stays, even if it expires while somebody looks at it. */
-  let large = $state.raw<Shown | null>(null);
+  const takingOf = (file?: File) => (file && owner?.taking?.(file)) ?? null;
+  /** It stays, even if it goes while somebody looks at it. But what the server says when she takes it
+   * back stands in the post, so then it closes. */
+  let opened = $state.raw<{ name: string; taking: Became | null } | null>(null);
+  const large = $derived.by(() => {
+    const found = shown.find(({ file }) => file.name === opened?.name);
+    return [null, 'asked', opened?.taking].includes(takingOf(found?.file)) ? found : undefined;
+  });
+
+  function open({ file }: Shown): void {
+    opened = { name: file.name, taking: takingOf(file) };
+  }
 
   function step(by: 1 | -1) {
-    const at = shown.findIndex(({ file }) => file.name === large?.file.name);
+    const at = shown.findIndex(({ file }) => file.name === opened?.name);
     const others = by === 1 ? shown.slice(at + 1) : shown.slice(0, at).reverse();
     const next = others.find(({ file }) => file.kind.type === 'picture' && file.state === 'there');
-    large = next ?? large;
+    if (next) open(next);
   }
 
   const motions: Record<string, Motion> = {};
@@ -26,27 +39,26 @@
     return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
   }
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
-
-  const GONE = { expired: 'no longer kept', taken_back: 'taken back' };
 </script>
 
 {#snippet one(it: Shown, isSmall = false)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
       {#if it.sentence}<p>{it.sentence}</p>{/if}
-      <p class="small">{it.file.name}, {sizeOf(it.file.size)}, {GONE[it.file.state]}</p>
+      <p class="small">{lineOf(it.file)}</p>
+      <Taking file={it.file} />
     </div>
   {:else if it.file.kind.type === 'picture'}
     <Picture
+      file={it.file}
       address={it.address}
-      name={it.file.name}
       sentence={it.sentence}
       width={it.file.kind.width}
       height={it.file.kind.height}
       {isSmall}
       waits={it.waits}
       motion={motionOf(it)}
-      onlarge={() => (large = it)}
+      onlarge={() => open(it)}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -56,32 +68,38 @@
       size={it.file.size}
       isTooLarge={it.file.kind.type === 'too_large'}
       opens={isReadable(it.file) ? owner?.pageOf?.(it.file) : undefined}
+      onsave={owner?.readAgain}
     />
+    <div class="below"><Taking file={it.file} /></div>
   {/if}
 {/snippet}
 
 <div class="files">
   <!-- No two files of a post have the same name. -->
-  {#each inPieces(shown) as { first, small } (first.file.name)}
+  {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
     {#if small}
       <div class="few">
         {#each small as it (it.file.name)}{@render one(it, true)}{/each}
       </div>
+      {#each small as { file } (file.name)}
+        {#if owner?.taking?.(file)}<div class="below"><Taking {file} isNamed /></div>{/if}
+      {/each}
     {:else}
       {@render one(first)}
     {/if}
   {/each}
+  <!-- In here, or the text around gives it the distance of a paragraph. -->
+  {#if large}
+    <Large
+      shown={large}
+      motion={motionOf(large)}
+      {step}
+      author={owner?.author}
+      readAgain={owner?.readAgain}
+      onclose={() => (opened = null)}
+    />
+  {/if}
 </div>
-
-{#if large}
-  <Large
-    shown={large}
-    motion={motionOf(large)}
-    {step}
-    author={owner?.author}
-    onclose={() => (large = null)}
-  />
-{/if}
 
 <style>
   /* The margins of what stands first in here join that of the text around it. */
@@ -114,6 +132,10 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  .below {
+    --above: 8px;
   }
 
   .alone {

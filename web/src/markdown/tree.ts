@@ -36,8 +36,14 @@ export type Inline =
   | { kind: 'unbroken'; text: string }
   | Formula
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
-  // its name.
-  | ({ kind: 'file'; name: string; isNamed: boolean; children: LinkText[] } & Hiding);
+  // its name. `isOnly`: it stands nowhere else before, nor anywhere by itself.
+  | ({
+      kind: 'file';
+      name: string;
+      isNamed: boolean;
+      isOnly?: boolean;
+      children: LinkText[];
+    } & Hiding);
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
 export type Picture = {

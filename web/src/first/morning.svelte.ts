@@ -6,7 +6,7 @@ const MOST_BIRDS = 10;
 const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
- * text. Whoever is there sits around a table on which the last sentence stands. */
+ * text, and no file. Whoever is there sits around a table on which the last sentence stands. */
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
@@ -25,20 +25,33 @@ export class Morning {
     return post ? this.#board.thread(post) : null;
   });
 
-  /** As it came to the table, the post first. Empty until somebody has said something. */
-  readonly said = $derived.by((): Item[] => {
+  readonly #letIn = $derived.by((): Item[] => {
     const post = this.#thread?.post;
     if (!post || post === 'gone') return [];
-    const all = [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
-    // What waited while she wrote is older than what she wrote, and comes after it all the same.
+    return [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
+  });
+
+  /** The last one that was asked to the table. */
+  #heard = $state(0);
+
+  /** As it came to the table, the post first. Empty until somebody has said something. */
+  readonly said = $derived.by((): Item[] => {
+    const all = this.#letIn;
+    // What waited while she wrote is older than what she wrote, and comes after it all the same. The
+    // board lets it in together with hers, and here it waits until it is heard.
     const known = this.#order.flatMap((item) => all.find((said) => said.item === item) ?? []);
-    const said = [...known, ...all.filter((item) => !known.includes(item))];
+    const isHeard = ({ item, author }: Item) =>
+      !known.length || author === this.#board.me || item <= this.#heard;
+    const said = [...known, ...all.filter((item) => !known.includes(item) && isHeard(item))];
     this.#order = said.map(({ item }) => item);
     return said;
   });
 
   /** What others have answered and is not on the table yet. */
-  readonly waiting = $derived.by((): readonly Item[] => this.#thread?.waiting ?? []);
+  readonly waiting = $derived.by((): readonly Item[] => [
+    ...this.#letIn.filter((item) => !this.said.includes(item)),
+    ...(this.#thread?.waiting ?? []),
+  ]);
 
   /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
   isSeen = $state(false);
@@ -60,6 +73,9 @@ export class Morning {
     if (!this.isSeen || this.#fits !== false || this.sent || this.line) return null;
     return this.#rows?.[0]?.listed ?? null;
   });
+
+  /** That post, if it is another than the one on the table. It stands there last. */
+  readonly news = $derived.by(() => (this.end?.item === this.on ? null : this.end));
 
   /** The post that the line answers, or null if the line is a post itself. A line stays what it
    * was when it was begun: a hello must not become a comment because somebody else was faster. */
@@ -127,7 +143,7 @@ export class Morning {
 
   /** Who has had the word here, one after the other. The last one has it. */
   readonly speakers = $derived.by((): string[] => {
-    const now = this.end ?? (this.on === null ? undefined : this.said.at(-1));
+    const now = this.news ?? (this.on === null ? undefined : this.said.at(-1));
     if (!now) return [];
     const { item, author } = now;
     if (this.#turns.at(-1)?.item !== item) this.#turns = [...this.#turns, { item, author }];
@@ -169,6 +185,7 @@ export class Morning {
   hear(): void {
     const next = this.waiting.at(-1);
     if (!next) return;
+    this.#heard = next.item;
     this.#thread?.letIn();
     if (this.on !== null && this.draft.body) this.draft.to = next.item;
   }
@@ -188,7 +205,10 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    return post?.body === '' && !hasGap && speakers.length <= MOST_BIRDS;
+    // The table shows none, nor does the line of a reply that was begun or sent in the window.
+    const written = this.sent?.call ?? this.draft;
+    const hasFile = [...this.said, ...this.waiting, written].some(({ files }) => files.length > 0);
+    return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
   }
 
   #isWritten(on: number | null): boolean {

@@ -4,6 +4,7 @@
   import { balanceOf } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
+  import Begun from '../window/Begun.svelte';
   import { wordsIn } from './sentence';
   import Under from './Under.svelte';
 
@@ -12,8 +13,11 @@
     href: string;
     /** It stands beside the list. */
     isOpen: boolean;
+    me: string;
+    /** What the reader began to write on this post. */
+    draft: string;
   };
-  let { row, href, isOpen }: Props = $props();
+  let { row, href, isOpen, me, draft }: Props = $props();
 
   const listed = $derived(row.listed);
   const kind = $derived(listed.kind);
@@ -34,6 +38,7 @@
       </span>
     {/if}
   </Under>
+  <Begun {draft} {me} />
 </a>
 
 <style>

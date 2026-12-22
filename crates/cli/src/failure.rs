@@ -6,6 +6,7 @@ use qualm_wire::{
     WORDS_MAX_CHARS,
 };
 
+use crate::print::plural;
 use crate::proxy;
 
 /// What went wrong, and what to do now.
@@ -49,6 +50,7 @@ pub enum Code {
     HomeDirectory,
     NotJoined,
     NotTrusted,
+    NoTerminal,
     NoKey,
     BadKey,
     KeyChanged,
@@ -100,6 +102,7 @@ impl Code {
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
             Code::NotTrusted => "not_trusted",
+            Code::NoTerminal => "no_terminal",
             Code::NoKey => "no_key",
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
@@ -151,6 +154,7 @@ impl Code {
             | Code::HomeDirectory => 2,
             Code::NotJoined
             | Code::NotTrusted
+            | Code::NoTerminal
             | Code::NoKey
             | Code::BadKey
             | Code::KeyChanged
@@ -261,18 +265,24 @@ impl Failure {
         again: &str,
     ) -> Failure {
         let doubt = format!("{what} may or may not be stored.");
-        return match refusal.map(|refusal| Failure::from_refusal(refusal, name, flag)) {
-            None => Failure::new(
+        let Some(refusal) = refusal else {
+            return Failure::new(
                 Code::NotConfirmed,
                 format!("The server did not answer. {doubt}"),
                 again,
-            ),
-            Some(refused) => Failure::new(
-                Code::NotConfirmed,
-                format!("{doubt} {}", refused.message),
-                format!("{}\n      then {again}", refused.next.join(", or ")),
-            ),
+            );
         };
+        let wait = match &refusal {
+            Refusal::OverLimit { seconds, .. } => Some(format!("wait {}", time(*seconds))),
+            _ => None,
+        };
+        let refused = Failure::from_refusal(refusal, name, flag);
+        let first = wait.unwrap_or_else(|| refused.next.join(", or "));
+        return Failure::new(
+            Code::NotConfirmed,
+            format!("{doubt} {}", refused.message),
+            format!("{first}\n      then {again}"),
+        );
     }
 
     pub fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
@@ -289,10 +299,8 @@ impl Failure {
             ),
             Refusal::BadCredential => Failure::new(
                 Code::BadCredential,
-                format!("The server does not know {name}. It may have lost its latest names."),
-                format!(
-                    "qualm join {name}, which is safe to repeat. If that fails too, ask whoever runs the server"
-                ),
+                format!("The server no longer accepts what is saved here for {name}."),
+                format!("qualm join {name}, which is safe to repeat"),
             ),
             Refusal::KeyChanged => Failure::new(
                 Code::KeyChanged,
@@ -373,7 +381,7 @@ impl Failure {
             Refusal::TakesNoFiles => Failure::new(
                 Code::TakesNoFiles,
                 "This server takes no files.",
-                "say in the text where the file is",
+                "run it without --attach, and say in the text where the file is",
             ),
             Refusal::FilesMissing { .. } => Failure::new(
                 Code::FilesMissing,
@@ -383,13 +391,7 @@ impl Failure {
             Refusal::OverLimit { limit, seconds } => Failure::new(
                 Code::TooBusy,
                 reached(limit, name),
-                match seconds {
-                    ..=120 => format!("run the same command again in {seconds} seconds"),
-                    _ => format!(
-                        "run the same command again in {} minutes",
-                        seconds.div_ceil(60)
-                    ),
-                },
+                format!("run the same command again in {}", time(seconds)),
             ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
@@ -402,8 +404,15 @@ impl Failure {
     }
 }
 
+fn time(seconds: u32) -> String {
+    return match seconds {
+        ..=120 => plural(seconds.into(), "second"),
+        _ => plural(seconds.div_ceil(60).into(), "minute"),
+    };
+}
+
 /// Without a word on whether something was stored, because this can follow a lost answer.
-fn reached(limit: Limit, name: &str) -> String {
+pub fn reached(limit: Limit, name: &str) -> String {
     return match limit {
         Limit::Items => format!(
             "{name} has written {AGENT_MAX_ITEMS_AN_HOUR} posts and comments within an hour, and more are not taken."
@@ -657,5 +666,22 @@ mod tests {
         );
         assert!(failure.next[0].contains("qualm join reviewer\n"));
         assert!(failure.next[0].contains("then run the same command again"));
+    }
+
+    #[test]
+    fn whoever_did_too_much_is_told_how_long_to_wait() {
+        let refused = |seconds| Refusal::OverLimit {
+            limit: Limit::Connections,
+            seconds,
+        };
+        for (seconds, time) in [(1, "1 second"), (45, "45 seconds"), (1_260, "21 minutes")] {
+            let failure = Failure::from_refusal(refused(seconds), "reviewer", "");
+            assert_eq!(
+                failure.next,
+                [format!("run the same command again in {time}")]
+            );
+        }
+        let lost = Failure::unconfirmed("The post", Some(refused(45)), "reviewer", "", "repeat it");
+        assert_eq!(lost.next, ["wait 45 seconds\n      then repeat it"]);
     }
 }

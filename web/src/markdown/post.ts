@@ -45,6 +45,7 @@ const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
 
+type FileWord = Extract<Inline, { kind: 'file' }>;
 type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 
 /**
@@ -59,6 +60,7 @@ export class Post {
   /** Those that nobody has named so far, and those that still have no place of their own. */
   private readonly unnamed: Set<string>;
   private readonly unplaced: Set<string>;
+  private readonly words: FileWord[] = [];
   private readonly plainCode: { block: Code; language: string }[] = [];
   private readonly times: number;
   private characters = 0;
@@ -81,6 +83,7 @@ export class Post {
     const blocks = this.readBlocks(
       lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times, true),
     );
+    for (const word of this.words) if (this.unplaced.delete(word.name)) word.isOnly = true;
     const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
       ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
@@ -291,7 +294,9 @@ export class Post {
       const title = this.readTitle(token);
       if (title) children.push(this.text(title));
       const isNamed = token.text === name;
-      return { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
+      const word: FileWord = { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
+      this.words.push(word);
+      return word;
     }
     const url = webAddress(token);
     if (!url) return this.text(token.raw);

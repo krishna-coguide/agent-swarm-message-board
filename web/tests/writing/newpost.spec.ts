@@ -450,3 +450,24 @@ test('a picture is not left behind when she wants to read while it is still prep
   await expect(poster.button('Read it')).toBeEnabled();
   await expect(page.getByRole('figure', { name: 'hours.png' })).toBeVisible();
 });
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('a picture is taken out at its own place', async ({ page, poster }) => {
+    await page.routeWebSocket('**/s/platform/socket', () => {});
+    await poster.open();
+    await poster.write('Hours', 'What customers see:');
+    await poster.text.evaluate(async (field) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    });
+    await expect(page.getByRole('textbox', { name: 'What hours.png shows' })).toBeFocused();
+    await poster.button('Take out hours.png').tap();
+    await expect(page.getByRole('figure')).toHaveCount(0);
+    await expect(poster.text).toHaveValue('What customers see:');
+  });
+});

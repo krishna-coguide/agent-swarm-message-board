@@ -21,6 +21,7 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
+  import ShowHidden from './ShowHidden.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
@@ -141,7 +142,9 @@
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
-  const isLine = $derived(isComment && !answersPost && !isPostShown);
+  /** Not even its beginning has room above a comment that answers it. */
+  let isHeadOnly = $state(false);
+  const isLine = $derived(isComment && (!answersPost || isHeadOnly) && !isPostShown);
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -202,7 +205,8 @@
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
-    if (post && !isLine) read(post);
+    // Whoever came for a comment has read that, and not yet the post it stands under.
+    if (post && (!isComment || isPostShown || isWhole)) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
@@ -230,7 +234,8 @@
     let height = box.clientHeight;
     // She scrolled only if the field has not grown since.
     const look = () => {
-      if (box.clientHeight === height) isWhole = hidden() <= 1;
+      // The last comment never has the whole gap below it.
+      if (box.clientHeight === height) isWhole = hidden() <= GAP_PX;
     };
     const watcher = new ResizeObserver(() => {
       height = box.clientHeight;
@@ -370,8 +375,12 @@
   /** She has asked for the newest, and they are not there yet. */
   let isGoingToNewest = $state(false);
   $effect(() => {
-    if (!isGoingToNewest || isOpenEnded) return;
+    const last = thread.parts.at(-1);
+    // Still on their way.
+    if (!isGoingToNewest || (last && 'type' in last && last.reading)) return;
     isGoingToNewest = false;
+    // They did not come.
+    if (isOpenEnded) return;
     goToEnd();
     // What she pressed is gone, so the keyboard goes on from there. Not if she writes by now: the
     // next letters would be keys.
@@ -398,11 +407,28 @@
 
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
-    const settle = () => {
-      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      while (tried < TRIES.length && scroll.scrollHeight > scroll.clientHeight) {
+    const fold = (box: HTMLElement) => {
+      while (tried < TRIES.length && box.scrollHeight > box.clientHeight) {
         tried += 1;
         flushSync();
+      }
+    };
+    /** From the top of the page, with the margin that it has when it is scrolled into sight. */
+    const isInSight = (box: HTMLElement) => {
+      const hers = element.querySelector(`[data-comment="${item}"]`);
+      box.scrollTo({ top: 0, behavior: 'instant' });
+      return (
+        !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
+      );
+    };
+    const settle = () => {
+      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
+      fold(scroll);
+      if (answersPost && tried === TRIES.length && !isInSight(scroll)) {
+        isHeadOnly = true;
+        tried = 1;
+        flushSync();
+        fold(scroll);
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
@@ -548,8 +574,8 @@
             asker={found?.author}
             lines={linesAt(steps, index)}
             onnewest={() => {
-              isGoingToNewest = true;
               part.readLast();
+              isGoingToNewest = true;
             }}
           />
         {:else}
@@ -586,10 +612,14 @@
     {post}
     {people}
     {hasOthers}
+    commented={comments.map(({ author }) => author)}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
-    {ontouch}
+    ontouch={() => {
+      use();
+      ontouch();
+    }}
     onsent={showSent}
   />
 {/if}
@@ -597,11 +627,7 @@
 {#snippet word()}
   {#if hidden}
     <span class="hidden" data-key="w">
-      <Unfold onclick={turnOver}>
-        {isOpened
-          ? 'Show less'
-          : `Show ${hidden} invisible ${hidden === 1 ? 'character' : 'characters'}`}
-      </Unfold>
+      <ShowHidden count={hidden} {isOpened} onclick={turnOver} />
     </span>
   {/if}
 {/snippet}
@@ -944,7 +970,8 @@
 
     .acts {
       flex-wrap: wrap;
-      gap: 0 14px;
+      /* At 360 px its three parts have room with a smaller gap. */
+      gap: 0 clamp(8px, 100vw - 350px, 14px);
     }
 
     .hidden {

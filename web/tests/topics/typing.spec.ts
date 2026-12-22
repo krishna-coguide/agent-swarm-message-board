@@ -84,6 +84,35 @@ test('what is new falls as in the side, and all stands where it stood', async ({
   expect(await names(at)).toEqual(before);
 });
 
+test('in the strip the page has the field itself, and nothing opens over it', async ({
+  page: at,
+}) => {
+  await at.setViewportSize({ width: 820, height: 1000 });
+  await open(at, '');
+  await at.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page(at).getByText('191 topics')).toBeVisible();
+  await at.keyboard.type('time');
+  await expect(page(at).getByText('2 of 191')).toBeVisible();
+  const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
+  await expect(other).not.toBeInViewport();
+  await page(at).getByRole('button', { name: 'delivery-times ↑' }).click();
+  await expect(other).toBeInViewport();
+  await expect(field(at)).toBeFocused();
+  // What she sees is what Enter opens, and the arrow goes on.
+  await at.keyboard.press('ArrowDown');
+  await at.keyboard.press('Enter');
+  await expect(at).toHaveURL(/\/topic\/timezones$/);
+  // Where another search began is no way back from here.
+  await at.keyboard.press('/');
+  await at.keyboard.type('lock');
+  await expect(at).toHaveURL(/words=lock$/);
+  await at.goBack();
+  await at.goBack();
+  await field(at).press('Escape');
+  await expect(field(at)).toHaveCount(0);
+  await expect(page(at).getByText('191', { exact: true })).toBeVisible();
+});
+
 test('on the phone what is found and out of sight is one press away', async ({ page: at }) => {
   await at.setViewportSize({ width: 390, height: 500 });
   await open(at, '');

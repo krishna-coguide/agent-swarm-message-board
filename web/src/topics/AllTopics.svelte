@@ -3,6 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
+  import Find from '../frame/Find.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import { voicesOf } from '../frame/voices';
@@ -14,6 +15,7 @@
   import Offline from '../parts/Offline.svelte';
   import { liesOver } from '../parts/over';
   import { addressOf, pageAt } from '../router';
+  import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
   import Piece from './Piece.svelte';
@@ -35,7 +37,14 @@
     page?.type === 'quiet' || (page?.type === 'few' && page.talking.length === 0),
   );
   const isTyped = $derived(typing.words.trim() !== '');
-  const going = untrack(() => new Going(typing, () => isPhone));
+  const going = untrack(
+    () =>
+      new Going(
+        typing,
+        () => isPhone,
+        () => room.search.isAtHead,
+      ),
+  );
 
   let box = $state<HTMLElement>();
   let height = $state(0);
@@ -189,21 +198,31 @@
   style:--axis="{axis}px"
   aria-labelledby="topics-name"
 >
-  <header>
-    <h1 id="topics-name" tabindex="-1">Topics</h1>
-    {#if page}
+  <header class={{ seek: room.search.isAtHead }}>
+    <h1 id="topics-name" class={{ spoken: room.search.isAtHead }} tabindex="-1">Topics</h1>
+    {#if room.search.isAtHead}
+      <Find
+        words={typing.words}
+        hear={room.search.hear}
+        press={(event) => typing.press(event)}
+        isAsked={room.search.isAsked}
+        onfocus={room.search.onfocus}
+        onblur={() => typing.words || room.search.leave()}
+      />
+      <Beside {typing} total={page?.answer.total ?? 0} />
+    {:else if page}
       <span class="total">
         {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
       </span>
     {/if}
     <p role="status">{found}</p>
-    {#if topics.spoken && board.offlineSince === null}
+    {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
       <button class="fresh" onclick={again}>
         <Icon name="send" size={14} />{topics.spoken} spoke
       </button>
     {/if}
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} />
+    <NewPostLink swarm={board.swarm} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div
@@ -308,6 +327,19 @@
     gap: 8px;
     height: 60px;
     padding: 0 18px 0 24px;
+  }
+
+  .seek {
+    padding: 0 14px 0 8px;
+
+    :global(search) {
+      width: 300px;
+      margin: 0;
+    }
+
+    :global(search button) {
+      right: 5px;
+    }
   }
 
   h1 {

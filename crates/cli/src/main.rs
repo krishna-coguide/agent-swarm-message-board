@@ -1,4 +1,5 @@
 mod args;
+mod attach;
 mod failure;
 mod join;
 mod print;
@@ -71,7 +72,8 @@ fn typed_secret(typed: &[String]) -> Option<Failure> {
             Code::Usage,
             "A credential does not belong in a command: other programs can see it.",
             "leave it out. qualm finds it in .qualm by itself",
-        );
+        )
+        .or("if it is a new one, qualm join NAME --prompt");
     });
 }
 

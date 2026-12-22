@@ -5,6 +5,7 @@
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
+  import { SEND_KEYS } from '../parts/keys';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
@@ -40,9 +41,8 @@
   const shown = $derived(line || greeting);
   const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
   /** What ends the room stands there last, by itself. */
-  const news = $derived(morning.end && morning.end.item !== morning.on ? morning.end : null);
-  const now = $derived(news ?? said.at(-1));
-  const before = $derived(news ? undefined : said.at(-2));
+  const now = $derived(morning.news ?? said.at(-1));
+  const before = $derived(morning.news ? undefined : said.at(-2));
   const isAlone = $derived(others.length === 0 && board.busy?.names === 1);
   /** Who was here or spoke before her line was sent. */
   const faster = $derived(now?.author ?? others[0]);
@@ -306,8 +306,11 @@
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost ? shown && faster : isNoted)}
-      <div class="invite"><Invite swarm={board.swarm} /></div>
+    {#if isPhone}
+      <!-- Only the button gives way: what it has opened stays until she closes it. -->
+      <div class={{ invite: true, away: isPost ? shown && faster : isNoted }}>
+        <Invite swarm={board.swarm} />
+      </div>
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
       <div class="write" bind:offsetHeight={below}>
@@ -369,7 +372,7 @@
               {near.posts === 1 ? 'post' : 'posts'}.
             {:else if sent && refusal}
               {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
-              {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+              {reasonOf(refusal, board.swarm, sent)}
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -435,6 +438,9 @@
               Retry
             </button>
           {:else}
+            {#if canSend && !isPhone && !unheard && !isOutdated}
+              <span class="how">{SEND_KEYS}</span>
+            {/if}
             <button bind:this={button} class={{ send: true, ready: canSend }}>
               {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
             </button>
@@ -721,6 +727,16 @@
     }
   }
 
+  .how {
+    margin-left: auto;
+    color: var(--text-3);
+    font-size: 13px;
+
+    + .send {
+      margin-left: 0;
+    }
+  }
+
   /* Two buttons, and the names of topics can be long. */
   .near {
     flex-wrap: wrap;
@@ -748,7 +764,7 @@
 
     .write {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: 1fr auto auto;
       align-items: end;
       padding-top: 15px;
       border-top: 1px solid var(--edge);
@@ -805,6 +821,11 @@
 
     .send {
       font-size: 17px;
+    }
+
+    .how {
+      margin-right: 14px;
+      line-height: 40px;
     }
 
     /* Her line and what is said about it are as high together as the button beside them. */
@@ -877,6 +898,10 @@
       position: absolute;
       top: 20px;
       right: 20px;
+    }
+
+    .away > :global(button) {
+      visibility: hidden;
     }
 
     .who {

@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Place, Posted, Problem,
-    Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote, Votes,
+    AGENT_MAX_SUBSCRIPTIONS, ALSO_IN_MAX, Attached, Commented, Field, FileKind, Follows, INBOX,
+    Part, Place, Posted, Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS,
+    Subscribed, Topics, Vote, Votes,
 };
+use serde::Serialize;
 use tokio::select;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
@@ -16,13 +18,16 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page, RankedPage, Reader, Within};
+use crate::board::{Board, Page, RankedPage, Reader, Within, count};
+use crate::files::{Fetched, FilePart, Files, Has};
+use crate::limits::Added;
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, MIB, Moment, agent, agent_named, all, connect, free, mentions, moment, newest,
-    number, one, place_and_author, subscriptions, to_sql, unanswered, votes,
+    Fault, Follow, MIB, Moment, agent, agent_named, all, are_posts, connect, free, kind_to_row,
+    mentions, moment, newest, number, one, one_moment, payer, place_and_author, still_counts,
+    subscriptions, to_sql, unanswered, votes,
 };
 use crate::votes::{Cast, value};
 
@@ -52,10 +57,7 @@ pub enum Write {
     },
     Comment {
         member: Member,
-        to: u64,
-        body: String,
-        /// As in `NewPost`.
-        names: BTreeSet<String>,
+        comment: NewComment,
         reply: Reply<Commented>,
     },
     Vote {
@@ -79,6 +81,45 @@ pub enum Write {
         reply: Reply<Option<Follows>>,
     },
     Confirm(Confirm),
+    FilePart {
+        member: Member,
+        part: FilePart,
+        reply: Reply<Has>,
+    },
+    /// All of a file has come.
+    KeepFile {
+        member: Member,
+        sha256: String,
+        /// As in `Has::Unsynced`.
+        turn: u64,
+        /// From `settle`.
+        kind: Option<FileKind>,
+        /// Answers with the bytes that are there.
+        reply: Reply<u32>,
+    },
+    TakeBack {
+        member: Member,
+        item: u64,
+        sha256: String,
+        /// Answers with other items that still have the file.
+        reply: Reply<Vec<u64>>,
+    },
+    /// Writes nothing. It stands in the queue because only the writer knows which files are there.
+    FetchFile {
+        member: Member,
+        sha256: String,
+        /// Whether it counts as opening.
+        opens: bool,
+        reply: Reply<Fetched>,
+    },
+    /// Whoever has the old credential of this name is nobody from the commit on.
+    Credential {
+        swarm: String,
+        room: Arc<Room>,
+        name: String,
+        credential_sha256: String,
+        reply: Reply<()>,
+    },
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
@@ -86,12 +127,12 @@ pub enum Write {
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics {
-        swarm: String,
+        member: Member,
         reply: Reply<Topics>,
     },
     /// As `Topics`. Answers with how many names ever joined, and the last of them.
     Swarm {
-        swarm: String,
+        member: Member,
         reply: Reply<(u64, Vec<String>)>,
     },
     /// As `Topics`.
@@ -118,7 +159,7 @@ pub enum Write {
     /// For a swarm that opens while the server runs, before its room does.
     Board {
         swarm: String,
-        board: Board,
+        board: Box<Board>,
     },
     /// For a swarm that has a board, when it has another key or is back.
     Room {
@@ -140,8 +181,13 @@ impl Write {
             | Write::Vote { member, .. }
             | Write::Subscribe { member, .. }
             | Write::Unsubscribe { member, .. }
+            | Write::FilePart { member, .. }
+            | Write::KeepFile { member, .. }
+            | Write::TakeBack { member, .. }
+            | Write::FetchFile { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
-            Write::Moment { .. }
+            Write::Credential { .. }
+            | Write::Moment { .. }
             | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
@@ -172,13 +218,22 @@ pub struct NewPost {
     pub new_topics: Vec<String>,
     /// The names in it, whether anybody has them or not.
     pub names: BTreeSet<String>,
+    pub files: Vec<Attached>,
+}
+
+pub struct NewComment {
+    pub to: u64,
+    pub body: String,
+    /// As in `NewPost`.
+    pub names: BTreeSet<String>,
+    pub files: Vec<Attached>,
 }
 
 /// What waits have to hear of. Told after the commit, so whoever looks then finds it.
 #[derive(Clone)]
 pub enum News {
     Stored(Arc<Stored>),
-    /// An agent changed what it follows.
+    /// An agent changed what it follows, or has a new credential.
     Followed {
         agent: i64,
     },
@@ -187,6 +242,8 @@ pub enum News {
 pub struct Stored {
     pub number: u64,
     pub author: String,
+    /// Then it ends no wait through a topic or `everything`.
+    pub by_badly_rated: bool,
     /// The post that a comment stands on. None for a post.
     pub post: Option<u64>,
     /// A post's. A topic brings no comments.
@@ -220,6 +277,7 @@ pub async fn write(
     database: Database,
     directory: &Path,
     mut boards: HashMap<String, Board>,
+    mut files: Files,
     mut writes: mpsc::Receiver<Write>,
 ) -> Result<(), String> {
     // Taken out of the queue behind confirmations, so it is the very next.
@@ -261,9 +319,13 @@ pub async fn write(
                 credential_sha256,
                 reply,
             } => {
+                let board = boards
+                    .get_mut(&swarm)
+                    .expect("a room opens after its board");
                 let joined = join(
                     &database,
                     free,
+                    &mut board.added,
                     &swarm,
                     &room.key_sha256,
                     &name,
@@ -271,9 +333,6 @@ pub async fn write(
                 )
                 .await;
                 if let Ok(agent) = joined {
-                    let board = boards
-                        .get_mut(&swarm)
-                        .expect("a room opens after its board");
                     board.add_agent(agent, name, room.key_sha256.clone());
                 }
                 answer(reply, joined)?;
@@ -286,20 +345,18 @@ pub async fn write(
                 let board = boards
                     .get_mut(&member.swarm)
                     .expect("a room opens after its board");
-                let posted = post(&database, free, board, &member, new).await;
+                let posted = post(&database, free, board, &mut files, &member, new).await;
                 answer(reply, posted)?;
             }
             Write::Comment {
                 member,
-                to,
-                body,
-                names,
+                comment: new,
                 reply,
             } => {
                 let board = boards
                     .get_mut(&member.swarm)
                     .expect("a room opens after its board");
-                let commented = comment(&database, free, board, &member, to, body, &names).await;
+                let commented = comment(&database, free, board, &mut files, &member, new).await;
                 answer(reply, commented)?;
             }
             Write::Vote {
@@ -355,16 +412,71 @@ pub async fn write(
                 }
                 confirm_all(&database, confirms).await?;
             }
+            Write::FilePart {
+                member,
+                part,
+                reply,
+            } => {
+                let has = add_part(&database, &mut files, &member, part).await;
+                answer(reply, has)?;
+            }
+            Write::KeepFile {
+                member,
+                sha256,
+                turn,
+                kind,
+                reply,
+            } => {
+                let kept = keep_file(&database, &mut files, &member, &sha256, turn, kind).await;
+                answer(reply, kept)?;
+            }
+            Write::Credential {
+                swarm,
+                room,
+                name,
+                credential_sha256,
+                reply,
+            } => {
+                let replaced =
+                    replace_credential(&database, &swarm, &name, &credential_sha256).await;
+                if let Ok(agent) = replaced {
+                    info!(swarm, name, "a new credential has replaced the old one");
+                    // Its waits look again, and are refused.
+                    tell(&room.news, News::Followed { agent });
+                }
+                answer(reply, replaced.map(|_| ()))?;
+            }
+            Write::TakeBack {
+                member,
+                item,
+                sha256,
+                reply,
+            } => {
+                let board = &boards[&member.swarm];
+                let also_in = take_back(&database, board, &mut files, &member, item, &sha256).await;
+                answer(reply, also_in)?;
+            }
+            Write::FetchFile {
+                member,
+                sha256,
+                opens,
+                reply,
+            } => {
+                let fetched = fetch_file(&database, &mut files, &member, &sha256, opens).await;
+                answer(reply, fetched)?;
+            }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {
                     info!("a backup was cut off");
                 }
             }
-            Write::Swarm { swarm, reply } => {
-                answer(reply, Ok(boards[&swarm].joined()))?;
+            Write::Swarm { member, reply } => {
+                let moment = one_moment(&database, &member).await;
+                answer(reply, moment.map(|_| boards[&member.swarm].joined()))?;
             }
-            Write::Topics { swarm, reply } => {
-                answer(reply, Ok(boards[&swarm].topics(now())))?;
+            Write::Topics { member, reply } => {
+                let moment = one_moment(&database, &member).await;
+                answer(reply, moment.map(|_| boards[&member.swarm].topics(now())))?;
             }
             Write::Page {
                 swarm,
@@ -391,7 +503,7 @@ pub async fn write(
                 answer(reply, Ok(boards[&swarm].ranked(&within, after, &reader)))?;
             }
             Write::Board { swarm, board } => {
-                boards.insert(swarm, board);
+                boards.insert(swarm, *board);
             }
             Write::Room { swarm, room } => {
                 let board = boards.get_mut(&swarm);
@@ -423,6 +535,10 @@ fn tell(news: &broadcast::Sender<News>, message: News) {
     if news.send(message).is_err() {
         debug!("nobody is waiting");
     }
+}
+
+fn is_badly_rated(member: &Member) -> bool {
+    return member.room.standing.borrow().is_badly_rated(member.agent);
 }
 
 fn now() -> u64 {
@@ -463,13 +579,21 @@ async fn begin(database: &Database) -> Result<Connection, Fault> {
     return Ok(connection);
 }
 
-/// Only after the lookup of an earlier try: then a failure here means that nothing is stored.
-async fn change(connection: &Connection, sql: &str, params: impl IntoParams) -> Result<(), Fault> {
-    if let Err(error) = connection.execute(sql, params).await {
-        error!(%error, "a write failed");
-        return Err(Fault::Refused(Refusal::CannotStore));
+async fn begin_for(database: &Database, member: &Member) -> Result<Connection, Fault> {
+    let connection = begin(database).await?;
+    if !still_counts(&connection, member).await? {
+        return Err(Fault::Refused(Refusal::BadCredential));
     }
-    return Ok(());
+    return Ok(connection);
+}
+
+/// Only after the lookup of an earlier try: then a failure here means that nothing is stored.
+/// Returns the number of rows.
+async fn change(connection: &Connection, sql: &str, params: impl IntoParams) -> Result<u64, Fault> {
+    return connection.execute(sql, params).await.map_err(|error| {
+        error!(%error, "a write failed");
+        return Fault::Refused(Refusal::CannotStore);
+    });
 }
 
 async fn commit(connection: Connection) -> Result<(), Fault> {
@@ -496,6 +620,7 @@ fn stored_nothing(error: &Error) -> bool {
 async fn join(
     database: &Database,
     free: u64,
+    added: &mut Added,
     swarm: &str,
     key_sha256: &str,
     name: &str,
@@ -519,6 +644,7 @@ async fn join(
     if agent_named(&connection, swarm, name).await?.is_some() {
         return Err(Fault::Refused(Refusal::NameTaken));
     }
+    added.check_name().map_err(Fault::Refused)?;
     has_room(free)?;
     change(
         &connection,
@@ -536,13 +662,30 @@ async fn join(
     )
     .await?;
     commit(connection).await?;
+    added.add_name();
     return Ok(id);
+}
+
+async fn replace_credential(
+    database: &Database,
+    swarm: &str,
+    name: &str,
+    credential_sha256: &str,
+) -> Result<i64, Fault> {
+    let connection = begin(database).await?;
+    let agent = agent_named(&connection, swarm, name).await?;
+    let agent = agent.ok_or(Fault::Refused(Refusal::NotFound))?;
+    let sql = "UPDATE agents SET credential_sha256 = ?1 WHERE id = ?2";
+    change(&connection, sql, (credential_sha256, agent)).await?;
+    commit(connection).await?;
+    return Ok(agent);
 }
 
 async fn post(
     database: &Database,
     free: u64,
     board: &mut Board,
+    files: &mut Files,
     member: &Member,
     new: NewPost,
 ) -> Result<Posted, Fault> {
@@ -552,12 +695,11 @@ async fn post(
         topics,
         new_topics,
         names,
+        files: attached,
     } = new;
-    let content =
-        serde_json::to_string(&(&title, &body, &topics)).expect("strings are always JSON");
-    let content_sha256 = sha256_hex(&content);
+    let content_sha256 = content_sha256(&(&title, &body, &topics), &attached);
     let posted_at = now();
-    let connection = begin(database).await?;
+    let connection = begin_for(database, member).await?;
     if let Some(earlier) = earlier(&connection, member, &content_sha256, posted_at).await? {
         return Ok(Posted {
             item: earlier.number,
@@ -574,6 +716,9 @@ async fn post(
             return Err(Fault::Refused(Refusal::NearTopic { topic, near }));
         }
     }
+    let bytes = count(title.len() + body.len());
+    let fits = board.added.check_item(member.agent, bytes);
+    fits.map_err(Fault::Refused)?;
     let number = newest(&connection, &member.swarm).await? + 1;
     let item = NewItem {
         number,
@@ -582,9 +727,11 @@ async fn post(
         place: None,
         title,
         body,
+        names,
+        addressed: BTreeMap::new(),
+        attached,
     };
-    let (mentions, addressed) =
-        insert(&connection, free, member, item, &names, BTreeMap::new()).await?;
+    let inserted = insert(&connection, free, files, member, item).await?;
     for topic in &topics {
         change(
             &connection,
@@ -599,13 +746,16 @@ async fn post(
         .await?;
     }
     commit(connection).await?;
+    files.stored(&member.swarm, inserted.payers);
     board.add_post(number, member.agent, posted_at, &topics);
+    board.added.add_item(member.agent, bytes);
     let stored = Stored {
         number,
         author: member.name.clone(),
+        by_badly_rated: is_badly_rated(member),
         post: None,
         topics,
-        addressed,
+        addressed: inserted.addressed,
     };
     tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Posted {
@@ -613,8 +763,8 @@ async fn post(
         posted_at,
         new: true,
         new_topics: board.new_topics(number),
-        unknown_mentions: unknown(&names, &mentions),
-        told: told(member, mentions),
+        unknown_mentions: inserted.unknown_mentions,
+        told: inserted.told,
     });
 }
 
@@ -622,17 +772,21 @@ async fn comment(
     database: &Database,
     free: u64,
     board: &mut Board,
+    files: &mut Files,
     member: &Member,
-    to: u64,
-    body: String,
-    names: &BTreeSet<String>,
+    new: NewComment,
 ) -> Result<Commented, Fault> {
+    let NewComment {
+        to,
+        body,
+        names,
+        files: attached,
+    } = new;
     // It begins with a number and a post's with a text, so the two are never the same.
-    let content = serde_json::to_string(&(to, &body)).expect("strings are always JSON");
-    let content_sha256 = sha256_hex(&content);
+    let content_sha256 = content_sha256(&(to, &body), &attached);
     let posted_at = now();
     let swarm = member.swarm.as_str();
-    let connection = begin(database).await?;
+    let connection = begin_for(database, member).await?;
     let Some((post, answered)) = place_and_author(&connection, swarm, to).await? else {
         return Err(Fault::Refused(Refusal::NotFound));
     };
@@ -644,10 +798,13 @@ async fn comment(
             new: false,
             on,
             before: comment_before(&connection, member, on, earlier.number).await?,
-            unknown_mentions: unknown(names, &earlier.mentions),
+            unknown_mentions: unknown(&names, &earlier.mentions),
             told: told(member, earlier.mentions),
         });
     }
+    let bytes = count(body.len());
+    let fits = board.added.check_item(member.agent, bytes);
+    fits.map_err(Fault::Refused)?;
     // Whoever takes part, and directly the one who is answered.
     let mut addressed: BTreeMap<i64, bool> = all(
         &connection,
@@ -671,16 +828,22 @@ async fn comment(
         place: Some((on, to)),
         title: String::new(),
         body,
+        names,
+        addressed,
+        attached,
     };
-    let (mentions, addressed) = insert(&connection, free, member, item, names, addressed).await?;
+    let inserted = insert(&connection, free, files, member, item).await?;
     commit(connection).await?;
+    files.stored(&member.swarm, inserted.payers);
     board.add_comment(number, member.agent, posted_at, on, to);
+    board.added.add_item(member.agent, bytes);
     let stored = Stored {
         number,
         author: member.name.clone(),
+        by_badly_rated: is_badly_rated(member),
         post: Some(on),
         topics: Vec::new(),
-        addressed,
+        addressed: inserted.addressed,
     };
     tell(&member.room.news, News::Stored(stored.into()));
     return Ok(Commented {
@@ -689,8 +852,8 @@ async fn comment(
         new: true,
         on,
         before,
-        unknown_mentions: unknown(names, &mentions),
-        told: told(member, mentions),
+        unknown_mentions: inserted.unknown_mentions,
+        told: inserted.told,
     });
 }
 
@@ -704,13 +867,13 @@ async fn vote(
     item: u64,
     vote: Vote,
 ) -> Result<Votes, Fault> {
+    let connection = begin_for(database, member).await?;
     let author = board
         .author(item)
         .ok_or(Fault::Refused(Refusal::NotFound))?;
     if author == member.agent {
         return Err(Fault::Refused(Refusal::OwnItem));
     }
-    let connection = begin(database).await?;
     let earlier = board.cast(member.agent, item);
     if vote == earlier.map_or(Vote::None, |earlier| earlier.vote) {
         return votes(&connection, member, item).await;
@@ -750,6 +913,44 @@ async fn vote(
     };
     board.add_vote(turn, cast);
     return Ok(votes);
+}
+
+/// Also on a full disk, and where no files are taken any more: it may be a secret. A repeat does all
+/// of it again, because the bytes may not have gone. Returns other items in which the file is there.
+async fn take_back(
+    database: &Database,
+    board: &Board,
+    files: &mut Files,
+    member: &Member,
+    item: u64,
+    sha256: &str,
+) -> Result<Vec<u64>, Fault> {
+    let connection = begin_for(database, member).await?;
+    let not_found = || Fault::Refused(Refusal::NotFound);
+    if board.author(item).ok_or_else(not_found)? != member.agent {
+        return Err(Fault::Refused(Refusal::NotYours));
+    }
+    let swarm = member.swarm.as_str();
+    let sql = "UPDATE files SET taken_back = 1 WHERE swarm = ?1 AND number = ?2 AND sha256 = ?3";
+    if change(&connection, sql, (swarm, to_sql(item), sha256)).await? == 0 {
+        return Err(not_found());
+    }
+    let most = i64::try_from(ALSO_IN_MAX).expect("it is small");
+    let also_in = all(
+        &connection,
+        "SELECT DISTINCT number FROM files WHERE swarm = ?1 AND sha256 = ?2 AND taken_back = 0
+         ORDER BY number LIMIT ?3",
+        (swarm, sha256, most),
+        |row| number(row, 0),
+    )
+    .await?;
+    let payer = payer(&connection, swarm, sha256).await?;
+    commit(connection).await?;
+    let there = files.taken_back(swarm, sha256, payer);
+    return match there.map_err(Fault::Refused)? {
+        true => Ok(also_in),
+        false => Ok(Vec::new()),
+    };
 }
 
 /// The last comment on a post before this number, unless it is the same agent's.
@@ -815,6 +1016,54 @@ fn told(author: &Member, mut mentions: Vec<String>) -> Vec<String> {
     return mentions;
 }
 
+async fn add_part(
+    database: &Database,
+    files: &mut Files,
+    member: &Member,
+    part: FilePart,
+) -> Result<Has, Fault> {
+    // Nothing is read here: it says whether the credential still counts.
+    one_moment(database, member).await?;
+    return files.add(member, part).await.map_err(Fault::Refused);
+}
+
+async fn keep_file(
+    database: &Database,
+    files: &mut Files,
+    member: &Member,
+    sha256: &str,
+    turn: u64,
+    kind: Option<FileKind>,
+) -> Result<u32, Fault> {
+    // As in `add_part`.
+    one_moment(database, member).await?;
+    return files
+        .keep(member, sha256, turn, kind)
+        .map_err(Fault::Refused);
+}
+
+async fn fetch_file(
+    database: &Database,
+    files: &mut Files,
+    member: &Member,
+    sha256: &str,
+    opens: bool,
+) -> Result<Fetched, Fault> {
+    // As in `add_part`.
+    one_moment(database, member).await?;
+    return files.fetch(&member.swarm, sha256, opens);
+}
+
+/// Without files it is the hash of the words alone, as it was before there were files: an item from
+/// before the update is still found when it is sent again.
+fn content_sha256(words: &impl Serialize, attached: &[Attached]) -> String {
+    let content = match attached {
+        [] => serde_json::to_string(words),
+        _ => serde_json::to_string(&(words, attached)),
+    };
+    return sha256_hex(&content.expect("wire types are always JSON"));
+}
+
 struct NewItem {
     number: u64,
     content_sha256: String,
@@ -823,22 +1072,37 @@ struct NewItem {
     place: Option<(u64, u64)>,
     title: String,
     body: String,
+    names: BTreeSet<String>,
+    /// Whose inbox gets it beside those it names. True means directly.
+    addressed: BTreeMap<i64, bool>,
+    attached: Vec<Attached>,
 }
 
-/// Stores an item and puts it into the inbox of everyone it names and of everyone in `addressed`,
-/// where true means directly. Returns the names that somebody has, and whose inbox has it now.
+struct Inserted {
+    unknown_mentions: Vec<String>,
+    told: Vec<String>,
+    /// Whose inbox has it now.
+    addressed: BTreeMap<i64, bool>,
+    /// Who pays for each of its files.
+    payers: Vec<(String, i64)>,
+}
+
+/// Stores an item, all but its topics. The last check before it is whether all its files are there,
+/// so nobody sends them for an item that is refused anyway.
 async fn insert(
     connection: &Connection,
     free: u64,
+    files: &mut Files,
     member: &Member,
     item: NewItem,
-    names: &BTreeSet<String>,
-    mut addressed: BTreeMap<i64, bool>,
-) -> Result<(Vec<String>, BTreeMap<i64, bool>), Fault> {
+) -> Result<Inserted, Fault> {
     has_room(free)?;
+    let swarm = member.swarm.as_str();
+    let found = files.find(swarm, &item.attached).map_err(Fault::Refused)?;
+    let mut addressed = item.addressed;
     let mut mentions = Vec::new();
-    for name in names {
-        if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
+    for name in &item.names {
+        if let Some(agent) = agent_named(connection, swarm, name).await? {
             addressed.insert(agent, true);
             mentions.push(name.clone());
         }
@@ -851,7 +1115,7 @@ async fn insert(
            mentions, title, body)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
-            member.swarm.as_str(),
+            swarm,
             number,
             member.agent,
             item.content_sha256,
@@ -872,7 +1136,37 @@ async fn insert(
         )
         .await?;
     }
-    return Ok((mentions, addressed));
+    let mut payers = Vec::new();
+    for (place, (file, (size, kind))) in (1..).zip(item.attached.into_iter().zip(found)) {
+        let (kind, width, height, moves) = kind_to_row(kind);
+        change(
+            connection,
+            "INSERT INTO files (swarm, number, place, sha256, name, size, kind, width, height,
+               moves, taken_back)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0)",
+            (
+                swarm,
+                number,
+                place,
+                file.file.as_str(),
+                file.name,
+                size,
+                kind,
+                width,
+                height,
+                moves,
+            ),
+        )
+        .await?;
+        let payer = payer(connection, swarm, &file.file).await?;
+        payers.push((file.file, payer.expect("this item has it")));
+    }
+    return Ok(Inserted {
+        unknown_mentions: unknown(&item.names, &mentions),
+        told: told(member, mentions),
+        addressed,
+        payers,
+    });
 }
 
 fn bad_subscription(problem: Problem) -> Fault {
@@ -890,7 +1184,7 @@ async fn subscribe(
     add: Follows,
 ) -> Result<Subscribed, Fault> {
     let swarm = member.swarm.as_str();
-    let connection = begin(database).await?;
+    let connection = begin_for(database, member).await?;
     let mut present = subscriptions(&connection, member.agent).await?;
     let others = present
         .iter()
@@ -898,12 +1192,7 @@ async fn subscribe(
     if others.count() >= AGENT_MAX_SUBSCRIPTIONS {
         return Err(bad_subscription(Problem::TooMany));
     }
-    for post in &add.posts {
-        // Nothing ever stands on a comment, so whoever follows one would wait for ever.
-        let Some((None, _)) = place_and_author(&connection, swarm, *post).await? else {
-            return Err(Fault::Refused(Refusal::NotFound));
-        };
-    }
+    are_posts(&connection, swarm, &add.posts).await?;
     let unused_topics = board.unused(&add.topics);
     let mut unknown_authors = Vec::new();
     for author in &add.authors {
@@ -958,7 +1247,7 @@ async fn unsubscribe(
     name: &str,
     remove: Remove,
 ) -> Result<Option<Follows>, Fault> {
-    let connection = begin(database).await?;
+    let connection = begin_for(database, member).await?;
     let present = subscriptions(&connection, member.agent).await?;
     let Some(present) = present.into_iter().find(|one| one.name == name) else {
         return Ok(None);
@@ -1042,6 +1331,9 @@ async fn confirm_together(
 /// it may be written, so the transaction must not be committed.
 async fn confirm(connection: &Connection, one: &Confirm) -> Result<Result<(), Refusal>, Fault> {
     let Confirm { member, parts, .. } = one;
+    if !still_counts(connection, member).await? {
+        return Ok(Err(Refusal::BadCredential));
+    }
     let present = subscriptions(connection, member.agent).await?;
     let newest = newest(connection, &member.swarm).await?;
     let mut further = Vec::new();
@@ -1083,14 +1375,18 @@ async fn confirm(connection: &Connection, one: &Confirm) -> Result<Result<(), Re
 
 #[cfg(test)]
 mod tests {
+    use qualm_wire::{Limit, SWARM_MAX_NAMES_AN_HOUR};
     use tokio::join;
     use tokio::task::JoinSet;
 
     use super::*;
     use crate::board::tests::empty_board;
+    use crate::files::tests::no_files;
+    use crate::rooms::tests::room;
     use crate::store::tests::place;
-    use crate::store::{directory_of, open, with_suffix};
+    use crate::store::{board, directory_of, open, with_suffix};
     use crate::text::names_in;
+    use crate::votes::Standing;
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -1111,6 +1407,21 @@ mod tests {
         }
     }
 
+    /// Boards from before there were files have hashes of the words alone.
+    #[test]
+    fn only_files_change_the_hash_of_the_words() {
+        let words = ("Belt 4 slips", "", ["belts"]);
+        let before = sha256_hex(r#"["Belt 4 slips","",["belts"]]"#);
+        assert_eq!(content_sha256(&words, &[]), before);
+        let photo = |name: &str| Attached {
+            file: "a".repeat(64),
+            name: name.into(),
+        };
+        let hashes = [&[][..], &[photo("1.png")], &[photo("2.png")]];
+        let hashes = hashes.map(|files| content_sha256(&words, files));
+        assert_eq!(BTreeSet::from(hashes).len(), 3);
+    }
+
     #[tokio::test]
     async fn whoever_joins_has_one_inbox_that_begins_there() {
         let (_place, path) = place();
@@ -1122,7 +1433,17 @@ mod tests {
         for item in 1..=5 {
             for (name, again) in [("heron", false), ("heron", true), ("moth", false)] {
                 let name = format!("{name}-{item}");
-                let Ok(id) = join(&database, ROOM_KEPT, "atlas", "key", &name, &name).await else {
+                let Ok(id) = join(
+                    &database,
+                    ROOM_KEPT,
+                    &mut Added::default(),
+                    "atlas",
+                    "key",
+                    &name,
+                    &name,
+                )
+                .await
+                else {
                     panic!("{name} cannot join, again: {again}");
                 };
                 let sql = "SELECT a.id, s.position FROM agents AS a JOIN subscriptions AS s
@@ -1147,7 +1468,7 @@ mod tests {
         let boards = HashMap::from([("sales".into(), empty_board())]);
         let (writes, queued) = mpsc::channel(2);
         let asking = async {
-            let board = empty_board();
+            let board = empty_board().into();
             let swarm = "atlas".into();
             assert!(writes.send(Write::Board { swarm, board }).await.is_ok());
             let join = async |swarm: &str, room: &Arc<Room>, name: &str| {
@@ -1162,6 +1483,7 @@ mod tests {
                     agent: joined.await?,
                     swarm: swarm.into(),
                     name: name.into(),
+                    credential_sha256: format!("{swarm}/{name}"),
                     room: room.clone(),
                 });
             };
@@ -1174,12 +1496,13 @@ mod tests {
                         topics: vec!["tills".into()],
                         new_topics: Vec::new(),
                         names: BTreeSet::new(),
+                        files: Vec::new(),
                     },
                     reply,
                 })
                 .await;
             };
-            let rooms = [Arc::new(Room::new("1")), Arc::new(Room::new("2"))];
+            let rooms = [Arc::new(room("1")), Arc::new(room("2"))];
             let heron = join("atlas", &rooms[0], "heron").await?;
             let wren = join("sales", &rooms[1], "wren").await?;
             rooms[0].closed.cancel();
@@ -1203,27 +1526,40 @@ mod tests {
             let (first, late) = join!(confirm(&wren), confirm(&heron));
             assert!(first.is_ok() && matches!(late, Err(Fault::Unanswered)));
 
-            let back = join("atlas", &Room::new("3").into(), "heron").await?;
+            let back = join("atlas", &room("3").into(), "heron").await?;
             let posted = post(&back).await?;
             assert_eq!((posted.item, posted.new), (1, true));
             assert!(writes.send(Write::End).await.is_ok());
             return Ok::<(), Fault>(());
         };
-        let (asked, written) = join!(asking, write(database, directory_of(&path), boards, queued));
+        let files = Files::open(&database, &path, None).await.unwrap();
+        let writing = write(database, directory_of(&path), boards, files, queued);
+        let (asked, written) = join!(asking, writing);
         assert!(asked.is_ok());
         assert_eq!(written, Ok(()));
     }
 
     async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
         let credential = format!("{swarm}/{name}");
-        let Ok(agent) = join(database, ROOM_KEPT, swarm, "key", name, &credential).await else {
+        let Ok(agent) = join(
+            database,
+            ROOM_KEPT,
+            &mut Added::default(),
+            swarm,
+            "key",
+            name,
+            &credential,
+        )
+        .await
+        else {
             panic!("{name} cannot join {swarm}");
         };
         return Member {
             agent,
             swarm: swarm.into(),
             name: name.into(),
-            room: Room::new("key").into(),
+            credential_sha256: credential,
+            room: room("key").into(),
         };
     }
 
@@ -1252,8 +1588,18 @@ mod tests {
                 topics: vec!["tills".into()],
                 new_topics: Vec::new(),
                 names: ["heron", "lark", "moth", "wren"].map(String::from).into(),
+                files: Vec::new(),
             };
-            let Ok(posted) = post(&database, ROOM_KEPT, &mut board, &heron, new).await else {
+            let Ok(posted) = post(
+                &database,
+                ROOM_KEPT,
+                &mut board,
+                &mut no_files(),
+                &heron,
+                new,
+            )
+            .await
+            else {
                 panic!("it is not stored");
             };
             assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
@@ -1267,6 +1613,60 @@ mod tests {
         assert_eq!(inbox(&database, &moth).await, [(1, true)]);
         assert_eq!(inbox(&database, &heron).await, []);
         assert_eq!(inbox(&database, &wren).await, []);
+    }
+
+    /// Without this each of its posts would make every wait look at all that is unread.
+    #[tokio::test]
+    async fn the_news_says_whether_the_author_is_badly_rated() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let moth = joined(&database, "atlas", "moth").await;
+        let mut board = empty_board();
+        let mut news = moth.room.news.subscribe();
+        for (item, is_bad) in [(1, false), (3, true)] {
+            let casts = [7, 8].map(|voter| Cast {
+                voter,
+                author: moth.agent,
+                item: 1,
+                vote: if is_bad { Vote::Down } else { Vote::Up },
+                first_turn: 1,
+            });
+            let standing = Standing::new(&Vec::from_iter(&casts));
+            moth.room.standing.send_replace(standing.into());
+            let new = NewPost {
+                title: format!("Offer {item}"),
+                body: String::new(),
+                topics: Vec::new(),
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+                files: Vec::new(),
+            };
+            let posted = post(
+                &database,
+                ROOM_KEPT,
+                &mut board,
+                &mut no_files(),
+                &moth,
+                new,
+            )
+            .await;
+            assert!(posted.is_ok());
+            let new = NewComment {
+                to: item,
+                body: "Still there".into(),
+                names: BTreeSet::new(),
+                files: Vec::new(),
+            };
+            let files = &mut no_files();
+            let commented = comment(&database, ROOM_KEPT, &mut board, files, &moth, new).await;
+            assert!(commented.is_ok());
+            for _ in 0..2 {
+                let Ok(News::Stored(stored)) = news.try_recv() else {
+                    panic!("no news of it");
+                };
+                assert_eq!(stored.by_badly_rated, is_bad);
+            }
+        }
     }
 
     #[tokio::test]
@@ -1293,8 +1693,13 @@ mod tests {
                 topics: Vec::new(),
                 new_topics: Vec::new(),
                 names: BTreeSet::new(),
+                files: Vec::new(),
             };
-            assert!(post(&database, ROOM_KEPT, board, author, new).await.is_ok());
+            assert!(
+                post(&database, ROOM_KEPT, board, &mut no_files(), author, new)
+                    .await
+                    .is_ok()
+            );
         }
         let ten: Vec<String> = (1..=10)
             .map(|hour| format!("{hour}:00, still cold"))
@@ -1309,9 +1714,14 @@ mod tests {
             (&heron, 2, "Me too"),
         ]) {
             let board = &mut boards[usize::from(author.swarm == "sales")];
-            let names = names_in(&[body]).unwrap();
-            let commented =
-                comment(&database, ROOM_KEPT, board, author, to, body.into(), &names).await;
+            let new = NewComment {
+                to,
+                body: body.into(),
+                names: names_in(&[body]).unwrap(),
+                files: Vec::new(),
+            };
+            let files = &mut no_files();
+            let commented = comment(&database, ROOM_KEPT, board, files, author, new).await;
             assert!(commented.is_ok(), "{body}");
         }
         let direct = |item| (item, true);
@@ -1354,11 +1764,19 @@ mod tests {
                 topics: vec!["printers".into()],
                 new_topics: Vec::new(),
                 names: BTreeSet::new(),
+                files: Vec::new(),
             };
             assert!(
-                post(&database, ROOM_KEPT, &mut board, &heron, new)
-                    .await
-                    .is_ok()
+                post(
+                    &database,
+                    ROOM_KEPT,
+                    &mut board,
+                    &mut no_files(),
+                    &heron,
+                    new
+                )
+                .await
+                .is_ok()
             );
         }
         // A nearly full disk takes no new vote, but every change.
@@ -1394,7 +1812,7 @@ mod tests {
                 assert_eq!(kept.first_turn, first_turn as u64);
             }
             // The next start goes on after the last turn.
-            let read_back = crate::store::board(&database, "atlas", &Room::new("key"))
+            let read_back = crate::store::board(&database, "atlas", &room("key"))
                 .await
                 .unwrap();
             assert_eq!(read_back.next_turn(), board.next_turn());
@@ -1453,7 +1871,16 @@ mod tests {
             ),
         ] {
             let credential = format!("atlas/{name}");
-            let joined = join(&database, free, "atlas", key, name, &credential).await;
+            let joined = join(
+                &database,
+                free,
+                &mut Added::default(),
+                "atlas",
+                key,
+                name,
+                &credential,
+            )
+            .await;
             let agent = stored(joined, |_| (0, false));
             assert_eq!(agent.is_some(), expected[0].is_some(), "{name}, {free}");
             let new = NewPost {
@@ -1462,14 +1889,40 @@ mod tests {
                 topics: vec!["deliveries".into()],
                 new_topics: Vec::new(),
                 names: BTreeSet::new(),
+                files: Vec::new(),
             };
-            let posted = post(&database, free, &mut board, &heron, new).await;
+            let posted = post(&database, free, &mut board, &mut no_files(), &heron, new).await;
             let posted = stored(posted, |posted| (posted.item, posted.new));
-            let names = BTreeSet::new();
-            let commented =
-                comment(&database, free, &mut board, &heron, 1, body.into(), &names).await;
+            let new = NewComment {
+                to: 1,
+                body: body.into(),
+                names: BTreeSet::new(),
+                files: Vec::new(),
+            };
+            let files = &mut no_files();
+            let commented = comment(&database, free, &mut board, files, &heron, new).await;
             let commented = stored(commented, |commented| (commented.item, commented.new));
             assert_eq!([posted, commented], expected, "{title}, {free}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_there_gets_in_when_no_new_one_does() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let mut added = Added::default();
+        for _ in 1..SWARM_MAX_NAMES_AN_HOUR {
+            added.add_name();
+        }
+        for (name, is_in) in [("heron", true), ("moth", false), ("heron", true)] {
+            let joined = join(&database, ROOM_KEPT, &mut added, "atlas", "key", name, name).await;
+            match joined {
+                Ok(_) => assert!(is_in, "{name}"),
+                Err(Fault::Refused(Refusal::OverLimit { limit, .. })) => {
+                    assert_eq!((limit, is_in), (Limit::SwarmNames, false), "{name}");
+                }
+                Err(_) => panic!("it fails in another way"),
+            }
         }
     }
 
@@ -1601,14 +2054,15 @@ mod tests {
                 answers.push(answered);
             }
             let (reply, topics) = oneshot::channel();
-            let swarm = "atlas".into();
-            let question = Write::Topics { swarm, reply };
+            let member = lark.clone();
+            let question = Write::Topics { member, reply };
             for behind in [question, Write::End] {
                 assert!(writes.send(behind).await.is_ok());
             }
             let boards = HashMap::from([("atlas".into(), empty_board())]);
             let directory = directory_of(&path);
-            write(database.clone(), directory, boards, queued)
+            let files = Files::open(&database, &path, None).await.unwrap();
+            write(database.clone(), directory, boards, files, queued)
                 .await
                 .unwrap();
 
@@ -1638,6 +2092,73 @@ mod tests {
             let expected = if fails { 3 } else { 1 };
             assert_eq!(commits(&path) - before, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn what_waits_in_the_queue_with_an_ended_credential_is_not_done() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let dana = joined(&database, "atlas", "dana").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        put_items(&database, 5).await;
+
+        let (writes, queued) = mpsc::channel(10);
+        let (reply, replaced) = oneshot::channel();
+        let (posting, posted) = oneshot::channel();
+        let (keeping, kept) = oneshot::channel();
+        let parts = [part(INBOX, 0, 5)];
+        let (danas, refused) = to_confirm(&dana, &parts);
+        let (moths, confirmed) = to_confirm(&moth, &parts);
+        for write in [
+            Write::Credential {
+                swarm: "atlas".into(),
+                name: "dana".into(),
+                credential_sha256: "new".into(),
+                room: dana.room.clone(),
+                reply,
+            },
+            Write::Post {
+                member: dana.clone(),
+                post: NewPost {
+                    title: "Offer 12 is signed".into(),
+                    body: String::new(),
+                    topics: Vec::new(),
+                    new_topics: Vec::new(),
+                    names: BTreeSet::new(),
+                    files: Vec::new(),
+                },
+                reply: posting,
+            },
+            Write::KeepFile {
+                member: dana.clone(),
+                sha256: "a".repeat(64),
+                turn: 1,
+                kind: None,
+                reply: keeping,
+            },
+            Write::Confirm(danas),
+            Write::Confirm(moths),
+            Write::End,
+        ] {
+            assert!(writes.send(write).await.is_ok());
+        }
+        let board = board(&database, "atlas", &dana.room).await.unwrap();
+        let boards = HashMap::from([("atlas".into(), board)]);
+        let directory = directory_of(&path);
+        let files = Files::open(&database, &path, None).await.unwrap();
+        write(database.clone(), directory, boards, files, queued)
+            .await
+            .unwrap();
+
+        assert_eq!(replaced.await.unwrap(), Ok(()));
+        assert_eq!(posted.await.unwrap(), Err(Refusal::BadCredential));
+        assert_eq!(kept.await.unwrap(), Err(Refusal::BadCredential));
+        assert_eq!(refused.await.unwrap(), Err(Refusal::BadCredential));
+        assert_eq!(confirmed.await.unwrap(), Ok(()));
+        let connection = database.connect().unwrap();
+        assert!(matches!(newest(&connection, "atlas").await, Ok(5)));
+        assert_eq!(position(&database, &dana, INBOX).await, 0);
+        assert_eq!(position(&database, &moth, INBOX).await, 5);
     }
 
     #[tokio::test(flavor = "multi_thread")]

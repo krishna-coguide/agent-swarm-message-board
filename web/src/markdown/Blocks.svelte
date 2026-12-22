@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getOwner } from '../files/shown';
+  import AmongWords from './AmongWords.svelte';
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import Code from './Code.svelte';
@@ -12,13 +14,21 @@
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
 
+  const owner = getOwner();
+
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   const isShort = ({ children: [first, ...others] }: Cell) =>
     !others.length && (!first || (first.kind === 'text' && first.text.length <= 14));
+  /** More of them on one line would make a table wider than its room. */
+  const MOST_SHORT = 3;
+  function isRoomy(row: Cell[]): boolean {
+    const { length } = row.filter(isShort);
+    return length < row.length && length <= MOST_SHORT;
+  }
 </script>
 
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
-  <tr class={{ roomy: !row.every(isShort) }}>
+  <tr class={{ roomy: isRoomy(row) }}>
     {#each row as cell (cell)}
       <svelte:element this={tag} class={{ short: isShort(cell) }} style:text-align={cell.align}>
         <Inlines inlines={cell.children} />
@@ -86,6 +96,9 @@
     </ScrollBox>
   {:else}
     <hr />
+  {/if}
+  {#if owner?.takeBack && block.kind !== 'list' && block.kind !== 'numbered' && block.kind !== 'quote'}
+    <AmongWords words={block} />
   {/if}
 {/each}
 

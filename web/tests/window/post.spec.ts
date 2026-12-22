@@ -270,6 +270,9 @@ test('the reply says who will be told, before it is sent', async ({ dana, page }
   await page.keyboard.type(' Or @heron-obs?');
   await expect(status).toContainText('Nobody here is called heron-obs.');
   await expect(send).toBeEnabled();
+  // The words of a picture tell nobody. Whoever has commented hears of it all the same.
+  await dana.post.getByRole('textbox').fill('![@heron-ops and @vole](<hours.png>)');
+  await expect(status).toContainText('vole may miss this.');
 
   const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
   await dana.post.getByRole('textbox').fill(names.join(' '));
@@ -359,6 +362,29 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
     'The hours:\n\n[hours.csv](<hours.csv>)',
   );
+});
+
+test('where a picture leaves no room, Take out does not lie under the arrow', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.routeWebSocket('**/s/platform/socket', () => {});
+  await dana.open(`?item=${CHECKOUT}`);
+  const before = await page.evaluate(() => window.board.items.length);
+  await dana.post.getByRole('textbox').evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(640, 400);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  const takeOut = dana.post.getByRole('button', { name: 'Take out hours.png' });
+  // By hand, because `click` would wait until nothing lies over it.
+  const box = await takeOut.boundingBox();
+  if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+  await expect(takeOut).toHaveCount(0);
+  expect(await page.evaluate(() => window.board.items.length)).toBe(before);
 });
 
 test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {

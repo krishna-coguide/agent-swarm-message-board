@@ -45,6 +45,7 @@
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
@@ -395,11 +396,15 @@
         <h2>{name}</h2>
       {/if}
       {#each rows as row (row.listed.item)}
+        {const isOpen = $derived(row.listed.item === open)}
+        {const draft = $derived(isTouched && isOpen ? '' : begunIn(board.draft(row.listed.item)))}
         {#if author}
           <Line
             {row}
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-            isOpen={row.listed.item === open}
+            {isOpen}
+            me={board.me}
+            {draft}
           />
         {:else}
           <Row
@@ -407,8 +412,8 @@
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
             me={board.me}
             words={apart ? name : view.words}
-            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-            isOpen={row.listed.item === open}
+            {draft}
+            {isOpen}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
