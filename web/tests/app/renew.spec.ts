@@ -200,7 +200,9 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await press(page, 'Copy password');
   await press(page, 'End the old one');
   await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
-  await expect(page.getByText('You are still signed in here.')).toBeVisible();
+  await expect(page.getByText('You are still signed in here.')).toContainText(
+    'If you saved the newer one, keep it. Making another one ends it.',
+  );
   await expect(newPassword(page)).toHaveCount(0);
   await press(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
@@ -240,7 +242,10 @@ test('a newer one is used in another tab, and no answer comes: the first one goe
   for (const name of ['Back to atlas', 'Make a new one'])
     await expect(page.getByRole('button', { name })).toBeDisabled();
   isLost = false;
-  await expect(page.getByText('You are still signed in here.')).toBeVisible();
+  // The newer one was used, so there is none to keep.
+  await expect(page.getByText('You are still signed in here.')).toHaveText(
+    'You are still signed in here.',
+  );
   await press(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
 });

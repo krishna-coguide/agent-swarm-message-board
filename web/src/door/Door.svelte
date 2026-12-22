@@ -409,19 +409,22 @@
           </button>
         </div>
       {:else if renewed?.stage === 'replaced'}
-        {const { isIn, swarm } = $derived(renewed)}
+        {const { isIn, hasNewer, swarm } = $derived(renewed)}
         <div class="renewed">
           {@render sign(isIn ? 'You are in the' : 'The', swarm)}
           <h1 tabindex="-1" {@attach takeFocus}>
             This one has ended.<br />A newer one works.
           </h1>
-          <p class="keep" role="alert">
+          <p class="keep long" role="alert">
             {#if visit.making === 'no answer'}
               No answer yet. Nothing has changed.
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
             {:else if isIn}
               You are still signed in here.
+              {#if hasNewer}
+                If you saved the newer one, keep it. Making another one ends it.
+              {/if}
             {/if}
           </p>
           <button type="button" class="main" disabled={!isIn} onclick={() => visit.goBack()}>
@@ -930,6 +933,11 @@
     line-height: 21px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+  }
+
+  /* The buttons wake when it comes, and must not move under a finger. */
+  .long {
+    min-height: 3lh;
   }
 
   .main,

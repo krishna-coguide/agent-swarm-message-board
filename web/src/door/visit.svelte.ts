@@ -49,8 +49,9 @@ type Stage =
   /** No answer. The new one works, and the old one may have ended. */
   | { stage: 'cut' }
   | { stage: 'ended' }
-  /** Another one was made after it. `isIn`: the server has let her in again since. */
-  | { stage: 'replaced'; isIn: boolean }
+  /** Another one was made after it. `isIn`: the server has let her in again since. `hasNewer`: as
+   * far as this browser knows, nobody has used that one. */
+  | { stage: 'replaced'; isIn: boolean; hasNewer: boolean }
   /** She may have lost the only copy: the page was loaded anew before she had saved it. */
   | { stage: 'unsaved' };
 
@@ -522,9 +523,10 @@ export class Visit {
   /** The new one is worth nothing any more. Whether she is still in, only the cookie says, and that can
    * take minutes: while another tab waits for its answer, this line waits for that tab. */
   async #replaced(swarm: string): Promise<void> {
+    const { name } = this;
     const replaced = { at: 'renewed', swarm, stage: 'replaced' } as const;
     // At once, or its page would stand there with an empty field.
-    this.step = { ...replaced, isIn: false };
+    this.step = { ...replaced, isIn: false, hasNewer: false };
     this.credential = this.#unconfirmed = '';
     this.saved = this.askedToSave = false;
     this.#renewsIn = null;
@@ -533,7 +535,8 @@ export class Visit {
     const refusal = await this.inside.open();
     if (this.#gone) return;
     if (refusal === null) {
-      this.step = { ...replaced, isIn: true };
+      const hasNewer = isMarked({ swarm, name }, 'untried');
+      this.step = { ...replaced, isIn: true, hasNewer };
       return;
     }
     this.step = { at: 'form', trouble: null };
