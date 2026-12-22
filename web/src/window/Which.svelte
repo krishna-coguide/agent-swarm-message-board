@@ -15,11 +15,11 @@
     <b>{title}</b>
     <span class="facts">
       {#if post}
-        <span>{post.author}</span>
-        <span class="age"><Age at={post.posted_at} /></span>
-        <span class="count">
-          <Icon name="talk" size={15} />{count}
-          {count === 1 ? 'comment' : 'comments'}
+        <span class="about">
+          <span class="name">{post.author}</span>
+          <span class="age"><Age at={post.posted_at} /></span>
+          <span class="count"><Icon name="talk" size={15} />{count}</span>
+          <span class="unit">{count === 1 ? ' comment' : ' comments'}</span>
         </span>
         <span class="read">Read the post<Icon name="unfold" size={15} /></span>
       {/if}
@@ -86,6 +86,24 @@
     align-items: center;
     gap: 9px;
     min-height: 20px;
+    white-space: nowrap;
+  }
+
+  /* Where it is tight, the last gives way first, into a line out of sight, and the name at the end. */
+  .about {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: inherit;
+    overflow: hidden;
+    min-width: 0;
+    height: 20px;
+  }
+
+  .name {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
   }
 
   .count {
@@ -95,11 +113,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .unit {
+    margin-left: -9px;
+    white-space: pre;
+  }
+
   .read {
     display: flex;
     align-items: center;
     gap: 5px;
-    margin-left: auto;
     color: var(--text-1);
     font-weight: 550;
 
