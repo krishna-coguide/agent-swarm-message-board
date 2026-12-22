@@ -1,13 +1,13 @@
 // What a post can be drawn as. A post cannot do what these types cannot say.
 
 // `drawn` stands on the page instead, if something in the text would turn the reading.
-type Written = { text: string; drawn?: string };
+export type Written = { text: string; drawn?: string };
 
 export type Text = { kind: 'text' } & Written;
 
 export type Phrase =
   | Text
-  | { kind: 'code'; text: string }
+  | ({ kind: 'code' } & Written)
   // In a link it cannot lead to somebody.
   | { kind: 'mention'; name: string; hasBird: boolean; isInLink: boolean }
   | { kind: 'break' };
@@ -89,9 +89,8 @@ export type Block =
   | Code
   | { kind: 'rule' };
 
-export type Code = {
+export type Code = Written & {
   kind: 'code';
-  text: string;
   coloured?: CodePart[];
   /** The lines for programs with which a file can begin. */
   isFront?: boolean;

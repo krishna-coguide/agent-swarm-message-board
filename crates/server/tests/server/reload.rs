@@ -4,23 +4,11 @@ use std::fs::{self, File};
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use qualm_server::sha256_hex;
 use qualm_wire::{Call, Refusal, ServerMessage, SignIn, Wait, Watched};
-use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use crate::common::{Peer, Place, Server, credential, follow, items, join, key, pull};
 use crate::process::{Program, serve};
-
-/// The usual file with these swarms in it, each with the number of its key.
-fn file(place: &Place, swarms: &[(&str, u8)]) -> String {
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    let swarm = |(id, number): &(&str, u8)| {
-        return json!({"id": id, "key_sha256": sha256_hex(&key(*number).0)});
-    };
-    file["swarms"] = swarms.iter().map(swarm).collect();
-    return file.to_string();
-}
 
 fn returns(number: u8) -> SignIn {
     return SignIn::Credential {
@@ -86,7 +74,7 @@ async fn a_swarm_that_is_added_can_be_joined() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
     let wren = Bystander::new(&server).await;
-    let new = file(&place, &[("atlas", 1), ("sales", 2), ("orders", 3)]);
+    let new = place.file_with(&[("atlas", 1), ("sales", 2), ("orders", 3)]);
     fs::write(place.path(), new).unwrap();
     let moth = || join(key(3), "moth", credential(1));
     let mut moth = soon(server.address, moth, &Refusal::BadKey).await;
@@ -108,7 +96,7 @@ async fn a_new_key_shuts_everybody_out_until_they_join_with_it() {
     let source = Watched::Swarm;
     moth.call(Call::Watch { source }).await.unwrap();
 
-    fs::write(place.path(), file(&place, &[("atlas", 4), ("sales", 2)])).unwrap();
+    fs::write(place.path(), place.file_with(&[("atlas", 4), ("sales", 2)])).unwrap();
     assert_eq!(sent_away(&mut heron).await, Some(Refusal::KeyChanged));
     assert_eq!(sent_away(&mut moth).await, Some(Refusal::KeyChanged));
     for (sign_in, refused) in [
@@ -133,7 +121,7 @@ async fn a_swarm_that_was_removed_comes_back_as_it_was() {
     let (title, topics) = ("Till 3 is closed", ["tills"]);
     assert_eq!(heron.post(title, "", &topics).await.item, 1);
 
-    fs::write(place.path(), file(&place, &[("sales", 2)])).unwrap();
+    fs::write(place.path(), place.file_with(&[("sales", 2)])).unwrap();
     assert_eq!(sent_away(&mut heron).await, Some(Refusal::SwarmClosed));
     let joins = join(key(1), "heron", credential(1));
     let refused = Peer::sign_in(server.address, joins).await.err();
@@ -155,9 +143,9 @@ async fn a_broken_file_changes_nothing_until_it_is_repaired() {
     let mut command = serve(&place, &place.file());
     let program = Program::start(command.stderr(File::create(&log).unwrap()));
     let mut heron = Peer::join(program.address, "heron", 1).await;
-    // As an editor leaves it half way.
-    let good = file(&place, &[("atlas", 1), ("sales", 2), ("orders", 3)]);
-    fs::write(place.path(), &good[..good.len() / 2]).unwrap();
+    // As an editor leaves it half way, in the middle of a line.
+    let good = place.file_with(&[("atlas", 1), ("sales", 2), ("orders", 3)]);
+    fs::write(place.path(), &good[..good.len() - 10]).unwrap();
     let found = async {
         while !fs::read_to_string(&log).unwrap().contains("ERROR") {
             sleep(Duration::from_millis(100)).await;
