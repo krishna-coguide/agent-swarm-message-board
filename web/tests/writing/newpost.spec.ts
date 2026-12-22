@@ -1,0 +1,177 @@
+import { numberOf } from '../window/dana';
+import { expect, test } from './poster';
+
+const QUESTION = numberOf('Three customers asked');
+const TITLE = 'You can promise the export for April';
+const near = (topic: string, name: string) =>
+  ({ code: 'near_topic', topic, near: { name, posts: 41, last: 1 } }) as const;
+
+test('nothing goes with her unasked, and what she takes goes with her', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is not possible.');
+  await poster.says('Add a topic');
+  await expect(poster.post).toBeDisabled();
+
+  await poster.button('Write about this').click();
+  await poster.says('sales-lead may miss this');
+  await poster.button('Tell sales-lead').click();
+  await expect(poster.text).toHaveValue('@sales-lead, March is not possible.');
+  await poster.says('sales-lead will be told');
+  await poster.post.click();
+  expect(await poster.sent()).toEqual([
+    {
+      type: 'post',
+      title: TITLE,
+      body: '@sales-lead, March is not possible.',
+      topics: ['requests', 'customers'],
+      new_topics: [],
+    },
+  ]);
+});
+
+test('a topic of her own ends the offer', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, '', 'design');
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.says('Nobody named yet.');
+});
+
+test('a post without an answer is locked, and Retry sends the same once more', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(` ${TITLE} `, ' It stays  as it is. ', 'design');
+  await poster.meets('silence');
+  await poster.post.click();
+  await poster.says('Not confirmed.');
+  await expect(poster.page.getByText('Posted.')).toBeHidden();
+  await expect(poster.text).toHaveValue(' It stays  as it is. ');
+  await expect(poster.text).not.toBeEditable();
+  await expect(poster.title).not.toBeEditable();
+  await poster.button('Retry').click();
+  // The board repeats it. A second `send` would be a second post.
+  expect(await poster.sent()).toEqual([
+    {
+      type: 'post',
+      title: TITLE,
+      body: ' It stays  as it is. ',
+      topics: ['design'],
+      new_topics: [],
+    },
+  ]);
+});
+
+test('a refused post can be mended, and no word is lost', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'One.', 'design');
+  await poster.meets({ code: 'invalid', field: 'body', problem: 'too_many' });
+  await poster.post.click();
+  await poster.says('Not posted.');
+  await expect(poster.title).toHaveValue(TITLE);
+  await poster.text.press('End');
+  await poster.page.keyboard.type(' Two.');
+  await expect(poster.text).toHaveValue('One. Two.');
+  await poster.meets('stored');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ title, body }) => [title, body])).toEqual([
+    [TITLE, 'One.'],
+    [TITLE, 'One. Two.'],
+  ]);
+});
+
+test('one press answers which topic was meant, for each of them', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'Text.', 'payment', 'refundz');
+  await poster.meets(near('payment', 'payments'));
+  await poster.post.click();
+  await poster.says('Did you mean #payments? It has 41 posts.');
+
+  // What she wrote elsewhere meanwhile must not go out with it.
+  await poster.page.evaluate(() => {
+    window.board.draft(null).body = 'Another text.';
+  });
+  await poster.meets(near('refundz', 'refunds'));
+  await poster.button('Post in #payments').click();
+  await poster.says('Did you mean #refunds?');
+  await poster.meets('stored');
+  await poster.button('Post in #refundz').click();
+  const words = { type: 'post', title: TITLE, body: 'Text.' };
+  expect(await poster.sent()).toEqual([
+    { ...words, topics: ['payment', 'refundz'], new_topics: [] },
+    { ...words, topics: ['refundz', 'payments'], new_topics: [] },
+    { ...words, topics: ['payments'], new_topics: ['refundz'] },
+  ]);
+  const draft = await poster.page.evaluate(() => window.board.draft(null).body);
+  expect(draft).toBe('Another text.');
+});
+
+test('without a connection she goes on writing, and nothing is sent by itself', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(TITLE, 'Text.', 'design');
+  const setOffline = (since: number | null) =>
+    poster.page.evaluate((since) => {
+      window.board.offlineSince = since;
+    }, since);
+  await setOffline(1);
+  await poster.says('No connection.');
+  await expect(poster.post).toBeDisabled();
+  await poster.text.press('Control+Enter');
+  await setOffline(null);
+  await expect(poster.post).toBeEnabled();
+  expect(await poster.sent()).toEqual([]);
+});
+
+test('she looks at a topic in the middle and finds everything as it was', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is');
+  await poster.button('Write about this').click();
+  const { page } = poster;
+  await page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: /^payments/ })
+    .click();
+  await expect(poster.title).toBeHidden();
+  await page.goBack();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('March is');
+  await expect(poster.button('Take #requests away')).toBeVisible();
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.says('Nobody has seen this.');
+
+  // The first press only wakes what lies there.
+  await poster.post.click();
+  await poster.says('sales-lead may miss this');
+  expect(await poster.sent()).toEqual([]);
+});
+
+test('what is thrown away comes back whole', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is', 'design');
+  await poster.page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: /^payments/ })
+    .click();
+  await poster.page.goBack();
+  await poster.button('Throw it away').click();
+  await expect(poster.title).toHaveValue('');
+  await expect(poster.text).toHaveValue('');
+  await poster.button('Bring it back').click();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('March is');
+  await expect(poster.button('Take #design away')).toBeVisible();
+});
+
+test('one undo takes back a run of typing', async ({ poster }) => {
+  await poster.open();
+  await poster.add('design');
+  await poster.text.focus();
+  await poster.page.keyboard.type('Ask @heron for it now');
+  await poster.says('heron will be told');
+  await poster.page.keyboard.press('Control+z');
+  // Who will be told changed once in between, and that may be one step of its own.
+  await poster.page.keyboard.press('Control+z');
+  await poster.page.keyboard.press('Control+z');
+  await expect(poster.text).toHaveValue('');
+});

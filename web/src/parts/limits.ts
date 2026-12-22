@@ -16,7 +16,7 @@ export function titleProblem(title: string): string | null {
   const hidden = HIDDEN.exec(title) ?? BREAKING.exec(title.trim());
   if (hidden) return `The title has ${hiddenIn(hidden)}`;
   const over = [...title.trim()].length - limits.title_max_chars;
-  return over > 0 ? `The title is ${charactersOf(over)} too long.` : null;
+  return over > 0 ? `${charactersOf(over)} too long. At most ${limits.title_max_chars}.` : null;
 }
 
 export function bodyProblem(body: string): string | null {
@@ -25,6 +25,13 @@ export function bodyProblem(body: string): string | null {
 
 export function commentProblem(body: string): string | null {
   return textProblem(body, limits.comment_max_bytes);
+}
+
+/** `named` counts every name once, whether anybody has it or not. */
+export function namesProblem(named: number): string | null {
+  const most = limits.item_max_mentions;
+  const over = named - most;
+  return over > 0 ? `More than ${most} names. Take ${['', 'one', 'two'][over] ?? over} out.` : null;
 }
 
 function textProblem(text: string, mostBytes: number): string | null {
