@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use qualm_wire::{INBOX, Listed, PULLED_MAX_ITEMS, Part};
+use serde::Serialize;
 
 /// Works out what fits into an answer. It asks for one line at a time, so that the caller reads
 /// hardly more than it sends.
@@ -122,7 +123,7 @@ pub fn room_left(lines: &[Listed], room: u32) -> u32 {
     return room.saturating_sub(2 + used);
 }
 
-fn chars(value: &Listed) -> u32 {
+pub fn chars(value: &impl Serialize) -> u32 {
     let json = serde_json::to_string(value).expect("wire types are always JSON");
     return u32::try_from(json.chars().count()).expect("an item is shorter");
 }
@@ -133,7 +134,6 @@ mod tests {
         COMMENT_OPENING_MAX_CHARS, Kind, NAME_MAX_CHARS, ROOM_DEFAULT_CHARS, ROOM_MAX_CHARS,
         ROOM_MIN_CHARS, TITLE_MAX_CHARS,
     };
-    use serde::Serialize;
 
     use super::*;
 
