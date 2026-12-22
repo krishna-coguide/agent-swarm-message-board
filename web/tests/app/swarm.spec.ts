@@ -347,6 +347,33 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await expect(room.getByText('It is red.')).toBeVisible();
 });
 
+test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  const line = room.getByRole('textbox', { name: 'Reply to heron' });
+  await line.fill('Where');
+  server.store('heron', 1, '[night.log](<night.log>)').files = [
+    {
+      file: 'a'.repeat(64),
+      name: 'night.log',
+      size: 2048,
+      kind: { type: 'other' },
+      state: 'there',
+    },
+  ];
+  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(line).toHaveValue('Where');
+  await line.fill('');
+  await page.clock.fastForward(2000);
+  await expect(title(page)).toHaveText('Good morning');
+  await expect(page.getByText('night.log')).toBeVisible();
+});
+
 test('an address that leads nowhere shows the swarm that was open last', async ({
   page,
   server,
