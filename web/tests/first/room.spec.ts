@@ -1178,6 +1178,28 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await expect(dana.window).toBeVisible();
 });
 
+for (const body of ['', 'March is not possible.'])
+  test(`a post begun while no swarm was open is not taken for hers here, ${body ? 'with' : 'without'} a text`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open();
+    await page.evaluate((body) => {
+      const { board } = window;
+      board.fate = 'silence';
+      const call = { type: 'post', title: 'The export', body } as const;
+      const sent = board.send({ ...call, topics: ['exports'], new_topics: [], files: [] }, null);
+      Object.assign(sent, { from: 'a draft without a swarm' });
+      board.fate = 'stored';
+    }, body);
+    await expect(dana.line).toHaveValue('');
+    await page.keyboard.type('Good morning');
+    await dana.room.getByRole('button', { name: 'Post' }).click();
+    await expect(page.getByText('Say more')).toBeVisible();
+    expect((await dana.stored()).map(({ words }) => words)).toEqual(['Good morning']);
+    expect(await page.evaluate(() => window.board.unsettled.length)).toBe(1);
+  });
+
 test('a post with a text that was not stored is not hidden by the room', async ({ dana, page }) => {
   await dana.open();
   await expect(dana.line).toBeVisible();
