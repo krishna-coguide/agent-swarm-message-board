@@ -15,7 +15,7 @@ use axum::http::header::{
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{Next, from_fn, map_response};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
 use qualm_wire::{
@@ -42,6 +42,12 @@ const BODY_MAX: usize = 4 * 1024;
 const PIECE: usize = 64 * 1024;
 /// 400 days. Browsers keep no cookie longer.
 const COOKIE_MAX_SECONDS: u32 = 400 * 24 * 60 * 60;
+
+const POLICY_OF_FILES: &str = "default-src 'none'; sandbox; frame-ancestors 'none'";
+/// For whoever opens the address of a file that cannot be shown to them.
+const NO_FILE: &str = include_str!("no_file.html");
+/// The hash of the one `<style>` in it.
+const STYLE_OF_NO_FILE: &str = "sha256-VgrfH/ZSp3mZjk+58Z2SKeynYfvJ0GFa0kTEuK5nI/g=";
 
 /// The built files of the page, by address.
 pub type Pages = HashMap<String, Bytes>;
@@ -280,7 +286,24 @@ pub fn files_door(context: Context) -> Router {
     return Router::new()
         .route("/s/{swarm}/files/{sha256}", get(file))
         .layer(map_response(with_rules_of_files))
+        .layer(from_fn(with_page_for_people))
         .with_state(context);
+}
+
+/// Whoever opens the address of a file that is gone would take an empty page for a broken server. A
+/// picture or a script gets the bare 404. Firefox asks in the same way for a download, but it does
+/// not save a 404, so the page does not land on a disk under the name of the file.
+async fn with_page_for_people(request: Request, next: Next) -> Response {
+    let asked_for = request.headers().get("sec-fetch-dest");
+    let is_opened = asked_for.is_some_and(|what| *what == "document");
+    let response = next.run(request).await;
+    if !is_opened || response.status() != StatusCode::NOT_FOUND {
+        return response;
+    }
+    let policy = format!("{POLICY_OF_FILES}; style-src '{STYLE_OF_NO_FILE}'");
+    let page = (StatusCode::NOT_FOUND, Html(NO_FILE)).into_response();
+    let page = with_rules_of_files(page).await;
+    return ([(CONTENT_SECURITY_POLICY, policy)], page).into_response();
 }
 
 async fn file(
@@ -344,10 +367,7 @@ async fn first_byte(file: &mut File) -> io::Result<u8> {
 /// They are a stranger's bytes: they run nothing, and no other page may use them.
 async fn with_rules_of_files(response: Response) -> impl IntoResponse {
     let rules = [
-        (
-            CONTENT_SECURITY_POLICY,
-            "default-src 'none'; sandbox; frame-ancestors 'none'",
-        ),
+        (CONTENT_SECURITY_POLICY, POLICY_OF_FILES),
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (
             HeaderName::from_static("cross-origin-resource-policy"),
