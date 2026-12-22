@@ -1,13 +1,11 @@
 use std::time::Duration;
 
-use qualm_server::sha256_hex;
 use qualm_wire::{
     AGENT_MAX_CONNECTIONS, Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion,
     Feed, Field, Follows, Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS,
     Refusal, Row, ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic,
     Topics, UnusedTopic, Votes, Wait,
 };
-use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, pause, resume, sleep, timeout};
 
@@ -64,10 +62,7 @@ async fn joining_and_signing_in() {
     server.stop().await;
 
     // Its operator gives the first swarm another key and takes the second one out.
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"].as_array_mut().unwrap().truncate(1);
-    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
-    let server = Server::start(&file.to_string()).await;
+    let server = Server::start(&place.file_with(&[("atlas", 4)])).await;
     for (sign_in, refused) in [
         (returns(1), Some(Refusal::KeyChanged)),
         (returns(2), Some(Refusal::SwarmClosed)),

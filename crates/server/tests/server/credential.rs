@@ -11,7 +11,6 @@ use qualm_wire::{
     AGENT_MAX_CONNECTIONS, Answer, Call, Credential, Field, Problem, Refusal, Remove,
     ServerMessage, SignIn, SignInAs, Source, Vote, Wait, Watched,
 };
-use serde_json::{Value, json};
 
 use crate::backup::start;
 use crate::common::{
@@ -21,7 +20,7 @@ use crate::process::SERVER;
 
 /// `qualm-server credential FILE SWARM NAME`, for the board of this place.
 pub fn replace(place: &Place, swarm: &str, name: &str) -> Output {
-    let file = place.0.join("swarms.json");
+    let file = place.path();
     fs::write(&file, place.file()).unwrap();
     let mut command = Command::new(SERVER);
     command.arg("credential").arg(file).args([swarm, name]);
@@ -100,9 +99,7 @@ async fn both_credentials_work_until_somebody_signs_in_with_the_new_one() {
     server.stop().await;
 
     // Whoever is refused ends nothing.
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
-    let server = Server::start(&file.to_string()).await;
+    let server = Server::start(&place.file_with(&[("atlas", 4), ("sales", 2)])).await;
     for (sign_in, refused) in [
         (join(key(4), "kite", credential(5)), Some(in_use())),
         (with(credential(5)), Some(Refusal::KeyChanged)),

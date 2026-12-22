@@ -2,15 +2,25 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import {
+  canTurn,
   isUnbroken,
   MAX_BIRDS,
   MAX_CELLS,
   MAX_CHARACTERS,
   MAX_COLOURED,
   MAX_DEPTH,
+  MAX_IN_LINE,
   PAPER_TIMES,
 } from './bounds';
-import { hiddenIn, isRightToLeft, unturned, withoutHidden } from './hidden';
+import {
+  hiddenIn,
+  inPairs,
+  isRightToLeft,
+  mayTurn,
+  unturned,
+  unturnedIn,
+  withoutHidden,
+} from './hidden';
 import { type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
@@ -23,6 +33,7 @@ import type {
   Picture,
   Styled,
   Text,
+  Written,
 } from './tree';
 
 const NO_DESCRIPTION = 'A picture without a description';
@@ -84,7 +95,11 @@ export class Post {
     const blocks = this.readBlocks(
       lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
     );
-    if (front) blocks.unshift({ ...this.text(front.trimEnd()), kind: 'code', isFront: true });
+    if (front) {
+      const code: Code = { ...this.text(front.trimEnd()), kind: 'code', isFront: true };
+      settleLines([code], true);
+      blocks.unshift(code);
+    }
     for (const word of this.words) if (this.unplaced.delete(word.name)) word.isOnly = true;
     const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
@@ -99,6 +114,7 @@ export class Post {
   colourCode(): void {
     for (const { block, language } of this.plainCode) {
       block.coloured = this.readColours(lowlight.highlight(language, block.text).children);
+      settleLines(textsInCode(block.coloured), true);
     }
   }
 
@@ -191,7 +207,7 @@ export class Post {
   private readWritten(raw: string): Block {
     return {
       kind: 'written',
-      children: settled(isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw)),
+      children: settled(isUnbroken(raw) ? [this.unbroken(raw)] : this.readRaw(raw), true),
     };
   }
 
@@ -217,6 +233,7 @@ export class Post {
   private readCode(token: Tokens.Code): Block[] {
     this.addCharacters(token.text.length);
     const block: Code = { kind: 'code', text: token.text };
+    settleLines([block], true);
     const info = token.lang ?? '';
     const language = info.split(/\s/)[0];
     if (language && lowlight.registered(language) && token.text.length <= MAX_COLOURED) {
@@ -312,7 +329,7 @@ export class Post {
     // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
     const title =
       token.title && token.raw.endsWith(')')
-        ? this.text(withoutHidden(decode(token.title))).text
+        ? this.text(unturned(withoutHidden(decode(token.title)))).text
         : '';
     return { address: url.href, site: url.host, title, hidden: hiddenOf(token) };
   }
@@ -432,10 +449,8 @@ function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined
 }
 
 function withoutGaps(text: string): string {
-  // The last one has no ink, but ends an isolation: the text could then turn the site round.
-  return withoutHidden(text.replace(BLANK, ' '))
-    .replace(WITHOUT_WIDTH, '$1')
-    .replaceAll('\u2069', '');
+  // Without its partner a mark could turn the site round.
+  return inPairs([withoutHidden(text.replace(BLANK, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {
@@ -465,23 +480,153 @@ function withFilesJoined(blocks: Block[]): Block[] {
   return result;
 }
 
-/** Says how each text is drawn, which hangs on the whole paragraph. */
-function settled(paragraph: Inline[]): Inline[] {
-  const texts = textsIn(paragraph);
-  const isNeeded = texts.some(({ text }) => isRightToLeft(text));
-  for (const written of texts) {
-    const drawn = unturned(written.text, isNeeded);
-    if (drawn !== written.text) written.drawn = drawn;
-  }
-  return paragraph;
+/** Says how each text is drawn, which hangs on the whole paragraph. `keepsLines`: a line ends where it
+ * was written to. */
+function settled(paragraph: Inline[], keepsLines = false): Inline[] {
+  const isNeeded = textsIn(paragraph).some(({ text }) => isRightToLeft(text));
+  settle(paragraph, keepsLines, isNeeded);
+  return withTurning(paragraph);
 }
 
-/** Without code, which is copied as it is. */
-const textsIn = (nodes: Inline[]): Extract<Inline, { kind: 'text' | 'unbroken' }>[] =>
+/** Links and code are isolated, each by itself. */
+function settle(nodes: Inline[], keepsLines: boolean, isNeeded: boolean): void {
+  const parts = nodes.flatMap(partsInLine);
+  const isPlain = (part: Part) => part.kind === 'text' || part.kind === 'unbroken';
+  settleLines(
+    parts.filter((part) => isPlain(part) || part.kind === 'break'),
+    keepsLines,
+    isNeeded,
+  );
+  for (const part of parts) {
+    if (part.kind === 'code') setDrawn(part, unturned(part.text));
+    else if (isLink(part)) settle(part.children, keepsLines, isNeeded);
+  }
+}
+
+type Part = Exclude<Inline, { kind: 'strong' | 'em' | 'del' | 'turning' }>;
+
+const partsInLine = (node: Inline): Part[] => {
+  if (isLink(node) || !('children' in node)) return [node];
+  return node.children.flatMap(partsInLine);
+};
+
+/** A mark can have its partner in another text, but not in another line: where one ends, a browser
+ * ends all that is open. */
+function settleLines(
+  parts: (Written | { kind: 'break' })[],
+  keepsLines: boolean,
+  isNeeded?: boolean,
+): void {
+  const texts = parts.filter((part) => 'text' in part);
+  if (!texts.some(({ text }) => mayTurn(text))) return;
+  const lines: { of: Written; text: string }[][] = [[]];
+  for (const part of parts) {
+    if (!('text' in part)) {
+      lines.push([]);
+      continue;
+    }
+    for (const [at, text] of (keepsLines ? part.text.split('\n') : [part.text]).entries()) {
+      if (at) lines.push([]);
+      lines.at(-1)?.push({ of: part, text });
+    }
+  }
+  const drawn = new Map(texts.map((text) => [text, [] as string[]]));
+  for (const line of lines) {
+    const pieces = unturnedIn(
+      line.map(({ text }) => text),
+      isNeeded,
+    );
+    for (const [at, { of }] of line.entries()) drawn.get(of)?.push(pieces[at] ?? '');
+  }
+  for (const [text, pieces] of drawn) setDrawn(text, pieces.join('\n'));
+}
+
+function setDrawn(written: Written, drawn: string): void {
+  if (drawn !== written.text) written.drawn = drawn;
+}
+
+const textsInCode = (parts: CodePart[]): Written[] =>
+  parts.flatMap((part) => (part.kind === 'text' ? [part] : textsInCode(part.children)));
+
+const textsIn = (nodes: Inline[]): Written[] =>
   nodes.flatMap((node) => {
     if (node.kind === 'text' || node.kind === 'unbroken') return [node];
     return 'children' in node ? textsIn(node.children) : [];
   });
+
+/** Puts what can turn into a place of its own. If that is too much for one, the next begins on a new
+ * line, and its first letter gives the direction anew. */
+function withTurning(nodes: Inline[]): Inline[] {
+  for (const link of linksIn(nodes)) {
+    // A box, and so its words are a paragraph of their own. They have no links in them.
+    link.children = withTurning(link.children) as LinkText[];
+  }
+  if (!nodes.some(isTurning)) return nodes;
+  const groups = groupsOf(nodes);
+  return groups.map((children) => ({ kind: 'turning', isBlock: groups.length > 1, children }));
+}
+
+type Link = Extract<Inline, { kind: 'link' | 'file' }>;
+
+const isLink = (node: Inline): node is Link => node.kind === 'link' || node.kind === 'file';
+
+const linksIn = (nodes: Inline[]): Link[] =>
+  nodes.flatMap((node) => {
+    if (isLink(node)) return [node];
+    return 'children' in node ? linksIn(node.children) : [];
+  });
+
+function isTurning(node: Inline): boolean {
+  // Its title stands behind the box. A file that has gone leaves its words without one.
+  if (node.kind === 'link') return canTurn(node.title);
+  if ('children' in node) return node.children.some(isTurning);
+  return 'text' in node && canTurn(('drawn' in node && node.drawn) || node.text);
+}
+
+/** All but the text itself. */
+const sizeOf = (node: Inline): number =>
+  'children' in node && node.kind !== 'link'
+    ? node.children.reduce((sum, child) => sum + sizeOf(child), 1)
+    : Number(node.kind !== 'text');
+
+/** In each is no more than `MAX_IN_LINE`. What is bold over several is bold in each. */
+function groupsOf(nodes: Inline[]): Inline[][] {
+  const groups: Inline[][] = [];
+  let size = Infinity;
+  for (const part of nodes.flatMap(partsOf)) {
+    const own = sizeOf(part);
+    size += own;
+    if (size > MAX_IN_LINE) {
+      groups.push(takeHanging(groups.at(-1)));
+      size = own;
+    }
+    groups.at(-1)?.push(part);
+  }
+  return groups;
+}
+
+/** Takes out of a group the letters that stand directly at what comes next. In Hebrew a word can begin
+ * so, and no new line may tear it. */
+function takeHanging(group: Inline[] = []): Inline[] {
+  const last = group.at(-1);
+  if (last?.kind !== 'text') return [];
+  const halves = (text: string) => {
+    const at = text.search(/\s(?=\S*$)/) + 1;
+    return at ? [text.slice(0, at), text.slice(at)] : [text, ''];
+  };
+  const [words = '', hanging = ''] = halves(last.text);
+  if (!hanging) return [];
+  const [drawn, drawnHanging] = last.drawn === undefined ? [] : halves(last.drawn);
+  group[group.length - 1] = { kind: 'text', text: words, ...(drawn !== undefined && { drawn }) };
+  return [
+    { kind: 'text', text: hanging, ...(drawnHanging !== undefined && { drawn: drawnHanging }) },
+  ];
+}
+
+function partsOf(node: Inline): Inline[] {
+  if (!('children' in node) || isLink(node) || sizeOf(node) <= MAX_IN_LINE) return [node];
+  return groupsOf(node.children).map((children) => ({ ...node, children }));
+}
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.
 function joined<Node extends Inline | CodePart>(nodes: Node[]): Node[] {

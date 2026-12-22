@@ -101,7 +101,7 @@
   <ScrollBox name="Code">
     <pre><code
         >{#each pieces as piece (piece)}{#if piece.kind === 'code'}<span
-              ><Text text={piece.text || '\n'} /></span
+              ><Text text={piece.text || '\n'} drawn={piece.drawn || undefined} /></span
             >{/if}{/each}</code
       ></pre>
   </ScrollBox>

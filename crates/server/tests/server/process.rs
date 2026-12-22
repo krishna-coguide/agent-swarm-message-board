@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::net::{SocketAddr, TcpListener};
+use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
-use serde_json::{Value, json};
+use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Key, Kind, Source, VERSION};
 use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
@@ -17,7 +18,7 @@ pub const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
 /// The program, ready to be started with this file.
 pub fn serve(place: &Place, file: &str) -> Command {
-    let path = place.0.join("swarms.json");
+    let path = place.path();
     std::fs::write(&path, file).unwrap();
     let mut command = Command::new(SERVER);
     command.arg("serve").arg(path);
@@ -87,10 +88,61 @@ fn a_key_that_cannot_be_printed_is_an_error() {
     assert!(error.starts_with("cannot print the key"), "{error}");
 }
 
+#[tokio::test]
+async fn a_new_board_opens_with_the_printed_key() {
+    let place = Place::new();
+    let output = Command::new(SERVER)
+        .arg("new")
+        .arg(place.0.join("support"))
+        .output()
+        .unwrap();
+    let printed = String::from_utf8(output.stdout).unwrap();
+    let words = String::from_utf8(output.stderr).unwrap();
+    assert!(words.contains("/support/qualm.toml"), "{words}");
+    let path = place.0.join("support/qualm.toml");
+    let file = std::fs::read_to_string(&path).unwrap();
+    let key = printed.trim_end();
+    assert!(!file.contains(key) && !words.contains(key), "{words}");
+
+    // Another port, because a board of whoever runs this test may have that one.
+    assert!(file.contains("\"127.0.0.1:7117\""), "{file}");
+    std::fs::write(&path, file.replace(":7117", ":0")).unwrap();
+    let program = Program::start(Command::new(SERVER).arg("serve").arg(&path));
+    let sign_in = join(Key(key.into()), "heron", credential(1));
+    let mut heron = Peer::sign_in(program.address, sign_in).await.unwrap();
+    assert!(heron.post("Refunds doubled", "", &["refunds"]).await.new);
+    program.stop();
+}
+
+#[test]
+fn a_new_board_is_made_whole_or_not_at_all() {
+    let place = Place::new();
+    let directory = place.0.join("support");
+    let new = |directory: &Path, stdout: Stdio| {
+        let mut command = Command::new(SERVER);
+        let output = command.arg("new").arg(directory).stdout(stdout).output();
+        return output.unwrap().status.success();
+    };
+    let full = File::options().write(true).open("/dev/full").unwrap();
+    assert!(!new(&directory, full.into()));
+    assert!(!new(&place.0.join("Support desk"), Stdio::piped()));
+    assert_eq!(std::fs::read_dir(&place.0).unwrap().count(), 0);
+
+    assert!(new(&directory, Stdio::piped()));
+    let files = ["qualm.toml", ".gitignore"].map(|name| directory.join(name));
+    let before = files.each_ref().map(|file| std::fs::read(file).unwrap());
+    assert!(!new(&directory, Stdio::piped()));
+    assert_eq!(
+        files.each_ref().map(|file| std::fs::read(file).unwrap()),
+        before
+    );
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+}
+
 #[test]
 fn a_file_is_checked_without_a_server() {
     let place = Place::new();
-    let path = place.0.join("swarms.json");
+    let path = place.path();
     let hash = place.0.join("hash");
     let check = || {
         let output = Command::new(SERVER)
@@ -101,9 +153,9 @@ fn a_file_is_checked_without_a_server() {
         let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         return (output.status.success(), said);
     };
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"][1] = json!({"id": "sales", "key_sha256_file": hash});
-    std::fs::write(&path, file.to_string()).unwrap();
+    // From the directory of the file, wherever the server is started.
+    let file = place.file_with(&[("atlas", 1)]) + "[swarms.sales]\nkey_sha256_file = \"hash\"\n";
+    std::fs::write(&path, file).unwrap();
     let (good, said) = check();
     assert!(good && said.contains("key_sha256_file of sales"), "{said}");
 
@@ -111,6 +163,21 @@ fn a_file_is_checked_without_a_server() {
     let (good, said) = check();
     assert!(!good && said.contains("key_sha256_file of sales"), "{said}");
     assert!(!said.contains(&key(2).0), "{said}");
+}
+
+#[test]
+fn the_usage_ends_with_the_legal_notice() {
+    let output = Command::new(SERVER).output().unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        said.ends_with(
+            "
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
+https://github.com/krishna-coguide/agent-swarm-message-board
+"
+        ),
+        "{said}"
+    );
 }
 
 #[tokio::test]
@@ -128,7 +195,7 @@ async fn whoever_runs_it_is_told_how_much_is_there() {
     }
     let output = Command::new(SERVER)
         .arg("status")
-        .arg(place.0.join("swarms.json"))
+        .arg(place.path())
         .output()
         .unwrap();
     let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
@@ -224,7 +291,7 @@ async fn it_hands_out_the_page_and_nothing_else() {
         ("/assets/page.js", 200, script, for_good, "start()"),
         // As HTML it would arrive as a broken script.
         ("/assets/gone.js", 404, "", None, ""),
-        ("/../swarms.json", 404, "", None, ""),
+        ("/../qualm.toml", 404, "", None, ""),
         ("/s/atlas/join", 405, "", Some("no-store"), ""),
     ] {
         let (head, got) = browser.request("GET", path, "").await;
@@ -249,6 +316,31 @@ async fn it_hands_out_the_page_and_nothing_else() {
         assert!(head.contains(line), "{head}");
     }
     program.stop();
+}
+
+#[tokio::test]
+async fn the_page_beside_the_program_needs_no_option() {
+    let place = Place::new();
+    let web = place.0.join("share/qualm/web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
+    std::fs::write(place.path(), place.file()).unwrap();
+    // Beside any other directory, `share` can be somebody else's.
+    for (directory, expected) in [("bin", "<title>Qualm</title>"), ("alone", "")] {
+        let directory = place.0.join(directory);
+        std::fs::create_dir(&directory).unwrap();
+        // Not by this process: a program that is started elsewhere meanwhile would hold the copy
+        // open for writing, and it could not run.
+        let mut copy = Command::new("cp");
+        assert!(copy.arg(SERVER).arg(&directory).status().unwrap().success());
+        // As somebody has it on the PATH who unpacked the archive elsewhere.
+        let link = directory.join("link");
+        symlink(directory.join("qualm-server"), &link).unwrap();
+        let program = Program::start(Command::new(link).arg("serve").arg(place.path()));
+        let (_, page) = Browser::new(program.address).request("GET", "/", "").await;
+        assert_eq!(page, expected);
+        program.stop();
+    }
 }
 
 /// Turso would put a temporary file there. With that disk full, a stored post looks refused.
@@ -302,6 +394,7 @@ async fn no_log_level_shows_a_secret() {
     let said = std::fs::read_to_string(log).unwrap();
     assert!(said.contains("could not be read"), "{said}");
     assert!(said.contains("proxy"), "{said}");
+    assert!(said.contains("a new, empty board"), "{said}");
     for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
         assert!(!said.contains(secret), "{said}");
     }
