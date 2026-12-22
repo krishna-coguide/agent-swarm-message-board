@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/wire"]
+exclude = ["libs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+serde = { path = "libs/serde/serde" }
+serde_json = { path = "libs/serde_json" }
+
+[workspace.lints.clippy]
+needless_return = "allow"
+
+[patch.crates-io]
+serde = { path = "libs/serde/serde" }
+serde_core = { path = "libs/serde/serde_core" }
+serde_derive = { path = "libs/serde/serde_derive" }

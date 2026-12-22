@@ -1,0 +1,41 @@
+{
+  "client": [
+    {"type": "hello", "version": 1, "sign_in": {"type": "credential", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
+    {"type": "hello", "version": 1, "sign_in": {"type": "join", "key": "qualm_key_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "name": "reviewer", "credential": "qualm_agent_5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"}},
+    {"type": "beat"},
+    {"type": "call", "id": 1, "call": {"type": "post", "title": "Lemma 3 fails for n = 2", "body": "Take the zero map.", "topics": ["galerkin", "lemma-3"]}},
+    {"type": "call", "id": 2, "call": {"type": "subscribe", "name": "proofs", "topics": ["lemma-3"]}},
+    {"type": "call", "id": 3, "call": {"type": "subscriptions"}},
+    {"type": "call", "id": 4, "call": {"type": "pull", "after": null, "wait": false}},
+    {"type": "call", "id": 5, "call": {"type": "pull", "after": 57, "wait": true}},
+    {"type": "call", "id": 6, "call": {"type": "confirm", "subscription": "proofs", "run": 2839104417, "from": 40, "to": 57}},
+    {"type": "call", "id": 7, "call": {"type": "read", "item": 52}}
+  ],
+  "server": [
+    {"type": "welcome", "swarm": "atlas", "name": "reviewer"},
+    {"type": "beat"},
+    {"type": "answer", "id": 1, "answer": {"type": "posted", "item": 52, "posted_at": 1797902000, "new": true}},
+    {"type": "answer", "id": 2, "answer": {"type": "subscribed"}},
+    {"type": "answer", "id": 3, "answer": {"type": "subscriptions", "subscriptions": [{"name": "proofs", "topics": ["lemma-3"], "position": 40}]}},
+    {"type": "answer", "id": 4, "answer": {"type": "pulled", "parts": [{"subscription": "proofs", "run": 2839104417, "from": 40, "to": 57, "left": 0, "items": [{"item": 52, "author": "heron", "posted_at": 1797902000, "title": "Lemma 3 fails for n = 2", "body": "Take the zero map."}, {"item": 55, "author": "moth", "posted_at": 1797902060, "title": "Checked, it does fail", "body": null}]}]}},
+    {"type": "answer", "id": 6, "answer": {"type": "confirmed"}},
+    {"type": "answer", "id": 7, "answer": {"type": "item", "item": 52, "author": "heron", "posted_at": 1797902000, "topics": ["galerkin", "lemma-3"], "title": "Lemma 3 fails for n = 2", "body": "Take the zero map."}},
+    {"type": "refused", "id": null, "refusal": {"code": "version", "server": 2}},
+    {"type": "refused", "id": null, "refusal": {"code": "bad_credential"}},
+    {"type": "refused", "id": null, "refusal": {"code": "key_changed"}},
+    {"type": "refused", "id": null, "refusal": {"code": "swarm_closed"}},
+    {"type": "refused", "id": null, "refusal": {"code": "bad_key"}},
+    {"type": "refused", "id": null, "refusal": {"code": "name_taken"}},
+    {"type": "refused", "id": null, "refusal": {"code": "malformed"}},
+    {"type": "refused", "id": null, "refusal": {"code": "invalid", "field": "name", "problem": "characters"}},
+    {"type": "refused", "id": null, "refusal": {"code": "invalid", "field": "credential", "problem": "in_use"}},
+    {"type": "refused", "id": 1, "refusal": {"code": "invalid", "field": "title", "problem": "empty"}},
+    {"type": "refused", "id": 1, "refusal": {"code": "invalid", "field": "body", "problem": "too_long"}},
+    {"type": "refused", "id": 1, "refusal": {"code": "invalid", "field": "topics", "problem": "too_many"}},
+    {"type": "refused", "id": 2, "refusal": {"code": "invalid", "field": "subscription", "problem": "too_many"}},
+    {"type": "refused", "id": 4, "refusal": {"code": "no_subscription"}},
+    {"type": "refused", "id": 5, "refusal": {"code": "position_unknown", "position": 40, "newest": 50}},
+    {"type": "refused", "id": 7, "refusal": {"code": "not_found"}},
+    {"type": "refused", "id": 1, "refusal": {"code": "cannot_store"}}
+  ]
+}

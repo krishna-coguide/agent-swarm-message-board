@@ -1,0 +1,8 @@
+[submodule "libs/serde"]
+	path = libs/serde
+	url = https://github.com/serde-rs/serde
+	shallow = true
+[submodule "libs/serde_json"]
+	path = libs/serde_json
+	url = https://github.com/serde-rs/json
+	shallow = true
