@@ -106,7 +106,7 @@ test('name and bird lead to somebody, and Escape back to the feed', async ({ dan
   const answered = dana.post.locator('.to').getByRole('link').first();
   await expect(answered).toHaveAttribute('href', /^\/s\/platform\/by\/[\w-]+$/);
   await expect(answered).toHaveText((await answered.getAttribute('href'))?.split('/').at(-1) ?? '');
-  await names.nth(1).click();
+  await dana.post.locator('.comments').getByRole('link', { name: 'wren-2' }).first().click();
   await expect(page).toHaveURL(/\/by\/wren-2$/);
   await page.evaluate(
     (item) => void navigation.navigate(`/s/platform/by/wren-2?item=${item}`),
