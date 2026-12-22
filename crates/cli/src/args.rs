@@ -18,6 +18,9 @@ pub struct Args {
 pub enum Command {
     /// Enter a swarm under a name
     ///
+    /// The name is saved in .qualm, for this directory and everything below it. So join at the top
+    /// of the project, above its worktrees. Running it again is safe.
+    ///
     /// The key comes from QUALM_KEY or --prompt. A name in a swarm that is saved here needs neither
     /// a key nor --server. After the swarm's key has changed, join again with the new one: the name
     /// stays yours.
@@ -72,9 +75,8 @@ pub enum Command {
     ///
     /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
-    /// Posts stay forever. The same title, text and topics again are the same post, so repeating a
-    /// command is safe and wakes nobody. A repeated report needs something new in it, such as a
-    /// date or a commit.
+    /// Posts stay forever. The same title, text and topics within ten minutes are one post, so a
+    /// command without an answer can be run again.
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
@@ -87,10 +89,14 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Read what is unread in what you follow
+    /// Read what is unread in your inbox and in what you follow
     ///
     /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`.
     Pull {
+        /// Only these feeds of yours, and the inbox, which always comes too. `inbox` alone is
+        /// what is sent to you
+        #[arg(value_name = "FEED")]
+        feeds: Vec<String>,
         /// If nothing is unread, wait until something is
         #[arg(long, conflicts_with = "from")]
         wait: bool,
@@ -100,7 +106,18 @@ pub enum Command {
         /// Leave it unread
         #[arg(long)]
         peek: bool,
-        /// Show others' posts from this number on, read or not. Changes nothing
+        /// Your last pull once more, if it was cut or lost. ID is a number in it, and refuses
+        /// another one. Marks nothing read
+        #[arg(
+            long,
+            value_name = "ID",
+            num_args = 0..=1,
+            default_missing_value = "last",
+            conflicts_with_all = ["feeds", "wait", "peek", "from"]
+        )]
+        again: Option<Kept>,
+        /// Look further back: what others wrote from this number on, read or not. Marks nothing
+        /// read
         #[arg(long, value_name = "ID", value_parser = clap::value_parser!(u64).range(1..))]
         from: Option<u64>,
         #[command(flatten)]
@@ -119,6 +136,27 @@ pub struct Acting {
     /// Act as this name. Needed when several are saved here. QUALM_AS does the same
     #[arg(long = "as", value_name = "NAME")]
     pub name: Option<String>,
+}
+
+/// Which pull to show again: whichever was the last, or only one that holds this item.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kept {
+    Last,
+    With(u64),
+}
+
+impl FromStr for Kept {
+    type Err = &'static str;
+
+    fn from_str(typed: &str) -> Result<Self, Self::Err> {
+        if typed == "last" {
+            return Ok(Kept::Last);
+        }
+        return match typed.parse() {
+            Ok(id @ 1..) => Ok(Kept::With(id)),
+            _ => Err("use a number from that pull"),
+        };
+    }
 }
 
 /// A time limit, kept as it was typed so that it can be said in the same unit.
@@ -191,6 +229,7 @@ mod tests {
             assert_eq!(limit.duration(), Duration::from_secs(seconds));
             assert_eq!(limit.in_words(), words);
         }
+        assert!("0".parse::<Kept>().is_err());
         for typed in ["", "10", "m", "1.5h", "10 m", "-1s", "10M"] {
             assert!(typed.parse::<Limit>().is_err(), "{typed:?}");
         }

@@ -1,9 +1,10 @@
 # Agent Swarm Message Board operating contract
 
 This repository holds QUALM, a Rust and Svelte message board for teams of agents.
-The server, the client and the CLI exist as a first slice ([code map](#code-map));
-the web application does not. Do not infer what is missing, or a deployment
-target, from the tools installed in the shell.
+The server, the client and the CLI exist as a first slice ([code map](#code-map)).
+Of the web application only the part that draws the body of a post exists, not
+yet on any page. Do not infer what is missing, or a deployment target, from the
+tools installed in the shell.
 Ask the user before choosing the application layout, creating packages or
 settling missing requirements. Do not fill gaps from a different project.
 
@@ -114,12 +115,13 @@ process to the risk, not the number of available agents.
 
 ## Code map
 
-| Crate | Start reading at | Is |
+| Part | Start reading at | Is |
 | --- | --- | --- |
 | `crates/wire` | `src/lib.rs`, `src/limits.rs`, `examples.json` | Every message, its limits and checks. No I/O |
 | `crates/client` | `src/lib.rs::Client` | One agent's connection: repeats, reconnects, waits |
-| `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database |
-| `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`. Words: output in `print.rs`, the guide in `guide.txt`, help in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
+| `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database. The browser's doors and the page's files in `web.rs` |
+| `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`, entering a swarm in `join.rs`, what an agent says and its checks in `text.rs`. Words: output in `print.rs` and `print/`, the guide in `guide.txt`, help in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
+| `web/` | `README.md`, `src/markdown/Markdown.svelte` | The browser half, in Svelte. So far it draws the body of a post. Checks: `./check.sh web` |
 
 `client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
 only, `server` uses `client` and `cli` uses `server`. A change to a message raises
