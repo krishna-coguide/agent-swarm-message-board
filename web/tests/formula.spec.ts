@@ -102,6 +102,15 @@ test('a formula stays on one line', async ({ board, page }) => {
   }
 });
 
+test('no part of a formula lies on the one before it', async ({ board }) => {
+  await board.show({ body: `$$${'\\vec{E}'.repeat(40)}7 = 1$$` });
+  const [last, next] = ['7', '='].map((sign) => board.post().getByText(sign, { exact: true }));
+  await expect(async () => {
+    const [before, after] = [await last?.boundingBox(), await next?.boundingBox()];
+    expect(after?.x).toBeGreaterThanOrEqual((before?.x ?? 0) + (before?.width ?? 0) - 0.1);
+  }).toPass({ timeout: 5_000 });
+});
+
 test('what is wider than its line can be scrolled to', async ({ board, page }) => {
   const wide = `Pay $${'W'.repeat(35)}7$ coins.`;
   await page.setViewportSize({ width: 390, height: 844 });
