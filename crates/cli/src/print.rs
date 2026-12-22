@@ -344,9 +344,10 @@ impl Pull {
             .flat_map(|part| part.items)
             .map(item)
             .collect();
+        let listed: u64 = items.iter().map(|_| 1).sum();
         return Pull {
             r#as: who.to_string(),
-            unread: items.iter().fold(left, |unread, _| unread + 1),
+            unread: listed + left,
             left,
             items,
             feeds,
@@ -397,15 +398,10 @@ impl Pull {
     }
 
     fn list(&self, now: u64) -> String {
-        let width = |texts: Vec<usize>, least: usize| texts.into_iter().fold(least, usize::max);
-        let ids = width(
-            self.items
-                .iter()
-                .map(|item| item.id.to_string().len())
-                .collect(),
-            2,
-        );
-        let authors = width(self.items.iter().map(|item| item.author.len()).collect(), 6);
+        let ids = self.items.iter().map(|item| item.id.to_string().len());
+        let ids = ids.fold("ID".len(), usize::max);
+        let authors = self.items.iter().map(|item| item.author.len());
+        let authors = authors.fold("AUTHOR".len(), usize::max);
         let mut text = String::new();
         for feed in self.feeds.iter().filter(|feed| !feed.items.is_empty()) {
             text += &format!(
