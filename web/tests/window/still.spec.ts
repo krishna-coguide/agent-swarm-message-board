@@ -114,6 +114,28 @@ test('the comment somebody came for is in sight below a post with a long beginni
   await expect.poll(() => comment.boundingBox()).toEqual(before);
 });
 
+test('the comment somebody came for stays where it is, also if all others have room', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await dana.open('?item=4159');
+  const comment = dana.post.locator('[data-comment="4159"]');
+  const top = async () => (await comment.boundingBox())?.y;
+  await expect(comment).toBeVisible();
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: /later$/ })).toBeVisible();
+  const before = await top();
+  const earlier = dana.post.getByRole('button', { name: /earlier$/ });
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open('?item=4159');
