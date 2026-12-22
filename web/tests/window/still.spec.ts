@@ -122,6 +122,44 @@ for (const [item, width, what] of [
   });
 }
 
+test('the comment she came for stays there also if the browser tells the widths in the head after the last text', async ({
+  dana,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.isLate = true;
+    const { ResizeObserver } = window;
+    const measured: (() => void)[] = [];
+    window.measure = () => {
+      for (const tell of measured.splice(0)) tell();
+    };
+    window.ResizeObserver = class extends ResizeObserver {
+      constructor(tell: ResizeObserverCallback) {
+        super((entries, observer) => {
+          const isHead = entries.some(({ target }) => target.closest('.by'));
+          if (isHead && window.isMeasuredLate) measured.push(() => tell(entries, observer));
+          else tell(entries, observer);
+        });
+      }
+    };
+  });
+  await page.setViewportSize({ width: 820, height: 844 });
+  await dana.open('?later&silent&item=4155');
+  const comment = dana.post.locator('[data-comment="4155"]');
+  await expect(comment.locator('.first')).not.toBeEmpty();
+  const before = await comment.boundingBox();
+
+  await page.evaluate(() => {
+    window.isMeasuredLate = true;
+    window.board.answer();
+  });
+  await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
+  await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+  await expect(dana.post.locator('.comments.coming')).toHaveCount(0);
+  await page.evaluate(() => window.measure());
+  expect(await comment.boundingBox()).toEqual(before);
+});
+
 test('letters after "r" are no keys while the conversation is on its way, and then the caret is in the field', async ({
   dana,
   page,
