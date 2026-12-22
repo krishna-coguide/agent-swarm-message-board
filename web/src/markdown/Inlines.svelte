@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Bird from '../bird/Bird.svelte';
   import Inlines from './Inlines.svelte';
   import Text from './Text.svelte';
   import type { Inline } from './tree';
@@ -17,7 +18,9 @@
   {:else if inline.kind === 'code'}
     <code>{inline.text}</code>
   {:else if inline.kind === 'mention'}
-    <span class="mention">@{inline.name}</span>
+    <span class="mention">
+      {#if inline.hasBird}<Bird name={inline.name} size={18} />{:else}@{/if}{inline.name}
+    </span>
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}

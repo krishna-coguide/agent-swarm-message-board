@@ -3,7 +3,10 @@
 export type Text = { kind: 'text'; text: string };
 
 export type Phrase =
-  Text | { kind: 'code'; text: string } | { kind: 'mention'; name: string } | { kind: 'break' };
+  | Text
+  | { kind: 'code'; text: string }
+  | { kind: 'mention'; name: string; hasBird: boolean }
+  | { kind: 'break' };
 
 export interface Styled<Child> {
   kind: 'strong' | 'em' | 'del';

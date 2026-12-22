@@ -296,6 +296,7 @@
     <Body
       body={post.body}
       mentions={post.mentions}
+      opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
     />
     <div class="acts">

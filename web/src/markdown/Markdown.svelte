@@ -1,10 +1,16 @@
 <script lang="ts">
-  import { getAbortSignal } from 'svelte';
+  import { getAbortSignal, type Snippet } from 'svelte';
   import Blocks from './Blocks.svelte';
   import { read } from './reader';
   import Text from './Text.svelte';
 
-  let { body, mentions }: { body: string; mentions: string[] } = $props();
+  type Props = {
+    body: string;
+    mentions: string[];
+    /** Stands there while the post is read. */
+    waiting?: Snippet;
+  };
+  let { body, mentions, waiting }: Props = $props();
 
   // Derived strings stop here if they are equal. So a parent that hands over new objects with
   // the same body and the same names does not make the post be read and drawn again.
@@ -19,8 +25,10 @@
 {/snippet}
 
 <div class="markdown">
-  <!-- Nothing while it is read: many long sources at once freeze the page. -->
-  {#await reading then blocks}
+  <!-- Not the source while it is read: many long ones at once freeze the page. -->
+  {#await reading}
+    {@render waiting?.()}
+  {:then blocks}
     {#if blocks}
       <svelte:boundary>
         <Blocks {blocks} />

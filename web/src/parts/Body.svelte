@@ -4,14 +4,20 @@
   type Props = {
     body: string;
     mentions: string[];
+    /** The first words, if they stood here before the text came. They stay until it is drawn. */
+    opening?: string;
     /** Shows a long text only as far as its second section, or its second block. */
     folded?: 'section' | 'block' | null;
   };
-  let { body, mentions, folded = null }: Props = $props();
+  let { body, mentions, opening = '', folded = null }: Props = $props();
 </script>
 
 <!-- What is folded is drawn and only not shown, so that nothing jumps when it is opened. -->
-<div class={['body', folded]}><Markdown {body} {mentions} /></div>
+<div class={['body', folded]}>
+  <Markdown {body} {mentions}>
+    {#snippet waiting()}{#if opening}<p>{opening}</p>{/if}{/snippet}
+  </Markdown>
+</div>
 
 <style>
   /* A page that shows a text larger sets --body-size and --body-line. */
