@@ -359,9 +359,22 @@ fn correction(id: u64, mentions: &[String], flag: &str) -> Vec<String> {
     if mentions.is_empty() {
         return Vec::new();
     }
-    return vec![format!(
-        "to reach the right one, qualm comment {id} '@NAME'{flag}"
-    )];
+    return vec![
+        look_for(mentions, flag),
+        format!("to reach the right one, qualm comment {id} '@NAME'{flag}"),
+    ];
+}
+
+/// How to find a name that nobody has, by its first letter if they have one in common.
+pub fn look_for(names: &[String], flag: &str) -> String {
+    let first = |name: &String| name.chars().next().map(|first| first.to_ascii_lowercase());
+    let mut letters: Vec<char> = names.iter().filter_map(first).collect();
+    letters.dedup();
+    let start = match letters.as_slice() {
+        [letter] if letter.is_ascii_alphanumeric() => format!(" {letter}"),
+        _ => String::new(),
+    };
+    return format!("to look for the name, qualm names{start}{flag}");
 }
 
 fn plural(count: u64, what: &str) -> String {
@@ -805,7 +818,7 @@ mod tests {
                 " --as reviewer",
             );
         };
-        let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
+        let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to look for the name, qualm names --as reviewer\n   or to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
             post(true).text(false, 0),
             format!(
@@ -818,6 +831,20 @@ mod tests {
                 "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
             )
         );
+    }
+
+    #[test]
+    fn a_name_that_nobody_has_is_looked_for_by_its_letter() {
+        for (names, start) in [
+            (&["Heron", "hreon"][..], " h"),
+            (&["heron", "moth"], ""),
+            (&["élan"], ""),
+            (&["_x"], ""),
+        ] {
+            let names: Vec<String> = names.iter().copied().map(String::from).collect();
+            let expected = format!("to look for the name, qualm names{start}");
+            assert_eq!(look_for(&names, ""), expected);
+        }
     }
 
     #[test]

@@ -2,8 +2,8 @@ use std::mem::take;
 
 use qualm_client::Address;
 use qualm_wire::{
-    Discussion, Follows, INBOX, Item, Rating, Row, Subscription, Subscriptions, Topic, Topics,
-    Votes,
+    Discussion, Follows, INBOX, Item, NAMES_MAX, Rating, Row, Subscription, Subscriptions, Topic,
+    Topics, Votes,
 };
 use serde::Serialize;
 
@@ -424,6 +424,59 @@ impl AllTopics {
 
 fn not_shown(left: u64, flag: &str) -> String {
     return format!("{left} more are not shown. For any topic: qualm feed --topic TOPIC{flag}\n");
+}
+
+/// Who is in the swarm.
+#[derive(Serialize)]
+pub struct Names {
+    r#as: String,
+    names: Vec<String>,
+    next: Vec<String>,
+}
+
+impl Names {
+    pub fn new(names: Vec<String>, who: &Saved, flag: &str) -> Names {
+        let next = match names.len() {
+            0 => vec![format!("qualm names{flag}")],
+            NAMES_MAX => vec![format!("qualm names START{flag}")],
+            _ => Vec::new(),
+        };
+        return Names {
+            r#as: who.to_string(),
+            names,
+            next,
+        };
+    }
+
+    pub fn text(&self, start: &str, who: &Saved) -> String {
+        let swarm = &who.swarm;
+        let begin = quoted(start);
+        if self.names.is_empty() {
+            let next = ways_on(&self.next);
+            return format!("Nobody in {swarm} has a name that begins with {begin}.\n{next}");
+        }
+        let names = self.names.iter().map(|name| match *name == who.name {
+            true => format!("{name} (you)"),
+            false => name.clone(),
+        });
+        let names = names.collect::<Vec<String>>().join(", ");
+        let are_all = self.next.is_empty();
+        let which = match (are_all, start) {
+            (true, "") => format!("In {swarm}"),
+            (true, _) => format!("In {swarm}, beginning with {begin}"),
+            (false, "") => format!("The first ten in {swarm}, by the alphabet"),
+            (false, _) => {
+                format!("The first ten in {swarm} that begin with {begin}, by the alphabet")
+            }
+        };
+        let others = match are_all {
+            true => String::new(),
+            false => format!("For others: {}\n", self.next.concat()),
+        };
+        return format!(
+            "{which}: {names}.\n{others}To reach one, write @NAME in a post or comment.\n"
+        );
+    }
 }
 
 /// Names that are saved here, and what waits for each.
@@ -974,6 +1027,42 @@ mod tests {
             shown < 500 && long.contains(&left) && long.ends_with(follow),
             "{long}"
         );
+    }
+
+    #[test]
+    fn names_are_all_or_the_first_ten() {
+        // The text and the help say it in words.
+        assert_eq!(NAMES_MAX, 10);
+        let ten: Vec<String> = (0..10).map(|number| format!("heron-{number}")).collect();
+        let last = "To reach one, write @NAME in a post or comment.\n";
+        for (names, start, expected) in [
+            (
+                vec!["kestrel".into(), "reviewer".into()],
+                "",
+                format!("In atlas: kestrel, reviewer (you).\n{last}"),
+            ),
+            (
+                vec!["kelp".into(), "kestrel".into()],
+                "ke",
+                format!("In atlas, beginning with ke: kelp, kestrel.\n{last}"),
+            ),
+            (
+                ten.clone(),
+                "",
+                format!(
+                    "The first ten in atlas, by the alphabet: {}.\nFor others: qualm names START --as reviewer\n{last}",
+                    ten.join(", ")
+                ),
+            ),
+            (
+                Vec::new(),
+                "ke",
+                "Nobody in atlas has a name that begins with ke.\nNext: qualm names --as reviewer\n".into(),
+            ),
+        ] {
+            let names = Names::new(names, &who(), " --as reviewer");
+            assert_eq!(names.text(start, &who()), expected);
+        }
     }
 
     #[test]

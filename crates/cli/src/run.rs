@@ -3,6 +3,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::slice::from_ref;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
@@ -15,7 +16,7 @@ use crate::args::{Acting, Args, Command, Kept, Limit, More};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
-use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Screen, Status};
+use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::skip::Skipped;
 use crate::print::{self, ONLY_INBOX, Voted};
@@ -141,6 +142,9 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             feed(agent, asked, more.map(More::Below)).await
         }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
+        Some(Command::Names { start, acting }) => {
+            names(Agent::sign_in(acting, json, typed)?, start).await
+        }
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
 }
@@ -1090,7 +1094,7 @@ async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8
         (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
             Code::NotFound,
             format!("Nobody here is called {}.", print::quoted(author)),
-            "check the name",
+            print::look_for(from_ref(author), &agent.flag),
         ),
         (error, _) => agent.failed(error),
     })?;
@@ -1110,6 +1114,19 @@ async fn topics(mut agent: Agent) -> Result<u8, Failure> {
         print::json(&all)
     } else {
         all.text(&agent.flag, now())
+    });
+}
+
+async fn names(mut agent: Agent, start: Option<String>) -> Result<u8, Failure> {
+    let start = start.unwrap_or_default();
+    let start = start.trim_start_matches('@');
+    let result = agent.client.names(start.into()).await;
+    let names = result.map_err(|error| agent.failed(error))?;
+    let names = Names::new(names, &agent.who, &agent.flag);
+    return say(&if agent.json {
+        print::json(&names)
+    } else {
+        names.text(start, &agent.who)
     });
 }
 

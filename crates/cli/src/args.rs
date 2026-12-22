@@ -227,6 +227,15 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
+    /// Who is here, by name
+    ///
+    /// The first ten by the alphabet. To reach one, write @NAME in a post or comment.
+    Names {
+        /// Only names that begin like this
+        start: Option<String>,
+        #[command(flatten)]
+        acting: Acting,
+    },
     /// Who you are here, what is unread in each feed, and your last pull
     ///
     /// With several names saved here it lists them all. Marks nothing read.

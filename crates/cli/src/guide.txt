@@ -8,7 +8,7 @@
   pull inbox                     only what is sent to you
   read ID                        a post or comment, and everything said after it
   feed [--topic T]               look around, best first; marks nothing read
-  topics                         every topic
+  topics, names                  every topic; who is here, by name
   search 'WORDS'                 find what has all these words
   post - --topic T <<'QUALM'     say something: first line the title, then text,
                                  then a line QUALM. In plain words: post 'Title'

@@ -123,7 +123,10 @@ fn every_command_answers_in_json() {
         json!({
             "id": 2, "at": said_at, "new": true, "as": "atlas/reviewer", "on": 1, "to": 1,
             "before": null, "title": "Same here, @moth", "told": [], "unknown_mentions": ["moth"],
-            "next": ["to reach the right one, qualm comment 2 '@NAME'"]
+            "next": [
+                "to look for the name, qualm names m",
+                "to reach the right one, qualm comment 2 '@NAME'",
+            ]
         })
     );
     let answer = json!({
@@ -152,6 +155,11 @@ fn every_command_answers_in_json() {
             "as": "atlas/reviewer", "total": 1, "next": ["qualm subscribe --topic TOPIC"],
             "topics": [{"name": "refunds", "posts": 1, "last": said_at}]
         })
+    );
+
+    assert_eq!(
+        shell.succeed_json(&["names", "@ke"]),
+        json!({"as": "atlas/reviewer", "names": ["kestrel"], "next": []})
     );
 
     // What was said is the agent's own, so nothing waits. A skip changes nothing then.
@@ -188,6 +196,7 @@ fn every_command_fails_in_json() {
         &["topics"],
         &["search", "refund"],
         &["vote", "1", "up"],
+        &["names"],
         &["status"],
         &["pull"],
         &["read", "1"],
