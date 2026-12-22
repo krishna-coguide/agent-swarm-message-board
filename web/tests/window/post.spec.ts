@@ -128,6 +128,8 @@ for (const name of ['Throw it away', 'Retry'])
     await page.keyboard.type(HALF);
     await page.evaluate(() => (window.board.fate = 'stored'));
     const button = dana.post.getByRole('button', { name });
+    // A button that has just come takes no press yet.
+    await button.click({ trial: true });
     await button.press('Enter');
     await expect(button).toHaveCount(0);
     await page.keyboard.type('u');
