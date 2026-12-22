@@ -666,6 +666,18 @@ test('the side leads to all topics if there are more than it shows', async ({ da
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open();
   await expect(dana.link(/^All topics/)).toHaveAttribute('href', '/s/platform/topics');
+  // Without a graphics card the first filter in sight costs a browser seconds.
+  const filters = await page.evaluate(() =>
+    [...document.querySelectorAll('*')]
+      .filter((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return element.checkVisibility() && top < innerHeight && bottom > 0;
+      })
+      .map((element) => getComputedStyle(element).filter)
+      .filter((filter) => filter !== 'none'),
+  );
+  expect(filters).toEqual([]);
+
   await page.evaluate(() => {
     const { topics } = window.board.data;
     const moving = topics.filter(({ hours }) => hours.at(-1)?.authors);
