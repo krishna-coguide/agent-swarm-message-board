@@ -121,11 +121,6 @@
   const authorOf = (item: number | null) =>
     comments.find((comment) => comment.item === item)?.author ?? null;
 
-  function answersOf(comment: Item): string | null {
-    const to = toComment(comment);
-    return to === null ? null : (authorOf(to) ?? 'an earlier comment');
-  }
-
   function whereIs(index: number): 'earlier' | 'between' | 'later' {
     if (index === parts.length - 1) return 'later';
     return index === 0 ? 'earlier' : 'between';
@@ -295,7 +290,8 @@
             <Comment
               {board}
               comment={part}
-              answers={answersOf(part)}
+              isAnswer={toComment(part) !== null}
+              answers={authorOf(toComment(part))}
               step={steps[index] ?? 0}
               lines={linesAt(steps, index)}
               isFound={part.item === item}
