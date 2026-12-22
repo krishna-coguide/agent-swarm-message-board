@@ -45,7 +45,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Subscribed)
         }
-        Call::Subscriptions => overview(&context.database, member, context.run).await,
+        Call::Subscriptions => overview(&context.database, member, context.run)
+            .await
+            .map(Answer::Subscriptions),
         Call::Pull {
             only,
             after,

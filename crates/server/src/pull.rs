@@ -1,4 +1,4 @@
-use qualm_wire::{Answer, Follows, Listed, Part, Pulled, Refusal, Subscription};
+use qualm_wire::{Follows, Listed, Part, Pulled, Refusal, Subscription, Subscriptions};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use turso::{Connection, Database};
 
@@ -80,7 +80,11 @@ pub async fn pull(
 }
 
 /// What an agent follows, and how much of it is unread.
-pub async fn overview(database: &Database, member: &Member, run: u32) -> Result<Answer, Fault> {
+pub async fn overview(
+    database: &Database,
+    member: &Member,
+    run: u32,
+) -> Result<Subscriptions, Fault> {
     let moment = one_moment(database).await?;
     let newest = newest(&moment, &member.swarm).await?;
     let mut found = Vec::new();
@@ -96,7 +100,7 @@ pub async fn overview(database: &Database, member: &Member, run: u32) -> Result<
             unread: count(numbers.len()),
         });
     }
-    return Ok(Answer::Subscriptions {
+    return Ok(Subscriptions {
         run,
         newest,
         subscriptions: found,

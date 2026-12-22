@@ -129,7 +129,7 @@ impl Client {
 
     pub async fn subscriptions(&mut self) -> Result<Vec<Subscription>, Error> {
         return match self.call(Call::Subscriptions).await? {
-            Answer::Subscriptions { subscriptions, .. } => Ok(subscriptions),
+            Answer::Subscriptions(all) => Ok(all.subscriptions),
             _ => Err(Error::Unexpected),
         };
     }
@@ -223,15 +223,12 @@ impl Client {
     ) -> Result<Pulled, Error> {
         if after.is_none() {
             let (id, message) = self.number(Call::Subscriptions);
-            let Answer::Subscriptions {
-                run, subscriptions, ..
-            } = connection.exchange(id, &message).await?
-            else {
+            let Answer::Subscriptions(all) = connection.exchange(id, &message).await? else {
                 return Err(Error::Unexpected);
             };
-            let Some(subscription) = subscriptions.into_iter().next() else {
+            let Some(subscription) = all.subscriptions.into_iter().next() else {
                 return Ok(Pulled {
-                    run,
+                    run: all.run,
                     parts: Vec::new(),
                     items: Vec::new(),
                 });
