@@ -80,18 +80,33 @@
 
   const isLoaded = $derived(list.rows !== null);
 
-  // The name of a topic stands whole. First what is new goes down beside Newest and Best, then New
-  // post becomes its sign, but never because something new came.
+  // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
+  // and Best, then New post becomes its sign, then the name takes two lines, then the word of Follow
+  // goes. Each with the gap before it; "Following" also while she does not follow, or a press on it
+  // would move the others.
+  const FOLLOW_PX = 100;
   const NEW_POST_PX = 112;
-  /** Of "200+ new", with the gap before it. */
-  const FRESH_PX = 92;
+  const SIGN_PX = 37;
+  const freshPx = $derived(list.waiting === 'many' ? 92 : 80);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
+  let brokenWidth = $state(0);
   const isTopic = $derived(view.source.type === 'topic' && !view.words);
   // Nothing is measured on the phone, where New post stands at the bottom.
-  const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - NEW_POST_PX : Infinity);
-  const isFreshBelow = $derived(hasOrders && left < FRESH_PX);
-  const isSign = $derived(left < (isLoaded && !hasOrders ? FRESH_PX : 0));
+  const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - FOLLOW_PX : Infinity);
+  const isFreshBelow = $derived(hasOrders && left < NEW_POST_PX + freshPx);
+  // Never because something new came: without the line of Newest and Best its place is kept.
+  const isSign = $derived(left < NEW_POST_PX + (isLoaded && !hasOrders ? 80 : 0));
+  const isBroken = $derived(left < SIGN_PX);
+  const hasWord = $derived(!isBroken || roomWidth - brokenWidth - FOLLOW_PX >= SIGN_PX);
+
+  /** The hyphen nearest to the middle, or the middle. No line ends before a digit. */
+  function halvesOf(name: string): [string, string] {
+    const middle = Math.ceil(name.length / 2);
+    const hyphens = [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
+    const [at = middle] = hyphens.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    return [name.slice(0, at), name.slice(at)];
+  }
   // Changes when the list is opened and when new rows are let in, and only then.
   const wasNew = $derived.by((): number[] => {
     void [key, choice.round];
@@ -223,10 +238,11 @@
 {#snippet beside()}
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
-    <Follow {board} source={view.source} look="word" />
-    <!-- As wide as it gets, also before she follows it. -->
+    {const halves = $derived(halvesOf(view.source.name))}
+    <span class={{ bell: !hasWord }}><Follow {board} source={view.source} look="word" /></span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
-      <span bind:clientWidth={nameWidth}><b>{view.source.name}</b><i>Following</i></span>
+      <b bind:clientWidth={nameWidth}>{view.source.name}</b>
+      <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
     </div>
   {/if}
   {#if !isFreshBelow}{@render fresh()}{/if}
@@ -251,6 +267,7 @@
 <Shelf
   bind:this={shelf}
   name={author ?? head}
+  nameWidth={isBroken ? brokenWidth : null}
   head={author ? ofAuthor : undefined}
   {beside}
   isSearch={view.words !== ''}
@@ -356,24 +373,18 @@
     overflow: hidden;
     visibility: hidden;
 
-    span {
+    b {
       display: block;
       width: max-content;
-    }
-
-    b {
-      margin-right: 14px;
       font-size: 18px;
       font-weight: 650;
       letter-spacing: -0.01em;
+      white-space: nowrap;
     }
+  }
 
-    i {
-      margin-right: 14px;
-      font-size: 12.5px;
-      font-style: normal;
-      font-weight: 500;
-    }
+  .bell > :global(button) {
+    width: 15px;
   }
 
   :global([data-width='middle']) .room,
