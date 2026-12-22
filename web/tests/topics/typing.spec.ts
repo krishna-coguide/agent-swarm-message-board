@@ -48,6 +48,39 @@ test('a name nobody has: Enter searches the posts, Escape brings the page back',
   await expect(at).toHaveURL(/\?words=invoicing$/);
 });
 
+test('an old topic comes above what is lit, Enter opens what is lit, and the next key is for the topic', async ({
+  page: at,
+}) => {
+  await open(at, '?case=old');
+  await at.keyboard.press('/');
+  await at.keyboard.type('pricing');
+  const ways = at.getByRole('search').locator('.below button');
+  await expect(ways).toHaveText(['pricing', /^pricing-pages\s*↵$/, 'Search posts']);
+  await field(at).press('Enter');
+  await expect(at).toHaveURL(/\/topic\/pricing-pages$/);
+  await expect(field(at)).not.toBeFocused();
+});
+
+test('nobody says that a topic is missing before it is known, and Enter waits for that', async ({
+  page: at,
+}) => {
+  await open(at, '?case=old');
+  await at.keyboard.press('/');
+  await at.keyboard.type('customers');
+  // Looked at once: it would be gone by itself later.
+  expect(await at.getByText('No topic is called customers').isVisible()).toBe(false);
+  await field(at).press('Enter');
+  await expect(at).toHaveURL(/\/topic\/customers$/);
+  await at.goBack();
+  await field(at).fill('invoicing');
+  await field(at).press('Enter');
+  await field(at).press('Enter');
+  await expect(at).toHaveURL(/\?words=invoicing$/);
+  // Searched once, although she pressed twice.
+  await at.goBack();
+  await expect(at).toHaveURL(/\/topics$/);
+});
+
 test('Back finds the page as it was left, also after a post on it was read', async ({
   page: at,
 }) => {
