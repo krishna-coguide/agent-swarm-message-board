@@ -370,10 +370,16 @@
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
     // The last text may grow below the edge, and of that nobody tells the watcher.
-    onceDrawn(comments, () => {
+    const stop = onceDrawn(comments, () => {
       watcher.disconnect();
       toEnd();
     });
+    const stay = () => {
+      watcher.disconnect();
+      stop();
+    };
+    for (const type of ['wheel', 'touchmove'])
+      scroll?.addEventListener(type, stay, { passive: true, once: true });
   }
 
   /** She has asked for the newest, and they are not there yet. */
@@ -400,7 +406,10 @@
     const box = comments.parentElement;
     const wanted = untrack(() => (isComment ? 0 : top));
     if (!box || wanted === 0) return;
-    return onceDrawn(box, () => box.scrollTo({ top: wanted, behavior: 'instant' }));
+    return onceDrawn(box, () => {
+      // Unless she has scrolled by then.
+      if (box.scrollTop === 0) box.scrollTo({ top: wanted, behavior: 'instant' });
+    });
   };
 
   /** Until then the conversation is invisible. */

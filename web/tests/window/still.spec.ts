@@ -266,6 +266,37 @@ test('a conversation whose texts come late is shown, and so is a new comment', a
   await expect(dana.post.getByText('I have it too.')).toBeVisible();
 });
 
+test('once she scrolls up, nothing takes her to the end of what she has sent', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 480 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('article')).not.toHaveCount(0);
+  const undrawn = dana.post.locator('.markdown:empty');
+  await expect(undrawn).toHaveCount(0);
+  await page.evaluate(() => {
+    window.holdsTexts = true;
+    window.board.fate = 'silence';
+  });
+  await dana.post.getByRole('textbox').fill('I ask him.\n\nThen I write to her.');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(undrawn).toHaveCount(1);
+  const place = () => dana.post.locator('.scroll').evaluate((box) => box.scrollTop);
+  await expect.poll(place).toBeGreaterThan(60);
+  const end = await place();
+  await dana.post.getByRole('article').last().hover();
+  await page.mouse.wheel(0, -60);
+  await expect.poll(place).toBe(end - 60);
+  await letTextsCome(page);
+  await expect(undrawn).toHaveCount(0);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  expect(await place()).toBe(end - 60);
+});
+
 test('nothing below a post falls when its text is drawn', async ({ dana, page }) => {
   await dana.open(`?item=${numberOf('@dana the customer')}`);
   await expect(dana.post.locator('.acts').first()).toBeVisible();
