@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Joining: which key, which swarm and which credential.
 
 use std::fs;

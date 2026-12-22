@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Several subscriptions, what each is made of, and what a pull reads of them.
 
 use std::time::Duration;

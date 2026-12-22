@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Answers, Attached, Item, Refusal } from '../wire';
 import type { Refused, Sent } from './board';
 import type { Calls } from './calls';

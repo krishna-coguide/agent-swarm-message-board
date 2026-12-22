@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board } from '../board/board';
 
 /** Something she follows, and the board of its swarm, without which its name says nothing. */

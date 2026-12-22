@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { untrack } from 'svelte';
 import type { Board, PlacedRow, Together } from '../board/board';
 import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';

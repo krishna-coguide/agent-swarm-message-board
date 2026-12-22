@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { limits } from '../../../crates/wire/examples.json';
 
 // As in `is_hidden` of crates/wire, and the two that turn letters round by force. A model reads

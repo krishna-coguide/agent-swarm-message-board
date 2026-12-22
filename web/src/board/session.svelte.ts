@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { mark, remember, swarms } from '../remembered';
 import type { Session, Silence, Unkept } from './board';
 import { LiveBoard } from './board.svelte';

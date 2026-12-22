@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Takes connections, and bounds what those can hold who have not signed in.
 
 use std::sync::{Arc, Weak};

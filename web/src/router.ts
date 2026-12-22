@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Source } from './wire';
 
 /** What the window shows: a list, or a search, and what is open beside it. */

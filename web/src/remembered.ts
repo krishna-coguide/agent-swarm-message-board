@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // What this browser remembers between visits, so that a link or a bare address finds its way. It
 // proves nothing: who is signed in, only the server says. Never a key or a password.
 //   name/atlas              the name used in atlas

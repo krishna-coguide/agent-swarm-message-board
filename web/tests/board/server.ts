@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type {

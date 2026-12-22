@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createContext } from 'svelte';
 
 /** What the heads of the phone show of her, and how they lead to what is hers. */

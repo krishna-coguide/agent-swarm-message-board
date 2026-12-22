@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Silence } from '../board/board';
 
 /** In place of a swarm's number, so that nobody takes its silence for "nothing new". */

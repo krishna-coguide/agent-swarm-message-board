@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** What follows from an answer has happened. A timer would do, and take a minute in all. */
 export async function everyPromise(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await null;

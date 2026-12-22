@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page } from '@playwright/test';
 import { changePassword, type Server } from './server';
 import { cutOff, post, press, silent, T, test, waitOnce } from './swarms';

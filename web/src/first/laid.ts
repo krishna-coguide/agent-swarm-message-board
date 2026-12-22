@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { unturned } from '../markdown/hidden';
 import { wordsIn } from '../parts/fileLine';
 import type { File, Item, Listed } from '../wire';

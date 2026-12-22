@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { DraftFile, Sent, Words } from './board';
 import type { Kept, Text } from './kept';
 import type { Mark } from './named';

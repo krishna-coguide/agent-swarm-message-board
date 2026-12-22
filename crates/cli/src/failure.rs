@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
     AGENT_MAX_CONNECTIONS, AGENT_MAX_ITEMS_AN_HOUR, AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES,

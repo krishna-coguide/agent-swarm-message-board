@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script module lang="ts">
   const isOnTheWay = (state: UploadState) => state === 'waiting' || state === 'sending';
   const isKept = (state: UploadState) => isOnTheWay(state) || state === 'there';

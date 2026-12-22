@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Attachment } from 'svelte/attachments';
 import type { Typing } from './typing.svelte';
 

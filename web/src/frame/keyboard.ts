@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createSubscriber } from 'svelte/reactivity';
 
 /** No keyboard is lower. Less is a bar of the browser that comes or goes. */

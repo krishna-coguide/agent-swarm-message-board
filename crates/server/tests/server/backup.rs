@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! `backup` and `restore`, as whoever runs the server meets them. Nothing here knows the tables.
 
 use std::fs::{self, File};

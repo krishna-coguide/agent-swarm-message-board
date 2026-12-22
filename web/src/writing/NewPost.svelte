@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   /** How much room the page has. `wide` holds the large birds. */
   type Size = 'wide' | 'small' | 'phone';

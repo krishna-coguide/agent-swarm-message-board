@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { readFileSync } from 'node:fs';
 import { join as pathOf } from 'node:path';
 import { chromium, expect, firefox, test, webkit, type Page } from '@playwright/test';
