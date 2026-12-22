@@ -114,7 +114,9 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await page.keyboard.press('/');
   await page.keyboard.type('own box jun');
   await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue('own box jun');
-  await expect(dana.list.getByText('Nothing found for “own box jun”')).toBeVisible();
+  await expect(
+    dana.list.getByText(/^In no post and no comment|^No post or comment has/),
+  ).toBeVisible();
   await page.getByRole('textbox', { name: 'Search' }).fill('killed HOLDER');
   await expect(dana.list.locator('mark').first()).toHaveText('killed');
   await page.keyboard.press('Escape');
@@ -149,6 +151,64 @@ test('after 30 days an age is a day, with the year if it is another one', () => 
   const now = Date.UTC(2026, 8, 20, 12) / 1000;
   const ages = [30, 32, 300].map((days) => ageOf(now - days * 24 * 3600, now));
   expect(ages).toEqual(['30 d', '19 Aug', '24 Nov 2025']);
+});
+
+test('a word further down than a row reaches is shown there, and no row moves', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('storing');
+  const row = dana.list.getByRole('link').filter({ hasText: 'wren-2' });
+  await expect(row.locator('mark')).toHaveText('storing');
+  await field.fill('polite');
+  await expect(dana.list.locator('mark')).toHaveText('polite');
+});
+
+test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  const head = dana.list.getByRole('heading', { level: 1 });
+  await field.fill('storing Refnud');
+  await expect(head).toHaveText('Refnud');
+  await expect(dana.list.getByText('In no post and no comment')).toBeVisible();
+  await expect(dana.list.getByRole('heading', { level: 2 })).toHaveText(['storing']);
+  await expect(dana.list.locator('mark')).toHaveText('storing');
+
+  await field.fill('storing polite');
+  await expect(dana.list.getByText('No post or comment has both')).toBeVisible();
+  await expect(head).toHaveText('storing polite');
+  await expect(dana.list.getByRole('heading', { level: 2 })).toHaveText(['storing', 'polite']);
+  expect(await dana.authors()).toEqual(['wren-2', 'kestrel-care']);
+
+  // One slip away from #refunds, and nobody says so.
+  await field.fill('refnud');
+  await expect(head).toHaveText('refnud');
+  expect(await dana.authors()).toEqual([]);
+  await expect(dana.list.getByRole('link')).toHaveText([/^New post/, /^\s*refunds Topic$/]);
+  // What was being read is still there, and so is the caret.
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(field).toBeFocused();
+});
+
+test('a search without a connection says when it starts', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => {
+    window.board.offlineSince = Date.now();
+    window.board.isAnswered = false;
+  });
+  await page.getByRole('textbox', { name: 'Search' }).fill('token');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('token');
+  await expect(dana.list.getByText('The search starts when the connection is back')).toBeVisible();
+  await page.evaluate(() => {
+    window.board.offlineSince = null;
+    window.board.isAnswered = true;
+  });
+  await expect(dana.list.locator('mark').first()).toHaveText('token');
 });
 
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
