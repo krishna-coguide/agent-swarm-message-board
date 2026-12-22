@@ -7,12 +7,29 @@ function hideCut(parts: HTMLElement[]): void {
   for (const part of cut) part.hidden = true;
 }
 
-function measure(lines: Element[]): void {
+function fit(lines: Element[]): void {
   const parts = lines.flatMap(partsIn);
   for (const part of parts) part.hidden = false;
   const isLast = ({ dataset }: HTMLElement) => dataset.whole === 'last';
   hideCut(parts.filter((part) => !isLast(part)));
   hideCut(parts.filter(isLast));
+}
+
+/** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
+function isNameCut(line: Element): boolean {
+  const name = line.querySelector('[data-breaks]');
+  if (!name) return false;
+  const text = new Range();
+  text.selectNodeContents(name);
+  return text.getBoundingClientRect().width - name.getBoundingClientRect().width > 0.02;
+}
+
+function measure(lines: Element[]): void {
+  for (const line of lines) line.removeAttribute('data-broken');
+  fit(lines);
+  const broken = lines.filter(isNameCut);
+  for (const line of broken) line.setAttribute('data-broken', '');
+  fit(broken);
 }
 
 const lineOf = new WeakMap<Element, Element>();
@@ -26,10 +43,11 @@ const observer = new ResizeObserver((entries) => {
 });
 
 /** In a line of this kind a part with `data-whole` stands whole or not at all. One with `last` goes
- * only if there is too little room even without the others. */
+ * only if there is too little room even without the others. If a name with `data-breaks` is cut even
+ * then, the line gets `data-broken`, and may take two. */
 export const whole: Attachment = (line) => {
   // A part gets tighter also when only a number beside it grows.
-  const watched = [line, ...partsIn(line)];
+  const watched = [line, ...partsIn(line), ...line.querySelectorAll('[data-breaks]')];
   for (const element of watched) {
     lineOf.set(element, line);
     observer.observe(element);
