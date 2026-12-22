@@ -9,6 +9,7 @@
   import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
   import type { Item } from '../wire';
@@ -232,7 +233,7 @@
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
     <div class="words" bind:this={words}>
-      <h1 bind:this={title}>{post.title}</h1>
+      <h1 bind:this={title}><WholeNames text={post.title} /></h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
