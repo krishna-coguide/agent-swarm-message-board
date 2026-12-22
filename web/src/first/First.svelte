@@ -158,25 +158,6 @@
     if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
 
-  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
-  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
-  // meanwhile keeps the room.
-  const READ_MS = 1300;
-  const isEnding = $derived(morning.end !== null);
-  let isRead = $state(false);
-  $effect(() => {
-    if (!isEnding) return;
-    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
-    return () => {
-      clearTimeout(timer);
-      isRead = false;
-    };
-  });
-  $effect(() => {
-    const { end } = morning;
-    if (isRead && end) leave?.(end.item);
-  });
-
   // Two minutes without a key, a pointer or a word, and they fall asleep.
   const PATIENCE_MS = 120_000;
   let isAsleep = $state(false);
@@ -205,24 +186,46 @@
     counted = morning.said.length;
   });
 
-  // A sentence stands long enough to be read, from when it is there. And the one she answers stays
-  // as long as something stands in her line.
+  // Every sentence stands long enough to be read, from when it is there, and then the next one comes.
+  // The one she answers stays as long as something stands in her line.
   const APPEAR_MS = 450;
   const READ_LINE_MS = 3000;
-  const latest = $derived(morning.said.at(-1));
+  const latest = $derived(morning.news ?? morning.said.at(-1));
   // By its number: the board makes it anew with each answer, and its time goes on.
   const latestItem = $derived(latest?.item);
   let since = 0;
   $effect(() => {
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
+  function left(): number {
+    const isShort = latest && isOneLine(wordsOf(latest), { width, isPhone });
+    return since + (isShort ? READ_LINE_MS : 2 * READ_LINE_MS) - performance.now();
+  }
   $effect(() => {
-    const isStill = morning.line || morning.isHeld || morning.end;
-    if (!morning.waiting.length || isStill || !latest) return;
-    const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
-    const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
+    const isNext = morning.end ? morning.isEndWaiting : morning.waiting.length > 0;
+    if (!isNext || morning.line || morning.isHeld || !latest) return;
+    const timer = setTimeout(() => morning.hear(), left());
     return () => clearTimeout(timer);
   });
+
+  // The title that ends the room is the last one. The first one says when, or a busy swarm would never
+  // leave. The newest is the one that opens, also if it comes when the time is up. Whoever begins to
+  // write meanwhile keeps the room.
+  const isLast = $derived(morning.end !== null && !morning.isEndWaiting);
+  let isRead = $state(false);
+  $effect(() => {
+    if (!isLast) return;
+    const timer = setTimeout(() => (isRead = true), untrack(left));
+    return () => {
+      clearTimeout(timer);
+      isRead = false;
+    };
+  });
+  $effect(() => {
+    const { end } = morning;
+    if (isRead && end) leave?.(end.item);
+  });
+
   // A picture that is open large would go with its sentence.
   $effect(() =>
     followOver(() => (morning.isHeld = room?.querySelector('dialog[open]') instanceof Element)),

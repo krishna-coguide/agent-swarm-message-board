@@ -125,12 +125,17 @@
   /** Which one is seen. The words in the line stay those of the first. */
   const mark: Attachment<HTMLElement> = (box) => {
     const at = lying.findIndex((name) => name === inFront);
+    const isGone = (part: HTMLElement) =>
+      part.matches('.row') ? part.querySelector('.again') : !part.querySelector('.picture');
     const parts = box.querySelectorAll<HTMLElement>('.parts > :is(figure, .row)');
     for (const [nth, part] of parts.entries()) {
       if (nth !== at) delete part.dataset.front;
-      else if (part.matches('.row')) part.dataset.front = 'row';
-      // Of a picture that is gone there is only its name.
-      else part.dataset.front = part.querySelector('.picture') ? 'picture' : 'name';
+      // Nothing lies there any more, there is only its name.
+      else if (isGone(part)) part.dataset.front = 'name';
+      else part.dataset.front = part.matches('.row') ? 'row' : 'picture';
+      // Where it gets tight the size goes, and only then the name is cut.
+      delete part.dataset.tight;
+      if (part.scrollWidth > part.clientWidth) part.dataset.tight = '';
     }
   };
 
@@ -193,7 +198,7 @@
   class={{ files: true, apart: isApart, ...(!isApart && isCut) }}
   bind:this={box}
   {@attach watchEdges}
-  {@attach isApart && mark}
+  {@attach mark}
   {@attach isApart && followPresses}
   {@attach isApart && lie}
 >
@@ -289,6 +294,47 @@
     margin: 0;
   }
 
+  /* One that is gone lies nowhere: there is only its name, as of a picture. */
+  .files :global(.row:has(.again)) {
+    gap: 0;
+    height: 18px;
+    padding: 0;
+    box-shadow: none;
+    font-size: 13px;
+    line-height: 18px;
+
+    :global {
+      > svg {
+        display: none;
+      }
+
+      .name {
+        flex: none;
+        font-weight: 400;
+      }
+
+      .size::before {
+        content: ', ';
+        white-space: pre;
+      }
+
+      .actions {
+        gap: 12px;
+        margin-left: 12px;
+      }
+    }
+
+    &:global([data-tight]) {
+      :global(.name) {
+        flex: 0 1 auto;
+      }
+
+      :global(.size) {
+        display: none;
+      }
+    }
+  }
+
   /* One of them lies there: the first, or the one that is in the way. */
   .apart {
     --picture-width: 240px;
@@ -311,6 +357,12 @@
 
     :global(:is(.row, .beside > p)) {
       width: 240px;
+    }
+
+    :global(.row:has(.again)) {
+      width: 262px;
+      height: 18px;
+      font-size: 13px;
     }
 
     .more {
@@ -376,20 +428,9 @@
       }
 
       .row {
-        gap: 8px;
         height: 40px;
         margin: 0;
-        padding: 0 10px;
         font-size: 14px;
-
-        /* Two buttons, and the foot says its name too. */
-        &:has(.again) .size {
-          display: none;
-        }
-      }
-
-      .actions {
-        gap: 10px;
       }
 
       .row:not([data-front]),

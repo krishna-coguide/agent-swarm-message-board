@@ -358,6 +358,23 @@ test('whoever comes and speaks at once is not taken for somebody who was here', 
   expect(await dana.room.locator('[aria-live=polite]').innerText()).not.toContain('has joined');
 });
 
+test('who has answered can be pressed on the phone, and "Let others in" after that', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // With nothing above his name both have the same place.
+  await dana.open({ busy: joined(NAMES.slice(0, 3)), items: [post(1, 'heron', 'Hello')] });
+  await dana.line.fill('Where');
+  await dana.arrive(answer(2, 'moss', 'Here.'));
+  await dana.room.getByRole('button', { name: 'moss has answered' }).click();
+  await expect(dana.room.getByText('Here.')).toBeVisible();
+  await expect(dana.line).toHaveValue('Where');
+  await dana.line.fill('');
+  await dana.room.getByRole('button', { name: 'Let others in' }).click();
+  await expect(dana.room.getByRole('region', { name: 'Let others in' })).toBeVisible();
+});
+
 test('what lets others in stays open on the phone when somebody answers', async ({
   dana,
   page,
@@ -840,11 +857,42 @@ test('the first news decides when the window comes, the last what it opens', asy
   await page.clock.runFor(100);
   await expect(dana.line).toBeFocused();
   await dana.arrive(post(2, 'heron', 'Nightly'));
-  await page.clock.runFor(1000);
+  await page.clock.runFor(3500);
   await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await page.clock.runFor(2000);
   await dana.arrive(post(3, 'moss', 'The build is red'));
-  await page.clock.runFor(400);
+  await page.clock.runFor(1600);
   await expect(page.getByRole('heading', { name: 'The build is red', level: 1 })).toBeVisible();
+});
+
+test('what she says stands before all before the title of another post, and that before the window', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+  await dana.open({ items, busy: joined(['dana', 'heron', 'bram']) });
+  await page.clock.runFor(5000);
+  await dana.line.fill('With the build.');
+  await dana.arrive(post(3, 'bram', 'The nightly is red'));
+  await page.clock.runFor(10_000);
+  const reply = dana.room.getByRole('button', { name: 'Reply', exact: true });
+  await reply.click();
+  const hers = dana.room.getByText('With the build.');
+  const title = dana.room.getByText('The nightly is red');
+  await page.clock.runFor(500);
+  await expect(hers).toBeVisible();
+  await page.clock.runFor(2500);
+  await expect(hers).toBeVisible();
+  expect(await title.count()).toBe(0);
+
+  await page.clock.runFor(1000);
+  await expect(title).toBeVisible();
+  await page.clock.runFor(2000);
+  await expect(title).toBeVisible();
+  await page.clock.runFor(2000);
+  await expect(page.getByRole('heading', { name: 'The nightly is red', level: 1 })).toBeVisible();
 });
 
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {

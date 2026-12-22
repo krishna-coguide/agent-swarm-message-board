@@ -77,6 +77,8 @@
 
   /** The sentence before gives way to it. */
   const isAlone = $derived(isBrief || isLying || side !== null);
+  /** From three on the table keeps its height without the one before, and the sentence its place. */
+  const isLone = $derived(isSeated && !isPhone && !before && !isAlone);
   const edge = $derived(edgeOf(width));
   const GAP = 24;
   const SHARED = 240;
@@ -153,7 +155,7 @@
     </p>
   {/each}
 </div>
-<div class={{ now: true, aside: side !== null, only: !laid.sentence }}>
+<div class={{ now: true, lone: isLone, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
     <div in:rise out:sink>
       <p class="who">
@@ -187,7 +189,7 @@
         <div
           class={{
             words: true,
-            alone: (!before || isAlone) && side === null,
+            alone: (!before || isAlone) && side === null && !isLone,
             brief: isBrief,
             lying: isLying,
           }}
@@ -289,6 +291,11 @@
 
   .now {
     position: relative;
+
+    /* As high as the line of the one before. */
+    &.lone {
+      margin-top: 36px;
+    }
   }
 
   /* The sentence stands where it does with the one before above it, and beside it the thing hangs from
