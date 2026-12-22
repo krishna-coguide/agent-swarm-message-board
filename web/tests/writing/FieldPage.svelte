@@ -20,7 +20,7 @@
   }) as Board['ask']);
   const who = followTold(names, () => ({
     title,
-    body: text,
+    named: field?.named() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
 

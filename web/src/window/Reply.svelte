@@ -53,7 +53,7 @@
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   const written = followTold(names, () => ({
     title: '',
-    body: draft.body,
+    named: field?.named() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
   const told = $derived(

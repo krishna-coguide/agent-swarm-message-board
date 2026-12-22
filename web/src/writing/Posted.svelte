@@ -12,22 +12,27 @@
     board: Board;
     /** The number of the new post. */
     item: number;
-    /** The area has room for the large birds. */
-    isWide: boolean;
+    /** The same words, until the board has the item. */
+    sent: { title: string; body: string; topics: string[]; mentions: string[] };
+    size: 'wide' | 'small' | 'phone';
     onfeed: () => void;
     /** Shows it in the window. */
     onopen: (item: number) => void;
   };
-  let { board, item, isWide, onfeed, onopen }: Props = $props();
+  let { board, item, sent, size, onfeed, onopen }: Props = $props();
 
   // More would not stand beside the line. All of them are named in it.
   const MOST_BIRDS = 3;
   const AND = new Intl.ListFormat('en-GB');
 
   const thread = $derived(board.thread(item));
-  const post = $derived(thread.post === 'gone' ? null : thread.post);
+  const post = $derived.by(() => {
+    const { post } = thread;
+    if (!post || post === 'gone' || post.kind.type !== 'post') return sent;
+    return { ...post, title: post.kind.title };
+  });
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
-  const told = $derived(post?.mentions.filter((name) => name !== board.me) ?? []);
+  const told = $derived(post.mentions.filter((name) => name !== board.me));
   /** Who answered first. */
   const answerer = $derived(answers.find(({ author }) => author !== board.me)?.author);
   const others = $derived(told.filter((name) => name !== answerer));
@@ -67,11 +72,11 @@
     };
 </script>
 
-<div class={{ posted: true, wide: isWide }}>
-  <span class="me"><Bird name={board.me} size={isWide ? 148 : 92} /></span>
+<div class={['posted', size]}>
+  <span class="me"><Bird name={board.me} size={size === 'wide' ? 148 : 92} /></span>
   <header>
     {#each told.slice(0, MOST_BIRDS) as name (name)}
-      <span class="told"><Bird {name} size={isWide ? 72 : 52} /></span>
+      <span class="told"><Bird {name} size={size === 'wide' ? 72 : 52} /></span>
     {/each}
     <div role="status">
       <div class="head">
@@ -100,40 +105,38 @@
           {/each}
           {others.length === 1 ? 'is' : 'are'} told.
         {/if}
-        Everyone in {board.swarm} can read it now.
+        <span>Everyone in {board.swarm} can read it now.</span>
       </p>
     </div>
     <button type="button" class="back" onclick={onfeed}>Back to the feed</button>
   </header>
-  {#if post?.kind.type === 'post'}
-    <!-- It scrolls, and the line above stays. -->
-    <div class="scroll">
-      <div class="words">
-        <h1>{post.kind.title}</h1>
-        <p class="topics">
-          {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
-        </p>
-        <Body body={post.body} mentions={post.mentions} />
-        {#if answers.length > 0}
-          <div class="answers" bind:this={list}>
-            {#each answers as answer (answer.item)}
-              <div tabindex="-1" {@attach read(answer)}>
-                <Comment
-                  {board}
-                  comment={answer}
-                  answers={null}
-                  step={0}
-                  lines={[]}
-                  isFound={false}
-                  onreply={() => onopen(answer.item)}
-                />
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
+  <!-- It scrolls, and the line above stays. -->
+  <div class="scroll">
+    <div class="words">
+      <h1>{post.title}</h1>
+      <p class="topics">
+        {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
+      </p>
+      <Body body={post.body} mentions={post.mentions} />
+      {#if answers.length > 0}
+        <div class="answers" bind:this={list}>
+          {#each answers as answer (answer.item)}
+            <div tabindex="-1" {@attach read(answer)}>
+              <Comment
+                {board}
+                comment={answer}
+                answers={null}
+                step={0}
+                lines={[]}
+                isFound={false}
+                onreply={() => onopen(answer.item)}
+              />
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
-  {/if}
+  </div>
 </div>
 
 <style>
@@ -301,6 +304,83 @@
       /* The last of it fades out at the lower edge. */
       scroll-margin-bottom: 72px;
       outline: none;
+    }
+  }
+
+  .phone {
+    .me {
+      top: 8px;
+      left: 14px;
+    }
+
+    header {
+      display: block;
+      height: auto;
+      margin: 126px 18px 0;
+    }
+
+    .told {
+      position: absolute;
+      top: 23px;
+      left: 134px;
+
+      & + .told {
+        left: 194px;
+
+        & + .told {
+          left: 254px;
+        }
+      }
+    }
+
+    [role='status'] {
+      margin: 0;
+
+      span {
+        display: block;
+      }
+    }
+
+    .head {
+      line-height: 28px;
+    }
+
+    .back {
+      position: absolute;
+      right: 18px;
+      bottom: 16px;
+      left: 18px;
+      height: 44px;
+      border-radius: 11px;
+      text-align: center;
+    }
+
+    .scroll {
+      margin: 12px 0 76px;
+      padding: 12px 18px 0;
+    }
+
+    /* There is no room to grow, so the lines break anew. */
+    .words {
+      --body-size: 20px;
+      --body-line: 30px;
+
+      width: auto;
+      transform: none;
+    }
+
+    h1 {
+      font-size: 28px;
+      line-height: 34px;
+    }
+
+    .answers {
+      --body-size: 16px;
+      --body-line: 25px;
+
+      > div {
+        margin-left: 0;
+      }
     }
   }
 </style>

@@ -117,6 +117,7 @@ test('links and pictures show their site, and nothing is loaded', async ({ board
       'www.example.org',
       '![the chart](https://example.org/chart.png "a title")',
       '![](https://example.org/bare.png)',
+      'The build is ![ok](https://example.org/ok.png)',
       '![the chart](http://example.org/chart.png)',
       '[](https://example.org/empty)',
     ].join('\n\n'),
@@ -132,14 +133,24 @@ test('links and pictures show their site, and nothing is loaded', async ({ board
     - paragraph:
       - link "www.example.org (www.example.org)":
         - /url: http://www.example.org/
+    - figure:
+      - paragraph: the chart "a title"
+      - paragraph:
+        - link "example.org":
+          - /url: https://example.org/chart.png
+        - status
+        - button "Show picture"
+    - figure:
+      - paragraph: A picture without a description
+      - paragraph:
+        - link "example.org":
+          - /url: https://example.org/bare.png
+        - status
+        - button "Show picture"
     - paragraph:
-      - text: the chart "a title" example.org
-      - status
-      - button "Show picture"
-    - paragraph:
-      - text: A picture without a description example.org
-      - status
-      - button "Show picture"
+      - text: The build is
+      - link "ok (example.org)":
+        - /url: https://example.org/ok.png
     - paragraph:
       - 'link "image: the chart (example.org)"':
         - /url: http://example.org/chart.png
