@@ -14,7 +14,7 @@
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
-  import { addressOf, type Go, goTo, newPostIn, type Page, pageAt } from './router';
+  import { addressOf, type Go, goTo, newPostIn, type Page, pageAt, signInAt } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
@@ -188,7 +188,7 @@
       // First, or something could be written down once more after it was forgotten.
       session.close();
       forget({ swarm, name });
-      goTo('/enter', 'replace');
+      goTo(signInAt(swarm), 'replace');
     }
     return isOut;
   }

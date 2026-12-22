@@ -97,9 +97,11 @@ export class Visit {
   constructor(
     readonly swarm: string | null,
     refusal: Turned,
+    comesBack: boolean,
     readonly enter: (swarm: string, seat: Seat | null) => void,
     readonly joined: (swarm: string) => void,
   ) {
+    if (comesBack) this.as = 'back';
     const meaning = refusal === 'foreign' ? 'in_the_way' : refusal && meaningOf(refusal);
     const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
     // Without a cookie, or with one that has expired. Whom this browser does not know is new here.
