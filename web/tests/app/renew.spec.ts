@@ -209,6 +209,9 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await press(page, 'Settings');
   await press(page, 'New password');
   await expect(page.getByText('If you made one before and never used it')).toBeVisible();
+  // What she has copied is dead, so she is asked.
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
 });
 
 test('a newer one is used in another tab, and no answer comes: the first one goes at once, and nothing is said that is not certain', async ({
@@ -274,6 +277,23 @@ test('loaded anew before the password was saved: she is asked once, also at the 
   await expect(window(page)).toBeVisible();
   await page.goto(server.door);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+});
+
+test('she copied one, and made another that she did not copy: she is asked again', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  await page.reload();
+  await press(page, 'Make a new one');
+  await press(page, 'Copy password');
+  await press(page, 'Back to atlas');
+  await make(page);
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
 });
 
 test('the page goes between the press and the answer: she is asked whether she saved the new one', async ({

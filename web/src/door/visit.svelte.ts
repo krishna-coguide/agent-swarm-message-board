@@ -419,6 +419,8 @@ export class Visit {
     this.credential = made.take();
     this.saved = this.askedToSave = this.#agreed = false;
     this.step = { at: 'renewed', swarm, stage: 'both', failed: false };
+    // Making this one has ended another that she may have saved.
+    if (isMarked({ swarm, name }, 'untried')) mark({ swarm, name }, 'unsaved', true);
     mark({ swarm, name }, 'untried', true);
     // From now on, not only from the press: whoever uses it elsewhere ends all her lines at once.
     this.#letGo = holdLines(swarm);
@@ -484,8 +486,8 @@ export class Visit {
       if (reply.type === 'refused') {
         const meaning = meaningOf(reply.refusal);
         if (meaning === 'bad_password') {
-          // It ended nothing, and she may well have saved the newer one.
-          mark({ swarm, name }, 'unsaved', wasUnsaved);
+          // What she holds is dead, and whether she has the newer one nobody knows here.
+          mark({ swarm, name }, 'unsaved', true);
           return this.#replaced(swarm);
         }
         if (meaning === 'key_changed') {
