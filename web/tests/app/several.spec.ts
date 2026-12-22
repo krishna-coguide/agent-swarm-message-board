@@ -325,20 +325,14 @@ test('another tab signs in as moss in the open swarm: signing out says that what
   await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
 });
 
-test('a post that waits goes out while she is in another swarm, and the page can be closed then', async ({
-  page,
-  swarms: { support },
-}) => {
-  await page.clock.install();
-  await page.goto('/s/support/new?topic=release');
-  await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
-  support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
-  await page.getByRole('button', { name: 'Post to support' }).click();
-  await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
-  await goTo(page, '/s/platform/');
-  await expect(title(page)).toHaveText('Two in platform');
+/** She goes to platform by the side, her text goes out in support, and she comes back. */
+async function leaveItToWait(page: Page, support: Server): Promise<void> {
   const asksToStay = () =>
     page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await lists(page)
+    .getByRole('link', { name: /^platform/ })
+    .click();
+  await expect(title(page)).toHaveText('Two in platform');
   expect(await asksToStay()).toBe(true);
   support.takesNothing = null;
   await expect(async () => {
@@ -349,5 +343,37 @@ test('a post that waits goes out while she is in another swarm, and the page can
   await lists(page)
     .getByRole('link', { name: /^support/ })
     .click();
+}
+
+test('a post that waits goes out while she is in another swarm, and the page can be closed then', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.clock.install();
+  await page.goto('/s/support/new?topic=release');
+  await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
+  support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.getByRole('button', { name: 'Post to support' }).click();
+  await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
+  await leaveItToWait(page, support);
   await expect(page.getByRole('region', { name: 'Feed' }).getByText('It waits')).toHaveCount(1);
+  await expect(page.getByText(/not posted yet/i)).toHaveCount(0);
+});
+
+test('an answer that waits goes out while she is in another swarm, and the page can be closed then', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.clock.install();
+  await page.goto('/s/support/?item=1');
+  support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await reply(page).fill('It waits');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText(/^Waits until/)).toBeVisible();
+  await leaveItToWait(page, support);
+  await expect(title(page)).toHaveText(/in support$/);
+  await expect(page.getByText(/not posted yet/i)).toHaveCount(0);
+  await goTo(page, '/s/support/?item=1');
+  await expect(page.getByRole('article', { name: 'Comment by dana' })).toHaveText(/It waits/);
+  expect(comments(support)).toBe(2);
 });
