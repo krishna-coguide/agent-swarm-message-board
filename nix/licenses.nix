@@ -16,7 +16,11 @@ let
       node node_modules/vite/bin/vite.js build --configLoader native --sourcemap
     '';
     installPhase = ''
-      cat dist/assets/*.map | grep -oE '"[^" \\]*/node_modules/(@[^/"]+/)?[^/"]+' | sed 's,.*/node_modules/,,' | sort -u >names
+      {
+        cat dist/assets/*.map | grep -oE '"[^" \\]*/node_modules/(@[^/"]+/)?[^/"]+' | sed 's,.*/node_modules/,,'
+        # Both put a few lines of their own into what they build, and no map names those.
+        printf 'rolldown\nvite\n'
+      } | sort -u >names
       while read -r name; do
         echo "==== $name $(node -p "require('./node_modules/$name/package.json').version")"
         cat node_modules/"$name"/[Ll][Ii][Cc][Ee][Nn][SsCc][Ee]*
@@ -55,13 +59,19 @@ pkgs.stdenvNoCC.mkDerivation {
       # Further down there can be foreign code with a license of its own. A library that is part of a
       # larger project has its license at the top of that.
       depth=9
-      until texts=$(find -L "$place" -maxdepth $depth -type f -iregex '.*/\(un\)?\(licen[sc]e\|copying\|copyright\|notice\).*' | sort | grep .); do
+      until texts=$(find -L "$place" -maxdepth $depth -type f -iregex '.*/\(un\)?\(licen[sc]e\|copying\|copyright\|notice\|authors\).*' | sort | grep .); do
         [[ $place == "$PWD"/libs/* ]] || break
         place=$(dirname "$place")
         depth=1
       done
       if [[ -z $texts ]]; then
-        echo "$license. Its package has no text of the license. $address"
+        case $name in
+          aristo | genawaiter | genawaiter-macro | pack1 | simsimd) ;;
+          *) echo "no license in the package of $name" >&2; exit 1 ;;
+        esac
+        echo "$license. Its package has no text of the license. That of MIT stands in this file, that of Apache in ../Apache-2.0.txt."
+        echo "$address"
+        grep '^authors' "$place/Cargo.toml" || true
       fi
       # Where one may choose, the short one, and not the text of Apache a hundred times.
       if [[ $license == *' OR '* || $license == */* ]] && grep -qvi apache <<<"$texts"; then
