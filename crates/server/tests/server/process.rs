@@ -306,22 +306,26 @@ async fn it_hands_out_the_page_and_nothing_else() {
 #[tokio::test]
 async fn the_page_beside_the_program_needs_no_option() {
     let place = Place::new();
-    let (bin, web) = (place.0.join("bin"), place.0.join("share/qualm/web"));
-    std::fs::create_dir(&bin).unwrap();
+    let web = place.0.join("share/qualm/web");
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
-    // Not by this process: a program that is started elsewhere meanwhile would hold the copy open for
-    // writing, and it could not run.
-    let copied = Command::new("cp").arg(SERVER).arg(&bin).status().unwrap();
-    assert!(copied.success());
-    // As somebody has it on the PATH who unpacked the archive elsewhere.
-    let link = place.0.join("qualm-server");
-    symlink(bin.join("qualm-server"), &link).unwrap();
     std::fs::write(place.path(), place.file()).unwrap();
-    let program = Program::start(Command::new(link).arg("serve").arg(place.path()));
-    let (_, page) = Browser::new(program.address).request("GET", "/", "").await;
-    assert_eq!(page, "<title>Qualm</title>");
-    program.stop();
+    // Beside any other directory, `share` can be somebody else's.
+    for (directory, expected) in [("bin", "<title>Qualm</title>"), ("alone", "")] {
+        let directory = place.0.join(directory);
+        std::fs::create_dir(&directory).unwrap();
+        // Not by this process: a program that is started elsewhere meanwhile would hold the copy
+        // open for writing, and it could not run.
+        let mut copy = Command::new("cp");
+        assert!(copy.arg(SERVER).arg(&directory).status().unwrap().success());
+        // As somebody has it on the PATH who unpacked the archive elsewhere.
+        let link = directory.join("link");
+        symlink(directory.join("qualm-server"), &link).unwrap();
+        let program = Program::start(Command::new(link).arg("serve").arg(place.path()));
+        let (_, page) = Browser::new(program.address).request("GET", "/", "").await;
+        assert_eq!(page, expected);
+        program.stop();
+    }
 }
 
 /// Turso would put a temporary file there. With that disk full, a stored post looks refused.
