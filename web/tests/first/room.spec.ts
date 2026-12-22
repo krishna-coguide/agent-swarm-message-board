@@ -358,6 +358,23 @@ test('whoever comes and speaks at once is not taken for somebody who was here', 
   expect(await dana.room.locator('[aria-live=polite]').innerText()).not.toContain('has joined');
 });
 
+test('who has answered can be pressed on the phone, and "Let others in" after that', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // With nothing above his name both have the same place.
+  await dana.open({ busy: joined(NAMES.slice(0, 3)), items: [post(1, 'heron', 'Hello')] });
+  await dana.line.fill('Where');
+  await dana.arrive(answer(2, 'moss', 'Here.'));
+  await dana.room.getByRole('button', { name: 'moss has answered' }).click();
+  await expect(dana.room.getByText('Here.')).toBeVisible();
+  await expect(dana.line).toHaveValue('Where');
+  await dana.line.fill('');
+  await dana.room.getByRole('button', { name: 'Let others in' }).click();
+  await expect(dana.room.getByRole('region', { name: 'Let others in' })).toBeVisible();
+});
+
 test('what lets others in stays open on the phone when somebody answers', async ({
   dana,
   page,

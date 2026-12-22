@@ -1160,10 +1160,16 @@
       padding: 20px 20px 14px;
     }
 
+    /* What is said there lies below it. */
     .invite {
       position: absolute;
       top: 20px;
       right: 20px;
+      pointer-events: none;
+
+      > :global(*) {
+        pointer-events: auto;
+      }
     }
 
     .away > :global(button) {
