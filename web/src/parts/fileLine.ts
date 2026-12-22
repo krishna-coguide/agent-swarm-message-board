@@ -20,10 +20,15 @@ export function writeFileLine({ name, words }: FileLine): string {
 
 /** Null for everything that `writeFileLine` would not have written. */
 export function readFileLine(line: string): FileLine | null {
-  const found = /^(!?)\[(.*)\]\(<(.*)>\)$/.exec(line);
-  if (!found) return null;
-  const [, sign, label = '', address = ''] = found;
-  const read = { name: wordsIn(address), words: sign ? wordsIn(label) : null };
+  const label = line.startsWith('![') ? 2 : 1;
+  // No name has a `<`, so the last one begins the address. A pattern would search for it anew from
+  // each bracket, and a text full of them would hold up every letter.
+  const address = line.lastIndexOf('](<');
+  if (line[label - 1] !== '[' || !line.endsWith('>)') || address < label) return null;
+  const read = {
+    name: wordsIn(line.slice(address + 3, -2)),
+    words: label === 2 ? wordsIn(line.slice(label, address)) : null,
+  };
   return writeFileLine(read) === line ? read : null;
 }
 
@@ -49,14 +54,18 @@ export function splitPieces(text: string, names: readonly string[]): Pieces {
   const pieces: Pieces = { texts: [], files: [] };
   // What is not taken yet begins here, with the gap behind the last file.
   let start = 0;
-  for (const { 0: line, index } of text.matchAll(/^!?\[.*\]\(<.*>\)$/gm)) {
+  let next = 0;
+  for (const line of text.split('\n')) {
+    const at = next;
+    const end = at + line.length;
+    next = end + 1;
     const file = readFileLine(line);
-    const end = index + line.length;
-    const before = textBetween(text.slice(start, index), start > 0, true);
+    if (!file || !left.has(file.name)) continue;
+    const before = textBetween(text.slice(start, at), start > 0, true);
     // A gap with nothing behind it was not put there by `joinPieces`.
     const isAlone =
       end === text.length || (text.startsWith(GAP, end) && end + GAP.length < text.length);
-    if (!file || !left.has(file.name) || before === null || !isAlone) continue;
+    if (before === null || !isAlone) continue;
     left.delete(file.name);
     pieces.texts.push(before);
     pieces.files.push(file);
