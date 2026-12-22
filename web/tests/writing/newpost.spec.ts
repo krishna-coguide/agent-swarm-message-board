@@ -167,6 +167,26 @@ test('what somebody asked can be left aside, and her words stay', async ({ poste
   ]);
 });
 
+test('no hidden mark swaps the numbers she is asked about, nor those beside a topic', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const pay = page.getByText('Pay 100 - 1 coins', { exact: false });
+  await poster.open(QUESTION);
+  await page.evaluate((question) => {
+    const last = window.board.topics?.topics.find(({ name }) => name === 'design')?.last_item;
+    for (const { item, kind } of window.board.items)
+      if (kind.type === 'post' && (item === question || item === last))
+        kind.title = 'Pay \u2067100 - 1\u2069 coins, @dana?';
+  }, QUESTION);
+  await expect(pay).toHaveCount(1);
+  await poster.button('Something else').click();
+  await expect(pay).toHaveCount(0);
+  await poster.button('Topic').click();
+  await page.keyboard.type('design');
+  await expect(pay).toBeVisible();
+});
+
 test('a post begins with the empty topic she stood in, and leaves nothing of it behind', async ({
   poster,
 }) => {

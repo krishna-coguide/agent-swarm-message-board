@@ -280,8 +280,8 @@ export class Visit {
   }
 
   stay(): void {
-    const swarm = this.swarm ?? openedLast() ?? swarms()[0]?.swarm;
-    if (swarm !== undefined) this.enter(swarm, null);
+    const swarm = this.swarm ?? openedLast();
+    if (swarm !== null) this.enter(swarm, null);
   }
 
   /** The same join once more. */

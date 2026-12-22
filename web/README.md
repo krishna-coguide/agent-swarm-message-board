@@ -42,8 +42,7 @@ Most tests speak to a scripted server. Only `app/server.spec.ts` and `app/once.s
 real one and build it with Cargo first. For that the submodules have to be there:
 `git submodule update --init --depth 1`. Without them these two fail, and the others pass.
 
-Firefox and WebKit are the ones that Playwright brings, on Linux. Safari itself and a real phone
-have not been tried.
+Firefox and WebKit are the ones that Playwright brings, on Linux.
 
 WebKit draws no frame for what cannot be seen, and without a frame it reports no size: so nothing
 may stay hidden until a `ResizeObserver` speaks. `src/window/drawn.ts` says when a text is drawn.

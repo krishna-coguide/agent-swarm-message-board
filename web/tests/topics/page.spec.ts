@@ -50,6 +50,12 @@ test('a topic shows the post something was last said on, and a press opens it', 
   await expect(open.getByRole('heading', { level: 1 })).toHaveText('The old question');
 });
 
+test('no hidden mark swaps the numbers with which a post begins', async ({ all }) => {
+  const post = itemOf(9_001, 'heron', ['payments'], { type: 'post', title: 'The price' });
+  await write(all, [{ ...post, body: 'Pay \u2067100 - 1\u2069 coins.' }]);
+  await expect(piece(all, 'payments')).toContainText('Pay 100 - 1 coins.');
+});
+
 test('a badly rated author never gets a sentence, however much it writes', async ({ all }) => {
   const rating = { good: 0, bad: 9, badly: true };
   const topics = data.topics.map(({ name }) => name);

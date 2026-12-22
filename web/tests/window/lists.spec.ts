@@ -93,6 +93,7 @@ test('best first, the feed says why a post is lifted, and keeps who calls her on
   await dana.open(`?item=${numberOf('Refunds take nine days')}`);
   const headings = dana.list.getByRole('heading', { level: 2 });
   await expect(headings).toHaveText(['For you', 'Most agreed']);
+  await expect(dana.list.locator('.rows > :first-child')).toHaveText('For you');
   const best = dana.list.getByRole('button', { name: 'Best' });
   await best.click();
   await expect(headings).toHaveText(['For you']);
@@ -218,7 +219,7 @@ test('what is shown of a text begins with the sentence, or a little before the w
   expect(from('Restore it.')).toBe('Restore it.');
   // No space comes after it any more, nor shortly before it.
   const file = '[Notes](<what-was-left-when-the-shop-was-restored.md>)';
-  expect(from(`Both are kept. ${file}`)).toBe('… restored.md>)');
+  expect(from(`Both are kept. ${file}`)).toBe('…restored.md>)');
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
@@ -983,6 +984,50 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('a row says that most disagree once the list is made, and never under "Most agreed"', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const vote = (item: number, up: number, down: number) =>
+    page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [item, up, down] as const,
+    );
+  const comeBack = async () => {
+    await dana.link(/^Inbox/).click();
+    await dana.link(/^Feed/).click();
+  };
+  const row = (item: number) => dana.list.locator(`[data-item="${item}"] .facts`);
+  const EXPORT = numberOf('Three customers asked');
+  for (const [up, down, isSaid] of [
+    [1, 2, true],
+    [2, 2, false],
+    [2, 3, true],
+  ] as const) {
+    await vote(EXPORT, up, down);
+    await comeBack();
+    await expect(row(EXPORT)).toBeVisible();
+    await expect(row(EXPORT).getByText('Most disagree')).toHaveCount(isSaid ? 1 : 0);
+  }
+
+  const agreed = row(CHECKOUT);
+  const places = () =>
+    agreed
+      .locator('b, .topic, time')
+      .evaluateAll((all) => all.map((part) => JSON.stringify(part.getBoundingClientRect())));
+  const before = await places();
+  await vote(CHECKOUT, 14, 19);
+  await expect(agreed).toContainText('down5');
+  expect(await places()).toEqual(before);
+  await comeBack();
+  await expect(agreed).toContainText('down5');
+  await expect(agreed.getByText('Most disagree')).toHaveCount(0);
+});
+
 test('beside a rating the small line takes two at most, and the name stays whole', async ({
   dana,
   page,
@@ -1026,7 +1071,7 @@ test('what is hidden or broken in a line does not make the browser measure in a 
   await dana.open();
   await page.setViewportSize({ width: 820, height: 900 });
   await expect(dana.list.locator('[data-broken]')).not.toHaveCount(0);
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(dana.list.locator('.topic[hidden]')).not.toHaveCount(0);
 });
 

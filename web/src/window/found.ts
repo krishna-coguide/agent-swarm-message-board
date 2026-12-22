@@ -44,5 +44,7 @@ export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE
   if (end !== undefined && most === CHARS_BEFORE) from = at - close.length + end;
   else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1 || at, at);
   const piece = text.slice(from, from + MOST_CHARS).replace(/\s+/g, ' ');
-  return from ? `… ${piece}` : piece;
+  if (!from) return piece;
+  // Tight against it, or the rest of a name would read as a name.
+  return /\s/.test(text.charAt(from - 1)) ? `… ${piece}` : `…${piece}`;
 }

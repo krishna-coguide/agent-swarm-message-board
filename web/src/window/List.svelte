@@ -425,16 +425,19 @@
     {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
     {#if members && (!lone || rested === view.words)}
-      <div class={{ members: !lone && members.length }}>
-        {#each lone ? members : leading(members) as name (name)}
-          <Near
-            swarm={board.swarm}
-            source={{ type: 'author', name }}
-            rating={ratingOf(name)}
-            letters={lone ? 0 : word.length}
-          />
-        {/each}
-      </div>
+      <!-- An empty box would take the first heading for a second one. -->
+      {#if members.length}
+        <div class={{ members: !lone }}>
+          {#each lone ? members : leading(members) as name (name)}
+            <Near
+              swarm={board.swarm}
+              source={{ type: 'author', name }}
+              rating={ratingOf(name)}
+              letters={lone ? 0 : word.length}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if lone}
         {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
         <p role="status">{apart?.line}</p>
@@ -464,6 +467,7 @@
             {isOpen}
             me={board.me}
             {draft}
+            round={choice.round}
           />
         {:else}
           <Row
@@ -476,6 +480,7 @@
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            isAgreed={isFeed && name === 'Most agreed'}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
             texts={texts.of(row.listed.item)}

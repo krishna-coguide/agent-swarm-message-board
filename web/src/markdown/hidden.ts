@@ -7,6 +7,8 @@ const RUN = /(?:\p{Default_Ignorable_Code_Point}|[^\P{Cc}\s\x85])+/gu;
 const RTL = String.raw`\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}`;
 const JOINED = String.raw`\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}`;
 const UNSPACED = String.raw`\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}`;
+/** A letter: U+061C is of that script too, and nobody sees it. */
+const RTL_LETTER = String.raw`(?=\p{L})[${RTL}]`;
 const NEAR = String.raw`[\p{P}\p{S}\p{N}\s]{0,3}`;
 const MARK = String.raw`[\u200e\u200f\u061c\u202a-\u202c\u2066-\u2069]`;
 
@@ -17,7 +19,7 @@ const HONEST = new RegExp(
     String.raw`(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier})\u200d(?=\p{Extended_Pictographic})`,
     String.raw`(?<=[${JOINED}])[\u200c\u200d]`,
     String.raw`(?<=\p{Script=Mongolian})[\u180b-\u180f]`,
-    String.raw`(?<=[${RTL}]${NEAR})${MARK}|${MARK}(?=${NEAR}[${RTL}])`,
+    String.raw`(?<=${RTL_LETTER}\p{M}*${NEAR})${MARK}|${MARK}(?=${NEAR}${RTL_LETTER})`,
     String.raw`(?<=[${UNSPACED}])\u200b|\u200b(?=[${UNSPACED}])`,
   ].join('|'),
   'uy',
@@ -63,6 +65,20 @@ export function hiddenIn(text: string, isExact = text.includes('://')) {
 
 export const withoutHidden = (text: string) =>
   text.replace(RUN, (run, index: number) => (belongs(text, run, index, false) ? run : ''));
+
+const TURNS = new RegExp(`${MARK}|[\u202d\u202e]`, 'gu');
+const PAIRED = /[\u202a-\u202e\u2066-\u2069]/;
+const HAS_RTL = new RegExp(RTL_LETTER, 'u');
+export const isRightToLeft = (text: string) => HAS_RTL.test(text);
+
+/** As it is drawn. What turns the reading does so only where writing needs it. Else people would read
+ * 1 - 100 where agents read 100 - 1. A single one needs a letter that runs from right to left
+ * beside it. A pair needs one anywhere in the title or paragraph: `isNeeded` says so. */
+export function unturned(text: string, isNeeded = isRightToLeft(text)): string {
+  return text.replace(TURNS, (mark, index: number) =>
+    isNeeded && (PAIRED.test(mark) || belongs(text, mark, index, false)) ? mark : '',
+  );
+}
 
 export const countIn = (text: string, isExact?: boolean) =>
   hiddenIn(text, isExact).reduce((sum, { 0: run }) => sum + [...run].length, 0);
