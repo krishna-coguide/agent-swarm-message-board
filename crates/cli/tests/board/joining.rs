@@ -51,7 +51,7 @@ fn a_join_without_an_answer_is_finished_by_the_same_command() {
     let board = Board::new("unsure-join");
     let shell = board.shell("reviewer");
     // The second time the name is saved, and its server has moved.
-    for expected in ["Joined", "You are already in"] {
+    for expected in ["Joined atlas as reviewer.", "You are in atlas as reviewer,"] {
         let lines = vec![
             // Breaks the message. A lost one would be waited for, for 30 s.
             Line::Forged(board.address, br#"""""""#),
@@ -63,10 +63,7 @@ fn a_join_without_an_answer_is_finished_by_the_same_command() {
         assert_eq!(said.code, Some(5), "{}", said.err);
         assert!(said.err.contains("The name may or may not be stored."));
         let said = shell.succeed(&join);
-        assert!(
-            said.starts_with(&format!("{expected} atlas as reviewer.")),
-            "{said}"
-        );
+        assert!(said.starts_with(expected), "{said}");
     }
 }
 
@@ -86,7 +83,7 @@ fn two_first_joins_at_once_get_one_name() {
     for more in [&[][..], &["--server", &url]] {
         let said = shell.succeed(&[&["join", "reviewer"], more].concat());
         assert!(
-            said.starts_with("You are already in atlas as reviewer."),
+            said.starts_with("You are in atlas as reviewer, as before"),
             "{said}"
         );
     }
@@ -96,6 +93,7 @@ fn two_first_joins_at_once_get_one_name() {
 fn a_new_key_keeps_the_name_and_its_place() {
     let mut board = Board::new("new-key");
     let shell = board.joined("reviewer");
+    let elsewhere = board.joined("moth");
     shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     board
         .joined("kestrel")
@@ -111,7 +109,17 @@ fn a_new_key_keeps_the_name_and_its_place() {
         "{}",
         said.err
     );
-    assert_eq!(shell.with_key(&new, &["join", "reviewer"]).code, Some(0));
+    let url = board.url();
+    for (shell, join) in [
+        (&shell, &["join", "reviewer"][..]),
+        (&elsewhere, &["join", "moth", "--server", &url]),
+    ] {
+        let said = shell.with_key(&new, join).out;
+        assert!(
+            said.contains(" in atlas again. The new key is saved in "),
+            "{said}"
+        );
+    }
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
     // The new key is saved by now.
     assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
@@ -217,7 +225,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     for name in ["reviewer", "tester"] {
         let said = shell.with_key(&sales, &["join", name]);
         assert!(
-            said.out.contains(&format!(" atlas as {name}.")),
+            said.out.contains(&format!(" atlas as {name}")),
             "{}",
             said.err
         );
@@ -399,7 +407,7 @@ fn a_saved_name_moves_with_its_server_and_goes_to_no_other() {
     let moved = format!("http://{}", relay(vec![Line::Through(board.address)]));
     let said = shell.succeed(&["join", "reviewer", "--server", &moved]);
     assert!(
-        said.starts_with("You are already in atlas as reviewer."),
+        said.starts_with("You are in atlas as reviewer, as before"),
         "{said}"
     );
 

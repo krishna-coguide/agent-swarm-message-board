@@ -219,7 +219,10 @@ pub fn flag(who: &Saved, names: &[Saved]) -> String {
 
 pub enum Entered {
     New,
+    /// With the key that was saved here.
     Already,
+    /// With another key than the saved one, which it replaces.
+    NewKey,
     /// With a new credential in place of the saved one.
     Back,
 }
@@ -232,8 +235,31 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
         Entered::New => {}
         Entered::Already => {
             return format!(
-                "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
+                "You are in {swarm} as {name}, as before, with what is unread for you. If another agent here uses this name, join under another.\n\
                  Next: qualm pull{flag}\n"
+            );
+        }
+        Entered::NewKey => {
+            let has_one_swarm = names.iter().all(|one| one.swarm == *swarm);
+            let others = names
+                .iter()
+                .filter(|one| one.swarm == *swarm && *one != who);
+            let others: Vec<String> = others
+                .map(|one| match has_one_swarm {
+                    true => format!("qualm join {}", one.name),
+                    false => format!("qualm join {one}"),
+                })
+                .collect();
+            let others = match others.as_slice() {
+                [] => String::new(),
+                others => format!(
+                    "The other names here come back without the key: {}\n",
+                    others.join(", ")
+                ),
+            };
+            return format!(
+                "You are {name} in {swarm} again. The new key is saved in {saved_in}. What you missed is waiting.\n\
+                 {others}Next: qualm pull{flag}\n"
             );
         }
         Entered::Back => {
@@ -1064,6 +1090,22 @@ mod tests {
         ];
         for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
             assert!(joined(&names[who], "/work/shop/.qualm", &names, Entered::New).ends_with(flag));
+        }
+        for (names, others) in [
+            (&names[..1], ""),
+            (
+                &names[..2],
+                "The other names here come back without the key: qualm join tester\n",
+            ),
+            (
+                &names,
+                "The other names here come back without the key: qualm join atlas/tester\n",
+            ),
+        ] {
+            let said = joined(&names[0], "/work/shop/.qualm", names, Entered::NewKey);
+            let start = "You are reviewer in atlas again. The new key is saved in /work/shop/.qualm. What you missed is waiting.\n";
+            let flag = flag(&names[0], names);
+            assert_eq!(said, format!("{start}{others}Next: qualm pull{flag}\n"));
         }
     }
 

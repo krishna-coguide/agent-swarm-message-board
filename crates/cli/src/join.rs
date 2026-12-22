@@ -131,9 +131,14 @@ async fn join_server(
         let Some(credential) = store.credential(&who)? else {
             continue;
         };
+        let entered = if saved.has(&key) {
+            Entered::Already
+        } else {
+            Entered::NewKey
+        };
         match enter_again(store, server, &key, &who, credential).await {
             Err(failure) if failure.code == Code::OtherSwarm => {}
-            result => return Ok((result?, Entered::Already)),
+            result => return Ok((result?, entered)),
         }
     }
     return join_anew(store, server, &key, name).await;
@@ -222,7 +227,7 @@ async fn join_saved(
         return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
     };
     let who = enter_again(store, &server, &key, &who, credential).await?;
-    return Ok((who, Entered::Already));
+    return Ok((who, Entered::NewKey));
 }
 
 async fn join_anew(
