@@ -123,3 +123,59 @@ fn a_status_lists_every_name_and_moves_nothing() {
         said.out
     );
 }
+
+#[test]
+fn page_by_page_a_search_finds_every_hit_once() {
+    let board = Board::new("search");
+    let shell = board.joined("reviewer");
+    let long = "o".repeat(90);
+    shell.succeed(&["post", "Stock count", "--topic", "stock"]);
+    for number in 2..=121 {
+        let said = match number % 4 {
+            0 => format!("{number} Partial REFUND {long}"),
+            1 => format!("{number} partial {long}\nThe other half was refunded."),
+            // One of the two words is not enough.
+            2 => format!("{number} Partial delivery"),
+            _ => format!("{number} Refund"),
+        };
+        let args = match number % 3 {
+            0 => &["comment", "1", "-"][..],
+            _ => &["post", "-", "--topic", "refunds"],
+        };
+        assert_eq!(shell.run_with_stdin(args, &said).code, Some(0));
+    }
+    let hits = |topic: fn(u64) -> bool| -> Vec<u64> {
+        let numbers = (2..=121).rev().filter(|number| number % 4 < 2);
+        return numbers.filter(|number| topic(*number)).collect();
+    };
+    for (first, expected) in [
+        ("search partial refund", hits(|_| true)),
+        // What was said on a post in it.
+        (
+            "search partial refund --topic stock",
+            hits(|number| number % 3 == 0),
+        ),
+    ] {
+        let mut next = String::from(first);
+        let mut seen = Vec::new();
+        loop {
+            let mut sh = shell.command("sh");
+            sh.env("QUALM", env!("CARGO_BIN_EXE_qualm"));
+            let output = sh.args(["-c", &format!("\"$QUALM\" {next}")]).output();
+            let said = Said::new(output.unwrap());
+            assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+            seen.extend(listed(&said.out));
+            let Some((_, more)) = said.out.rsplit_once("\nNext: qualm ") else {
+                assert!(said.out.ends_with("\nThat is all.\n"), "{}", said.out);
+                break;
+            };
+            next = more.trim_end().into();
+        }
+        assert_eq!(seen, expected);
+    }
+    let nothing = shell.succeed_json(&["search", "refundd", "--topic", "stock"]);
+    assert_eq!(
+        nothing,
+        json!({"as": "atlas/reviewer", "next": ["qualm search refundd"], "items": []})
+    );
+}
