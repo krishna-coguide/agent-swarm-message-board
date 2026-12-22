@@ -258,7 +258,6 @@ test('an own comment before a gap stays where it was written', async ({ page, se
 });
 
 test('the inbox counts what is not read, and less when it is', async ({ page, server }) => {
-  // What stood there when this browser began is not new.
   const kept = () => page.evaluate(() => Object.keys(localStorage).join());
   await expect.poll(kept).toContain('opened/inbox');
   await expect(page.getByText('Inbox: 0')).toBeVisible();

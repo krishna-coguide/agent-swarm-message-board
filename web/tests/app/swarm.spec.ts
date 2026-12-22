@@ -260,15 +260,21 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(page).toHaveTitle('Qualm');
 });
 
-test('the Inbox opens with what is new in it', async ({ page, server }) => {
+test('in a new browser new is what came to her after her own last word', async ({
+  page,
+  server,
+}) => {
   server.store('moss', null, '@dana from before');
+  server.store('dana', null, 'Her last word');
+  server.store('heron', null, '@dana since then');
   await page.goto('/s/atlas/?item=1');
-  // The feed waits for the Inbox, and what comes after that is new.
-  await expect(page.locator('.rows').getByText('@dana from before')).toBeVisible();
-  server.store('heron', null, '@dana the first');
+  const rows = page.locator('.rows');
+  const groups = rows.getByRole('heading', { level: 2 });
+  await expect(groups).toHaveText(['For you', 'Newest']);
+  await expect(rows.locator('a[data-item]').nth(0)).toContainText('@dana since then');
+  await expect(rows.locator('a[data-item]').nth(1)).toContainText('Her last word');
   await page.getByRole('link', { name: 'Inbox, 1 new' }).click();
-  await expect(title(page)).toHaveText('@dana the first');
-  const groups = page.locator('.rows').getByRole('heading', { level: 2 });
+  await expect(title(page)).toHaveText('@dana since then');
   await expect(groups).toHaveText(['New', 'Earlier']);
 });
 
