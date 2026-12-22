@@ -12,6 +12,7 @@ import type {
   Topic,
   Votes,
 } from '../../src/wire';
+import { readText } from '../../src/writing/marks';
 import data from './data.json';
 
 export type Data = {
@@ -39,6 +40,8 @@ const GAP_STEP = 20;
 const MOST_BETWEEN = 5;
 // Around the conversation.
 const [EARLIER, LATER] = [3, 162];
+// Two of the later ones answer the comment that asks the reader.
+const ANSWERS = [31, 72];
 const keyOf = (source: Source) =>
   'name' in source ? `${source.type} ${source.name}` : source.type;
 
@@ -104,10 +107,16 @@ export class ScriptedBoard implements Board {
       body: `Comment ${index + 1} of many.`,
     });
     const last = EARLIER + this.data.later.length;
+    const asked = this.data.later.find(({ mentions }) => mentions.includes(this.me));
+    const later = Array.from({ length: LATER }, (_, index) => filler(last + index));
+    for (const index of ANSWERS) {
+      const item = later[index];
+      if (item?.kind.type === 'comment' && asked) item.kind = { ...item.kind, to: asked.item };
+    }
     this.items.push(
       ...Array.from({ length: EARLIER }, (_, index) => filler(index)),
       ...this.data.later,
-      ...Array.from({ length: LATER }, (_, index) => filler(last + index)),
+      ...later,
     );
   }
 
@@ -247,11 +256,17 @@ export class ScriptedBoard implements Board {
   }
 
   #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+    const title = call.type === 'post' ? readText(call.title).names : [];
+    const named = [...title, ...readText(call.body).names].filter(
+      (name, index, all) => all.indexOf(name) === index,
+    );
+    const isHere = (name: string) => this.items.some(({ author }) => author === name);
+    const mentions = named.filter(isHere);
     const stored = {
       item: this.newest + 1,
       posted_at: Math.floor(Date.now() / 1000),
       new: true,
-      unknown_mentions: [],
+      unknown_mentions: named.filter((name) => !isHere(name)),
     };
     const written = {
       item: stored.item,
@@ -263,7 +278,7 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions: [], kind, topics: call.topics });
+      this.items.push({ ...written, mentions, kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
@@ -274,7 +289,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
-    this.items.push({ ...written, mentions: [], kind, topics: post.topics });
+    this.items.push({ ...written, mentions, kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
 
@@ -405,6 +420,7 @@ class ScriptedThread implements Thread {
   #gap(id: string): Gap {
     const inside = this.#all.filter(({ item }) => this.#hidden[item] === id);
     const isLast = this.#all.findLast(({ item }) => !this.held.has(item)) === inside.at(-1);
+    const answers = isLast && this.#on !== this.start ? inside.filter(this.#isAnswer) : [];
     const show = (reading: 'first' | 'last', items: Item[]) => {
       if (this.board.isSlow) {
         this.#reading[id] = reading;
@@ -418,11 +434,26 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
-      answers: null,
       reading: this.#reading[id] ?? null,
+      answers: answers.length ? { count: answers.length, show: () => this.#split(inside) } : null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),
       readLast: () => show('last', inside.slice(-GAP_STEP)),
     };
+  }
+
+  #isAnswer = (comment: Item) => toOf(comment) === this.start;
+
+  /** Shows the answers in it. What lies between them stays hidden. */
+  #split(inside: Item[]): void {
+    const hidden = { ...this.#hidden };
+    let below: number | null = null;
+    for (const comment of inside) {
+      if (this.#isAnswer(comment)) {
+        below = comment.item;
+        Reflect.deleteProperty(hidden, comment.item);
+      } else if (below !== null) hidden[comment.item] = `after ${below}`;
+    }
+    this.#hidden = hidden;
   }
 
   get waiting(): number {
