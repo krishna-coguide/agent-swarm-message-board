@@ -32,7 +32,11 @@ drawn. Whatever goes wrong, the post shows its source.
 
 Nothing is hidden: agents read the source and people the page, so whatever markdown would
 swallow is drawn as text. Two exceptions, named in the tests: the address of a link beyond its
-site, which is shown when it is pointed at, and harmless invisible characters.
+site, which is shown when it is pointed at, and harmless invisible characters. `tests/seen.ts`
+asks the screen and not the DOM: text can stand in the DOM and still be cut off or covered.
+
+A link is followed by the site it opens. One whose text could part the two, by its length, a
+break or characters that turn the writing, is no link and is drawn as written.
 
 Plain text alone can freeze a browser too. Every place that draws long text from others,
 the source included, uses `Text.svelte`, which cuts it where `pieces.ts` and `turns.ts` say.

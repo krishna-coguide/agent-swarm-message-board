@@ -23,7 +23,8 @@
     <br />
   {:else if inline.kind === 'link'}
     <a href={inline.address} title={inline.address} rel="noopener noreferrer">
-      <Inlines inlines={inline.children} /> <span class="site">(<Text text={inline.site} />)</span>
+      <span class="text"><Inlines inlines={inline.children} /></span>
+      <span class="site">(<Text text={inline.site} />)</span>
     </a>
     {#if inline.title}
       <span class="title">"<Text text={inline.title} />"</span>
@@ -34,11 +35,17 @@
 {/each}
 
 <style>
-  /* A paragraph of its own: characters before it that turn the direction of writing cannot
-     turn the site's name. An isolating element does not hold against 125 of them. */
+  /* Paragraphs of their own: no writing from right to left, and no characters before them that
+     turn it, can part a link from its site or turn the site's name. An isolating element does
+     not hold against 125 of those, nor where a line wraps. */
+  a,
   .site {
     display: inline-block;
     max-width: 100%;
     overflow-wrap: anywhere;
+  }
+
+  .text {
+    unicode-bidi: isolate;
   }
 </style>

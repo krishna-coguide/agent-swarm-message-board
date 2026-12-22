@@ -9,6 +9,10 @@ import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } fr
 const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
+// About two lines on a phone. Further down nobody sees which site a link opens.
+const MAX_LINK_TEXT = 80;
+// A line break, or a character that turns the direction of writing.
+const PARTS_LINK = /<br\s*\/?>| {2}\n|\\\n|[\u202a-\u202e\u2066-\u2069]/i;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
@@ -171,7 +175,9 @@ export class Post {
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
     const url = webAddress(token);
-    if (!url) return this.text(token.raw);
+    if (!url || (partsLink(token.text) && !startsWithSite(token, url))) {
+      return this.text(token.raw);
+    }
     this.bounds.addElements(token.title ? 3 : 2);
     this.bounds.addCharacters(url.href.length + url.host.length);
     const children = isLiteral(token) ? [this.text(token.text)] : this.readLinkText(token.tokens);
@@ -257,6 +263,18 @@ export class Post {
 function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   const url = URL.parse(isLiteral(token) ? token.href : decode(token.href));
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
+}
+
+/** A bare address of any length says first where it leads, if it is spelled as it is read. */
+function startsWithSite(token: Tokens.Link | Tokens.Image, url: URL): boolean {
+  if (!isLiteral(token) || !/^[!-~]+$/.test(token.text)) return false;
+  const start = `${url.protocol}//${url.host}`;
+  return token.text.startsWith(start) && /^(?:[/?#]|$)/.test(token.text.slice(start.length));
+}
+
+/** Its site must stand where the link is read. */
+function partsLink(text: string): boolean {
+  return text.length > MAX_LINK_TEXT || PARTS_LINK.test(text);
 }
 
 function writtenNumber(item: Tokens.ListItem): number {

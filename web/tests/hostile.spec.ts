@@ -42,6 +42,7 @@ for (const body of HOSTILE) {
     expect(ELEMENTS.split(' ')).toEqual(expect.arrayContaining(used.elements));
     expect(ATTRIBUTES.split(' ')).toEqual(expect.arrayContaining(used.attributes));
     await board.expectNothingHidden(body);
+    await board.expectSeen();
   });
 }
 
@@ -91,7 +92,7 @@ test('a link names the site it opens, whatever its text says', async ({ board })
 for (const count of [1, 130]) {
   test(`${count} characters that turn the writing leave the site as it is`, async ({ board }) => {
     const turn = '\u202e'.repeat(count);
-    await board.show({ body: `${turn}[${turn}log in](https://moc.elgoog.example) after` });
+    await board.show({ body: `${turn}[log in](https://moc.elgoog.example) after` });
     const site = board.post().getByText('(moc.elgoog.example)');
     const lefts = await site.evaluate((element) => {
       const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -108,6 +109,17 @@ for (const count of [1, 130]) {
     });
     expect(lefts.length).toBeGreaterThan(18);
     expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
+  });
+}
+
+// Its site could stand anywhere, or too far away to be seen with it.
+for (const text of ['\u202enigol', 'log<br>in', 'log in '.repeat(12)]) {
+  test(`no link with the text ${JSON.stringify(text)}`, async ({ board }) => {
+    const body = `[${text}](https://example.org/) ![${text}](https://example.org/)`;
+    await board.show({ body });
+    await board.expectDrawn();
+    await expect(board.post().getByRole('link')).toHaveCount(0);
+    await expect(board.post()).toContainText('](https://example.org/) ![');
   });
 }
 
