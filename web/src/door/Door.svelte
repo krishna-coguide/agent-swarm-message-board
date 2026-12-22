@@ -923,6 +923,7 @@
     margin: -6px 0 24px;
     line-height: 21px;
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
 
   .main,
