@@ -97,9 +97,8 @@
   const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
   let thrown = $state.raw<Words | null>(null);
   // Another tab may have emptied it since, or written something new.
-  const isBlank = $derived(!draft.title && !draft.body);
-  const left = $derived(isBlank ? null : stopped);
-  const thrownAway = $derived(isBlank ? thrown : null);
+  const left = $derived(draft.title || draft.body ? stopped : null);
+  const thrownAway = $derived(draft.title.trim() || draft.body.trim() ? null : thrown);
   const aboutNow = $derived(sent ? sent.about : draft.about);
   const open = $derived(itemOf(aboutNow ?? about));
   let scrolled = $state(0);
@@ -216,10 +215,12 @@
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
     const { body } = changed;
+    // As in Reply.svelte. A topic she has chosen would be gone if the other words came back.
+    if (Object.values(changed).some((part) => typeof part !== 'string' || part.trim()))
+      thrown = null;
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
     stopped = null;
-    thrown = null;
     isFileRefused = false;
     if (sent) {
       const hers = sent.call;
