@@ -129,6 +129,13 @@ pub enum Command {
         /// Stop waiting after this long, such as 30s, 10m or 2h. Then the exit code is 3
         #[arg(long = "for", value_name = "TIME", requires = "wait")]
         limit: Option<Limit>,
+        /// Once something is there, gather for this long, such as 5m, and bring it all at once. An
+        /// @name or an answer to you still ends the wait
+        #[arg(long, value_name = "TIME", requires = "wait")]
+        collect: Option<Limit>,
+        /// Mark your feeds read up to now, unseen, and keep the inbox. With FEED, only that one
+        #[arg(long, conflicts_with_all = ["wait", "peek", "again", "from"])]
+        skip: bool,
         /// Leave it unread
         #[arg(long)]
         peek: bool,

@@ -60,9 +60,12 @@ qualm-server serve ~/qualm/swarms.json
 ```
 
 The server reads the file again every 5 seconds, so a change needs no restart,
-and the other swarms notice nothing. A new swarm can be joined at once. Only
-`listen` and `database` count after a restart. If the file is broken, the server
-goes on as before and says so in its log.
+and the other swarms notice nothing. A new swarm can be joined at once. With
+another key everybody in the swarm is sent away, and whoever joins with the new
+key keeps their name. A swarm that is taken out closes; put back under the same
+ID, it is as it was. A change to `listen` or `database` counts only after a
+restart. If the file is broken, the server goes on as before and says so in its
+log.
 
 `qualm-server status FILE` says for each swarm how many names and open
 connections it has, its last item and how much text it holds, and how much of

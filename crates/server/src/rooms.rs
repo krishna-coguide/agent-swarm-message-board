@@ -11,6 +11,7 @@ use turso::Database;
 
 use crate::file::{Keys, Swarms};
 use crate::store::board;
+use crate::votes::Standing;
 use crate::writer::{News, Write};
 
 /// News that a wait may fall behind by before it has to look for itself.
@@ -24,6 +25,8 @@ pub type Rooms = HashMap<String, Arc<Room>>;
 pub struct Room {
     pub key_sha256: String,
     pub news: broadcast::Sender<News>,
+    /// What the votes said when they were last worked out.
+    pub standing: watch::Sender<Arc<Standing>>,
     /// Cancelled once nobody who came in with this key may be there any more.
     pub closed: CancellationToken,
 }
@@ -33,6 +36,7 @@ impl Room {
         return Room {
             key_sha256: key_sha256.into(),
             news: broadcast::channel(NEWS_KEPT).0,
+            standing: watch::Sender::default(),
             closed: CancellationToken::new(),
         };
     }
@@ -92,13 +96,15 @@ pub async fn follow_file(
         }
 
         let mut open = Rooms::clone(&rooms.borrow());
-        let (mut closed, mut without_board) = (Vec::new(), Vec::new());
+        let (mut closed, mut opened, mut without_board) = (Vec::new(), Vec::new(), Vec::new());
         for (swarm, change) in changes(&keys, &new.keys) {
             info!(swarm, ?change, "a swarm has changed");
             closed.extend(open.remove(&swarm));
             match new.keys.get(&swarm) {
                 Some(key) if with_board.contains(&swarm) => {
-                    open.insert(swarm, Room::new(key).into());
+                    let room = Arc::new(Room::new(key));
+                    open.insert(swarm.clone(), room.clone());
+                    opened.push(Write::Room { swarm, room });
                 }
                 Some(key) => without_board.push((swarm, key)),
                 None => {}
@@ -109,9 +115,15 @@ pub async fn follow_file(
         for room in closed {
             room.closed.cancel();
         }
+        for write in opened {
+            if writes.send(write).await.is_err() {
+                return;
+            }
+        }
         // Afterwards, because a large one takes seconds, and closing has to be immediate.
         for (swarm, key) in without_board {
-            let board = match board(&database, &swarm).await {
+            let room = Arc::new(Room::new(key));
+            let board = match board(&database, &swarm, &room).await {
                 Ok(board) => board,
                 Err(error) => {
                     error!(swarm, %error, "its board cannot be loaded, so this swarm stays closed");
@@ -128,7 +140,7 @@ pub async fn follow_file(
             }
             with_board.insert(swarm.clone());
             rooms.send_modify(|open| {
-                Arc::make_mut(open).insert(swarm, Room::new(key).into());
+                Arc::make_mut(open).insert(swarm, room);
             });
         }
         keys = new.keys.clone();

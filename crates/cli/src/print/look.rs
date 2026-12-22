@@ -2,7 +2,7 @@ use qualm_client::Address;
 use qualm_wire::{Discussion, INBOX, Item, Row, Subscription, Subscriptions, Topic, Topics};
 use serde::Serialize;
 
-use super::pull::{OUTPUT_MAX_CHARS, chars};
+use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, plural, quoted, ways_on,
 };
@@ -477,6 +477,10 @@ impl Waiting {
                 unread => format!("  {name:width$}  {unread} unread\n"),
             };
         }
+        let mut feeds = self.feeds.iter();
+        if feeds.any(|feed| feed.name != INBOX && feed.unread > BACKLOG) {
+            text += &format!("  {}", too_much("", flag));
+        }
         if let Some(again) = self.again {
             text += &format!("  To see your last pull again: qualm pull --again {again}{flag}\n");
         }
@@ -637,6 +641,7 @@ mod tests {
             },
             topics: vec!["refunds".into(), "payments".into()],
             on_author: None,
+            to_author: None,
             comments: (id % 3) as u32,
             last_item: 0,
             last: 0,
@@ -768,6 +773,10 @@ mod tests {
             (
                 waits(vec![feed(INBOX, 2), feed("work", 0)], Some(61)),
                 "answers\n  inbox  2 unread\n  work   nothing unread\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
+            ),
+            (
+                waits(vec![feed(INBOX, 0), feed("work", 201)], None),
+                "answers\n  inbox  nothing unread\n  work   201 unread\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),

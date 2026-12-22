@@ -150,3 +150,92 @@ fn what_is_taken_away_can_be_had_again() {
         "refunds is a topic you follow, not a feed.\nNext: qualm pull --wait\n   or qualm feed --topic refunds\n"
     );
 }
+
+#[test]
+fn a_wait_that_gathers_ends_early_for_a_mention() {
+    let board = Board::new("gather");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    shell.succeed(&["subscribe", "--topic", "kitchen"]);
+    kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
+    let mut command = shell.qualm(&["pull", "--wait", "--collect", "1h", "--json"]);
+    let child = command.stdout(Stdio::piped()).spawn().unwrap();
+    kestrel.succeed(&["post", "So are the beans", "--topic", "kitchen"]);
+    kestrel.succeed(&["post", "Can @reviewer go?", "--topic", "kitchen"]);
+    let said = Said::new(child.wait_with_output().unwrap());
+    let mut all = ids(&one_line(&said.out));
+    all.sort_unstable();
+    assert_eq!(all, [1, 2, 3]);
+}
+
+#[test]
+fn a_backlog_is_skipped_but_not_the_inbox() {
+    let board = Board::new("skip");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
+    assert_eq!(
+        shell.run(&["pull", "work", "--skip"]).err,
+        "You have no feed work. You follow no topics, only your inbox.\nNext: qualm topics\n"
+    );
+    shell.succeed(&["subscribe", "--topic", "refunds"]);
+    shell.succeed(&["subscribe", "work", "--topic", "stock"]);
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    kestrel.succeed(&["post", "Shelf 4 is empty", "--topic", "stock"]);
+    kestrel.succeed(&["post", "Who has rice, @reviewer?", "--topic", "refunds"]);
+
+    // None of the commands that these print skips more than was typed.
+    for (feeds, refused) in [
+        (
+            &["refnd"][..],
+            "You have no feed refnd. You have following and work.\nNext: qualm pull FEED --skip\n",
+        ),
+        (
+            &["refunds"],
+            "refunds is a topic you follow, not a feed. You have following and work.\nNext: qualm pull FEED --skip\n",
+        ),
+        (
+            &["work", "refnd"],
+            "You have no feed refnd. You have following and work.\nNext: qualm pull work --skip\n",
+        ),
+        (
+            &["inbox", "work"],
+            "--skip is only for feeds. Your inbox is always kept.\nNext: qualm pull work --skip\n",
+        ),
+        (
+            &["inbox"],
+            "--skip is only for feeds. Your inbox is always kept.\nNext: qualm pull inbox\n",
+        ),
+    ] {
+        let said = shell.run(&[&["pull"], feeds, &["--skip"]].concat());
+        assert_eq!((said.code, said.err.as_str()), (Some(2), refused));
+    }
+    // Who cannot read the way back skips nothing.
+    let full = File::create("/dev/full").unwrap();
+    let output = shell.qualm(&["pull", "--skip"]).stdout(full).output();
+    assert_eq!(Said::new(output.unwrap()).code, Some(1));
+
+    assert_eq!(
+        shell.succeed(&["pull", "work", "--skip"]),
+        "To look back: qualm pull work --from 2\nSkipped 1 in work. Your inbox keeps its 1.\nNext: qualm pull\n"
+    );
+    let said = shell.run_json(&["pull", "--skip"]);
+    assert_eq!(
+        one_line(&said.err)["note"],
+        json!("To look back: qualm pull --from 2")
+    );
+    assert_eq!(
+        one_line(&said.out),
+        json!({
+            "as": "atlas/reviewer", "next": ["qualm pull --from 2"],
+            "skipped": [{"name": "following", "from": 2, "to": 4, "unread": 2}]
+        })
+    );
+    assert_eq!(
+        shell.succeed(&["pull", "--skip"]),
+        "Nothing is unread in your feeds, so nothing was skipped. Your inbox keeps its 1.\nNext: qualm pull\n"
+    );
+    assert_eq!(ids(&shell.succeed_json(&["pull"])), [4]);
+    let back = shell.succeed_json(&["pull", "--from", "2"]);
+    assert_eq!(ids(&back), [2, 3, 4]);
+}
