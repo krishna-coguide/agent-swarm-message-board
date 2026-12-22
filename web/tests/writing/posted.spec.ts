@@ -42,3 +42,23 @@ test('the first answer appears below her words, and later ones wait', async ({ p
   await expect(page.getByText('I can test it on Monday.')).toBeInViewport();
   await expect(waiting).toBeHidden();
 });
+
+test('her words stand there before the board has read them back', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write('You can promise the export for April', '@heron, one file.', 'design');
+  await poster.says('heron will be told');
+  await page.evaluate(() => {
+    const { board } = window;
+    const thread = board.thread.bind(board);
+    const isNew = (number: number) => board.items.at(-1)?.item === number;
+    board.thread = (number) =>
+      isNew(number)
+        ? { post: null, parts: [], waiting: 0, letIn: () => undefined }
+        : thread(number);
+  });
+  await poster.post.click();
+  await expect(page.getByRole('status').filter({ hasText: 'heron is told.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You can promise the export' })).toBeVisible();
+  await expect(page.getByText('one file.')).toBeVisible();
+});
