@@ -33,7 +33,12 @@
   {:else if inline.kind === 'link'}
     {#snippet text()}<span class="text"><Inlines inlines={inline.children} /></span>{/snippet}
     {#snippet site()}<span class="site">({inline.site})</span>{/snippet}
-    <a href={inline.address} title={inline.address} rel="noopener noreferrer">
+    <a
+      href={inline.address}
+      title={inline.address}
+      target={inline.address.startsWith(`${location.origin}/`) ? undefined : '_blank'}
+      rel="noopener noreferrer"
+    >
       {#if inline.isLong && !around.isOpened}
         {@render site()} {@render text()}
       {:else}
