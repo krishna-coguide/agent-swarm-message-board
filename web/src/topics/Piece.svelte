@@ -194,10 +194,17 @@
   .left,
   h2,
   .voices,
-  article :global(:is(p, .by, .you, .beginning, .rest, svg)) {
+  article :global(:is(p, .by, .you, .beginning, .rest)) {
+    transition: color 0.15s;
+  }
+
+  /* The haze is there all along: if it came with the rest, a bird would go dark on the way. */
+  article :global(svg) {
+    --haze: var(--silent-haze);
+
     transition:
-      color 0.15s,
-      filter 0.15s;
+      --full 0.15s,
+      --clear 0.15s;
   }
 
   .silent {
@@ -208,7 +215,8 @@
   }
 
   .silent :global(svg) {
-    filter: var(--silent-face);
+    --full: 0%;
+    --clear: var(--silent-clear);
   }
 
   :global([data-width='phone']) {
