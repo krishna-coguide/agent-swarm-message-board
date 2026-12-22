@@ -12,7 +12,7 @@ export type View = {
 };
 
 export type Page =
-  /** Without a swarm at the server's bare address. */
+  /** Without a swarm at `/enter`. */
   | { type: 'door'; swarm: string | null; isBack?: boolean }
   /** `file` says which file of the open item is read in its place, from 1. */
   | { type: 'window'; swarm: string; view: View; file?: number }
@@ -29,7 +29,7 @@ export type Go = (view: View, history: 'push' | 'replace') => void;
 const NAME = '[a-z0-9-]+';
 const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
-const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?(?:enter)?$`);
+const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const FILE = new RegExp(`^/s/${NAME}/files/`);
 const WINDOW = new RegExp(
@@ -48,6 +48,9 @@ function numberIn(url: URL, name: string): number | null {
   const asked = url.searchParams.get(name);
   return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
 }
+
+/** Where the server's bare address leads: to the swarm that was open last, if there is one. */
+export const homeOf = (last: string | null) => (last === null ? '/enter' : `/s/${last}/`);
 
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;

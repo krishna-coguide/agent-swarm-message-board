@@ -1,11 +1,16 @@
 <script lang="ts">
   import Entry from './Entry.svelte';
   import { openedLast } from './remembered';
-  import { followLinks, lostIn, type Page, pageAt, wholeOf } from './router';
+  import { followLinks, homeOf, lostIn, type Page, pageAt, wholeOf } from './router';
 
-  const opened = wholeOf(new URL(location.href));
-  if (opened.href !== location.href) history.replaceState(null, '', opened);
-  let url = $state.raw(opened);
+  /** Nobody stays at the server's bare address, or Back would lead there again. */
+  function leadOn(address: URL): URL {
+    const to = address.pathname === '/' ? new URL(homeOf(openedLast()), address) : wholeOf(address);
+    if (to.href !== location.href) history.replaceState(null, '', to);
+    return to;
+  }
+
+  let url = $state.raw(leadOn(new URL(location.href)));
   const page = $derived.by((): Place => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
@@ -15,14 +20,14 @@
 
   $effect(() =>
     followLinks((next) => {
-      url = next;
+      url = leadOn(next);
     }),
   );
 
   type Place = Extract<Page, { swarm: string | null }>;
   // Not state: only the next address looks at it.
   let last: Place | null = null;
-  /** The swarm that the key opened at the bare address. */
+  /** The swarm that the key opened at `/enter`. */
   let found: string | null = null;
   let visits = 0;
 
