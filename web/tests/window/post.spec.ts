@@ -746,6 +746,8 @@ test('once the last of two is taken back, nothing says any more that the swarm s
     mine.files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, state: 'there' }];
     below.files = mine.files;
   }, MARCH);
+  // Even a server that takes no files any more takes them back.
+  await page.evaluate(() => (window.board.takesFiles = false));
   await dana.goTo(MARCH);
   const offers = dana.post.getByRole('button', { name: 'Take back names.csv' });
   await expect(offers).toHaveCount(2);

@@ -46,9 +46,9 @@ export function ownFiles(board: () => Board, item: () => Item | null): void {
       }),
     readAgain: again,
     get takeBack() {
-      const { me, takesFiles, takings } = board();
+      const { me, takings } = board();
       const mine = item();
-      if (mine?.author !== me || !takesFiles) return undefined;
+      if (mine?.author !== me) return undefined;
       return ({ file }: File) => {
         void takings.take(mine, file);
         leave = () => takings.leave(mine);
