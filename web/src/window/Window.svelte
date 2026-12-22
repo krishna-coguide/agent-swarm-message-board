@@ -186,6 +186,7 @@
           {board}
           item={open}
           isWhole={whole.includes(open)}
+          isInInbox={isInbox}
           isCovering={width === 'phone'}
           {covered}
           onunfold={unfold}
