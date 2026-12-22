@@ -1,3 +1,4 @@
+import { createSubscriber } from 'svelte/reactivity';
 import { onForgotten, type Remembered } from '../remembered';
 import { apart } from './apart.svelte';
 import { Calls } from './calls';
@@ -20,7 +21,20 @@ export class LiveCount {
 
   constructor({ swarm, name }: Remembered) {
     const kept = new Kept(swarm, name);
-    const shared = new Shared(this.calls, new Items(), kept, name, (item) => kept.isRead(item));
+    // Another tab may have it open.
+    const watchKept = createSubscriber((update) => {
+      const hear = () => {
+        kept.readMarks();
+        this.counted?.list.readOpened();
+        update();
+      };
+      window.addEventListener('storage', hear);
+      return () => window.removeEventListener('storage', hear);
+    });
+    const shared = new Shared(this.calls, new Items(), kept, name, (item) => {
+      watchKept();
+      return kept.isRead(item);
+    });
     this.counted = { shared, list: apart(() => new LiveList(SWARM, '', shared)) };
     this.connection = new Connection(socketOf(swarm), {
       welcomed: (welcome) => {

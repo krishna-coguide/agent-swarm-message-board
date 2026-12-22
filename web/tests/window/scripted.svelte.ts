@@ -15,6 +15,7 @@ import type {
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
 import data from './data.json';
+import { filesOf, Uplink, Uploads } from '../../src/board/uploads.svelte';
 
 export type Data = {
   /** In seconds. The tests set the browser's clock to it. */
@@ -73,6 +74,8 @@ export class ScriptedBoard implements Board {
   #sent = $state<ScriptedSent[]>([]);
   readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
+  readonly uplink: Uplink;
+  #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
   #lists: Record<string, List> = {};
@@ -86,6 +89,7 @@ export class ScriptedBoard implements Board {
   constructor(readonly data: Data = DATA) {
     this.swarm = data.swarm;
     this.me = data.me;
+    this.uplink = new Uplink(data.swarm, data.me);
     this.items = data.items;
     this.#waiting = new SvelteSet(data.waiting);
     this.#opened = { ...data.opened };
@@ -228,6 +232,10 @@ export class ScriptedBoard implements Board {
 
   draft(on: number | null): ScriptedDraft {
     return (this.#drafts[String(on)] ??= new ScriptedDraft());
+  }
+
+  uploads(on: number | null): Uploads {
+    return (this.#uploads[String(on)] ??= new Uploads(this.uplink, this.draft(on)));
   }
 
   row(item: number): Row | undefined {
@@ -576,6 +584,7 @@ class ScriptedDraft implements Draft {
 class ScriptedSent implements Sent {
   readonly at = Date.now();
   readonly by: string;
+  readonly uploads: Sent['uploads'];
   state = $state<Sent['state']>({ type: 'sending' });
 
   constructor(
@@ -584,6 +593,7 @@ class ScriptedSent implements Sent {
     readonly on: number | null,
   ) {
     this.by = board.me;
+    this.uploads = filesOf(call.files, board.uplink);
   }
 
   retry(): void {
@@ -593,6 +603,7 @@ class ScriptedSent implements Sent {
   takeBack(): void {
     const { call } = this;
     const draft = this.board.draft(this.on);
+    this.board.uploads(this.on).giveWay(this.uploads.names);
     draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
     draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;

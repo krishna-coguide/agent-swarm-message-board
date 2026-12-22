@@ -53,7 +53,7 @@
     display: grid;
     color: var(--text-1);
     font-weight: 650;
-    letter-spacing: -0.012em;
+    letter-spacing: -0.016em;
   }
 
   p,

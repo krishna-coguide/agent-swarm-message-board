@@ -6,9 +6,12 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
+  import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
+  import { filesProblem } from '../writing/filesProblem';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
 
@@ -36,6 +39,7 @@
   const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
   let field = $state<Text>();
   let isReading = $state(false);
+  let input = $state<HTMLInputElement>();
 
   untrack(() => {
     if (!draft.body) draft.to = came;
@@ -63,8 +67,25 @@
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
   );
-  const problem = $derived(commentProblem(draft.body) ?? namesProblem(written.named.length));
+  const uploads = $derived(board.uploads(post.item));
+  let isFileRefused = $state(false);
+  /** Pictures and their words stand here as they will stand there. */
+  const isAsSent = $derived(
+    uploads.list.length > 0 && splitPieces(draft.body, uploads.names).texts.every((text) => !text),
+  );
+  const problem = $derived(
+    commentProblem(draft.body) ??
+      namesProblem(written.named.length) ??
+      (isFileRefused ? 'This server takes no files.' : null) ??
+      filesProblem([...uploads.list, ...uploads.adding], isOffline),
+  );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
+
+  function addFiles(chosen: File[], at?: number): void {
+    touch();
+    if (board.takesFiles) void field?.enclose(chosen, at);
+    else isFileRefused = true;
+  }
 
   export async function focus(): Promise<void> {
     isReading = false;
@@ -87,10 +108,11 @@
         type: 'comment',
         to: draft.to ?? post.item,
         body: draft.body,
-        files: [],
+        files: uploads.attached,
       };
       const sent = board.send(call, post.item);
       draft.body = '';
+      uploads.startAnew();
       draft.to = null;
       isReading = false;
       onsent(sent);
@@ -114,11 +136,13 @@
 
 <form
   data-key="r"
-  class={{ left, high: draft.body !== '' || thrownAway }}
+  data-drop
+  class={{ left, high: draft.body !== '' || thrownAway, holds: uploads.list.length > 0 }}
   onsubmit={(event) => {
     event.preventDefault();
     send();
   }}
+  {@attach !isReading && intoWords(() => field?.focus())}
 >
   <span class="me"><Bird name={board.me} size={26} /></span>
   <div class={{ box: true, reading: isReading }}>
@@ -126,6 +150,12 @@
       bind:this={field}
       bind:text={draft.body}
       bind:isNoteBehind
+      {uploads}
+      swarm={board.swarm}
+      onfiles={addFiles}
+      {isOffline}
+      isSaidBeside
+      asksWords="{whom}: what does it show?"
       label={whom}
       note={left}
       {people}
@@ -135,12 +165,12 @@
       ontouch={() => {
         touch();
         thrownAway = null;
+        isFileRefused = false;
       }}
       onsend={send}
     />
   </div>
-  <!-- What was written to the comment somebody came for stays an answer to it. -->
-  {#if draft.to !== null && !(draft.to === came && draft.body)}
+  {#if draft.to !== null}
     <button
       type="button"
       class="close"
@@ -150,7 +180,7 @@
       <Icon name="close" />
     </button>
   {/if}
-  {#if draft.body && !left}
+  {#if draft.body && !left && !isAsSent}
     <button
       type="button"
       class="see"
@@ -160,11 +190,32 @@
       <Icon name={isReading ? 'pen' : 'eye'} size={18} />
     </button>
   {/if}
+  {#if board.takesFiles && !left}
+    <button
+      type="button"
+      class="add"
+      aria-label="Add a file"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => input?.click()}
+    >
+      <Icon name="plus" size={18} />
+    </button>
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      hidden
+      onchange={({ currentTarget }) => {
+        addFiles([...(currentTarget.files ?? [])]);
+        currentTarget.value = '';
+      }}
+    />
+  {/if}
   <button class="send" aria-label="Reply" disabled={!canSend}><Icon name="send" /></button>
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
-      Nobody has seen this. Only this browser has it.
+      Nobody has seen this. {uploads.list.length ? '' : 'Only this browser has it.'}
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
   {:else if thrownAway}
@@ -172,7 +223,8 @@
       Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
     </p>
   {:else if problem}
-    <p class="hint problem" role="status">{problem}</p>
+    {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
+    <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
   {:else if draft.body && isOffline}
     <p class="hint">
       {#if board.isOutdated}
@@ -185,7 +237,11 @@
     <div class="hint">
       <div>
         <p role="status">{@render whoIsTold()}</p>
-        <p>It stays for good, so no secrets.</p>
+        <p>
+          {uploads.list.length
+            ? 'Words stay for good, so no secrets. Files stay while there is room.'
+            : 'It stays for good, so no secrets.'}
+        </p>
       </div>
       <span class="how">{SEND_KEYS}</span>
     </div>
@@ -254,6 +310,7 @@
 
   .close,
   .see,
+  .add,
   .send {
     display: grid;
     flex: none;
@@ -264,7 +321,8 @@
   }
 
   .close,
-  .see {
+  .see,
+  .add {
     color: var(--text-3);
 
     &:hover {
@@ -277,6 +335,48 @@
     color: var(--text-2);
   }
 
+  /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
+  .holds {
+    --picture-width: 260px;
+    --picture-height: 180px;
+    --file-above: 5px;
+    --file-below: 7px;
+    --file-facts: flex-start;
+
+    position: relative;
+
+    .box {
+      flex-basis: calc(100% - 38px);
+      max-height: 372px;
+    }
+
+    .box :global(.empty) {
+      height: 0;
+      margin: 0;
+    }
+
+    .box :global(.parts > :last-child) {
+      margin-right: 128px;
+    }
+
+    .box ~ button {
+      margin-block: -44px 12px;
+    }
+
+    .box + button {
+      margin-left: auto;
+    }
+
+    .box :global(figure p) {
+      margin-right: 84px;
+    }
+
+    .hint {
+      margin-top: -29px;
+    }
+  }
+
+  .add,
   .see + .send {
     margin-left: -6px;
   }
@@ -306,11 +406,6 @@
   .hint :global(:is(b, button)) {
     color: var(--text-1);
     font-weight: 600;
-  }
-
-  .problem {
-    color: var(--text-1);
-    font-weight: 500;
   }
 
   .how {
@@ -392,6 +487,25 @@
 
     .how {
       display: none;
+    }
+
+    .holds {
+      --file-gap: 16px;
+      --picture-width: 120px;
+      --picture-height: 96px;
+
+      /* In a row of their own, so that nobody hits the arrow instead of "Take out". */
+      .box ~ button {
+        margin-block: 0;
+      }
+
+      .box :global(:is(figure p, .parts > :last-child)) {
+        margin-right: 0;
+      }
+
+      .hint {
+        margin-top: -4px;
+      }
     }
   }
 </style>

@@ -425,7 +425,7 @@
     color: var(--text-1);
     font-size: 26px;
     font-weight: 650;
-    letter-spacing: -0.012em;
+    letter-spacing: -0.016em;
     line-height: 33px;
     overflow-wrap: break-word;
   }
@@ -433,7 +433,7 @@
   .topics {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 14px;
+    gap: 0 12px;
     margin: 8px 0 16px;
     color: var(--text-3);
     font-size: 13px;
@@ -469,7 +469,9 @@
       left: 14px;
     }
 
+    /* The birds and the button have their places on the page. */
     header {
+      position: static;
       display: block;
       height: auto;
       margin: 126px 18px 0;

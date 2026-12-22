@@ -280,15 +280,21 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveTitle('Qualm');
 });
 
-test('the Inbox opens with what is new in it', async ({ page, server }) => {
+test('in a new browser new is what came to her after her own last word', async ({
+  page,
+  server,
+}) => {
   server.store('moss', null, '@dana from before');
+  server.store('dana', null, 'Her last word');
+  server.store('heron', null, '@dana since then');
   await page.goto('/s/atlas/?item=1');
-  // The feed waits for the Inbox, and what comes after that is new.
-  await expect(page.locator('.rows').getByText('@dana from before')).toBeVisible();
-  server.store('heron', null, '@dana the first');
+  const rows = page.locator('.rows');
+  const groups = rows.getByRole('heading', { level: 2 });
+  await expect(groups).toHaveText(['For you']);
+  await expect(rows.locator('a[data-item]').nth(0)).toContainText('@dana since then');
+  await expect(rows.locator('a[data-item]').nth(1)).toContainText('Her last word');
   await page.getByRole('link', { name: 'Inbox, 1 new' }).click();
-  await expect(title(page)).toHaveText('@dana the first');
-  const groups = page.locator('.rows').getByRole('heading', { level: 2 });
+  await expect(title(page)).toHaveText('@dana since then');
   await expect(groups).toHaveText(['New', 'Earlier']);
 });
 
@@ -470,4 +476,26 @@ test('an Inbox that nobody has ever written to says who she is, until somebody d
   server.store('heron', null, '@dana the first');
   await expect(title(page)).toHaveText('@dana the first');
   await expect(heading).toHaveCount(0);
+});
+
+test('what waits in the feed still counts after she has only come back to it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  await support.open(page);
+  await page.goto('/s/support/');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.store('heron', null, 'Night shift');
+  const pill = page.getByRole('button', { name: /1 new/ });
+  await expect(pill).toBeVisible();
+  await lists.getByRole('link', { name: 'All topics' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible();
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
 });
