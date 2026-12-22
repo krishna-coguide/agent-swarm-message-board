@@ -162,7 +162,7 @@
           {/if}
         </span>
         {#if !sought}
-          {#if lift === 'author'}<span>you follow</span>{/if}
+          {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
           {#if typeof lift === 'object' && lift}
             <span class="topic" data-whole>you follow {lift.topic}</span>
           {:else if hasTopic && listed.topics[0]}
@@ -309,6 +309,20 @@
     display: contents;
   }
 
+  /* When it gets tight the rating goes below the name, and the name stays whole. */
+  .who:not(.hit):has(> :global(.badly:not(.long))) {
+    display: flex;
+    flex-wrap: wrap;
+    align-self: flex-start;
+    gap: 0 var(--gap);
+    min-width: 0;
+
+    ~ :global(*) {
+      align-self: flex-start;
+      height: 18px;
+    }
+  }
+
   /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
    * name. */
   .facts:has(.hit):not(:has(:global(.badly))) {
@@ -414,6 +428,10 @@
 
     .facts:has(:global(.badly)) {
       flex-wrap: wrap;
+
+      > .who:not(.hit) {
+        display: contents;
+      }
     }
   }
 
