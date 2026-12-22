@@ -14,11 +14,12 @@
 <div class={['body', folded]}><Markdown {body} {mentions} /></div>
 
 <style>
+  /* A page that shows a text larger sets --body-size and --body-line. */
   .body {
     min-width: 0;
     color: var(--text-body);
-    font-size: 15px;
-    line-height: 24px;
+    font-size: var(--body-size, 15px);
+    line-height: var(--body-line, 24px);
     overflow-wrap: anywhere;
   }
 
@@ -38,7 +39,7 @@
 
     :is(h1, h2, h3, h4, h5, h6) {
       color: var(--text-1);
-      font-size: 15px;
+      font-size: var(--body-size, 15px);
       font-weight: 650;
     }
 
@@ -182,8 +183,8 @@
   }
 
   :global([data-width='phone']) .body {
-    font-size: 16px;
-    line-height: 25px;
+    font-size: var(--body-size, 16px);
+    line-height: var(--body-line, 25px);
 
     :global(:is(th, td):not(:last-child)) {
       padding-right: 10px;

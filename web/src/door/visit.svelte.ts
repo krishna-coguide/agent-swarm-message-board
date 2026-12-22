@@ -1,0 +1,486 @@
+import { openedLast, remember, swarms } from '../remembered';
+import type { Refusal } from '../wire';
+import { isReachable, knock, newCredential, whoIsHere, type Reply } from './doors';
+import type { Guest, Scene } from './scene';
+import { meaningOf, NAME_MAX_CHARS, SAYS, TROUBLES, type Trouble } from './words';
+
+const ASK_AGAIN_MS = 3_000;
+// A quick answer comes first, so that the form does not flicker at every wrong key.
+const QUICK_MS = 250;
+const WALL_MS = 420;
+
+/** Where somebody is on the way in. */
+type Step =
+  | { at: 'form'; trouble: Trouble | null }
+  /** Others are signed in here already. Nothing is sent before the answer. */
+  | { at: 'asking'; others: string[] }
+  /** `sent` is false while it is still asked who is signed in here. */
+  | { at: 'sending'; sent: boolean; slow: boolean }
+  | { at: 'unanswered' }
+  /** `kept`: whether the browser stays signed in. */
+  | { at: 'joined'; swarm: string; kept: 'yes' | 'no' | 'old page'; seated: boolean }
+  | { at: 'returned'; seated: boolean }
+  | { at: 'closed' };
+
+/** Who stands before the door. */
+type As =
+  | 'new'
+  | 'back'
+  /** The key has changed. The cookie or the password just typed says who it is. */
+  | 'known by cookie'
+  | 'known by password';
+
+/** One person at the door, from the first letter until going in. */
+export class Visit {
+  as = $state<As>('new');
+  name = $state('');
+  /** The key or, for somebody who comes back, the password. Only as long as it stands there. */
+  secret = $state('');
+  /** The password made here. It is on the page from the moment it is sent. */
+  credential = $state('');
+  step = $state<Step>({ at: 'form', trouble: null });
+  /** A letter was typed that no name has. */
+  odd = $state(false);
+  saved = $state(false);
+  askedToSave = $state(false);
+  dark = $state(false);
+
+  /** The last name that was not empty: it stays while the wall closes. */
+  #called = $state('');
+  /** The name when the hand last rested. */
+  #rested = $state('');
+  #awake = $state(false);
+  #leaving = $state(false);
+  #lightIsBack = $state(false);
+  #opened = 0;
+  #resting: ReturnType<typeof setTimeout> | undefined;
+  #slowly: ReturnType<typeof setTimeout> | undefined;
+  #timers: ReturnType<typeof setTimeout>[] = [];
+  #looking: Promise<void> | null = null;
+  #gone = false;
+  #cut = new AbortController();
+  /** The key or password on its way. */
+  #sent = '';
+  /** Once there is a connection, what stands in the form is sent again by itself. */
+  #sendAgain = false;
+  /** The name of a join that may have gone through. Its password belongs to it alone. */
+  #unconfirmed = '';
+  /** Typed at sign-in, before the new key was asked for. */
+  #password = '';
+  /** Said once that whoever is signed in here may lose the place. */
+  #agreed = false;
+
+  constructor(
+    readonly swarm: string | null,
+    refusal: Refusal | null,
+    readonly enter: (swarm: string) => void,
+  ) {
+    const meaning = refusal && meaningOf(refusal);
+    const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
+    if (meaning === null) return;
+    if (meaning === 'swarm_closed') {
+      this.step = { at: 'closed' };
+      return;
+    }
+    this.as = meaning === 'key_changed' ? 'known by cookie' : 'back';
+    // Nobody has typed a password yet, so there is nothing to turn down.
+    if (meaning !== 'key_changed' && meaning !== 'bad_password')
+      this.step = { at: 'form', trouble: meaning };
+    this.name = this.#called = this.#rested = known;
+    this.#awake = known !== '';
+  }
+
+  readonly isTooLong = $derived(this.name.length > NAME_MAX_CHARS);
+  readonly hasNewKey = $derived(this.as === 'known by cookie' || this.as === 'known by password');
+  readonly trouble = $derived.by((): Trouble | null => {
+    if (this.step.at !== 'form') return null;
+    return this.isTooLong && !this.hasNewKey ? 'too_long' : this.step.trouble;
+  });
+  /** The dark speaks only while nothing can be lost. */
+  readonly isDark = $derived(
+    this.dark && (this.step.at === 'form' || (this.step.at === 'sending' && this.as !== 'new')),
+  );
+  readonly canSend = $derived(
+    this.step.at === 'form' &&
+      !this.isDark &&
+      (this.trouble === null || this.trouble === 'our_fault') &&
+      this.secret !== '' &&
+      (this.name !== '' || this.as === 'known by cookie'),
+  );
+  /** Leaving now would lose the only copy of the password. */
+  readonly isUnsaved = $derived(
+    this.as === 'new' &&
+      !this.saved &&
+      !this.#leaving &&
+      ['sending', 'unanswered', 'joined'].includes(this.step.at),
+  );
+
+  scene(narrow: boolean): Scene {
+    const { step, trouble } = this;
+    const name = this.#called;
+    let guest: Guest = { is: this.as === 'new' ? 'new' : 'unproved' };
+    let beside = 'at the door';
+    let says = this.as === 'new' ? SAYS.hello(name, narrow) : SAYS.isThatYou(name);
+    if (this.#lightIsBack && name)
+      says = this.as === 'new' ? SAYS.light(name) : SAYS.lightAndYou(name);
+    if (this.hasNewKey) {
+      guest = { is: 'kept' };
+      says = SAYS.keptSeat(name);
+    }
+    if (trouble) says = TROUBLES[trouble].says(name, narrow);
+    if (trouble === 'name_taken') beside = '';
+    switch (step.at) {
+      case 'asking':
+        guest = { is: 'behind', front: step.others[0] ?? '', signedIn: together(step.others) };
+        beside = 'signed in here';
+        says = SAYS.needsPassword(together(step.others), step.others.length > 1);
+        break;
+      case 'unanswered':
+        says = this.askedToSave && !this.saved ? SAYS.isItSaved() : SAYS.noAnswer();
+        break;
+      case 'joined':
+        guest = { is: 'seated', wasNew: true };
+        if (!step.seated) break;
+        beside = 'only you fit in';
+        says = SAYS.madeForYou(name);
+        if (step.kept === 'no') says = TROUBLES.not_kept.says(name, narrow);
+        if (step.kept === 'old page') says = TROUBLES.old_page.says(name, narrow);
+        if (this.askedToSave && !this.saved) says = SAYS.isItSaved();
+        break;
+      case 'returned':
+        guest = step.seated ? { is: 'seated', wasNew: false } : { is: 'proved' };
+        says = SAYS.thereYouAre(name);
+        break;
+      case 'closed':
+        says = SAYS.flown();
+        break;
+      case 'form':
+      case 'sending':
+        break;
+    }
+    if (this.isDark) says = SAYS.dark();
+    return {
+      open: !this.#leaving && (this.name !== '' || this.hasNewKey),
+      awake: this.#awake,
+      speaks:
+        this.#awake || this.hasNewKey || trouble !== null || this.isDark || step.at === 'closed',
+      name,
+      beside: name ? beside : '',
+      bird: this.#rested,
+      guest,
+      says,
+      light: step.at === 'closed' ? 'everybody has flown' : this.isDark ? 'out' : 'on',
+    };
+  }
+
+  typeName(name: string, odd: boolean): void {
+    // It stays until there is time to read it.
+    this.odd ||= odd;
+    if (name === this.name) return;
+    this.name = name;
+    this.#touch();
+    clearTimeout(this.#resting);
+    if (name === '') {
+      this.odd = odd;
+      this.#awake = false;
+      this.#opened = 0;
+      return;
+    }
+    this.#called = name;
+    if (this.#opened === 0) {
+      this.#opened = performance.now();
+      void this.lookForServer();
+    }
+    if (this.isTooLong) {
+      this.#awake = false;
+      return;
+    }
+    // The bird comes when the hand rests, and Qualm speaks when the last one has turned.
+    const rest = Math.max(WALL_MS, this.#opened + 760 - performance.now());
+    this.#resting = setTimeout(() => this.#wake(), rest);
+  }
+
+  typeSecret(secret: string): void {
+    this.secret = secret;
+    this.#touch();
+  }
+
+  /** The same door with other words. */
+  turn(): void {
+    if (this.step.at !== 'form') return;
+    this.as = this.as === 'new' ? 'back' : 'new';
+    this.secret = '';
+    this.odd = false;
+    this.#touch();
+    clearTimeout(this.#resting);
+    if (this.name === '') return;
+    this.#opened ||= performance.now();
+    this.#called = this.name;
+    this.#wake();
+  }
+
+  async press(): Promise<void> {
+    if (!this.canSend) return;
+    clearTimeout(this.#resting);
+    this.#wake();
+    this.#startSending();
+    const others = this.#agreed || this.hasNewKey ? [] : await this.#others();
+    if (others.length > 0) this.step = { at: 'asking', others };
+    else await this.#send();
+  }
+
+  async comeIn(): Promise<void> {
+    this.#agreed = true;
+    await this.#send();
+  }
+
+  stay(): void {
+    const swarm = this.swarm ?? openedLast() ?? swarms()[0]?.swarm;
+    if (swarm !== undefined) this.enter(swarm);
+  }
+
+  /** The same join once more. */
+  async retry(): Promise<void> {
+    await this.#send();
+  }
+
+  /** Back to the form while a join is unconfirmed, for another name. */
+  startOver(): void {
+    this.secret = this.#sent;
+    this.#sent = '';
+    this.step = { at: 'form', trouble: null };
+  }
+
+  goIn(): void {
+    if (this.step.at !== 'joined') return;
+    if (!this.saved && !this.askedToSave) {
+      this.askedToSave = true;
+      return;
+    }
+    if (this.step.kept === 'yes') {
+      this.#leave(this.step.swarm);
+      return;
+    }
+    // Not signed in here after all.
+    this.credential = '';
+    this.saved = this.askedToSave = false;
+    this.step = { at: 'form', trouble: null };
+    this.turn();
+  }
+
+  /** Whether somebody may go Back. The first time the password is asked for. */
+  mayGo(): boolean {
+    if (!this.isUnsaved || this.askedToSave) return true;
+    this.askedToSave = true;
+    return false;
+  }
+
+  /** Whether there is a connection is known from our own requests alone. */
+  lookForServer(): Promise<void> {
+    return (this.#looking ??= this.#lookForServer().finally(() => {
+      this.#looking = null;
+    }));
+  }
+
+  async #lookForServer(): Promise<void> {
+    while (!this.#gone && !(await isReachable())) {
+      this.dark = true;
+      this.#lightIsBack = false;
+      // No answer is coming any more.
+      this.#cut.abort();
+      await this.#sleep(ASK_AGAIN_MS);
+    }
+    this.#lightIsBack ||= this.dark;
+    this.dark = false;
+  }
+
+  /** The page is taken away. */
+  end(): void {
+    this.#gone = true;
+    this.#cut.abort();
+    this.secret = this.credential = this.#sent = this.#password = '';
+    clearTimeout(this.#resting);
+    for (const timer of this.#timers) clearTimeout(timer);
+  }
+
+  #touch(): void {
+    this.#lightIsBack = false;
+    this.#sendAgain = false;
+    if (this.step.at === 'form') this.step = { at: 'form', trouble: null };
+  }
+
+  #wake(): void {
+    this.#rested = this.#called;
+    this.#awake = this.#rested !== '' && !this.isTooLong;
+  }
+
+  /** Who would lose the place in this browser. Without a swarm nobody knows which it will be. */
+  async #others(): Promise<string[]> {
+    const { swarm } = this;
+    if (swarm === null) {
+      const last = openedLast();
+      const seats = swarms().toSorted(
+        (a, b) => Number(b.swarm === last) - Number(a.swarm === last),
+      );
+      const names = seats.map((seat) => seat.name);
+      return names.filter((name, index) => names.indexOf(name) === index);
+    }
+    const here = await whoIsHere(swarm);
+    const name =
+      here.type === 'welcome'
+        ? here.name
+        : here.type === 'lost'
+          ? swarms().find((seat) => seat.swarm === swarm)?.name
+          : undefined;
+    return name === undefined || name === this.name ? [] : [name];
+  }
+
+  #startSending(): void {
+    this.step = { at: 'sending', sent: false, slow: false };
+    clearTimeout(this.#slowly);
+    this.#slowly = this.#later(QUICK_MS, () => {
+      if (this.step.at === 'sending') this.step = { ...this.step, slow: true };
+    });
+  }
+
+  async #send(): Promise<void> {
+    this.#sendAgain = false;
+    if (this.step.at !== 'sending') this.#startSending();
+    if (this.step.at === 'sending') this.step = { ...this.step, sent: true };
+    this.#cut = new AbortController();
+    this.#sent ||= this.secret;
+    // Out of its field while it is on its way, or browsers offer to keep the key as a password.
+    if (this.as !== 'back') this.secret = '';
+    const reply = await this.#knock();
+    if (this.#gone) return;
+    switch (reply.type) {
+      case 'welcome':
+        this.#sent = '';
+        await this.#letIn(reply);
+        break;
+      case 'refused':
+        this.#turnAway(meaningOf(reply.refusal));
+        break;
+      case 'lost':
+        if (this.as === 'new') {
+          this.#unconfirmed = this.name;
+          this.step = { at: 'unanswered' };
+          break;
+        }
+        // Nothing can be lost here, so it is sent again, unless something is changed before.
+        this.secret = this.#sent;
+        this.#sent = '';
+        this.step = { at: 'form', trouble: null };
+        this.dark = true;
+        this.#sendAgain = true;
+        await this.#sleep(ASK_AGAIN_MS);
+        await this.lookForServer();
+        if (this.#sendAgain && this.step.at === 'form' && !this.#gone) await this.#send();
+    }
+  }
+
+  #knock(): Promise<Reply> {
+    const { swarm, name } = this;
+    const { signal } = this.#cut;
+    const key = this.#sent;
+    switch (this.as) {
+      case 'new': {
+        if (this.#unconfirmed !== '' && this.#unconfirmed !== name) {
+          this.credential = '';
+          this.saved = false;
+        }
+        const credential = (this.credential ||= newCredential());
+        return knock(swarm, 'join', { type: 'join', key, name, credential }, signal);
+      }
+      case 'back':
+        return knock(swarm, 'sign-in', { name, credential: key }, signal);
+      case 'known by cookie':
+        return knock(swarm, 'return', { key }, signal);
+      case 'known by password': {
+        const credential = this.#password;
+        return knock(swarm, 'join', { type: 'join', key, name, credential }, signal);
+      }
+    }
+  }
+
+  #turnAway(meaning: ReturnType<typeof meaningOf>): void {
+    const sent = this.#sent;
+    this.#sent = '';
+    this.#unconfirmed = '';
+    if (meaning === 'swarm_closed') {
+      this.secret = this.credential = this.#password = '';
+      this.step = { at: 'closed' };
+      return;
+    }
+    if (meaning === 'key_changed' && this.as === 'back') {
+      this.#password = sent;
+      this.secret = '';
+      this.as = 'known by password';
+      this.step = { at: 'form', trouble: null };
+      return;
+    }
+    if (meaning === 'bad_password' && this.as === 'known by cookie') {
+      // The cookie is worth nothing any more. Nobody has typed a password yet.
+      this.as = 'back';
+      this.step = { at: 'form', trouble: null };
+      return;
+    }
+    this.secret = sent;
+    // The bird belongs to somebody else who has that name.
+    if (meaning === 'name_taken') this.#awake = false;
+    this.step = { at: 'form', trouble: meaning === 'key_changed' ? 'our_fault' : meaning };
+  }
+
+  async #letIn({ swarm, name }: { swarm: string; name: string }): Promise<void> {
+    // A browser can drop the cookie without a word, and only the socket shows it.
+    const here = await whoIsHere(swarm);
+    if (this.#gone) return;
+    const refused = here.type === 'refused' ? here.refusal.code : null;
+    if (refused !== 'bad_credential') remember({ swarm, name });
+    if (refused === 'bad_credential' && this.as !== 'new') {
+      this.step = { at: 'form', trouble: 'not_kept' };
+      return;
+    }
+    switch (this.as) {
+      case 'new': {
+        const kept =
+          refused === 'bad_credential' ? 'no' : refused === 'version' ? 'old page' : 'yes';
+        const joined = { at: 'joined', swarm, kept } as const;
+        this.step = { ...joined, seated: false };
+        this.#later(460, () => {
+          this.step = { ...joined, seated: true };
+        });
+        break;
+      }
+      case 'back':
+        this.step = { at: 'returned', seated: false };
+        this.#later(900, () => {
+          this.step = { at: 'returned', seated: true };
+        });
+        this.#later(1900, () => this.#leave(swarm));
+        break;
+      case 'known by cookie':
+      case 'known by password':
+        this.#leave(swarm);
+    }
+  }
+
+  /** The wall closes, and then the window opens. */
+  #leave(swarm: string): void {
+    this.#leaving = true;
+    this.#awake = false;
+    this.#later(WALL_MS, () => this.enter(swarm));
+  }
+
+  #later(ms: number, then: () => void): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(then, ms);
+    this.#timers.push(timer);
+    return timer;
+  }
+
+  #sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => this.#later(ms, resolve));
+  }
+}
+
+export const together = (names: string[]) => new Intl.ListFormat('en').format(names);

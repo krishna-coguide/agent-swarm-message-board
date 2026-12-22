@@ -1,10 +1,10 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import Age from '../parts/Age.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Rated from '../parts/Rated.svelte';
   import type { Row } from '../wire';
-  import Age from './Age.svelte';
   import { fromFirstFound, type Piece, piecesOf } from './found';
-  import Icon from './Icon.svelte';
-  import Rated from './Rated.svelte';
   import { whole } from './whole';
 
   type Props = {
@@ -191,6 +191,11 @@
     text-overflow: ellipsis;
     color: var(--text-2);
     font-weight: 500;
+  }
+
+  /* It gets only the room that the name leaves. */
+  .on {
+    flex: 1;
   }
 
   .on,

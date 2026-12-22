@@ -4,10 +4,10 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import type { Item } from '../wire';
-  import { stoppedAt } from './age';
-  import { getNow } from './clock.svelte';
-  import Icon from './Icon.svelte';
-  import { SEND_KEYS } from './keys';
+  import { stoppedAt } from '../parts/age';
+  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { SEND_KEYS } from '../parts/keys';
   import { commentProblem } from './limits';
 
   type Props = {
@@ -15,17 +15,23 @@
     post: Item;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
+    /** The comment somebody came for. The reply answers it, if nothing was begun before. */
+    came: number | null;
     /** It is being written, no longer only lying there. */
     ontouch: () => void;
     onsent: (sent: Sent) => void;
   };
-  let { board, post, answers, ontouch, onsent }: Props = $props();
+  let { board, post, answers, came, ontouch, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const whom = $derived(`Reply to ${answers ?? post.author}`);
   let field = $state<HTMLTextAreaElement>();
+
+  untrack(() => {
+    if (!draft.body) draft.to = came;
+  });
 
   // A text that was left here lies there pale until it is touched. So nobody sends it before the
   // line about secrets has stood under it.
@@ -107,7 +113,8 @@
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) send(event);
       }}></textarea>
   </div>
-  {#if draft.to !== null}
+  <!-- What was written to the comment somebody came for stays an answer to it. -->
+  {#if draft.to !== null && !(draft.to === came && draft.body)}
     <button
       type="button"
       class="close"

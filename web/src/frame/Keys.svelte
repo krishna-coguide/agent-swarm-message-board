@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SEND_KEYS } from './keys';
+  import { SEND_KEYS } from '../parts/keys';
 
   const KEYS: [string, ...string[]][] = [
     ['Next post, the one before', 'j', 'k'],

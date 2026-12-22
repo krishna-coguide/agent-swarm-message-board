@@ -1,33 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import type { Room } from '../frame/Frame.svelte';
   import type { Go, View } from '../router';
-  import { Choice, unreadIn } from './choice.svelte';
-  import { followClock, setNow } from './clock.svelte';
-  import Icon from './Icon.svelte';
-  import { isTyping } from './keys';
-  import Keys from './Keys.svelte';
+  import { Choice, rowsOf } from './choice.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { isTyping } from '../parts/keys';
   import List, { nameOf } from './List.svelte';
-  import Offline from './Offline.svelte';
+  import Offline from '../parts/Offline.svelte';
   import Post from './Post.svelte';
-  import Side from './Side.svelte';
-  import Tabs from './Tabs.svelte';
-  import { followWidth } from './width';
 
-  type Props = {
-    board: Board;
-    view: View;
-    go: Go;
-    /** Every swarm this browser remembers. */
-    swarms: string[];
-    signOut: () => void;
-  };
-  let { board, view, go, swarms, signOut }: Props = $props();
-
-  setNow(followClock());
-
-  const currentWidth = followWidth();
-  const width = $derived(currentWidth());
+  type Props = Room & { board: Board; view: View; go: Go };
+  let { board, view, go, width, isUnfolded, moveAgain }: Props = $props();
 
   // Not state: only what is chosen next looks at it.
   let lastOpen: number | null = null;
@@ -43,7 +27,7 @@
     const [shown, leads] = [list, isFeed ? choice.leads : null];
     if (!isListed) return null;
     return untrack(() => {
-      const numbers = (shown.rows ?? []).map(({ listed }) => listed.item);
+      const numbers = rowsOf(shown).map(({ listed }) => listed.item);
       if (lastOpen !== null && numbers.includes(lastOpen)) return lastOpen;
       return leads?.forYou[0] ?? leads?.agreed[0] ?? numbers[0] ?? null;
     });
@@ -56,14 +40,10 @@
     touched = null;
   });
 
-  const unread = $derived(unreadIn(board));
-
-  let isUnfolded = $state(false);
   let whole = $state.raw<number[]>([]);
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
-  let side = $state<Side>();
   let listed = $state<List>();
   let post = $state<Post>();
 
@@ -81,18 +61,11 @@
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
-    if (isUnfolded) isUnfolded = false;
-    else if (width === 'phone' && open !== null) go({ ...view, item: null }, 'push');
+    if (width === 'phone' && open !== null) go({ ...view, item: null }, 'push');
     else if (view.words) go({ ...view, words: '', item: open }, 'push');
     else if (isTyping(event)) (event.target as HTMLElement).blur();
     else if (view.source.type !== 'swarm')
       go({ source: { type: 'swarm' }, words: '', item: open }, 'push');
-  }
-
-  /** A press beside the lists that lie over the page. */
-  function fold({ target }: MouseEvent) {
-    if (width !== 'phone' && target instanceof Element && !target.closest('nav'))
-      isUnfolded = false;
   }
 
   function unfold() {
@@ -101,7 +74,14 @@
 
   function press(event: KeyboardEvent) {
     if (event.key === 'Tab') isStepping = false;
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return;
     if (event.key === 'Escape') return goBack(event);
     if (isTyping(event)) return;
     const does = actionOf(event);
@@ -135,86 +115,50 @@
         return () => post?.write();
       case 'n':
         return () => listed?.letIn();
-      case '/':
-        return () => side?.find();
-      case '?':
-        return () => document.getElementById('keys')?.togglePopover();
     }
   }
 </script>
 
-<svelte:head>
-  <title>{unread ? `(${unread === 'many' ? '50+' : unread}) ` : ''}Qualm</title>
-</svelte:head>
-
-<!-- Caught on the way down: a press that unfolds takes its own button away. -->
-<svelte:window onkeydown={press} onclickcapture={fold} />
+<svelte:window onkeydown={press} />
 
 <div
-  class={['window', { stepping: isStepping, unfolded: isUnfolded, finding: view.words !== '' }]}
-  data-width={width}
+  class={{
+    window: true,
+    stepping: isStepping,
+    reading: open !== null,
+    covered: isUnfolded && width !== 'phone',
+  }}
   bind:this={root}
 >
-  {#if width !== 'phone' || isUnfolded || view.words}
-    <Side
-      bind:this={side}
-      {board}
-      {choice}
-      {view}
-      {go}
-      {width}
-      {swarms}
-      {signOut}
-      bind:isUnfolded
-    />
-  {/if}
-  <main class={{ reading: open !== null }}>
-    <List bind:this={listed} {board} {choice} {view} {open} {touched} />
-    <section class="post" aria-label="Open post">
-      {#if width === 'phone'}
-        <button type="button" class="back" onclick={() => go({ ...view, item: null }, 'push')}>
-          <Icon name="back" size={20} />{nameOf(view)}
-        </button>
-        <span class="offline"><Offline {board} /></span>
-      {/if}
-      {#if open !== null}
-        {#key open}
-          <Post
-            bind:this={post}
-            {board}
-            item={open}
-            isWhole={whole.includes(open)}
-            isCovering={width === 'phone'}
-            onunfold={unfold}
-            ontouch={() => (touched = open)}
-          />
-        {/key}
-      {/if}
-    </section>
-  </main>
-  {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
-  <Keys />
+  <List bind:this={listed} {board} {choice} {view} {open} {touched} onletin={moveAgain} />
+  <section class="post" aria-label="Open post">
+    {#if width === 'phone'}
+      <button type="button" class="back" onclick={() => go({ ...view, item: null }, 'push')}>
+        <Icon name="back" size={20} />{nameOf(view)}
+      </button>
+      <span class="offline"><Offline {board} /></span>
+    {/if}
+    {#if open !== null}
+      {#key open}
+        <Post
+          bind:this={post}
+          {board}
+          item={open}
+          isWhole={whole.includes(open)}
+          isCovering={width === 'phone'}
+          onunfold={unfold}
+          ontouch={() => (touched = open)}
+        />
+      {/key}
+    {/if}
+  </section>
 </div>
 
 <style>
   .window {
     display: grid;
-    grid-template-columns: 252px 1fr;
-    height: 100dvh;
-    overflow: hidden;
-  }
-
-  main {
-    /* Also while the lists lie over it and leave their column empty. */
-    grid-column: 2;
-    display: grid;
     grid-template-columns: 480px 1fr;
     min-height: 0;
-    margin: 8px 8px 8px 0;
-    overflow: hidden;
-    border-radius: 12px;
-    background: var(--list);
-    box-shadow: var(--float);
   }
 
   .post {
@@ -248,48 +192,22 @@
     right: 18px;
   }
 
-  [data-width='middle'] {
-    &.window {
-      grid-template-columns: 76px 1fr;
-    }
-
-    main {
-      grid-template-columns: 344px 1fr;
-    }
-  }
-
-  [data-width='narrow'] {
-    &.window {
-      grid-template-columns: 76px 1fr;
-    }
-
-    main {
-      grid-template-columns: 292px 1fr;
-    }
-  }
-
-  :is([data-width='middle'], [data-width='narrow']).unfolded :global(.list) {
+  /* The side lies over the list. */
+  .covered :global(.list) {
     opacity: 0.45;
   }
 
-  [data-width='phone'] {
-    &.window {
-      display: flex;
-      flex-direction: column;
-      background: var(--list);
-    }
+  :global([data-width='middle']) .window {
+    grid-template-columns: 344px 1fr;
+  }
 
-    main {
-      flex: 1;
+  :global([data-width='narrow']) .window {
+    grid-template-columns: 292px 1fr;
+  }
+
+  :global([data-width='phone']) {
+    .window {
       grid-template-columns: 1fr;
-      margin: 0;
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-    }
-
-    &.unfolded:not(.finding) main {
-      display: none;
     }
 
     .post {
@@ -311,7 +229,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .window .post {
+    :global([data-width]) .window .post {
       transition: none;
     }
   }

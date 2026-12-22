@@ -2,14 +2,13 @@
   import type { Board } from '../board/board';
   import { addressOf, type View } from '../router';
   import type { Source } from '../wire';
-  import { unreadIn } from './choice.svelte';
-  import Icon, { type IconName } from './Icon.svelte';
+  import Icon, { type IconName } from '../parts/Icon.svelte';
 
-  type Props = { board: Board; view: View; isUnfolded: boolean };
+  type Props = { board: Board; view: View | null; isUnfolded: boolean };
   let { board, view, isUnfolded = $bindable() }: Props = $props();
 
-  const unread = $derived(unreadIn(board));
-  const isHere = (type: Source['type']) => !isUnfolded && view.source.type === type;
+  const news = $derived(board.list({ type: 'inbox' }, '').news);
+  const isHere = (type: Source['type']) => !isUnfolded && view?.source.type === type;
 </script>
 
 {#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}
@@ -26,7 +25,7 @@
 
 <nav aria-label="Pages">
   {@render tab({ type: 'swarm' }, 'Feed', 'feed', false)}
-  {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', unread !== 0)}
+  {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', news !== 0)}
   <button aria-label="New post"><Icon name="pen" size={23} /></button>
   <button
     aria-label="Topics and swarms"

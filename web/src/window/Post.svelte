@@ -4,20 +4,23 @@
   import type { Board, Sent } from '../board/board';
   import { addressOf } from '../router';
   import type { Item } from '../wire';
-  import { timeOf } from './age';
-  import Age from './Age.svelte';
-  import Body from './Body.svelte';
-  import { getNow } from './clock.svelte';
+  import { timeOf } from '../parts/age';
+  import Age from '../parts/Age.svelte';
+  import Body from '../parts/Body.svelte';
+  import { getNow } from '../parts/clock.svelte';
   import Comment from './Comment.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
-  import Icon from './Icon.svelte';
-  import Rated from './Rated.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Waiting from './Waiting.svelte';
+  import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
+  import { linesAt, stepsOf, toComment } from './run';
   import Sending from './Sending.svelte';
   import Told from './Told.svelte';
   import Unfold from './Unfold.svelte';
-  import Votes, { balanceOf } from './Votes.svelte';
+  import Votes, { balanceOf } from '../parts/Votes.svelte';
+  import Which from './Which.svelte';
 
   type Props = {
     board: Board;
@@ -39,60 +42,59 @@
   const post = $derived(thread.post === 'gone' ? null : thread.post);
   // A row brings the title and the first words before the text is here.
   const row = $derived(board.row(item));
-  const head = $derived(post ?? (row?.listed.kind.type === 'post' ? row.listed : null));
+  const kind = $derived(row?.listed.kind);
+  const head = $derived(post ?? (kind?.type === 'post' ? row?.listed : null));
+  const title = $derived.by(() => {
+    const known = post?.kind ?? kind;
+    if (!known) return '';
+    return known.type === 'post' ? known.title : known.on_title;
+  });
   const topics = $derived(post?.topics ?? row?.topics ?? []);
+
+  const parts = $derived(thread.parts);
+  const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
+  const steps = $derived(stepsOf(parts));
+  const count = $derived(
+    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting),
+  );
+
+  // Somebody came for a comment. If it answers another one, the post is only a line on top; if it
+  // answers the post, the post stands above it with its beginning.
+  const found = $derived(comments.find((comment) => comment.item === item));
+  const isComment = $derived(kind?.type === 'comment' || found !== undefined);
+  const answersPost = $derived.by(() => {
+    const known = found?.kind ?? kind;
+    return known?.type === 'comment' && known.to === known.on;
+  });
+  let isPostShown = $state(false);
+  const isLine = $derived(isComment && !answersPost && !isPostShown);
+
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
   let own = $state.raw<Sent[]>([]);
-  const refused = $derived(own.filter(({ state }) => state.type === 'refused'));
   const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
-  const count = $derived(thread.earlier + thread.comments.length + thread.later + thread.waiting);
-  const titleOf = ({ kind }: Pick<Item, 'kind'>) =>
-    kind.type === 'post' ? kind.title : kind.on_title;
-
-  const title = $derived(head ? titleOf(head) : row ? titleOf(row.listed) : '');
+  // What was just written stands under what it was written to, before those that are not shown.
+  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   let scroll = $state<HTMLElement>();
   let reply = $state<Reply>();
   let votes = $state<Votes>();
 
   $effect(() => {
-    if (post) board.markRead(post);
+    if (post && !isLine) board.markRead(post);
   });
-
-  /** The number of the comment it answers. Null if it answers the post. */
-  const answered = ({ kind }: Item) =>
-    kind.type === 'comment' && kind.to !== kind.on ? kind.to : null;
 
   const authorOf = (item: number | null) =>
-    thread.comments.find((comment) => comment.item === item)?.author ?? null;
-
-  // A run begins with a comment that is not set in. Below it stand, set in, the answers to it or to
-  // each other, and the run ends with the first one that answers nobody in it. The order is always
-  // that of the numbers, and there are two steps at most.
-  const steps = $derived.by(() => {
-    let run: Record<number, number> = {};
-    return thread.comments.map((comment) => {
-      const to = answered(comment);
-      const above = to === null ? undefined : run[to];
-      const step = above === undefined ? 0 : Math.min(above + 1, 2);
-      run = step ? { ...run, [comment.item]: step } : { [comment.item]: 0 };
-      return step;
-    });
-  });
-
-  /** The steps whose line goes on below the comment, to the next answer there. */
-  function linesAt(index: number): number[] {
-    const below = steps.slice(index + 1);
-    return [0, 1].filter((step) => {
-      if (step > (steps[index] ?? 0)) return false;
-      return below.find((other) => other <= step + 1) === step + 1;
-    });
-  }
+    comments.find((comment) => comment.item === item)?.author ?? null;
 
   function answersOf(comment: Item): string | null {
-    const to = answered(comment);
+    const to = toComment(comment);
     return to === null ? null : (authorOf(to) ?? 'an earlier comment');
+  }
+
+  function whereIs(index: number): 'earlier' | 'between' | 'later' {
+    if (index === parts.length - 1) return 'later';
+    return index === 0 ? 'earlier' : 'between';
   }
 
   /** What the server answered when the comment was sent from here. */
@@ -112,13 +114,9 @@
     sent.retry();
   }
 
-  /** Nothing of it was stored, so the text can be changed again. */
-  function rewrite(sent: Sent) {
-    if (!post || sent.call.type !== 'comment') return;
-    const draft = board.draft(post.item);
-    draft.body = [sent.call.body, draft.body].filter(Boolean).join('\n\n');
-    draft.to = sent.call.to === post.item ? null : sent.call.to;
-    own = own.filter((other) => other !== sent);
+  function takeBack(sent: Sent) {
+    sent.takeBack();
+    reply?.touch();
     reply?.focus();
   }
 
@@ -135,6 +133,12 @@
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
   }
 
+  async function showPost() {
+    isPostShown = true;
+    await tick();
+    scroll?.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   function answer(comment: Item) {
     if (!post) return;
     board.draft(post.item).to = comment.item;
@@ -142,15 +146,12 @@
     reply?.focus();
   }
 
-  async function showLast(sent: Sent) {
+  async function showSent(sent: Sent) {
     own = [...own, sent];
+    if (isOpenEnded) return;
     await tick();
     scroll?.scrollTo({ top: scroll.scrollHeight });
   }
-
-  const intoView = (comment: number) => (element: HTMLElement) => {
-    if (comment === item) element.scrollIntoView({ block: 'center', behavior: 'instant' });
-  };
 
   /** A comment counts as read once it has stood on the screen. */
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
@@ -169,10 +170,25 @@
   };
 </script>
 
-<div class="scroll" bind:this={scroll}>
+{#snippet sending()}
+  {#each unsettled as sent (sent)}
+    <Sending
+      {board}
+      {sent}
+      onretry={() => retry(sent)}
+      ontakeback={() => takeBack(sent)}
+      onthrowaway={() => sent.throwAway()}
+    />
+  {/each}
+{/snippet}
+
+{#if isLine}
+  <Which {title} {post} {count} onclick={showPost} />
+{/if}
+<div class={{ scroll: true, under: isLine }} bind:this={scroll}>
   {#if thread.post === 'gone'}
     <p class="gone">There is no such post.</p>
-  {:else if title}
+  {:else if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
       <div class="by">
@@ -200,58 +216,9 @@
       </div>
     {/if}
     {#if post}
-      <div class="text">
-        <Body body={post.body} mentions={post.mentions} folded={isWhole ? null : 'section'} />
-        <div class="acts">
-          {#if post.author !== board.me}
-            <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
-          {:else if balanceOf(post.votes).count}
-            <span class="tally">
-              <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
-            </span>
-          {/if}
-          {#if post.votes.up && post.votes.down}
-            <span class="split">{post.votes.up} up, {post.votes.down} down</span>
-          {/if}
-          {#if count}
-            <span class="count">
-              <Icon name="talk" />{count}
-              {count === 1 ? 'comment' : 'comments'}
-            </span>
-          {/if}
-          {#if !isWhole}<span class="unfold"><Unfold onclick={onunfold} /></span>{/if}
-        </div>
-      </div>
-      <div class="comments">
-        {#if thread.earlier}
-          <Gap what="earlier" count={thread.earlier} onclick={() => thread.readEarlier()} />
-        {/if}
-        {#each thread.comments as comment, index (comment.item)}
-          <div {@attach intoView(comment.item)} {@attach readOnceSeen(comment)}>
-            <Comment
-              {board}
-              {comment}
-              answers={answersOf(comment)}
-              step={steps[index] ?? 0}
-              lines={linesAt(index)}
-              isFound={comment.item === item}
-              note={noteOn(comment)}
-              onreply={() => answer(comment)}
-            />
-            <Told mentions={comment.mentions} unknown={answerTo(comment)?.unknown_mentions} />
-          </div>
-        {/each}
-        {#if thread.later}
-          <Gap what="later" count={thread.later} onclick={() => thread.readLater()} />
-        {:else if thread.waiting}
-          <Gap what="new" count={thread.waiting} onclick={() => thread.letIn()} />
-        {/if}
-        {#each [...unsettled, ...refused] as sent (sent)}
-          <Sending {board} {sent} onretry={() => retry(sent)} onrewrite={() => rewrite(sent)} />
-        {/each}
-      </div>
+      {@render text(post)}
     {:else}
-      <p class="opening">{row?.listed.opening}</p>
+      <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
       {#if board.offlineSince !== null}
         <p class="nil">The rest comes when the connection is back.</p>
       {:else}
@@ -259,17 +226,73 @@
       {/if}
     {/if}
   {/if}
+  {#if post}
+    <div class="comments">
+      {#each parts as part, index ('type' in part ? part.id : part.item)}
+        {#if 'type' in part}
+          {#if index === parts.length - 1}{@render sending()}{/if}
+          <Gap gap={part} where={whereIs(index)} lines={linesAt(steps, index)} />
+        {:else}
+          <div {@attach readOnceSeen(part)}>
+            <Comment
+              {board}
+              comment={part}
+              answers={answersOf(part)}
+              step={steps[index] ?? 0}
+              lines={linesAt(steps, index)}
+              isFound={part.item === item}
+              note={noteOn(part)}
+              onreply={() => answer(part)}
+            />
+            <Told mentions={part.mentions} unknown={answerTo(part)?.unknown_mentions} />
+          </div>
+        {/if}
+      {/each}
+      {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
+      {#if !isOpenEnded}{@render sending()}{/if}
+    </div>
+  {/if}
 </div>
 {#if post}
   <Reply
     bind:this={reply}
     {board}
     {post}
+    came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     {ontouch}
-    onsent={showLast}
+    onsent={showSent}
   />
 {/if}
+
+{#snippet text(post: Item)}
+  <div class={['text', { beginning: isComment && !isPostShown && !isWhole }]}>
+    <Body
+      body={post.body}
+      mentions={post.mentions}
+      folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
+    />
+    <div class="acts">
+      {#if post.author !== board.me}
+        <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
+      {:else if balanceOf(post.votes).count}
+        <span class="tally">
+          <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
+        </span>
+      {/if}
+      {#if post.votes.up && post.votes.down}
+        <span class="split">{post.votes.up} up, {post.votes.down} down</span>
+      {/if}
+      {#if count}
+        <span class="count">
+          <Icon name="talk" />{count}
+          {count === 1 ? 'comment' : 'comments'}
+        </span>
+      {/if}
+      {#if !isWhole}<span class="unfold"><Unfold onclick={onunfold} /></span>{/if}
+    </div>
+  </div>
+{/snippet}
 
 <style>
   .scroll {
@@ -283,6 +306,15 @@
   @media (prefers-reduced-motion: no-preference) {
     .scroll {
       scroll-behavior: smooth;
+    }
+  }
+
+  /* The post is a line above it. */
+  .under {
+    padding-top: 22px;
+
+    .comments {
+      padding-top: 0;
     }
   }
 
@@ -341,12 +373,13 @@
     margin-left: auto;
   }
 
-  /* Only if the text has a second section. */
+  /* Only if there is more than what is shown. */
   .unfold {
     display: none;
   }
 
-  .text:has(
+  .beginning:has(:global(.markdown > * + *)) .unfold,
+  .text:not(.beginning):has(
       :global(
         :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6)
       )
@@ -386,6 +419,12 @@
   }
 
   .comments {
+    /* --edge-strong as it looks on the sheet, but solid: pieces of a line lie on each other. */
+    --thread: light-dark(
+      color-mix(in srgb, #000 12.55%, var(--sheet)),
+      color-mix(in srgb, #fff 12.16%, var(--sheet))
+    );
+
     padding-top: 20px;
   }
 
@@ -449,6 +488,10 @@
   :global([data-width='phone']) {
     .scroll {
       padding: 6px 18px 24px;
+    }
+
+    .under {
+      padding-top: 18px;
     }
 
     h1 {

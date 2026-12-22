@@ -1,18 +1,20 @@
 <script lang="ts">
-  import { flushSync } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
   import type { Source, Topic } from '../wire';
-  import { type Choice, unreadIn, voicesOf } from './choice.svelte';
-  import Icon, { type IconName } from './Icon.svelte';
+  import Icon, { type IconName } from '../parts/Icon.svelte';
+  import Word from '../parts/Word.svelte';
   import Menu from './Menu.svelte';
+  import { type Moving, voicesOf } from './moving.svelte';
   import type { Width } from './width';
 
   type Props = {
     board: Board;
-    choice: Choice;
-    view: View;
+    moving: Moving;
+    /** Null where no row is lit. */
+    view: View | null;
     go: Go;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
@@ -20,23 +22,29 @@
     signOut: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
+    /** The row "New post". Only beside the first morning, which has no list to carry the button. */
+    onnewpost?: () => void;
+    /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
+    invite?: Snippet;
   };
   let {
     board,
-    choice,
+    moving,
     view,
     go,
     width,
     swarms,
     signOut,
     isUnfolded = $bindable(),
+    onnewpost,
+    invite,
   }: Props = $props();
 
-  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded);
-  const newsIn = (source: Source) => board.list(source, '').unopened;
+  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
+  const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
-  const moving = $derived(
-    choice.moving
+  const topics = $derived(
+    moving.names
       .flatMap((name) => board.topics?.topics.find((topic) => topic.name === name) ?? [])
       .map((topic, index) => ({ topic, voices: voicesOf(topic), ...crowdOf(topic, index) })),
   );
@@ -47,6 +55,7 @@
   const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
 
   const isHere = (source: Source) =>
+    view !== null &&
     !view.words &&
     source.type === view.source.type &&
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
@@ -71,20 +80,17 @@
   const namesIn = (voices: number) =>
     `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
 
-  // Only the open swarm says how busy it is.
-  const busy = $derived<Record<string, number>>(
-    board.busy ? { [board.swarm]: board.busy.items } : {},
-  );
-  const saidOf = (items: number) => `${items} posts and comments in the last hour`;
-
   const fold = () => {
     isUnfolded = false;
   };
 
   let field = $state<HTMLInputElement>();
 
+  const searched = $derived(view?.words ?? '');
+
   function search(words: string): void {
-    go({ ...view, words, item: null }, view.words ? 'replace' : 'push');
+    const source = view?.source ?? { type: 'swarm' };
+    go({ source, words, item: null }, searched ? 'replace' : 'push');
   }
 
   /** Also what the key `/` does. */
@@ -113,14 +119,10 @@
 {/snippet}
 
 <nav
-  class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: view.words !== '' }}
+  class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: searched !== '' }}
   aria-label="Lists"
 >
-  <svg class="brand" viewBox="0 -732 {isStrip ? 800 : 3188} 738" role="img" aria-label="Qualm">
-    <path
-      d="M790 0H366C163.9 0 0 -163.9 0 -366C0 -568.1 163.9 -732 366 -732C568.1 -732 732 -568.1 732 -366C732.01 -261.23 687.12 -161.48 608.7 -92H790ZM1444 -260C1444 -406.91 1559.06 -526 1701 -526C1784.71 -526 1859.08 -484.58 1906 -420.45V-520H2020V0H1906V-99.55C1859.08 -35.42 1784.71 6 1701 6C1559.06 6 1444 -113.09 1444 -260ZM366 -92C503.5 -92 615 -214.7 615 -366C615 -517.3 503.5 -640 366 -640C228.5 -640 117 -517.3 117 -366C117 -214.7 228.5 -92 366 -92ZM2346 -520H2460V-455.6C2498.11 -498.78 2553.87 -526 2616 -526C2701.76 -526 2775.38 -474.13 2807.2 -400.05C2835.7 -473.74 2907.25 -526 2991 -526C3099.8 -526 3188 -437.8 3188 -329V0H3074V-325C3074 -386.3 3018 -436 2949 -436C2880 -436 2824 -386.3 2824 -325V0H2710V-314C2710 -381.4 2654 -436 2585 -436C2516 -436 2460 -381.4 2460 -314V0H2346ZM872 -520H986V-203C986 -138.4 1045.5 -86 1119 -86C1192.5 -86 1252 -138.4 1252 -203V-520H1366V0H1252V-92.19C1215.98 -33.3 1151.07 6 1077 6C963.8 6 872 -85.8 872 -199ZM1558 -260C1558 -163.9 1635.9 -86 1732 -86C1828.1 -86 1906 -163.9 1906 -260C1906 -356.1 1828.1 -434 1732 -434C1635.9 -434 1558 -356.1 1558 -260ZM2126 -732H2240V0H2126Z"
-    />
-  </svg>
+  <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
     <button class="find" aria-label="Search" onclick={find}>
       <Icon name="search" size={17} />
@@ -130,7 +132,7 @@
       <Icon name="search" size={17} />
       <input
         bind:this={field}
-        bind:value={() => view.words, search}
+        bind:value={() => searched, search}
         aria-label="Search"
         placeholder="Search"
         autocomplete="off"
@@ -140,12 +142,17 @@
     </label>
   {/if}
   <div class="lists">
-    {@render link(inbox, 'Inbox', 'inbox', unreadIn(board))}
+    {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
-    {#if moving.length}
+    {#if onnewpost && width !== 'phone'}
+      <button class="link" onclick={onnewpost}>
+        <Icon name="pen" size={18} /><span class="name">New post</span>
+      </button>
+    {/if}
+    {#if topics.length}
       <h2>Moving</h2>
       <div class="moving">
-        {#each moving as { topic, voices, birds, rest, isWide } (topic.name)}
+        {#each topics as { topic, voices, birds, rest, isWide } (topic.name)}
           <a
             class={{ topic: true, wide: isWide }}
             href={hrefOf({ type: 'topic', name: topic.name })}
@@ -189,17 +196,15 @@
         <a
           class="link"
           href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
-          aria-label={[swarm, busy[swarm] && saidOf(busy[swarm])].filter(Boolean).join(', ')}
-          title={busy[swarm] ? saidOf(busy[swarm]) : undefined}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
           <span class="name">{swarm}</span>
-          {#if busy[swarm]}<span class="count">{busy[swarm]}</span>{/if}
         </a>
       {/each}
     {/if}
   </div>
+  {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <Bird name={board.me} size={24} />
     {#if !isStrip}<span class="name">{board.me}</span><Menu me={board.me} {signOut} />{/if}
@@ -217,10 +222,8 @@
   .brand {
     flex: none;
     align-self: flex-start;
-    width: auto;
-    height: 18px;
     margin: 0 10px 22px;
-    fill: var(--text-1);
+    color: var(--text-1);
   }
 
   .find {
@@ -431,6 +434,10 @@
     white-space: nowrap;
   }
 
+  .invite {
+    flex: none;
+  }
+
   .me {
     display: flex;
     flex: none;
@@ -459,7 +466,6 @@
 
     .brand {
       align-self: center;
-      height: 20px;
       margin: 0 0 18px;
     }
 
