@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use crate::socket::{Browser, Context, Member, Opened, hand_over, join, known, opens, sign_in};
+use crate::socket::{Browser, Context, Member, Opened, hand_over, join, known, sign_in};
 use crate::store::Fault;
 
 /// Bytes. The longest body, a join, takes about 250.
@@ -214,7 +214,6 @@ async fn return_door(
 ) -> Result<impl IntoResponse, Fault> {
     let Return { key } = decode(&body)?;
     let at = Some(swarm.as_str());
-    opens(&doors.context, &key, at)?;
     let credential = cookie(&headers).ok_or(Fault::Refused(Refusal::BadCredential))?;
     let name = known(&doors.context, &credential, at).await?.name;
     let member = join(&doors.context, &key, name, &credential, at).await?;
