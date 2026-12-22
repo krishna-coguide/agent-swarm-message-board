@@ -20,6 +20,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const newPassword = (page: Page) => page.getByLabel('Your new password');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const window = (page: Page) => page.getByRole('button', { name: 'Settings' });
+/** Another tab holds a new password. */
+const waits = (page: Page) => page.locator('.rows').getByText('A new password is in another tab.');
 const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
 
 /** Opens the menu, and has the new password in the hand. */
@@ -30,6 +32,21 @@ async function make(page: Page): Promise<string> {
   await press(page, 'Make a new one');
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
   return newPassword(page).inputValue();
+}
+
+/** Once the function it gives back is called, the server still takes a new password, and the line breaks
+ * before anybody hears of it. Counts from the next loading of the page. */
+async function losesAnswers(page: Page): Promise<() => void> {
+  let isLost = false;
+  await page.routeWebSocket('**/s/atlas/socket', (line) => {
+    const program = line.connectToServer();
+    line.onMessage((message) => program.send(message));
+    program.onMessage((message) => {
+      if (isLost && String(message).includes('"swapped"')) void line.close();
+      else line.send(message);
+    });
+  });
+  return () => (isLost = true);
 }
 
 /** In a browser of her own. The door says what it thinks of the password. */
@@ -113,6 +130,34 @@ test('both work until the old one is ended, and then only the new one does', asy
   expect(await page.content()).not.toContain(last);
 });
 
+test('the line breaks long after "No answer yet": the next press makes a new one', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await page.clock.install();
+  let cut: (() => Promise<void>) | undefined;
+  await page.routeWebSocket('**/s/atlas/socket', (line) => {
+    const program = line.connectToServer();
+    line.onMessage((message) => {
+      if (cut || !String(message).includes('"swap"')) program.send(message);
+      else cut = () => line.close();
+    });
+  });
+  await page.reload();
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await press(page, 'Make a new one');
+  await expect.poll(() => cut).toBeDefined();
+  await page.clock.runFor(10_000);
+  await expect(page.getByText('No answer yet. Your password still works.')).toBeVisible();
+  const again = page.waitForEvent('websocket');
+  await cut?.();
+  await page.clock.runFor(2_000);
+  await (await again).waitForEvent('framereceived');
+  await press(page, 'Retry');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+});
+
 test('used elsewhere first: her page goes on by itself, and no tab of hers sees the door', async ({
   page,
   context,
@@ -155,17 +200,43 @@ test('the answer comes late: another tab waits without the door, another browser
   });
   await press(page, 'End the old one');
   await expect(door(elsewhere)).toBeVisible();
-  await expect(second.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(waits(second)).toBeVisible();
+  // The old one has ended by now, and the page does not know it yet.
+  await expect(heading(page)).toHaveAccessibleName('The new one works. The old one may, too.');
+  await expect(page.getByRole('button', { name: 'End the old one' })).toBeVisible();
   const third = await context.newPage();
   await third.goto(`${server.origin}/s/atlas/`);
-  await expect(third.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(waits(third)).toBeVisible();
   held.resolve(null);
   await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
   for (const tab of [second, third]) {
-    await expect(tab.getByRole('status', { name: 'Loading' })).toHaveCount(0);
+    await expect(waits(tab)).toHaveCount(0);
     await expect(window(tab)).toBeVisible();
   }
   expect(seen).toEqual([]);
+});
+
+test('the swarm is closed while a tab waits for her new password: it waits no longer', async ({
+  page,
+  context,
+  request,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await page.route('**/sign-in', async (route) => {
+    await request.fetch(route.request());
+    await route.fulfill({ status: 503 });
+  });
+  await press(page, 'Copy password');
+  await press(page, 'End the old one');
+  await expect(waits(second)).toBeVisible();
+  await server.closeSwarm();
+  await page.unroute('**/sign-in');
+  await expect(heading(page)).toHaveAccessibleName('This swarm is closed.');
+  // Its cookie is the old one, and that is all the server says to it.
+  await expect(door(second)).toBeVisible();
 });
 
 test('no answer: it says what is certain, asks before she leaves, and goes on by itself', async ({
@@ -201,8 +272,53 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await press(page, 'Copy password');
   await press(page, 'End the old one');
   await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
-  await expect(page.getByText('You are still signed in here.')).toBeVisible();
+  await expect(page.getByText('You are still signed in here.')).toContainText(
+    'If you saved the newer one, keep it. Making another one ends it.',
+  );
   await expect(newPassword(page)).toHaveCount(0);
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+
+  // The newer one waits to be used, and she may have saved it.
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await expect(page.getByText('If you made one before and never used it')).toBeVisible();
+  // What she has copied is dead, so she is asked.
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
+test('a newer one is used in another tab, and no answer comes: the first one goes at once, and nothing is said that is not certain', async ({
+  page,
+  context,
+  request,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await make(second);
+  let isLost = true;
+  await second.route('**/sign-in', async (route) => {
+    if (!isLost) return route.continue();
+    // It arrives, and the cookie is lost with the answer.
+    await request.fetch(route.request());
+    await route.fulfill({ status: 503 });
+  });
+  await press(second, 'Copy password');
+  await press(second, 'End the old one');
+  await expect(heading(second)).toHaveAccessibleName('The new one works. The old one may, too.');
+  await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
+  await expect(newPassword(page)).toHaveCount(0);
+  await expect(page.getByText('signed in here')).toHaveCount(0);
+  for (const name of ['Back to atlas', 'Make a new one'])
+    await expect(page.getByRole('button', { name })).toBeDisabled();
+  await expect(page.getByText('A new password is in another tab.')).toBeVisible();
+  isLost = false;
+  // The newer one was used, so there is none to keep.
+  await expect(page.getByText('You are still signed in here.')).toHaveText(
+    'You are still signed in here.',
+  );
   await press(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
 });
@@ -239,6 +355,64 @@ test('loaded anew before the password was saved: she is asked once, also at the 
   await expect(window(page)).toBeVisible();
   await page.goto(server.door);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+});
+
+test('she copied one, and made another that she did not copy: she is asked again', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  await page.reload();
+  await press(page, 'Make a new one');
+  await press(page, 'Copy password');
+  await press(page, 'Back to atlas');
+  await make(page);
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
+test('she copied one, and the answer to another gets lost: she is asked again', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await make(page);
+  await press(page, 'Copy password');
+  const lose = await losesAnswers(page);
+  lose();
+  await page.reload();
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await press(page, 'Make a new one');
+  await expect(
+    page.getByText('If you made one before and never used it, it may have ended.'),
+  ).toBeVisible();
+  await press(page, 'Not now');
+  await page.reload();
+  await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
+test('a newer one waits, and the answer to another gets lost: she reads that it may have ended', async ({
+  page,
+  context,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  const lose = await losesAnswers(page);
+  await page.reload();
+  await make(page);
+  await make(second);
+  await press(page, 'Copy password');
+  await press(page, 'End the old one');
+  await expect(page.getByText('If you saved the newer one, keep it.')).toBeVisible();
+  lose();
+  await press(page, 'Make a new one');
+  await expect(page.getByText('No answer yet.')).toHaveText(
+    'No answer yet. If you saved the newer one, it may have ended.',
+  );
 });
 
 test('the page goes between the press and the answer: she is asked whether she saved the new one', async ({

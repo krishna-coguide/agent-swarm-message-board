@@ -213,6 +213,26 @@ test.describe('a swarm goes', () => {
     await expect(best(page)).toHaveText(EACH);
   });
 
+  test('for a moment, and the answer is slow once the wait is over: it is back at its place', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const change = await changePassword(page, 'support');
+    support.turnOut({ code: 'bad_credential' });
+    await expect(best(page)).toHaveText(OF_PLATFORM);
+    support.refusal = null;
+    const [knock, answer] = [Promise.withResolvers<null>(), Promise.withResolvers<null>()];
+    support.onHello = () => {
+      knock.resolve(null);
+      return answer.promise;
+    };
+    await change.end();
+    await knock.promise;
+    await expect(best(page)).toHaveText(OF_PLATFORM);
+    answer.resolve(null);
+    await expect(best(page)).toHaveText(EACH);
+  });
+
   test('and another name comes in: nothing of the one before stands there', async ({
     page,
     swarms: { support },

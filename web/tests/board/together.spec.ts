@@ -298,6 +298,25 @@ test('sent away and back: what she has seen is at its place, and what came meanw
   await expect(posts(page)).toHaveText([/Night shift/, /Meanwhile/, /Promises/, /Refunds fail/]);
 });
 
+test("sent away, and then the cookie is somebody else's: that is a refusal, and she is away no longer", async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  // Asked for once: after a refusal `session` would try again.
+  const session = await page.evaluateHandle(() => window.together.session('support'));
+  const isAway = () => session.evaluate(({ isAway }) => isAway);
+  const change = await changePassword(page, 'support');
+  support.turnOut({ code: 'bad_credential' });
+  await expect.poll(isAway).toBe(true);
+  support.refusal = null;
+  support.name = 'moss';
+  await change.end();
+  await expect(silent(page)).toHaveText(/foreign/);
+  expect(await isAway()).toBe(false);
+});
+
 test('as many are open as may be: that is the reason, and what is loaded stays', async ({
   page,
   swarms,
@@ -315,6 +334,24 @@ test('as many are open as may be: that is the reason, and what is loaded stays',
   support.refusal = null;
   await page.clock.runFor(5_000);
   await expect(silent(page)).toHaveCount(0);
+});
+
+test('there is room again, and her password is another one: too many are no longer the reason', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  support.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+  await cutOff(page, support);
+  await waitOnce(page);
+  await expect(silent(page)).toHaveText(/^support: crowded/);
+  await changePassword(page, 'support');
+  support.refusal = { code: 'bad_credential' };
+  await page.clock.runFor(5_000);
+  await expect(silent(page)).toHaveCount(0);
+  await waitOnce(page);
+  await expect(silent(page)).toHaveText(/^support: unreached/);
 });
 
 test('no connection from the first try on: nobody waits for it, and her words are known', async ({

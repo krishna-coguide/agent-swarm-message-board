@@ -101,6 +101,51 @@ test('sent away for a moment, she finds the post she read and its place, and tha
   expect(await list.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
+test('while another tab holds a new password this one says so, and only as long as it waits', async ({
+  page,
+  server,
+}) => {
+  const refusal = { code: 'bad_credential' } as const;
+  const sentence = page.locator('.rows').getByText('A new password is in another tab.');
+  const spoken = page.getByRole('status').filter({ hasText: 'Go on there.' });
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('name/atlas', 'dana'));
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  const change = await changePassword(page, 'atlas');
+  server.turnOut(refusal);
+  await expect(page.getByText('Night 20')).toHaveCount(0);
+  await page.clock.runFor(900);
+  await expect(sentence).toHaveCount(0);
+  await page.clock.runFor(200);
+  await expect(sentence).toBeVisible();
+  await expect(spoken).toHaveCount(1);
+  // On the phone an open post covers the list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => navigation.navigate('/s/atlas/?item=1').finished);
+  const open = page.locator('section.post').getByText('A new password is in another tab.');
+  await expect(open).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => navigation.navigate('/s/atlas/').finished);
+  server.refusal = null;
+  await change.end();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(sentence).toHaveCount(0);
+  await expect(spoken).toHaveCount(0);
+
+  // Nobody holds one, and only the server does not answer.
+  const asked = Promise.withResolvers<null>();
+  server.onHello = () => {
+    asked.resolve(null);
+    return new Promise(() => {});
+  };
+  server.turnOut(refusal);
+  await asked.promise;
+  await page.clock.runFor(2_000);
+  await expect(page.getByText('Night 20')).toHaveCount(0);
+  await expect(sentence).toHaveCount(0);
+});
+
 test('a file that goes while its post is open says so once somebody wants it', async ({
   page,
   server,

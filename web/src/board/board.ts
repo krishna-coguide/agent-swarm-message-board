@@ -108,6 +108,9 @@ export type MergedBest = {
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the
  * latest answer said, with a vote of this page that is still on its way on top. */
 export type Board = {
+  /** Another tab holds a new password, and nothing comes before she has gone on there. Only of the
+   * board that stands there before the server's first word. */
+  readonly waitsForTab?: boolean;
   readonly swarm: string;
   readonly me: string;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */

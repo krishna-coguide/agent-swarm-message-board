@@ -10,6 +10,7 @@
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import { ownFiles } from '../parts/files';
   import { countIn } from '../markdown/hidden';
   import Opened from '../markdown/Opened.svelte';
@@ -612,6 +613,10 @@
     onscrolled(scrolled);
   }}
 >
+  <!-- Where the list is in sight it stands there. -->
+  {#if board.waitsForTab && isCovering}
+    <p class="nil"><Elsewhere /></p>
+  {/if}
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
       {#if isOpened}<Opened text={title} />{:else}<WholeNames text={title} />{/if}

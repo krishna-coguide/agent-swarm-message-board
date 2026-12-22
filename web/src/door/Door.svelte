@@ -5,6 +5,7 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
@@ -38,6 +39,8 @@
     renewal?: Renewed | null;
     /** The line to the swarm was refused, because the password is another one now. */
     isAway?: boolean;
+    /** It has waited a while for another tab that holds a new password. */
+    waitsForTab?: boolean;
   };
   let {
     swarm,
@@ -52,6 +55,7 @@
     inside,
     renewal = null,
     isAway = false,
+    waitsForTab = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
@@ -351,8 +355,13 @@
   </div>
 {/snippet}
 
-{#snippet makeNew()}
-  <button type="button" class="quiet" disabled={visit.making === 'waiting'} onclick={makeAnew}>
+{#snippet makeNew(isIn: boolean)}
+  <button
+    type="button"
+    class="quiet"
+    disabled={!isIn || visit.making === 'waiting'}
+    onclick={makeAnew}
+  >
     {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
   </button>
 {/snippet}
@@ -419,24 +428,31 @@
           </button>
         </div>
       {:else if renewed?.stage === 'replaced'}
+        {const { isIn, hasNewer, swarm } = $derived(renewed)}
         <div class="renewed">
-          {@render sign('You are in the', renewed.swarm)}
+          {@render sign(isIn ? 'You are in the' : 'The', swarm)}
           <h1 tabindex="-1" {@attach takeFocus}>
             This one has ended.<br />A newer one works.
           </h1>
           <p class="keep" role="alert">
             {#if visit.making === 'no answer'}
-              No answer yet. Nothing has changed.
+              No answer yet.
+              {hasNewer ? 'If you saved the newer one, it may have ended.' : 'Nothing has changed.'}
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
-            {:else}
+            {:else if isIn}
               You are still signed in here.
+              {#if hasNewer}
+                If you saved the newer one, keep it. Making another one ends it.
+              {/if}
+            {:else if waitsForTab}
+              <Elsewhere />
             {/if}
           </p>
-          <button type="button" class="main" onclick={() => visit.goBack()}>
-            Back to {renewed.swarm}
+          <button type="button" class="main" disabled={!isIn} onclick={() => visit.goBack()}>
+            Back to {swarm}
           </button>
-          {@render makeNew()}
+          {@render makeNew(isIn)}
         </div>
       {:else if renewed?.stage === 'unsaved'}
         <div>
@@ -454,7 +470,7 @@
           <button type="button" class="main" onclick={() => visit.goBack()}>
             It is saved, go in
           </button>
-          {@render makeNew()}
+          {@render makeNew(true)}
         </div>
       {:else if renewed}
         {const { stage, swarm } = $derived(renewed)}
@@ -469,7 +485,7 @@
           <!-- What she pressed is gone with the page before. -->
           {#key stage === 'ending' ? 'both' : stage}
             <h1 tabindex="-1" {@attach takeFocus}>
-              {#if stage === 'cut'}
+              {#if stage === 'cut' || (renewed.stage === 'ending' && renewed.late)}
                 The new one works.<br />The old one may, too.
               {:else if stage === 'ended'}
                 The old one has ended.<br />Only this one works.
