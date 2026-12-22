@@ -37,7 +37,8 @@
     open: number | null;
     /** The post whose reply is being written: there the text stands in its field. */
     touched: number | null;
-    onletin: () => void;
+    /** More than 200, and the list starts anew. */
+    onletin: (isMany: boolean) => void;
   };
   let { board, choice, view, open, touched, onletin }: Props = $props();
 
@@ -66,6 +67,10 @@
 
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
+    if (isFeed && choice.isGathering) {
+      const rows = known(choice.leads?.forYou ?? []);
+      return rows.length ? [{ name: 'For you', rows }] : null;
+    }
     if (!list.rows) return null;
     const rows = isBest ? known(best?.items ?? []) : rowsOf(list);
     if (isInbox) return groupsOfInbox(rows);
@@ -108,12 +113,14 @@
   /** Also what the key `n` does. */
   export function letIn(): void {
     if (list.waiting === 0) return;
+    const isMany = list.waiting === 'many';
+    const newest = rowsOf(list)[0]?.listed.item ?? 0;
     list.letIn();
     list.opened();
     round += 1;
     if (isFeed) {
-      void choice.again();
-      onletin();
+      choice.letIn(isMany ? newest : null);
+      onletin(isMany);
     }
     void best?.again();
     box?.scrollTo(0, 0);
@@ -152,7 +159,7 @@
     {/if}
     {#if groups && list.waiting && board.offlineSince === null}
       <button class="fresh" data-key="n" onclick={letIn}>
-        <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
+        <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
       </button>
     {/if}
     <Offline {board} />
@@ -203,7 +210,7 @@
             {/if}
           </p>
         {/each}
-        {#if isBest ? best?.next : list.hasMore}
+        {#if isBest ? best?.next : list.hasMore && !(isFeed && choice.isGathering)}
           {#key isBest ? best?.next : list.rows?.length}
             <div {@attach goesOn}>{@render blank()}</div>
           {/key}
