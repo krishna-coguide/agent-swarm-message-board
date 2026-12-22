@@ -6,7 +6,7 @@ import type { Draft, DraftFile, Queued, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
-import { isEmpty, type Kept, laterThan, NOTHING, type Text } from './kept';
+import { isEmpty, joinedWith, type Kept, laterThan, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
 import type { Queue, Text as InQueue, Wait, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
@@ -15,6 +15,8 @@ import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
  * write in only one of them, so whatever is later than the text here was written elsewhere. */
 export class LiveDraft implements Draft {
   private text = $state.raw<Text>(NOTHING);
+  /** It was written here, and no other tab has written since. */
+  private isOurs = false;
 
   constructor(
     private readonly on: Mark | null,
@@ -29,8 +31,22 @@ export class LiveDraft implements Draft {
     const text = this.kept.newer(this.on, this.text);
     if (!text) return false;
     this.text = text;
+    this.isOurs = false;
     this.arrived();
     return true;
+  }
+
+  /** Another tab has written before it heard of what was written here. Only then: files are known by
+   * their names, and later the same name can stand for another one. */
+  crossed(event: StorageEvent): void {
+    const heard = this.isOurs ? this.kept.heard(this.on, event) : null;
+    // Only the later text is written once more, so two tabs never correct each other for ever.
+    if (!heard || heard.changedAt >= this.text.changedAt) return;
+    // It was sent or thrown away by now.
+    if (!this.kept.draft(this.on)) return;
+    this.text = joinedWith(heard, this.text);
+    this.kept.keepDraft(this.on, this.text);
+    this.arrived();
   }
 
   get title(): string {
@@ -94,6 +110,7 @@ export class LiveDraft implements Draft {
   /** Stands in the fields now, and is kept already. */
   show(text: Text): void {
     this.text = text;
+    this.isOurs = true;
   }
 
   private write(change: Partial<Text>): void {
@@ -104,6 +121,7 @@ export class LiveDraft implements Draft {
     const isHers = !change.files || changedAt === 0;
     const text = { ...this.text, ...change, changedAt: isHers ? laterThan(changedAt) : changedAt };
     this.text = isEmpty(text) ? { ...text, changedAt: 0 } : text;
+    this.isOurs = true;
     if (!isEmpty(text)) this.kept.keepDraft(this.on, text);
     else if (!wasEmpty) this.kept.keepDraft(this.on, null);
   }
@@ -244,7 +262,11 @@ export class LiveSent implements Sent, InQueue {
 
   /** Another tab has written. */
   look(): void {
-    if (this.known.type === 'refused' && !this.post.kept.holds(this.letter)) this.leave();
+    const { kept } = this.post;
+    if (this.known.type === 'stored') return;
+    // A refused one can also have gone out again there.
+    if (this.known.type === 'refused' ? !kept.holds(this.letter) : kept.isGone(this.letter))
+      this.leave();
   }
 
   /** The server has let somebody in again. */
@@ -274,12 +296,15 @@ export class LiveSent implements Sent, InQueue {
 
   /** Nothing of it is on this page any more. */
   private leave(): void {
+    this.delivery.stop();
     this.post.queue.leave(this);
     this.post.forgetFiles(this);
     this.post.drop(this);
   }
 
   private hear(state: Known): void {
+    // Written back it would stand here again, or even go out.
+    if (state.type !== 'stored' && this.post.kept.isGone(this.letter)) return this.leave();
     this.known = state;
     if (state.type !== 'sending' && state.type !== 'stored') this.waited = null;
     if (state.type === 'refused' && state.refusal.code === 'files_missing') {

@@ -45,6 +45,7 @@ export class Delivery {
    * can be slow to arrive. */
   private readonly sameItemMs: number;
   private hasBroughtFiles = false;
+  private isOver = false;
 
   constructor(
     readonly letter: Letter,
@@ -94,7 +95,14 @@ export class Delivery {
     this.control.abort();
   }
 
+  /** Nothing goes out any more. What is on the way already can still be stored. */
+  stop(): void {
+    this.isOver = true;
+    this.control.abort();
+  }
+
   private async bring(until: number): Promise<void> {
+    if (this.isOver) return;
     this.control = new AbortController();
     this.refusal = null;
     const { signal } = this.control;
@@ -103,6 +111,8 @@ export class Delivery {
       .ask(toSend(this.letter.call), { signal, until })
       .catch(() => 'lost' as const);
     clearTimeout(clock);
+    // Of a stopped one only that it is stored is still worth a word.
+    if (this.isOver && (reply === 'lost' || reply.type === 'refused')) return;
     if (reply === 'lost') this.changed({ type: 'unconfirmed', refusal: this.refusal });
     else if (reply.type === 'refused') {
       if (await this.hasBroughtMissing(reply.refusal)) return this.start();

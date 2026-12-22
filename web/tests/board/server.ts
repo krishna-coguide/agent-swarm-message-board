@@ -60,6 +60,8 @@ export class Server {
   onCall: (call: AnyCall) => boolean | Promise<boolean> = () => true;
   /** False: the answer gets lost on the way. */
   onAnswer: (call: AnyCall) => boolean = () => true;
+  /** This page alone finds no way to it. */
+  away: Page | null = null;
   private lines: Line[] = [];
 
   constructor(private readonly swarm = 'atlas') {}
@@ -71,6 +73,7 @@ export class Server {
 
   async open(page: Page): Promise<void> {
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
+      if (this.away === page) return void route.close();
       const line: Line = { route };
       route.onClose(() => {
         this.lines = this.lines.filter((other) => other !== line);
