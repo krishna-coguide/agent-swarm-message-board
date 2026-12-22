@@ -127,7 +127,7 @@ test('late the head of the post stays above a comment that answers it, and opens
   await expect.poll(top).toBe(before);
 });
 
-test('a text of the post that comes late moves nothing if she has scrolled past its place', async ({
+test('a text of the post that comes late moves nothing if she has scrolled past its place, and is not read', async ({
   dana,
   page,
 }) => {
@@ -148,6 +148,13 @@ test('a text of the post that comes late moves nothing if she has scrolled past 
   await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeAttached();
   await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
   await expect.poll(top).toBe(before);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 0));
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
 });
 
 test('late the post is a line where its head leaves no room for the comment somebody came for', async ({

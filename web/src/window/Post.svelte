@@ -234,7 +234,7 @@
   $effect(() => {
     // Whoever came for a comment has read that, and not yet the post it stands under. And nobody has
     // read what is not there yet, or not shown.
-    const isSeen = !isComment || (isTried && (isPostShown || isAsked || isWhole));
+    const isSeen = !isComment || (isTried && (isPostShown || isWhole));
     if (post && isSeen && hiddenIn.has(post.item)) read(post);
   });
 
@@ -726,18 +726,21 @@
     {@attach !isBare && (() => untrack(() => forget(post.item)))}
   >
     {#if !isBare}
-      <Body
-        body={post.body}
-        mentions={post.mentions}
-        swarm={board.swarm}
-        files={post.files}
-        opening={isAsked ? null : (row?.listed.kind.type === 'post' && row.listed.opening) || ''}
-        folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
-        {isOpened}
-        onhidden={(count) => hiddenIn.set(post.item, count)}
-        onfolded={(files) => (foldedFiles = files)}
-        onfound={onunfold}
-      />
+      <!-- It can come in above what she sees by then. -->
+      <div {@attach isAsked && hiddenIn.has(post.item) && readOnceSeen(post)}>
+        <Body
+          body={post.body}
+          mentions={post.mentions}
+          swarm={board.swarm}
+          files={post.files}
+          opening={isAsked ? null : (row?.listed.kind.type === 'post' && row.listed.opening) || ''}
+          folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
+          {isOpened}
+          onhidden={(count) => hiddenIn.set(post.item, count)}
+          onfolded={(files) => (foldedFiles = files)}
+          onfound={onunfold}
+        />
+      </div>
     {/if}
     <div class="acts">
       {#if post.author !== board.me || post.votes.up || post.votes.down || count}
