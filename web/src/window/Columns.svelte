@@ -30,13 +30,27 @@
     /** Where Escape leads. Null where there is nothing behind. */
     back: string | null;
     isSearch: boolean;
+    /** Nobody pressed the open post: it is what the list begins with. */
+    isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, lost, closed, back, isSearch, isInbox, newPost, letIn }: Props =
-    $props();
+  let {
+    room,
+    list,
+    name,
+    open,
+    lost,
+    closed,
+    back,
+    isSearch,
+    isUnasked,
+    isInbox,
+    newPost,
+    letIn,
+  }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -95,6 +109,12 @@
     does();
   }
 
+  /** A hand on the open post, or on its row. */
+  function touch({ target }: Event) {
+    if (target instanceof Element && target.closest('section.post, [data-item][aria-current]'))
+      post?.use();
+  }
+
   function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
     const pressed = target instanceof Element ? target.closest('button, a') : null;
     switch (key) {
@@ -126,7 +146,7 @@
   }
 </script>
 
-<svelte:window onkeydown={press} />
+<svelte:window onkeydown={press} onpointerdown={touch} onclick={touch} onwheel={touch} />
 
 <div
   class={{
@@ -159,6 +179,7 @@
           board={open.board}
           item={open.item}
           isWhole={whole.includes(key)}
+          {isUnasked}
           isInInbox={isInbox}
           isCovering={width === 'phone'}
           {covered}

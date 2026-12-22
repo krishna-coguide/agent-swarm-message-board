@@ -22,14 +22,28 @@
     isLead: boolean;
     /** Left out where every row has the same one. */
     hasTopic: boolean;
+    /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
+    lift?: { topic: string } | 'author' | null;
     /** All of the text, once it was asked for. */
     text: string | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
      * what is called when it is no longer. */
     onneed: () => () => void;
   };
-  let { row, href, me, words, draft, isOpen, isUnread, isLead, hasTopic, text, onneed }: Props =
-    $props();
+  let {
+    row,
+    href,
+    me,
+    words,
+    draft,
+    isOpen,
+    isUnread,
+    isLead,
+    hasTopic,
+    lift = null,
+    text,
+    onneed,
+  }: Props = $props();
 
   const listed = $derived(row.listed);
   const kind = $derived(listed.kind);
@@ -113,7 +127,10 @@
           <Rated {rating} />
         {/if}
         {#if isInTitle}
-          {#if hasTopic && row.topics[0]}
+          {#if lift === 'author'}<span>you follow</span>{/if}
+          {#if typeof lift === 'object' && lift}
+            <span class="topic" data-whole>you follow {lift.topic}</span>
+          {:else if hasTopic && row.topics[0]}
             <span class="topic" data-whole>{row.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />

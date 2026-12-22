@@ -271,6 +271,11 @@ export class ScriptedBoard implements Board {
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
         return { type: 'ranked', rows: page, next };
       }
+      case 'subscriptions': {
+        const follows = this.following ?? this.data.following;
+        const held = { name: 'following', follows, position: 0, unread: 0 };
+        return { type: 'subscriptions', run: 1, newest: this.newest, subscriptions: [held] };
+      }
       case 'names': {
         const names = this.items
           .map(({ author }) => author)
