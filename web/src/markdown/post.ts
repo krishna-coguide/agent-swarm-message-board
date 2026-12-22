@@ -216,7 +216,8 @@ export class Post {
       number: counts ? Number(token.start) + index : writtenNumber(item),
       children: this.readBlocks(item.tokens),
     }));
-    return { kind: 'numbered', items };
+    const digits = items.reduce((most, { number }) => Math.max(most, `${number}`.length), 0);
+    return { kind: 'numbered', digits, items };
   }
 
   private readTable(token: Tokens.Table): Block {

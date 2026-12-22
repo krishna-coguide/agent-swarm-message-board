@@ -121,15 +121,24 @@
       }
     }
 
-    ul,
-    ol {
+    /* Deep ones have no room to move in: see Blocks.svelte. */
+    :is(ul, ol):not(.flat) {
       padding-left: 20px;
     }
 
-    /* Two digits stand out a little, so that every text begins at the same place. */
+    /* Two digits stand out a little, so that every text begins at the same place. Each further one
+     * moves all of the list in. */
+    ol {
+      --more: calc((var(--digits) - 2) * 1ch);
+
+      &:not(.flat) {
+        padding-left: calc(20px + var(--more));
+      }
+    }
+
     .number {
-      width: 28px;
-      margin-left: -28px;
+      width: calc(28px + var(--more));
+      margin-left: calc(-28px - var(--more));
       padding-right: 7px;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -150,11 +159,14 @@
     }
 
     li > :is(blockquote, [role='group']) {
-      margin: 8px 0 10px;
+      margin-block: 8px 10px;
+    }
+
+    blockquote:not(.flat) {
+      padding-left: 16px;
     }
 
     blockquote {
-      padding-left: 16px;
       border-left: 2px solid var(--edge-strong);
 
       > * + * {

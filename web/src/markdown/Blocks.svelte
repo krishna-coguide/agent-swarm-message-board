@@ -70,7 +70,7 @@
   {:else if block.kind === 'numbered'}
     <!-- Numbers of the browser's own are cut off beyond the margin. Without its marks WebKit
          takes a list for none: hence the role. -->
-    <ol role="list" class={{ flat: depth > 2 || block.items.some(({ number }) => number > 99) }}>
+    <ol role="list" class={{ flat: depth > 2 }} style:--digits={Math.max(block.digits, 2)}>
       {#each block.items as item (item)}
         <li>
           <span class="number">{item.number}.</span>
@@ -143,13 +143,10 @@
     }
   }
 
-  /* In the margin of the list, which has room for two digits. */
+  /* In the margin of the list, which Prose.svelte makes as wide as the longest needs. */
   .number {
     float: inline-start;
     box-sizing: border-box;
-    width: 40px;
-    margin-inline-start: -40px;
-    padding-inline-end: 0.5em;
     text-align: end;
   }
 

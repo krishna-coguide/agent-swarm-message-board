@@ -39,11 +39,6 @@
   // Several tables that are one for a screen reader. Inside of what is no table to it, a row is a
   // row only if it says so.
   const ROLES = { group: 'rowgroup', row: 'row' } as const;
-
-  // Decided for all of it, or the pieces would begin at two places.
-  const isFlat = $derived(
-    block.kind === 'numbered' && block.items.some(({ number }) => number > 99),
-  );
 </script>
 
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
@@ -107,7 +102,7 @@
   </ScrollBox>
 {:else}
   <div class="items">
-    {#each pieces as piece (piece)}<Blocks blocks={[piece]} depth={isFlat ? 3 : 0} />{/each}
+    {#each pieces as piece (piece)}<Blocks blocks={[piece]} />{/each}
   </div>
 {/if}
 

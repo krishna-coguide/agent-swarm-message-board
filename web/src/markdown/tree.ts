@@ -92,7 +92,8 @@ export type Block =
   | { kind: 'written'; children: Inline[] }
   | { kind: 'heading'; level: number; children: Inline[] }
   | { kind: 'list'; items: Block[][] }
-  | { kind: 'numbered'; items: { number: number; children: Block[] }[] }
+  /** `digits`: of its longest number, also where only a part of a long list is drawn. */
+  | { kind: 'numbered'; digits: number; items: { number: number; children: Block[] }[] }
   | { kind: 'quote'; children: Block[] }
   | { kind: 'table'; head: Cell[]; rows: Cell[][] }
   | Code

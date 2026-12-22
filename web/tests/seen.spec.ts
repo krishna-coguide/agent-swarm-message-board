@@ -21,7 +21,8 @@ const SEEN = {
   'a table in 40 quotes': `${'> '.repeat(40)}| step | order |\n${'> '.repeat(40)}| - | - |\n${'> '.repeat(40)}| first | check |`,
   pictures: `![${KNISA} ${HABANK}](https://files.example/june.png)\n![${'the rate of refunds '.repeat(16)}](https://files.example/july.png "by region")\n![the chart](https://bank.example.${'a'.repeat(200)}.evil.example/chart.png)`,
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
-  'numbers of two digits': '9. nine\n10. ten\n\n> 45. forty-five',
+  'numbers of two digits and more':
+    '9. nine\n10. ten\n\n> 45. forty-five\n\ntext\n\n99. before\n100. after\n\ntext\n\n123456789. nine digits',
 };
 
 test('all that is drawn can be seen', async ({ board }) => {
@@ -40,6 +41,25 @@ test('the name of a file stands beside its own words', async ({ board }) => {
   await board.show({ body, swarm: 'platform', files });
   await board.expectDrawn();
   await board.expectSeen();
+});
+
+test('every text of a list begins at one place, however long its number is', async ({ board }) => {
+  await board.show({ body: `99. before\n\n100. ${'words '.repeat(80)}` });
+  await board.expectDrawn();
+  const [before, after] = await board
+    .post()
+    .locator('li p')
+    .evaluateAll((texts) =>
+      texts.map((text) => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        // Firefox ends them with an empty one.
+        const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
+        return lines.map(({ left }) => Math.round(left));
+      }),
+    );
+  expect(after?.length).toBeGreaterThan(1);
+  expect(new Set(after)).toEqual(new Set(before));
 });
 
 const [SECOND, ITEM, FILE] = [
