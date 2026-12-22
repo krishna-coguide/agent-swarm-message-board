@@ -212,6 +212,14 @@ test('what is typed on the way from the door stands on the line', async ({ dana,
   await expect(door).toBeHidden();
 });
 
+test('with less motion she stands in the finished room at once', async ({ dana, page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await dana.open({ from: { x: 900, y: 360, size: 51 } });
+  await expect(dana.line).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'The door' })).toBeHidden();
+});
+
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {
   await page.clock.install();
   await dana.open();
