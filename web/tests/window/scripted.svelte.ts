@@ -160,9 +160,7 @@ export class ScriptedBoard implements Board {
     // Where it was opened for the first time everything before is old.
     const openedAt = () => this.#opened[keyOf(source)] ?? this.newest;
     const isNews = ({ item, author }: Pick<Item, 'item' | 'author'>) =>
-      author !== this.me &&
-      !this.#read.has(item) &&
-      (source.type === 'inbox' || item > openedAt());
+      author !== this.me && !this.#read.has(item) && (source.type === 'inbox' || item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
     };
