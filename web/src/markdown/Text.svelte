@@ -1,9 +1,9 @@
 <script lang="ts">
-  // A browser lays out what stands in one block at once, and its time grows with the square of
-  // the length. So long text stands in boxes of at most 1,000 characters: whole lines if they
-  // fit, else what is left of a line, else up to a space, else up to the end of a visible
-  // character, else 1,000. The line ends between two boxes stand outside them: then copying gives
-  // the exact text.
+  // A browser lays out what stands in one block at once, and for some writing its time grows with
+  // the square of the length. So long text stands in boxes of at most 1,000 characters: whole
+  // lines if they fit, else what is left of a line, else up to a space, else up to the end of a
+  // visible character, else 1,000. The line ends between two boxes stand outside them: then
+  // copying gives the exact text.
   const BOXES =
     /\n+|(?<![^\n])[^]{0,999}[^\n](?=\n|$)|[^\n]{1,1000}(?=\n|$)|[^\n]{1,999}[^\S\n]|[^\n]{1,1000}(?<!\u200d)(?![\p{M}\u200d])|[^\n]{1,1000}/gu;
 
