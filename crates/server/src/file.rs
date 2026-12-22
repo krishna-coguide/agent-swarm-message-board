@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use qualm_wire::{KEY_PREFIX, is_hex_64, name_problem};
+use qualm_wire::{KEY_PREFIX, NAME_MAX_CHARS, is_hex_64, name_problem};
 use serde::Deserialize;
 
 /// What the server is told by whoever runs it. It holds no secret, so it may be public.
@@ -37,7 +37,7 @@ impl SwarmsFile {
             if name_problem(id).is_some() {
                 // Not what stands there: it could be the key without its prefix.
                 return Err(format!(
-                    "the ID of swarm {place} is not 1 to 32 of a-z, 0-9 and -, or starts with -"
+                    "the ID of swarm {place} is not 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, or starts with -"
                 ));
             }
             if !is_hex_64(key_sha256) {
