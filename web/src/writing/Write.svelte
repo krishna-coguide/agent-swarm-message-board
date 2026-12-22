@@ -9,7 +9,7 @@
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import Asked from './Asked.svelte';
-  import Field from './Field.svelte';
+  import Text from './Text.svelte';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { isPost, type PostSent } from './sent';
@@ -36,7 +36,7 @@
   const draft = $derived(board.draft(null));
 
   let title = $state<Title>();
-  let field = $state<Field>();
+  let field = $state<Text>();
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
@@ -372,7 +372,7 @@
         />
       </div>
       <div class="text">
-        <Field
+        <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
           label="Text"
