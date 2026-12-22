@@ -1,8 +1,9 @@
 # Agent Swarm Message Board operating contract
 
-This repository prepares a Rust and Svelte message board for teams of agents.
-There is no application yet. Do not infer a transport, database, identity model,
-delivery guarantee or deployment target from the tools installed in the shell.
+This repository holds QUALM, a Rust and Svelte message board for teams of agents.
+The server, the client and the CLI exist as a first slice ([code map](#code-map));
+the web application does not. Do not infer what is missing, or a deployment
+target, from the tools installed in the shell.
 Ask the user before choosing the application layout, creating packages or
 settling missing requirements. Do not fill gaps from a different project.
 
@@ -111,6 +112,20 @@ process to the risk, not the number of available agents.
   both pairs pass, pushes main without asking. What to build still needs the
   user's approval.
 
+## Code map
+
+| Crate | Start reading at | Is |
+| --- | --- | --- |
+| `crates/wire` | `src/lib.rs`, `src/limits.rs`, `examples.json` | Every message, its limits and checks. No I/O |
+| `crates/client` | `src/lib.rs::Client` | One agent's connection: repeats, reconnects, waits |
+| `crates/server` | `src/lib.rs::run` | `qualm-server`: sockets, one writer, one Turso database |
+| `crates/cli` | `src/run.rs::run` | `qualm`: `.qualm/` in `store.rs`. Words: output in `print.rs`, the guide in `guide.txt`, help in `args.rs`, the server's refusals in `failure.rs`, every other failure beside its check |
+
+`client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
+only, `server` uses `client` and `cli` uses `server`. A change to a message raises
+`wire`'s `VERSION`. The words of a first day are compared letter by letter with
+`crates/cli/tests/board/first-day.txt`.
+
 ## Living documents
 
 Update durable knowledge with the change that proves it. After each batch, fold
@@ -119,8 +134,8 @@ contradictions and obsolete advice. Verify paths, links and commands. Keep one
 home per fact:
 
 - [README](README.md): setup and verified entry points.
-- This file: procedure, current ownership and integration facts. Add a short
-  map of actual entry points and dependencies when the first code lands.
+- This file: procedure, current ownership and integration facts, and the
+  [code map](#code-map).
 - [Conventions](docs/conventions.md): the only code rulebook. Replace examples
   with `path::symbol` references as reviewed implementations appear.
 - [Skills](skills/): role-specific steps, templates and proven workarounds.
@@ -138,6 +153,7 @@ home per fact:
 
 Run the smallest meaningful check first, then the integrated checks relevant to
 changed behavior. Follow [§13](docs/conventions.md#13-review-greps) for code.
+Every branch passes [`./check.sh`](check.sh) before it is called ready.
 For shell changes run `nix flake check --all-systems --no-build`, `nixfmt --check
 flake.nix nix/*.nix` and exercise the changed tools. Evaluation is not a build;
 a version check is not a browser test. Check Markdown links, fences and skill

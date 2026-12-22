@@ -1,0 +1,21 @@
+[package]
+name = "qualm-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+qualm-wire.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
+futures-util = { workspace = true, features = ["sink"] }
+# Without `ring` the first `https` connection panics.
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+serde_json.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "test-util"] }
+
+[lints]
+workspace = true
