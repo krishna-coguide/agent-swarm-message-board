@@ -311,6 +311,11 @@ export class LiveBoard implements Board {
     return this.sents.filter(({ returning }) => returning);
   }
 
+  forgetBytes(source: Blob): void {
+    for (const [, uploads] of this.files.entries()) uploads.forgetBytes(source);
+    this.uplink.forgetBytes(source);
+  }
+
   /** She signs out here, and what was begun while no swarm was open may stay. */
   giveBack(bringBack: BringBack): void {
     this.look();

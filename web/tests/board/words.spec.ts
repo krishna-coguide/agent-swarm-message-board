@@ -103,6 +103,46 @@ test('begun without a swarm and meant for a closed one that has its file: closin
   expect(await unkept(page)).toBe('file');
 });
 
+for (const isOwn of [true, false])
+  test(`closed while a file goes up, ${isOwn ? 'in its New post' : 'in one without a swarm'}: closing the page asks for it, and for nothing once it is out or cannot be read`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await page.goto('/together/');
+    await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+    const { promise: isSent, resolve: sent } = Promise.withResolvers<null>();
+    support.onCall = ({ type }) => {
+      if (type !== 'send_part') return true;
+      sent(null);
+      return new Promise(() => {});
+    };
+    const hers = await page.evaluateHandle((isOwn) => {
+      const { board } = window.together.session('support');
+      if (!board) throw new Error('nobody is in');
+      if (isOwn) return { draft: board.draft(null), uploads: board.uploads(null) };
+      window.together.draft.choose('support', ['release'], []);
+      return { draft: window.together.draft, uploads: window.together.uploads };
+    }, isOwn);
+    await hers.evaluate(async ({ draft, uploads }) => {
+      await uploads.add([new File(['open'], 'hours.txt')]);
+      Object.assign(draft, { title: 'Hours', body: '[hours.txt](<hours.txt>)' });
+      uploads.keep(['hours.txt']);
+    });
+    await isSent;
+    support.turnOut({ code: 'swarm_closed' });
+    await expect(silent(page)).toHaveText(/swarm_closed/);
+    expect(await unkept(page)).toBe('file');
+    await hers.evaluate(({ uploads }) => uploads.keep([]));
+    expect(await unkept(page)).toBeNull();
+    await hers.evaluate(({ uploads }) => uploads.keep(['hours.txt']));
+    expect(await unkept(page)).toBe('file');
+    await hers.evaluate(({ uploads }) => {
+      const source = uploads.list[0]?.upload.source;
+      if (source) window.together.forgetBytes(source);
+    });
+    expect(await unkept(page)).toBeNull();
+  });
+
 test('a reply with a file and one without an answer are there, blanks and topics alone are not', async ({
   page,
   swarms: { support },

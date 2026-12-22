@@ -210,6 +210,11 @@ export class LiveTogether implements Together {
     return latestFirst(isLast ? [...there, ...this.begunAnywhere(who)] : there);
   }
 
+  forgetBytes(source: Blob): void {
+    this.uploads.forgetBytes(source);
+    for (const { mine } of this.known) mine?.forgetBytes(source);
+  }
+
   private begunAnywhere(who: Remembered): Timed[] {
     // What is kept is not reactive, and whatever is written here changes this one too.
     void this.draft.written;
@@ -290,10 +295,11 @@ export class LiveTogether implements Together {
     return inFiles(this.uploads.list.map(({ upload }) => upload));
   }
 
-  /** A closed swarm gives no file back, so also one that it has got is only on this page. */
+  /** A closed swarm gives no file back, so also one that it has got is only on this page. What was still
+   * going up there says nothing: it never ends. */
   private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
     if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
-    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? unkept;
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
   }
 
   private isClosed(swarm: string): boolean {

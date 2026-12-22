@@ -82,6 +82,9 @@ export type Together = {
    * is not posted, and with the last swarm each New post that was begun without one. Without a text that
    * this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
+  /** The `source` of a file could not be read: it was changed or moved on the disk. From then on it is
+   * null, and closing the page loses nothing by it. */
+  forgetBytes(source: Blob): void;
   /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
    * one with this ID, or with null any that was begun while no swarm was open. */
   isPostToCome(id: string | null): boolean;
