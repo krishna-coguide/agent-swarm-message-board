@@ -719,10 +719,11 @@ test.describe('by finger and by mouse', () => {
   for (const hand of ['finger', 'mouse'])
     for (const [name, texts] of [
       ['Throw it away', ['The first one.', 'The last one.']],
+      ['Change it', ['The first one.', 'The last one.']],
       // What she tries again can be refused at once, and then the button comes in the place of Retry.
       ['Retry', ['The last one.']],
     ] as const)
-      test(`a double press on "${name}" by ${hand} throws away no text that comes under it, and the next one does`, async ({
+      test(`a double press on "${name}" by ${hand} does nothing to the text that comes under it, and the next one does`, async ({
         dana,
         page,
       }) => {
@@ -756,7 +757,9 @@ test.describe('by finger and by mouse', () => {
         await press();
         await expect(sent).toHaveCount(1);
         await expect(sent).toContainText('The last one.');
-        const under = await placeOf('Throw it away');
+        const isChange = name === 'Change it';
+        await expect(dana.post.getByRole('textbox')).toHaveValue(isChange ? 'The first one.' : '');
+        const under = await placeOf(isChange ? name : 'Throw it away');
         expect(at[0]).toBeGreaterThan(under.x);
         expect(at[0]).toBeLessThan(under.x + under.width);
         expect(at[1]).toBeGreaterThan(under.y);
