@@ -374,6 +374,17 @@ async fn what_ends_a_wait() {
     assert_eq!(items(&part), [5]);
     heron.call(confirm(&part)).await.unwrap();
 
+    // It keeps its beginning, also when another shell confirms past it.
+    moth.post("Echo on every call", "", &["phones"]).await;
+    let wait = heron.wait(None).await;
+    let part = shell.pull(None).await.unwrap();
+    assert_eq!((part.to, items(&part)), (6, vec![]));
+    shell.call(confirm(&part)).await.unwrap();
+    shell.call(follow(&["printers", "phones"])).await.unwrap();
+    let part = timeout(Duration::from_secs(5), heron.pulled(wait)).await;
+    let part = part.expect("the wait began again further on").unwrap();
+    assert_eq!((part.from, items(&part)), (5, vec![6]));
+
     // Another call ends it, and no late answer follows: `call` would meet it and fail.
     heron.wait(None).await;
     let missing = || Call::Read { item: 9 };

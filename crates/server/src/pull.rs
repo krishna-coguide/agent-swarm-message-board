@@ -193,6 +193,7 @@ mod tests {
             (vec!["Printer"], "", 1, 1, 1_000),
             (vec!["Printer"; 3], &*"é".repeat(3_000), 3, 2, 1_000),
             (vec!["Printer"; 3], &*"\"".repeat(3_000), 3, 1, 1_000),
+            (vec![&*quotes.repeat(30)], "", 0, 0, 0),
             (
                 vec![&*quotes; 200],
                 "The paper tray on floor 2 is empty.",
