@@ -151,6 +151,10 @@ const NEVER_LARGE = /[\u2a07\u2a08\u2a0a\u2a0b\u2a0d-\u2a10\u2a12-\u2aff]/;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
+const STROKE = '\u0338';
+// Of the last three Chromium draws only the stroke, and between 6 and 2 it would read 6/2.
+const LONE_STROKE = /(?:^|[\u23b0\u23b1\u24c8])\u0338/;
+const ABOVE_OR_BELOW = /^m(?:under|over|underover)$/;
 const SCRIPTS = /^(?:msu[bp]|msubsup|mover|munder|munderover|mmultiscripts|mroot)$/;
 // As in TeX: what stands above that which stands above is small, and nothing is smaller.
 const LEAST = 2;
@@ -220,6 +224,16 @@ class Signs {
           });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
+    // Over nothing the dot of an accent would stand between two digits, and nobody has written 5.3.
+    // What somebody has put above nothing comes in a row of its own.
+    if (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign))
+      throw new RangeError('an accent over nothing');
+    // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
+    if (
+      type === 'mn' &&
+      drawn.some((part) => typeof part === 'string' && /^\u2044|\u2044$/.test(part))
+    )
+      throw new RangeError('a fraction of nothing');
     if (isEmpty && type === 'mi') return [];
     if (isEmpty && isCounted && type !== 'mroot') return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
@@ -241,6 +255,8 @@ class Signs {
   }
 
   private readText(text: string): string {
+    // `\not` before nothing: the stroke would go through the sign before it.
+    if (LONE_STROKE.test(text)) throw new RangeError('a stroke through nothing');
     return text.replace(BLANK_OR_WORD, (part, blank?: string) => {
       if (blank) {
         // The widest of them is one em, and an ordinary one a quarter.
@@ -272,6 +288,9 @@ const rowOf = (children: Part[]): Sign => ({
   looks: [],
   children,
 });
+
+const isOwnSign = (part: Part) =>
+  typeof part === 'object' && part.element === 'mo' && hasSign(part);
 
 const hasSign = (part?: Part) => part !== undefined && VISIBLE.test(wordsOf([part]));
 
@@ -384,12 +403,13 @@ function isWhole(source: string, signs: Part[]): boolean {
 function countLetters(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   // A drawn letter is often one of its own: a script L, a bold x.
-  for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}]/gu) ?? [])
+  // And without its stroke "not in" would read "in".
+  for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}\u0338]/gu) ?? [])
     counts.set(letter, (counts.get(letter) ?? 0) + 1);
   return counts;
 }
 
-const known = new Map<string, string>();
+const known = new Map([['not', STROKE]]);
 /** What a command draws by itself, as `\sin` does. */
 function drawnBy(name: string): string {
   let words = known.get(name);

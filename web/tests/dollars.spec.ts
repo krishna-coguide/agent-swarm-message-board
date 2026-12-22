@@ -184,6 +184,38 @@ test('an accent is as large as its letter, and what else stands above one is not
   expect(accents('\\overset{!}{=} + \\vec x + x^{*}')).toBeUndefined();
 });
 
+test('no command puts a sign of its own between two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const nothing = ['{}', '{{}}', '{\\,}', '{\\text{}}', '{\\operatorname{}}'];
+  const accents = ['dot', 'bar', 'tilde', 'vec', 'hat', 'widehat', 'overbrace', 'overrightarrow'];
+  const over = accents.flatMap((name) => nothing.map((empty) => `5\\${name}${empty}3`));
+  const fractions = ['5\\sfrac{}{}3', '5\\sfrac{}{3}', '5\\sfrac{1}{}3'];
+  expect([...over, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual([]);
+  const honest = [
+    '5\\dot{x}3',
+    '{}^{-}3',
+    '\\cancelto{3}{2}',
+    '5\\overset{n}{}3',
+    '\\xrightarrow{}',
+  ];
+  expect([...honest, '5\\sfrac{1}{2}', '5\u20443'].filter((tex) => !isDrawn(tex))).toEqual([]);
+});
+
+test('what is not so never reads as if it were', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  expect(
+    ['5\\not{}3', '5\\not 3', 'a\\not{ab}', '6\\not\\circledS 2', '\\not\\text{ok}'].filter(
+      isDrawn,
+    ),
+  ).toEqual([]);
+  const honest = ['=', '\\in', '\\subset', '\\equiv', '\\to', '\\exists', ' P'].map(
+    (of) => `a \\not${of} b`,
+  );
+  expect(
+    [...honest, 'a \\ne b', 'a \\notin B', 'a \\nmid b'].filter((tex) => !isDrawn(tex)),
+  ).toEqual([]);
+});
+
 test('an arrow keeps the length that Temml gives it', () => {
   expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
 });
