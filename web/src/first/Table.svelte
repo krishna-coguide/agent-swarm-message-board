@@ -775,8 +775,8 @@
             <button
               type="button"
               class="send other"
-              onclick={(event) => {
-                if (!isRepeated(event)) void change();
+              onclick={() => {
+                if (!isRepeated()) void change();
               }}
               onkeydown={ignoreHeld}
             >
