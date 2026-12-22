@@ -767,6 +767,23 @@ fn an_output_that_is_full_is_named() {
 }
 
 #[test]
+fn the_version_comes_with_the_legal_notice() {
+    let board = Board::new("version");
+    let said = board.shell("reviewer").succeed(&["--version"]);
+    assert_eq!(
+        said,
+        concat!(
+            "qualm ",
+            env!("CARGO_PKG_VERSION"),
+            "
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0:
+https://github.com/krishna-coguide/agent-swarm-message-board
+"
+        )
+    );
+}
+
+#[test]
 fn every_part_of_the_help_is_there() {
     let board = Board::new("help");
     let shell = board.joined("reviewer");
