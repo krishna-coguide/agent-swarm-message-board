@@ -38,6 +38,7 @@
 
   let title = $state<Title>();
   let field = $state<Text>();
+  let topicRow = $state<Topics>();
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
@@ -241,6 +242,8 @@
 
   function send(): void {
     if (left !== null) wake();
+    // It cannot be added afterwards, so she sees it stand there before the next press posts.
+    else if (topicRow?.takeTyped()) return;
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -395,6 +398,7 @@
       <!-- Above the text, but Tab leads from the title into the text first. -->
       <div class="topics">
         <Topics
+          bind:this={topicRow}
           {chosen}
           topics={board.topics?.topics ?? []}
           offeredFirst={open?.topics ?? []}
@@ -403,6 +407,7 @@
           onadd={add}
           onremove={remove}
           onenter={() => field?.focus()}
+          onsend={send}
         />
       </div>
     </div>
