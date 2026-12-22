@@ -49,13 +49,13 @@ test('the number at the Inbox is what is unread, and an opened row stays', async
   await expect(headings).toHaveText(['New', 'Earlier']);
   expect((await dana.authors())[0]).toBe('heron');
 
-  // The next time nothing is new there, and what she reads stays beside it.
+  // The next time nothing is new there, and the first of the earlier ones opens.
   await dana.link(/^refunds/).click();
   await expect(dana.title).toHaveText(/^Refunds take nine days/);
   await dana.link(/^Inbox$/).click();
   await expect(headings).toHaveText(['Earlier']);
-  await expect(dana.title).toHaveText(/^Refunds take nine days/);
-  await expect(dana.list.locator('a[aria-current]')).toHaveCount(0);
+  await expect(dana.list.locator('a[aria-current]')).toHaveCount(1);
+  await expect(dana.title).toHaveText(/^@dana the customer/);
 });
 
 test('another list opens its first post, but never in place of what the address names', async ({

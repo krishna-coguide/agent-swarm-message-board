@@ -41,8 +41,9 @@
   });
 
   // Without an item in the address the open post stays if it is in the list, else its first one
-  // opens. Beside an empty list, or an Inbox with nothing new, it stays, or the feed's first one
-  // opens. Decided once for each list: new rows never change what is being read.
+  // opens. In the Inbox the newest of what is new opens in any case: for that she came. Beside an
+  // empty list what is open stays, or the feed's first one opens. Decided once for each list: new
+  // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
     // While somebody types a search, what was being read stays beside it.
@@ -52,10 +53,11 @@
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
-      const isQuiet =
-        !isFeed && (!rows.length || (isInbox && !rows.some((row) => shown.isNew(row))));
-      if (lastOpen !== null && (isQuiet || numbers.includes(lastOpen))) return lastOpen;
-      return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
+      const call = isInbox && rows.find((row) => shown.isNew(row));
+      if (call) return call.listed.item;
+      const isEmpty = !isFeed && !rows.length;
+      if (lastOpen !== null && (isEmpty || numbers.includes(lastOpen))) return lastOpen;
+      return isFeed || isEmpty ? inFeed : (numbers[0] ?? null);
     });
   });
   // Beside an address that leads nowhere she would take it for what was meant.

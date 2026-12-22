@@ -233,6 +233,8 @@
   }
 
   async function showSent(sent: Sent) {
+    // What came before it stands above it.
+    if (thread.waiting.length) thread.letIn();
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();

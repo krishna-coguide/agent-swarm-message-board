@@ -139,8 +139,7 @@
       onsend={send}
     />
   </div>
-  <!-- What was written to the comment somebody came for stays an answer to it. -->
-  {#if draft.to !== null && !(draft.to === came && draft.body)}
+  {#if draft.to !== null}
     <button
       type="button"
       class="close"
