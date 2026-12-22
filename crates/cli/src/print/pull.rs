@@ -105,7 +105,8 @@ impl Pull {
             pull.again = pull.lowest();
         }
         pull.next = match asked.how {
-            How::Wait if !pull.is_empty() => vec![asked.again.clone()],
+            // What is left can all be of a kind that ends no wait.
+            How::Wait if !pull.is_empty() && pull.left == 0 => vec![asked.again.clone()],
             _ if pull.is_empty() && asked.limit.is_some() => vec![asked.again.clone()],
             How::Again(_) | How::From(_) => Vec::new(),
             _ if pull.left == 0 => Vec::new(),
@@ -707,6 +708,14 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 0,
                 false,
                 format!("{back} --again 4 --as reviewer\n4 kestrel │ Refunds [2Jfail\n"),
+            ),
+            (
+                How::Wait,
+                3,
+                true,
+                format!(
+                    "Marked read. Checked inbox 2 to 99; work 2 to 99, 3 left. What is not shown in between is your own, read already or outside these feeds.\nNext: qualm pull work --as reviewer\n{back} --again 4 --as reviewer\n4 kestrel │ Refunds [2Jfail\n"
+                ),
             ),
             (
                 How::Again(Kept::Last),

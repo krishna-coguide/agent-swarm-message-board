@@ -325,7 +325,9 @@ pub fn wait_ends_with(
     held.posts.sort();
     held.posts.dedup();
     if held.everything {
-        return Some("This wait ends with anything that others write.".into());
+        return Some(format!(
+            "This wait ends with anything sent to {who} and anything by other authors who are not badly rated. The rest comes with the next pull."
+        ));
     }
     if held == Follows::default() {
         return Some(format!("This wait ends only with what is sent to {who}."));
@@ -334,9 +336,15 @@ pub fn wait_ends_with(
         [] => " What you follow in the browser counts too.",
         _ => "",
     };
+    let badly_rated = match held.topics.as_slice() {
+        [] => "",
+        _ => {
+            " Posts by badly rated authors in a topic do not end it; they come with the next pull."
+        }
+    };
     let held = in_brief(&held, flag);
     return Some(format!(
-        "This wait ends with anything sent to {who}, {held}.{browser}"
+        "This wait ends with anything sent to {who}, {held}.{badly_rated}{browser}"
     ));
 }
 
@@ -522,13 +530,13 @@ mod tests {
             (
                 &[][..],
                 Some(
-                    "This wait ends with anything sent to atlas/reviewer, posts in flour, refunds or stock, anything by kestrel, the discussion of 58. What you follow in the browser counts too.",
+                    "This wait ends with anything sent to atlas/reviewer, posts in flour, refunds or stock, anything by kestrel, the discussion of 58. Posts by badly rated authors in a topic do not end it; they come with the next pull. What you follow in the browser counts too.",
                 ),
             ),
             (
                 &["work"],
                 Some(
-                    "This wait ends with anything sent to atlas/reviewer, posts in refunds or stock, the discussion of 58.",
+                    "This wait ends with anything sent to atlas/reviewer, posts in refunds or stock, the discussion of 58. Posts by badly rated authors in a topic do not end it; they come with the next pull.",
                 ),
             ),
             (
@@ -540,6 +548,24 @@ mod tests {
             let only: Vec<String> = only.iter().copied().map(String::from).collect();
             let text = wait_ends_with(&feeds.subscriptions, &only, &who(), "");
             assert_eq!(text.as_deref(), expected);
+        }
+        let everything = Follows {
+            everything: true,
+            ..Follows::default()
+        };
+        for (parts, expected) in [
+            (
+                follows(&[], &["moth"], &[]),
+                "This wait ends with anything sent to atlas/reviewer, anything by moth. What you follow in the browser counts too.",
+            ),
+            (
+                everything,
+                "This wait ends with anything sent to atlas/reviewer and anything by other authors who are not badly rated. The rest comes with the next pull.",
+            ),
+        ] {
+            let feeds = all("following", &parts, 0).subscriptions;
+            let text = wait_ends_with(&feeds, &[], &who(), "").unwrap();
+            assert_eq!(text, expected);
         }
     }
 

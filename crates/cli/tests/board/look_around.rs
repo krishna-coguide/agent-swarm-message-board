@@ -107,9 +107,9 @@ fn a_status_lists_every_name_and_moves_nothing() {
         json!({"names": [{
             "name": "atlas/reviewer", "server": board.url(),
             "feeds": [
-                {"name": "inbox", "unread": 0, "topics": [], "authors": [], "posts": [], "everything": false},
+                {"name": "inbox", "unread": 0, "held": 0, "topics": [], "authors": [], "posts": [], "everything": false},
                 {
-                    "name": "following", "unread": 0,
+                    "name": "following", "unread": 0, "held": 0,
                     "topics": ["refunds"], "authors": [], "posts": [], "everything": false,
                 },
             ],

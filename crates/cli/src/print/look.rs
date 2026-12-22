@@ -547,6 +547,8 @@ struct Waiting {
 struct FeedStatus {
     name: String,
     unread: u64,
+    /// How many of these end no wait.
+    held: u64,
     #[serde(flatten)]
     holds: Follows,
 }
@@ -607,6 +609,7 @@ impl Waiting {
         let feed = |feed: Subscription| FeedStatus {
             name: feed.name,
             unread: feed.unread,
+            held: feed.held,
             holds: feed.follows,
         };
         return Waiting {
@@ -624,17 +627,27 @@ impl Waiting {
             let FeedStatus {
                 name,
                 unread,
+                held,
                 holds,
             } = feed;
             let unread = match unread {
                 0 => "nothing".into(),
                 unread => unread.to_string(),
             };
+            // Why a wait sleeps although something is unread.
+            let held = match held {
+                0 => String::new(),
+                1 => "; 1 is from a badly rated author and wakes you only if it is sent to you"
+                    .into(),
+                held => format!(
+                    "; {held} are from badly rated authors and wake you only if they are sent to you"
+                ),
+            };
             let holds = match name.as_str() {
                 INBOX => String::new(),
                 _ => format!("; {}", in_brief(holds, flag)),
             };
-            text += &format!("  {name:width$}  {unread} unread{holds}\n");
+            text += &format!("  {name:width$}  {unread} unread{held}{holds}\n");
         }
         let mut feeds = self.feeds.iter();
         if feeds.any(|feed| feed.name != INBOX && feed.unread > BACKLOG) {
@@ -1097,6 +1110,10 @@ mod tests {
             unread,
             held: 0,
         };
+        let held = |held| Subscription {
+            held,
+            ..feed("work", 14)
+        };
         let waits = |subscriptions, again| {
             let all = Subscriptions {
                 run: 7,
@@ -1115,6 +1132,10 @@ mod tests {
             (
                 waits(vec![feed(INBOX, 0), feed("work", 201)], None),
                 "answers\n  inbox  nothing unread\n  work   201 unread; posts in refunds\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
+            ),
+            (
+                waits(vec![held(1), held(2)], None),
+                "answers\n  work  14 unread; 1 is from a badly rated author and wakes you only if it is sent to you; posts in refunds\n  work  14 unread; 2 are from badly rated authors and wake you only if they are sent to you; posts in refunds\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),
