@@ -3,9 +3,9 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{DefaultBodyLimit, Path as Address, Request, State};
+use axum::extract::{Path as Address, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN,
     REFERRER_POLICY, SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
@@ -19,8 +19,10 @@ use axum::{Extension, Json, Router};
 use qualm_wire::{Credential, Refusal, Return, ServerMessage, SignIn, SignInAs, name_problem};
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 use tracing::warn;
 
+use crate::accept::{Place, REQUEST_MAX};
 use crate::socket::{Browser, Context, Member, Opened, hand_over, join, known, sign_in};
 use crate::store::Fault;
 
@@ -49,8 +51,8 @@ pub fn doors(context: Context, sockets: mpsc::Sender<Opened>) -> Router {
         .route("/s/{swarm}/return", post(return_door))
         .route("/s/{swarm}/sign-out", post(sign_out_door))
         .route("/s/{swarm}/socket", any(socket_door))
+        .route_layer(from_fn(whole_body))
         .route_layer(from_fn(own_page))
-        .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(map_response(never_kept))
         .with_state(Doors { context, sockets });
 }
@@ -58,6 +60,16 @@ pub fn doors(context: Context, sockets: mpsc::Sender<Opened>) -> Router {
 /// What a door says is about one person and one moment.
 async fn never_kept(response: Response) -> impl IntoResponse {
     return ([(CACHE_CONTROL, "no-store")], response);
+}
+
+/// Before the door itself, so that the time limit never cuts off a join that is being written.
+async fn whole_body(request: Request, next: Next) -> Response {
+    let (head, body) = request.into_parts();
+    return match timeout(REQUEST_MAX, to_bytes(body, BODY_MAX)).await {
+        Ok(Ok(body)) => next.run(Request::from_parts(head, Body::from(body))).await,
+        Ok(Err(_)) => StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
 }
 
 /// How the page came to the browser. Its cookie goes the same way.
@@ -236,11 +248,17 @@ async fn sign_out_door(
 async fn socket_door(
     State(doors): State<Doors>,
     Address(swarm): Address<String>,
+    Extension(place): Extension<Arc<Place>>,
     headers: HeaderMap,
     request: WebSocketUpgrade,
 ) -> Response {
     let cookie = cookie(&headers);
-    return hand_over(request, doors.sockets, Some(Browser { swarm, cookie }));
+    return hand_over(
+        request,
+        doors.sockets,
+        Some(Browser { swarm, cookie }),
+        place,
+    );
 }
 
 /// Reads all files once, so no address can reach the disk later.

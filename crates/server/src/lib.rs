@@ -1,5 +1,6 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod accept;
 mod admin;
 mod board;
 mod calls;
@@ -27,14 +28,15 @@ use axum::Router;
 use axum::middleware::map_response;
 use axum::routing::any;
 use sha2::{Digest, Sha256};
+use tokio::join;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
+use accept::accept;
 use admin::Admin;
-pub use admin::{backup, restore, status};
+pub use admin::{backup, replace_credential, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
 use rooms::{Room, Rooms, follow_file};
@@ -104,18 +106,8 @@ pub async fn run(
         error!("nobody asked for the address");
     }
     let asked = context.clone();
-    // Dropped when `stop` is cancelled, not joined: a request that never ends would hold it open.
-    let accept = async {
-        select! {
-            () = stop.cancelled() => return Ok(()),
-            ended = axum::serve(listener, router) => {
-                stop.cancel();
-                return Err(format!("stopped taking connections: {ended:?}"));
-            }
-        }
-    };
-    // Ends after the connections, so that what they wrote is answered. It has to be told, because a
-    // request that never ends holds a sender.
+    // Ends after the connections, so that what they wrote is answered. It has to be told, because
+    // `follow` borrows a sender to the end.
     let connections = async {
         dispatch(opened, context, stop.clone()).await;
         if writes.send(Write::End).await.is_err() {
@@ -134,14 +126,15 @@ pub async fn run(
         stop.cancel();
         return result;
     };
-    let (accepted, (), written, (), _) = join!(
-        accept,
+    // Requests are cut off by a stop, not joined: one that is never finished would hold it up.
+    let (_, (), written, (), _) = join!(
+        stop.run_until_cancelled(accept(listener, router)),
         connections,
         write,
         admin.serve(&log, asked, &stop),
         stop.run_until_cancelled(follow),
     );
-    return written.and(accepted);
+    return written;
 }
 
 /// 64 lowercase hex characters, as the swarms file has them.

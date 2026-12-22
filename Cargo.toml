@@ -17,6 +17,7 @@ qualm-server = { path = "crates/server" }
 tokio = "1.55.0"
 tokio-util = { path = "libs/tokio/tokio-util" }
 axum = { path = "libs/axum/axum" }
+hyper-util = { path = "libs/hyper-util" }
 tokio-tungstenite = "0.29.0"
 rustls = { version = "0.23.49", default-features = false }
 serde = "1.0.230"
@@ -60,6 +61,7 @@ getrandom = { path = "libs/getrandom" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls" }
 rustix = { path = "libs/rustix" }
+hyper-util = { path = "libs/hyper-util" }
 regex = { path = "libs/regex" }
 regex-automata = { path = "libs/regex/regex-automata" }
 regex-syntax = { path = "libs/regex/regex-syntax" }

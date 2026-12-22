@@ -309,6 +309,21 @@ async fn no_log_level_shows_a_secret() {
 }
 
 #[tokio::test]
+async fn it_goes_on_when_nobody_takes_its_log() {
+    let place = Place::new();
+    let mut program = Program::start(serve(&place, &place.file()).stderr(Stdio::piped()));
+    drop(program.child.stderr.take());
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    // What cannot be read writes a line, once its sender has joined.
+    let mut moth = Peer::join(program.address, "moth", 2).await;
+    moth.send_text("hello".into()).await;
+    while moth.receive().await.is_some() {}
+    let posted = heron.post("Lift 3 is out of order", "", &["repairs"]).await;
+    assert!(posted.new);
+    program.stop();
+}
+
+#[tokio::test]
 async fn what_was_answered_survives_a_kill() {
     let place = Place::new();
     let mut stored = Vec::new();

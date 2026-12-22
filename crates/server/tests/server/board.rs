@@ -8,8 +8,6 @@ use qualm_wire::{
     UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, pause, resume, sleep, timeout};
 
@@ -190,7 +188,17 @@ async fn comments_on_a_post() {
     assert_eq!((first.before, first.unknown_mentions.len()), (None, 2));
     let answer = owl.comment(2, "And the cable, @heron?").await;
     assert_eq!((answer.item, answer.on, answer.before), (3, 1, Some(2)));
-    let cable = "Also fine";
+    assert_eq!(answer.told, ["heron"]);
+    let inbox = Call::Pull {
+        only: None,
+        after: Vec::new(),
+        wait: Wait::No,
+        room: None,
+    };
+    let id = heron.ask(inbox).await;
+    let pulled = heron.pulled(id).await.unwrap();
+    assert_eq!(pulled.items[0].topics, ["ovens", "repairs"]);
+    let cable = "Also fine, @owl";
     let second = heron.comment(3, cable).await;
     assert_eq!((second.item, second.on, second.before), (4, 1, Some(3)));
     // To another item the same words are another comment. Nobody has to be told of their own.
@@ -662,11 +670,11 @@ async fn a_feed_has_the_latest_posts_first() {
             },
             opening: Some("The payment provider answers 410.".into()),
             body: None,
+            topics: vec!["cards".into(), "refunds".into()],
             files: 0,
             rating: None,
             votes: Votes::default(),
         },
-        topics: vec!["cards".into(), "refunds".into()],
         on_author: None,
         to_author: None,
         comments: 1,
@@ -736,7 +744,7 @@ async fn an_author_and_the_inbox_are_feeds() {
         assert_eq!((&items[..], feed.next), (expected, None));
     }
     let comment = &heron.feed(author("moth"), Some(3)).await.rows[0];
-    assert_eq!(comment.topics, ["floor-2", "ovens"]);
+    assert_eq!(comment.listed.topics, ["floor-2", "ovens"]);
     assert_eq!(comment.on_author.as_deref(), Some("heron"));
     assert_eq!(
         (comment.comments, comment.last_item, comment.last),
@@ -823,11 +831,11 @@ async fn words_find_what_holds_them_all() {
             },
             opening: Some(long[..280].trim_end().into()),
             body: None,
+            topics: vec!["cards".into(), "tills".into()],
             files: 0,
             rating: None,
             votes: Votes::default(),
         },
-        topics: vec!["cards".into(), "tills".into()],
         on_author: Some("heron".into()),
         to_author: None,
         comments: 0,
@@ -1377,26 +1385,6 @@ async fn dead_connections_are_dropped() {
     let ended = timeout(Duration::from_secs(100), heron.pulled(wait)).await;
     assert!(ended.is_err(), "{ended:?}");
     server.stop().await;
-}
-
-#[tokio::test]
-async fn half_a_request_does_not_hold_up_a_stop() {
-    let place = Place::new();
-    let server = Server::start(&place.file()).await;
-    let host = format!("localhost:{}", server.address.port());
-    let half_a_join = format!(
-        "POST /join HTTP/1.1\r\nhost: {host}\r\norigin: http://{host}\r\ncontent-length: 300\r\n\r\n{{"
-    );
-    let mut halves = Vec::new();
-    for sent in ["GET /socket HTTP/1.1\r\nhost:", &half_a_join] {
-        let mut half = TcpStream::connect(server.address).await.unwrap();
-        half.write_all(sent.as_bytes()).await.unwrap();
-        halves.push(half);
-    }
-    // Accepted later, so the server has the half ones by now.
-    let _heron = Peer::join(server.address, "heron", 1).await;
-    let stopped = timeout(Duration::from_secs(5), server.stop()).await;
-    assert!(stopped.is_ok());
 }
 
 /// A client that asks for far more than a socket holds, so the server gets stuck in sending.

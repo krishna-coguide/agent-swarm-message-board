@@ -72,7 +72,7 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   place INTEGER NOT NULL, -- among the files of its item, from 1
   sha256 TEXT NOT NULL, name TEXT NOT NULL,
   size INTEGER NOT NULL, -- bytes
-  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  kind TEXT NOT NULL, -- 'picture', 'too_large', 'markdown' or 'other'
   width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
   moves INTEGER, -- 1 or 0, NULL unless it is a picture
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
@@ -227,7 +227,8 @@ pub async fn read_ahead(file: &File) -> io::Result<()> {
 }
 
 /// All steps in one transaction: whatever interrupts it, the file is still one for the program that
-/// made it, and the next start begins again.
+/// made it, and the next start begins again. If only the last sync fails, the file has this version
+/// already: the server does not start, but the next start works.
 async fn carry_over(connection: &Connection, done: usize) -> Result<(), String> {
     let version = FIRST_VERSION + STEPS.len();
     let steps = STEPS[done..].concat();
@@ -377,12 +378,23 @@ pub fn connect(database: &Database) -> Result<Connection, Fault> {
     return database.connect().map_err(unanswered);
 }
 
-/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
-/// could read the topics, miss one that is added, and then pass a post on it.
-pub async fn one_moment(database: &Database) -> Result<Connection, Fault> {
+/// All that a member reads, it reads through one of these. It sees nothing that is stored later.
+/// Otherwise a look could read the topics, miss one that is added, and then pass a post on it.
+pub async fn one_moment(database: &Database, member: &Member) -> Result<Connection, Fault> {
     let connection = connect(database)?;
     connection.execute("BEGIN", ()).await.map_err(unanswered)?;
+    if !still_counts(&connection, member).await? {
+        return Err(Fault::Refused(Refusal::BadCredential));
+    }
     return Ok(connection);
+}
+
+/// Whether the credential that a member signed in with is still the one of its name. Asked at every
+/// use: closing its connections would miss a call that waits in the queue, and a sign-in that is
+/// being answered at that moment.
+pub async fn still_counts(connection: &Connection, member: &Member) -> Result<bool, Fault> {
+    let known = agent(connection, &member.credential_sha256).await?;
+    return Ok(known.is_some_and(|known| known.id == member.agent));
 }
 
 /// Only for errors from reading, or from a write before it knows of an earlier try.
@@ -823,6 +835,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(8)?,
+                topics: Vec::new(),
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
@@ -965,18 +978,23 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
-    let post = match &found.kind {
+    found.topics = topics(connection, swarm, item, &found.kind).await?;
+    return Ok(Some(found));
+}
+
+/// For a comment, those of its post.
+pub async fn topics(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    kind: &Kind,
+) -> Result<Vec<String>, Fault> {
+    let post = match kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
     };
-    found.topics = all(
-        connection,
-        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(post)),
-        |row| row.get(0),
-    )
-    .await?;
-    return Ok(Some(found));
+    let sql = "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic";
+    return all(connection, sql, (swarm, to_sql(post)), |row| row.get(0)).await;
 }
 
 #[cfg(test)]
@@ -1137,6 +1155,7 @@ pub mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
+            credential_sha256: "heron".into(),
             room: Room::new("key").into(),
         };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {

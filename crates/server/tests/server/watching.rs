@@ -162,7 +162,7 @@ async fn a_watch_brings_only_its_source_until_it_ends() {
     );
     let answer = &arrived[2].1;
     assert!(matches!(answer.listed.kind, Kind::Comment { on: 1, .. }));
-    assert_eq!(answer.topics, ["refunds"]);
+    assert_eq!(answer.listed.topics, ["refunds"]);
 
     let ended = heron.call(Call::Unwatch { watch: swarm }).await;
     assert_eq!(ended, Ok(Answer::Unwatched));

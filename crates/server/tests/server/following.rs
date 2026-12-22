@@ -515,6 +515,7 @@ async fn again_gives_the_last_return_that_had_items() {
     // Part by part, each item once: the inbox has 3, days 1 and 3, work 1 and 2.
     assert_eq!(items(&kept), [3, 1, 2]);
     assert_eq!(kept.items[2].body.as_deref(), Some(text));
+    assert_eq!(kept.items[2].topics, ["repairs"]);
 
     // None of these is a return that had items and can be trusted.
     moth.post("The leak is closed, @heron", "", both).await;
