@@ -61,7 +61,7 @@ test('what is no file of the post stays as it was written', () => {
 
 test('the words of a text with files are its sentences', () => {
   expect(wordsOf(read('Look:\n\n![Nine hours](hours.png)', ['hours.png']))).toBe(
-    'Look: Nine hours',
+    'Look: · Nine hours',
   );
 });
 
