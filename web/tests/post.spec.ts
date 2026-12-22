@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { Post } from '../src/markdown/post';
+import type { Inline } from '../src/markdown/tree';
 
 // Reading needs no page, so none is opened.
 const read = (body: string) => new Post(body, []).blocks;
@@ -24,6 +25,20 @@ const HONEST = {
 
 test('honest posts are read whole', () => {
   for (const [name, body] of Object.entries(HONEST)) expect(isUnbroken(body), name).toBe(false);
+});
+
+test('the full stop behind a link stands behind it in each line, whichever way that runs', () => {
+  const lines = ['See [this](https://a.example).', '\u05d0 [\u05d1](https://a.example).'];
+  const inBox = { kind: 'link', sign: '.' };
+  const inWords = { kind: 'link', children: [{ text: '\u05d1' }, { text: '.' }] };
+  for (const [body, links] of [
+    [lines.join('<br>'), [inBox, inWords]],
+    [lines.toReversed().join('<br>'), [inWords, inBox]],
+  ] as [string, object[]][]) {
+    const [paragraph] = read(body);
+    const inlines = paragraph && 'children' in paragraph ? (paragraph.children as Inline[]) : [];
+    expect(inlines.filter(({ kind }) => kind === 'link')).toMatchObject(links);
+  }
 });
 
 test('letters in two directions without a space are not read, and the rest of the post is', () => {

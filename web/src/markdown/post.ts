@@ -511,7 +511,13 @@ function withFilesJoined(blocks: Block[]): Block[] {
 
 /** Says how each text is drawn, which hangs on the whole paragraph. */
 function settled(paragraph: Inline[]): Inline[] {
-  takeSigns(paragraph, startsTurned(paragraph));
+  // Each line has the direction of its own first letter.
+  const lines: Inline[][] = [[]];
+  for (const node of paragraph) {
+    if (node.kind === 'break') lines.push([]);
+    else lines.at(-1)?.push(node);
+  }
+  for (const line of lines) takeSigns(line, startsTurned(line));
   const texts = textsIn(paragraph);
   const isNeeded = texts.some(({ text }) => isRightToLeft(text));
   for (const written of texts) {
@@ -523,7 +529,7 @@ function settled(paragraph: Inline[]): Inline[] {
 
 /** A line can end behind the box of a link, and a full stop would stand alone on the next one. So it
  * goes into the box, behind the site. From right to left that would be before the link: there it
- * goes to the end of the words, if they run the same way. */
+ * goes to the end of the words, if they run the same way. Not to those of a file, whose name follows. */
 function takeSigns(nodes: Inline[], isTurned: boolean): void {
   for (const [at, node] of nodes.entries()) {
     if (node.kind === 'strong' || node.kind === 'em' || node.kind === 'del') {
@@ -534,8 +540,9 @@ function takeSigns(nodes: Inline[], isTurned: boolean): void {
     const [sign] = SIGNS.exec(next.text) ?? [];
     if (!sign || (node.kind === 'link' && node.title)) continue;
     if (!isTurned) node.sign = sign;
-    else if (startsTurned(node.children)) node.children.push({ kind: 'text', text: sign });
-    else continue;
+    else if (node.kind === 'link' && startsTurned(node.children)) {
+      node.children.push({ kind: 'text', text: sign });
+    } else continue;
     next.text = next.text.slice(sign.length);
   }
 }
