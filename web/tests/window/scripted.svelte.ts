@@ -9,6 +9,7 @@ import type {
   Refusal,
   Row,
   Source,
+  TalksWith,
   Topic,
   Votes,
 } from '../../src/wire';
@@ -35,6 +36,8 @@ export type Data = {
   payments: { post: Item; comments: number }[];
   /** Names that have written nothing. */
   joined?: string[];
+  /** By author. */
+  talksWith?: Record<string, TalksWith>;
 };
 
 export const DATA = data as unknown as Data;
@@ -173,6 +176,7 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
+    const { data } = this;
     const list: List = {
       get rows() {
         if (!isAnswered()) return null;
@@ -180,6 +184,10 @@ export class ScriptedBoard implements Board {
         return all()
           .filter((item) => !isHeld(item))
           .map(toRow);
+      },
+      get talksWith() {
+        if (!isAnswered() || source.type !== 'author') return null;
+        return data.talksWith?.[source.name] ?? null;
       },
       get waiting() {
         const { length } = waiting();

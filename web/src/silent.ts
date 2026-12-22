@@ -2,6 +2,7 @@ import type { Board, List, Thread } from './board/board';
 
 const LIST: List = {
   rows: null,
+  talksWith: null,
   waiting: 0,
   hasMore: false,
   letIn: () => {},

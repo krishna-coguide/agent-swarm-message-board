@@ -208,6 +208,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     type: word('feed'),
     rows: listOf(isRow),
     next: orNull(isCount),
+    talks_with: orMissing(orNull(object({ names: isNames, total: isCount }))),
   }),
   ranked: object({
     type: word('ranked'),
