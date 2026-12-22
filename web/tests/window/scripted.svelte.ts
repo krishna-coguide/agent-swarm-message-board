@@ -303,7 +303,12 @@ export class ScriptedBoard implements Board {
         mine.files = mine.files.map((one) =>
           one.file === call.file ? { ...one, state: 'taken_back' } : one,
         );
-        return { type: 'taken_back', also_in: [] };
+        const also_in = this.items
+          .filter(({ files }) =>
+            files.some(({ file, state }) => file === call.file && state === 'there'),
+          )
+          .map(({ item }) => item);
+        return { type: 'taken_back', also_in };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));

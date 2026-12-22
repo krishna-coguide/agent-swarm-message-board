@@ -730,3 +730,33 @@ test('the files of a reply that is not posted yet are not those of the post abov
   await expect(reply.getByRole('button', takeBack)).toHaveCount(0);
   await expect(dana.post.getByRole('button', takeBack)).toHaveCount(2);
 });
+
+test('once the last of two is taken back, nothing says any more that the swarm still has it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const { items } = window.board;
+    const mine = items.find((known) => known.item === item);
+    const below = items.find(({ kind }) => kind.type === 'comment' && kind.on === item);
+    if (!mine || !below) throw new Error('It is not in data.json.');
+    below.author = mine.author;
+    const kind = { type: 'other' } as const;
+    mine.files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, state: 'there' }];
+    below.files = mine.files;
+  }, MARCH);
+  await dana.goTo(MARCH);
+  const offers = dana.post.getByRole('button', { name: 'Take back names.csv' });
+  await expect(offers).toHaveCount(2);
+  const takeBack = async () => {
+    await offers.first().click();
+    await dana.post.getByRole('button', { name: 'Take back', exact: true }).click();
+  };
+  await takeBack();
+  const twice = dana.post.getByText('the same file was sent a second time');
+  await expect(twice).toBeVisible();
+  await takeBack();
+  await expect(dana.post.getByText('platform no longer has it.')).toHaveCount(2);
+  await expect(twice).toHaveCount(0);
+});

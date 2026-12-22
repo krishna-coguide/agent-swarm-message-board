@@ -71,7 +71,9 @@ export class Takings {
     // The page says that it is gone when the server does.
     await this.read(on);
     if (answer.type === 'taken_back') {
-      this.set(on, file, answer.also_in.length ? 'twice' : 'gone');
+      if (answer.also_in.length) return this.set(on, file, 'twice');
+      // Nobody has it any more, whatever was said of it beside another post.
+      for (const one of this.all.values()) if (one.file === file) this.set(one.on, file, 'gone');
       return;
     }
     const { code } = answer.refusal;
