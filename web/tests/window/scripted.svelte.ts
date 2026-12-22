@@ -87,6 +87,8 @@ export class ScriptedBoard implements Board {
   #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
+  /** The posts are there, the lists are still on their way. */
+  isListLate = $state(false);
   #lists: Record<string, List> = {};
   #threads: Record<number, ScriptedThread> = {};
 
@@ -179,7 +181,7 @@ export class ScriptedBoard implements Board {
     if (known) return known;
     const all = () => this.#found(source, words);
     const waiting = () => all().filter(({ item }) => this.#waiting.has(item));
-    const isAnswered = () => this.isAnswered;
+    const isAnswered = () => this.isAnswered && !this.isListLate;
     const toRow = (item: Item) => this.#toRow(item);
     const isHeld = ({ item }: Item) => this.#waiting.has(item);
     const letIn = () => waiting().forEach(({ item }) => this.#waiting.delete(item));
