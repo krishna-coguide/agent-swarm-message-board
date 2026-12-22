@@ -493,6 +493,14 @@
     display: block;
   }
 
+  /* Until its text is drawn nothing stands below it, or that would fall down. */
+  .text:is(:has(:global(.first)), :has(:global(.markdown:empty))) {
+    .acts,
+    ~ * {
+      visibility: hidden;
+    }
+  }
+
   .acts {
     display: flex;
     align-items: center;

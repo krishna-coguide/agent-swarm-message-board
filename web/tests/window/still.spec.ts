@@ -170,3 +170,23 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await arrive(page, 'I have it too.');
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
+
+test('nothing below a post falls when its text is drawn', async ({ dana, page }) => {
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.acts').first()).toBeVisible();
+  const tops = await page.evaluate(async (item) => {
+    const seen = new Set<number>();
+    const look = () => {
+      const acts = document.querySelector('.post .text .acts');
+      if (acts?.checkVisibility({ visibilityProperty: true }))
+        seen.add(Math.round(acts.getBoundingClientRect().top));
+    };
+    await navigation.navigate(`/s/platform/?item=${item}`).finished;
+    for (let frame = 0; frame < 60; frame += 1) {
+      look();
+      await new Promise(requestAnimationFrame);
+    }
+    return [...seen];
+  }, CHECKOUT);
+  expect(tops).toHaveLength(1);
+});
