@@ -95,6 +95,9 @@ export type MergedList = {
    * feed of any swarm. */
   letIn(): void;
   more(): void;
+  /** Of a post in this swarm, by its number: whether it waits no more, so that it may stand elsewhere
+   * too. Null before the first answer. */
+  isLetIn(swarm: string): ((item: number) => boolean) | null;
   /** Of all of them together. `many` as soon as one is. */
   readonly news: number | 'many';
   isNew(placed: PlacedRow): boolean;

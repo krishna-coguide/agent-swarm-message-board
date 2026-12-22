@@ -100,8 +100,8 @@ export class LiveTogether implements Together {
   }
 
   /** At first, and whenever she goes on to another page: null if that is no door. Every other swarm
-   * gets its line, also one that rests. Behind the door an answer to it could take away a new password
-   * that stands there. One that is open stays. */
+   * gets its line, also one that rests, and a new one where another tab has signed somebody else in.
+   * Behind the door an answer to it could take away a new password that stands there. */
   standAt(door: string | null): void {
     const left = this.door;
     this.door = door;
@@ -110,8 +110,9 @@ export class LiveTogether implements Together {
         if (swarm === door) continue;
         const known = this.sessions.get(swarm);
         if (known && !known.hasLine) void known.connect();
-        // Another tab may have signed in there meanwhile, and it was not listened to.
-        else if (!known || swarm === left) this.session(swarm);
+        // One that has refused her would knock again with every page. Only behind the door she comes from
+        // another tab may have signed in, and it was not listened to.
+        else if (!known?.refusal || swarm === left) this.session(swarm);
       }
     });
   }

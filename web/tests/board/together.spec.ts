@@ -382,6 +382,47 @@ test('refused, and another tab signs in while she stands at the door: she is in 
   await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
 });
 
+test('another tab signs somebody else in: here it is his with the next page, and not before', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  support.name = 'moss';
+  const other = await context.newPage();
+  await other.goto('/together/index.html');
+  const later = page.waitForEvent('websocket');
+  await other.evaluate(() => {
+    localStorage.setItem('name/support', 'moss');
+    localStorage.setItem('name/later', 'moss');
+  });
+  await later;
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(() => window.together.standAt(null));
+  await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
+  expect(support.visitors).toBe(1);
+});
+
+test('a swarm that has refused her is not asked again with every page', async ({
+  page,
+  swarms: { support },
+}) => {
+  let knocks = 0;
+  support.onHello = () => (knocks += 1);
+  support.refusal = { code: 'key_changed' };
+  await page.goto('/together/');
+  await expect(silent(page)).toHaveText(/^support/);
+  await page.evaluate(() => {
+    window.together.standAt('platform');
+    window.together.standAt(null);
+  });
+  support.refusal = null;
+  await press(page, 'Into support');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  expect(knocks).toBe(2);
+});
+
 test('the door lets another name in while a line is open: nobody goes on as the one before', async ({
   page,
   swarms: { support },
