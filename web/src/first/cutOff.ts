@@ -21,7 +21,7 @@ export function cutOff(
       lines.selectNodeContents(text);
       const ends = [...lines.getClientRects()].map(({ bottom }) => bottom - top);
       const end = Math.max(0, ...ends.filter((end) => end <= mostCut + 1));
-      box.style.maxHeight = isCut ? `${end}px` : '';
+      box.style.maxHeight = `${isCut ? end : most + 1}px`;
       const last = isCut && lastWordIn(text, top + end + 1);
       if (last) {
         const { font, letterSpacing } = getComputedStyle(last.parent);
@@ -41,6 +41,8 @@ export function cutOff(
       tell(isCut);
     });
     box.style.position = 'relative';
+    // From the start, or for a moment the table would be as high as the whole text.
+    box.style.maxHeight = `${most + 1}px`;
     watch.observe(text);
     return () => {
       watch.disconnect();

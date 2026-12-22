@@ -8,6 +8,7 @@
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
+  import Branch from './Branch.svelte';
   import Unfold from './Unfold.svelte';
   import { whole } from './whole';
 
@@ -27,6 +28,11 @@
     /** It is new to her, and so are perhaps those directly above and below it. All of them lie in one
      * light, as wide as at a comment that answers nobody. */
     light?: { above: boolean; below: boolean } | null;
+    /** Only what its row knows is here, not its text. */
+    isAwaited?: boolean;
+    /** She has just written it: nothing of it is folded away under her eyes, and her words stand there
+     * from the start. */
+    isJustSent?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
     /** What nobody sees in it is said where it stands. */
@@ -34,7 +40,8 @@
     onhidden?: (count: number) => void;
     /** Stands in the place of its age. */
     note?: string | null;
-    onreply: () => void;
+    /** Not as long as there is no field for it. */
+    onreply?: () => void;
   };
   let {
     board,
@@ -45,6 +52,8 @@
     lines,
     isFound,
     light = null,
+    isAwaited = false,
+    isJustSent = false,
     opening = '',
     isOpened = false,
     onhidden,
@@ -61,8 +70,9 @@
   const LONG_CHARS = 400;
 
   let isUnfolded = $state(false);
-  let foldedFiles = $state(0);
-  const isOpen = $derived(isUnfolded || isOpened);
+  /** Null if there is not more than what is shown. */
+  let foldedFiles = $state<number | null>(null);
+  const isOpen = $derived(isUnfolded || isOpened || isJustSent);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
   // The same number as in every row. One against it stands beside the button, which only agrees.
@@ -76,7 +86,6 @@
 
 <article
   class={{
-    in: step > 0,
     found: isFound,
     wide: light,
     'goes-up': light?.above,
@@ -86,9 +95,7 @@
   aria-label="Comment by {comment.author}"
   data-comment={comment.item}
 >
-  {#each lines as line (line)}
-    <i class={{ line: true, own: line === step }} style:--line={line}></i>
-  {/each}
+  <Branch {step} {lines} />
   <Somebody swarm={board.swarm} name={comment.author} isBird>
     <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
   </Somebody>
@@ -129,24 +136,29 @@
             <Icon name="up" size={15} />{agreed}
           </button>
         {/if}
-        <button type="button" aria-label="Reply to {comment.author}" onclick={onreply}>
+        <button
+          type="button"
+          aria-label="Reply to {comment.author}"
+          disabled={!onreply}
+          onclick={onreply}
+        >
           <Icon name="reply" size={15} />
         </button>
       </span>
     </header>
     <Body
-      body={comment.body}
+      body={isAwaited ? null : comment.body}
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
-      {opening}
+      opening={isJustSent ? comment.body : opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
       onfolded={(files) => (foldedFiles = files)}
       onfound={() => (isUnfolded = true)}
     />
-    {#if isLong && !isOpen && !isFound}
+    {#if isLong && !isOpen && !isFound && foldedFiles !== null}
       <div class="rest"><Unfold files={foldedFiles} onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
@@ -162,7 +174,8 @@
     gap: 0 14px;
     margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
-    scroll-margin-bottom: 24px;
+    /* Above it the colour behind the one she came for. */
+    scroll-margin: 10px 0 24px;
   }
 
   .said {
@@ -230,31 +243,6 @@
   .note,
   header > :global(time) {
     flex: none;
-  }
-
-  /* A line runs from under a bird, past other comments, to each answer. */
-  .line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc((var(--line) - var(--step)) * var(--step-width) + 15px);
-    border-left: 1.5px solid var(--thread);
-
-    &.own {
-      top: 40px;
-    }
-  }
-
-  .in::before {
-    position: absolute;
-    top: 0;
-    left: -31px;
-    width: 24px;
-    height: 17px;
-    border: 1.5px solid var(--thread);
-    border-width: 0 0 1.5px 1.5px;
-    border-radius: 0 0 0 10px;
-    content: '';
   }
 
   .found .said :global(.body) {
@@ -336,23 +324,12 @@
   }
 
   .rest {
-    /* Only if there is more than what is shown. */
-    display: none;
     margin-top: 9px;
-  }
-
-  .said:has(:global(.markdown > * + *)) .rest {
-    display: block;
   }
 
   :global([data-width='phone']) {
     article {
       --step-width: 22px;
-    }
-
-    .in::before,
-    .line {
-      display: none;
     }
 
     .acts button,

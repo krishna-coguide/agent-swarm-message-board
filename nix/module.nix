@@ -11,25 +11,27 @@ let
   inherit (lib) mkOption types;
   cfg = config.services.qualm;
   # The server rereads it by itself, so its path stays the same whatever stands in it.
-  path = "/etc/qualm.json";
-  file = pkgs.writeTextFile {
-    name = "qualm.json";
-    text = builtins.toJSON {
+  path = "/etc/qualm.toml";
+  page = "${cfg.package}/share/qualm/web";
+  written = (pkgs.formats.toml { }).generate "qualm.toml" (
+    {
       listen = "127.0.0.1:${toString cfg.port}";
       database = "/var/lib/qualm/qualm.db";
-      files_gib = cfg.filesGiB;
-      swarms = lib.mapAttrsToList (
-        id: swarm:
-        {
-          inherit id;
-        }
-        // (
-          if swarm ? keyHash then { key_sha256 = swarm.keyHash; } else { key_sha256_file = swarm.keyFile; }
-        )
+      swarms = lib.mapAttrs (
+        _: swarm:
+        if swarm ? keyHash then { key_sha256 = swarm.keyHash; } else { key_sha256_file = swarm.keyFile; }
       ) cfg.swarms;
-    };
-    checkPhase = "${cfg.package}/bin/qualm-server check $target";
-  };
+    }
+    // lib.optionalAttrs (cfg.filesGiB != null) { files_gib = cfg.filesGiB; }
+  );
+  file = pkgs.runCommand "qualm.toml" { } ''
+    if [[ ! -e ${page}/index.html ]]; then
+      echo 'services.qualm.package has no web page: ${page}/index.html is missing' >&2
+      exit 1
+    fi
+    ${cfg.package}/bin/qualm-server check ${written}
+    cp ${written} $out
+  '';
   rights = {
     User = "qualm";
     Group = "qualm";
@@ -89,14 +91,14 @@ in
       type = types.package;
       default = packages.${pkgs.stdenv.hostPlatform.system}.default;
       defaultText = lib.literalMD "this flake's";
-      description = "Holds `bin/qualm-server`.";
+      description = "Holds `bin/qualm-server` and the web page in `share/qualm/web`.";
     };
   };
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        environment.etc."qualm.json".source = file;
+        environment.etc."qualm.toml".source = file;
         environment.systemPackages = [ cfg.package ];
         users.users.qualm = {
           isSystemUser = true;
@@ -113,7 +115,7 @@ in
           # It stops itself after a failed sync, and has to come back however often that is.
           startLimitIntervalSec = 0;
           serviceConfig = rights // {
-            ExecStart = "${cfg.package}/bin/qualm-server serve ${path}";
+            ExecStart = "${cfg.package}/bin/qualm-server serve ${path} --web ${page}";
             Restart = "always";
             RestartSec = 5;
             StateDirectory = "qualm";

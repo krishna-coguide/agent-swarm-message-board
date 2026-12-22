@@ -62,3 +62,7 @@
 	path = libs/regex
 	url = https://github.com/rust-lang/regex
 	shallow = true
+[submodule "libs/toml"]
+	path = libs/toml
+	url = https://github.com/toml-rs/toml
+	shallow = true

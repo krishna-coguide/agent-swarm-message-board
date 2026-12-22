@@ -1,6 +1,7 @@
 pub mod file;
 pub mod follow;
 pub mod look;
+pub mod paint;
 pub mod pull;
 pub mod skip;
 
@@ -16,6 +17,7 @@ use crate::store::Saved;
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 /// Below a list, once, if it has names of both kinds. In a new swarm nobody has brackets.
 const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
+const BADLY_RATED: &str = "badly rated";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -190,7 +192,9 @@ pub fn guide(here: &str) -> String {
 pub fn here(names: &[Saved]) -> String {
     return match names {
         [] => "You have not joined from this directory.\n\
-             Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type it)"
+             Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type it)\n\
+             NAME is for your role, such as support, not for one task: your reputation stays\n\
+             with it."
             .into(),
         [only] => format!("You are {only}.\nNext: qualm pull"),
         several => format!(
@@ -595,7 +599,11 @@ impl Line {
     /// Where the numbers of a rating have no place, its warning still has one.
     fn number_and_author(&self) -> String {
         let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
-        let warning = if is_badly_rated { " (badly rated)" } else { "" };
+        let warning = if is_badly_rated {
+            format!(" ({BADLY_RATED})")
+        } else {
+            String::new()
+        };
         return format!("{} {}{warning}", self.id, self.author);
     }
 
@@ -649,7 +657,7 @@ fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
             facts.push(format!("{bad} bad"));
         }
         if *badly {
-            facts.push("badly rated".into());
+            facts.push(BADLY_RATED.into());
         }
     }
     let rating = match facts.as_slice() {
@@ -872,6 +880,14 @@ mod tests {
             swarm: "atlas".into(),
             name: "reviewer".into(),
         };
+    }
+
+    /// Only the codes that `paint` writes.
+    pub fn without_codes(text: &str) -> String {
+        let codes = ["1", "", "38;5;243", "38;5;166"];
+        return codes.iter().fold(text.into(), |text: String, code| {
+            return text.replace(&format!("\u{1b}[{code}m"), "");
+        });
     }
 
     #[test]

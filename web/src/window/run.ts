@@ -1,23 +1,30 @@
-import type { Gap } from '../board/board';
+import type { Gap, Sent } from '../board/board';
 import type { Item } from '../wire';
 
 /** The comment it answers. Null if it answers the post. */
-export const toComment = ({ kind }: Item) =>
-  kind.type === 'comment' && kind.to !== kind.on ? kind.to : null;
+export function toComment(part: Item | Sent): number | null {
+  if ('call' in part) {
+    return part.call.type === 'comment' && part.call.to !== part.on ? part.call.to : null;
+  }
+  const { kind } = part;
+  return kind.type === 'comment' && kind.to !== kind.on ? kind.to : null;
+}
 
 const MOST_STEPS = 2;
 
 /** How far each comment is set in, null for a gap. A run begins with a comment that is not set in.
  * Below it stand, set in, the answers to it or to each other, and the run ends with the first one
- * that answers nobody in it. The order is always that of the numbers. */
-export function stepsOf(parts: readonly (Item | Gap)[]): (number | null)[] {
+ * that answers nobody in it. The order is always that of the numbers, and what has none yet comes
+ * last. */
+export function stepsOf(parts: readonly (Item | Gap | Sent)[]): (number | null)[] {
   let run: Record<number, number> = {};
   return parts.map((part) => {
     if ('type' in part) return null;
     const to = toComment(part);
     const above = to === null ? undefined : run[to];
     const step = above === undefined ? 0 : Math.min(above + 1, MOST_STEPS);
-    run = step ? { ...run, [part.item]: step } : { [part.item]: 0 };
+    const here = 'item' in part ? { [part.item]: step } : {};
+    run = step ? { ...run, ...here } : here;
     return step;
   });
 }

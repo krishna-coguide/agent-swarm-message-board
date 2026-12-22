@@ -171,6 +171,12 @@ export class LiveList implements List, Live {
     this.keeper.more();
   }
 
+  /** A post of this page is stored. Calls back when its row is there, or nobody looks. */
+  wrote(post: Mark, then: () => void): void {
+    this.keeper.wrote(post, then);
+    this.unused.signal.addEventListener('abort', then);
+  }
+
   opened(): void {
     const { shown, waiting } = this.held;
     // Before the rows are there, the first page says what is newest.

@@ -9,7 +9,6 @@ use qualm_wire::{
     ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, Source, VERSION, Wait,
 };
 use serde::Serialize;
-use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -20,6 +19,7 @@ use tokio_tungstenite::tungstenite::http::HeaderName;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{WebSocketStream, client_async};
 use tokio_util::sync::CancellationToken;
+use toml::Table;
 
 /// A directory of its own, removed at the end.
 pub struct Place(pub PathBuf);
@@ -33,18 +33,23 @@ impl Place {
 
     /// Where `Server::start` and `process::serve` put their file.
     pub fn path(&self) -> PathBuf {
-        return self.0.join("swarms.json");
+        return self.0.join("qualm.toml");
     }
 
     /// Two swarms, `atlas` and `sales`, opened by `key(1)` and `key(2)`.
     pub fn file(&self) -> String {
-        let swarm = |id, number| json!({"id": id, "key_sha256": sha256_hex(&key(number).0)});
-        return json!({
-            "listen": "127.0.0.1:0",
-            "database": self.0.join("qualm.db"),
-            "swarms": [swarm("atlas", 1), swarm("sales", 2)],
-        })
-        .to_string();
+        return self.file_with(&[("atlas", 1), ("sales", 2)]);
+    }
+
+    /// The same with these swarms, each with the number of its key.
+    pub fn file_with(&self, swarms: &[(&str, u8)]) -> String {
+        let database = self.0.join("qualm.db");
+        let mut file = format!("listen = \"127.0.0.1:0\"\ndatabase = {database:?}\n");
+        for (id, number) in swarms {
+            let hash = sha256_hex(&key(*number).0);
+            file += &format!("\n[swarms.{id}]\nkey_sha256 = \"{hash}\"\n");
+        }
+        return file;
     }
 }
 
@@ -66,8 +71,8 @@ impl Server {
     pub async fn start(file: &str) -> Server {
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let read: Value = serde_json::from_str(file).unwrap();
-        let path = Path::new(read["database"].as_str().unwrap()).with_file_name("swarms.json");
+        let read: Table = file.parse().unwrap();
+        let path = Path::new(read["database"].as_str().unwrap()).with_file_name("qualm.toml");
         std::fs::write(&path, file).unwrap();
         let running = tokio::spawn(run(path, None, stop.clone(), ready));
         let Ok(address) = address.await else {
@@ -163,7 +168,7 @@ pub struct Browser {
     pub origin: Option<String>,
     /// Sent wherever a test says, while a real browser keeps to the cookie's path.
     pub cookie: Option<String>,
-    pub more: Option<(&'static str, String)>,
+    pub more: Vec<(&'static str, String)>,
 }
 
 /// What a door answers. `cookie` is the whole `Set-Cookie`.
@@ -182,7 +187,7 @@ impl Browser {
             origin: Some(format!("http://{host}")),
             host,
             cookie: None,
-            more: None,
+            more: Vec::new(),
         };
     }
 

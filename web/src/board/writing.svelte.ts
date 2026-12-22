@@ -1,11 +1,11 @@
 import type { Refusal } from '../wire';
-import type { Draft, DraftFile, Sent } from './board';
+import type { Draft, DraftFile, Queued, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
 import { isEmpty, type Kept, laterThan, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
-import type { Queue, Text as Queued, Waits } from './queue';
+import type { Queue, Text as InQueue, Wait, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
 
 /** Where one text is kept. */
@@ -146,14 +146,16 @@ export type Post = {
   readonly isOffline: () => boolean;
   /** The highest number heard of. */
   readonly newest: () => number;
-  /** Calls back when the page shows it. */
-  readonly arrived: (answer: Mark, on: number | null, then: () => void) => void;
+  /** Calls back when the page shows it. `hasRow`: until then a row in the feed stands for it. */
+  readonly arrived: (answer: Mark, on: number | null, hasRow: boolean, then: () => void) => void;
   readonly drop: (sent: LiveSent) => void;
   readonly draft: (on: Mark | null) => LiveDraft;
   readonly uploads: (on: Mark | null) => Uploads;
   readonly uplink: Uplink;
   /** For one that was begun while no swarm was open. */
   readonly bringBack: BringBack;
+  /** They are in the swarm, in a text that is stored. */
+  readonly sentAgain: (files: readonly DraftFile[]) => void;
   /** Of a text that needs them no more. */
   readonly forgetFiles: (sent: LiveSent) => void;
 };
@@ -162,10 +164,12 @@ export type Post = {
 type Known = Exclude<Sent['state'], { type: 'waiting' | 'queued' }>;
 
 /** One text on its way, or refused, until it is stored or the person has decided. */
-export class LiveSent implements Sent, Queued {
+export class LiveSent implements Sent, InQueue {
   private known = $state.raw<Known>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
+  /** Until the server has answered what the queue sent, and the page shows it. */
+  private waited = $state.raw<Queued | null>(null);
   readonly uploads: Sent['uploads'];
   private delivery: Delivery;
 
@@ -224,12 +228,10 @@ export class LiveSent implements Sent, Queued {
 
   get state(): Sent['state'] {
     const waits = this.post.waits();
-    if (waits?.texts.includes(this)) {
-      const { refusal, until, isAgain } = waits;
-      return { type: 'queued', limit: refusal.limit, until, isAgain };
-    }
-    const state: Sent['state'] = this.isArriving ? { type: 'sending' } : this.known;
-    return state.type === 'sending' && this.post.isOffline() ? { type: 'waiting' } : state;
+    if (waits?.texts.includes(this)) return queuedBy(waits);
+    if (!this.isArriving && this.known.type !== 'sending') return this.known;
+    if (this.post.isOffline()) return { type: 'waiting' };
+    return this.waited ? { type: 'sending', waited: this.waited } : { type: 'sending' };
   }
 
   retry(): void {
@@ -241,11 +243,12 @@ export class LiveSent implements Sent, Queued {
   }
 
   /** A refused text once more. */
-  async send(): Promise<void> {
+  async send(waited: Wait | null = null): Promise<void> {
     const { kept, newest } = this.post;
     const letter = kept.renew(this.letter, newest());
     if (!letter) return this.leave();
     this.letter = letter;
+    this.waited = waited && queuedBy(waited);
     this.known = { type: 'sending' };
     this.delivery = this.deliveryOf(letter);
     await this.delivery.start();
@@ -322,6 +325,7 @@ export class LiveSent implements Sent, Queued {
 
   private hear(state: Known): void {
     this.known = state;
+    if (state.type !== 'sending' && state.type !== 'stored') this.waited = null;
     if (state.type === 'refused' && state.refusal.code === 'files_missing') {
       const { files } = state.refusal;
       for (const { upload } of this.uploads.list)
@@ -332,11 +336,19 @@ export class LiveSent implements Sent, Queued {
       this.post.queue.refused(this, state.refusal);
     if (state.type !== 'stored') return;
     this.post.kept.dropLetter(this.letter);
+    this.post.sentAgain(this.call.files);
     this.post.forgetFiles(this);
     this.isArriving = true;
-    this.post.arrived(state.answer, this.on, () => {
+    this.post.arrived(state.answer, this.on, this.waited !== null, () => {
       this.isArriving = false;
       this.post.drop(this);
     });
   }
 }
+
+const queuedBy = ({ refusal, until, isAgain }: Wait): Queued => ({
+  type: 'queued',
+  limit: refusal.limit,
+  until,
+  isAgain,
+});

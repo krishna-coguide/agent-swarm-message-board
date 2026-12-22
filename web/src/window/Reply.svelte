@@ -7,7 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
-  import { SEND_KEYS } from '../parts/keys';
+  import { isForRead, SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
@@ -203,7 +203,20 @@
     thrown = null;
     void focus();
   }
+
+  /** While she reads there is no field that hears it. */
+  function press(event: KeyboardEvent): void {
+    const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.repeat;
+    if (!isSend || !isForRead(event, '.post form')) return;
+    // Firefox would press the button that has the focus.
+    event.preventDefault();
+    if (!canSend) return;
+    send();
+    void focus();
+  }
 </script>
+
+<svelte:window onkeydown={press} />
 
 <form
   bind:this={form}
@@ -229,8 +242,10 @@
     send();
   }}
   onkeydowncapture={(event) => {
-    // A key that is held down is one press: the first one may only wake what was left.
-    const isLine = event.target instanceof HTMLTextAreaElement && !event.ctrlKey && !event.metaKey;
+    // A key that is held down is one press: the first one may only wake what was left, and in the
+    // empty field it is the one that has sent.
+    const isInWords = event.target instanceof HTMLTextAreaElement && draft.body !== '';
+    const isLine = isInWords && !event.ctrlKey && !event.metaKey;
     if (event.key !== 'Enter' || !event.repeat || isLine) return;
     event.preventDefault();
     event.stopPropagation();
@@ -275,8 +290,12 @@
       type="button"
       class="close"
       aria-label="Reply to the post instead"
-      onmousedown={keepCaret}
-      onclick={() => (draft.to = null)}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => {
+        draft.to = null;
+        // The cross goes. On a phone the keyboard would come up unasked.
+        if (!isPhone) field?.focus();
+      }}
     >
       <Icon name="close" size={isOpen ? 14 : 16} />
     </button>
@@ -319,7 +338,11 @@
     aria-label="Reply"
     disabled={!canSend}
     onmousedown={onlyFirst}
-    onclick={onlyFirst}
+    onclick={(event) => {
+      onlyFirst(event);
+      // There is nothing left to press then. On a phone the keyboard would come up again.
+      if (!isPhone) void focus();
+    }}
   >
     <Icon name="send" />
   </button>
@@ -544,6 +567,8 @@
       background: var(--on);
       color: var(--text-3);
       cursor: default;
+      /* A press goes to what is around it, and leads into the words. */
+      pointer-events: none;
     }
   }
 

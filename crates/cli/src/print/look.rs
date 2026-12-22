@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::file::{self, FileLine, numbered};
 use super::follow::in_brief;
+use super::paint::Paint;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
@@ -228,6 +229,7 @@ struct ScreenItem {
 pub struct Looking {
     /// Characters a screen may have. Several in one output share its length.
     pub share: usize,
+    pub paint: Paint,
     /// Only for `search`.
     pub words: Option<String>,
     pub topic: Option<String>,
@@ -360,12 +362,15 @@ impl Screen {
             (None, None, None) => format!("Posts in {place}, {order}"),
         };
         // A pull leaves them out.
-        let own = match feed {
-            None | Some(INBOX) => "",
-            Some(_) => " Your own are in it too.",
+        let (own, inbox) = match feed {
+            None | Some(INBOX) => ("", String::new()),
+            Some(_) => (
+                " Your own are in it if they match.",
+                format!(" What was sent to you: qualm feed inbox{}", asked.flag),
+            ),
         };
         let who = &self.r#as;
-        let heading = format!("{what}, for {who}.{own} Nothing is marked read.\n\n");
+        let heading = format!("{what}, for {who}.{own} Nothing is marked read.{inbox}\n\n");
         let lines: Vec<(&str, String)> = self
             .items
             .iter()
@@ -389,7 +394,8 @@ impl Screen {
         };
         let fits = |text: &String| chars(text) < asked.share;
         let mut texts = (1..=lines.len()).rev().map(shown);
-        return texts.find(fits).unwrap_or_else(|| shown(1));
+        let text = texts.find(fits).unwrap_or_else(|| shown(1));
+        return asked.paint.over(&text);
     }
 }
 
@@ -882,6 +888,7 @@ mod tests {
     ) -> String {
         let asked = Looking {
             share: OUTPUT_MAX_CHARS,
+            paint: Paint::None,
             words: words.map(String::from),
             topic: topic.map(String::from),
             author: None,
@@ -923,6 +930,7 @@ mod tests {
         ] {
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: Paint::None,
                 words: None,
                 topic: topic.map(String::from),
                 author: author.map(String::from),
@@ -938,6 +946,7 @@ mod tests {
         }
         let asked = Looking {
             share: OUTPUT_MAX_CHARS,
+            paint: Paint::None,
             words: None,
             topic: None,
             author: Some("moth".into()),
@@ -956,7 +965,7 @@ mod tests {
             (
                 "work",
                 false,
-                "Posts and comments in your feed work, best first, for atlas/reviewer. Your own are in it too. Nothing is marked read.\n\n61 ",
+                "Posts and comments in your feed work, best first, for atlas/reviewer. Your own are in it if they match. Nothing is marked read. What was sent to you: qualm feed inbox\n\n61 ",
                 "\nNext: qualm feed work --more 5/61\n",
                 "Nothing in your feed work yet.\nNext: qualm subscribe\n",
             ),
@@ -977,6 +986,7 @@ mod tests {
         ] {
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: Paint::None,
                 words: None,
                 topic: None,
                 author: None,

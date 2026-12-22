@@ -2,8 +2,19 @@ import type { Attachment } from 'svelte/attachments';
 
 const partsIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-whole]')];
 
+/** Of all its words, also where they are cut. */
+export function widthOf(element: Element): number {
+  const text = new Range();
+  text.selectNodeContents(element);
+  return text.getBoundingClientRect().width;
+}
+
+/** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
+const isCut = (part: Element) => widthOf(part) - part.getBoundingClientRect().width > 0.02;
+
 function hideCut(parts: HTMLElement[]): void {
-  const cut = parts.filter((part) => part.scrollWidth > part.clientWidth);
+  // With padding, what is cut can still be narrower than the part.
+  const cut = parts.filter((part) => part.scrollWidth > part.clientWidth || isCut(part));
   for (const part of cut) part.hidden = true;
 }
 
@@ -15,21 +26,20 @@ function fit(lines: Element[]): void {
   hideCut(parts.filter(isLast));
 }
 
-/** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
 function isNameCut(line: Element): boolean {
   const name = line.querySelector('[data-breaks]');
-  if (!name) return false;
-  const text = new Range();
-  text.selectNodeContents(name);
-  return text.getBoundingClientRect().width - name.getBoundingClientRect().width > 0.02;
+  return name !== null && isCut(name);
 }
 
 function measure(lines: Element[]): void {
   for (const line of lines) line.removeAttribute('data-broken');
   fit(lines);
-  const broken = lines.filter(isNameCut);
-  for (const line of broken) line.setAttribute('data-broken', '');
-  fit(broken);
+  let cut = lines;
+  for (const how of ['', 'all']) {
+    cut = cut.filter(isNameCut);
+    for (const line of cut) line.setAttribute('data-broken', how);
+    fit(cut);
+  }
 }
 
 // Neither of the two says what the measuring itself does to a line, or it would run in a circle. One
@@ -57,7 +67,7 @@ function lineAround(node: Node | null): Element | undefined {
 /** In a line of this kind a part with `data-whole` stands whole or not at all. One with `last` goes
  * only if there is too little room even without the others. If a name with `data-breaks` is cut even
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
- * keeps its size. */
+ * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

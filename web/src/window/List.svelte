@@ -36,6 +36,7 @@
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { clockOf } from '../parts/age';
+  import { waitIn } from '../parts/busy';
   import { addressOf, sentPostIn, topicIn } from '../router';
   import { isPost, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
@@ -215,7 +216,10 @@
 
   /** They stand at the head of the long list, in the order she pressed. */
   const waiting = $derived(
-    board.unsettled.filter(isPost).filter(({ state }) => state.type === 'queued'),
+    board.unsettled.filter(isPost).flatMap((sent) => {
+      const wait = waitIn(sent.state);
+      return wait ? [{ sent, until: clockOf(wait.until) }] : [];
+    }),
   );
   const asRow = ({ call, by }: PostSent): RowOf => ({
     listed: {
@@ -346,12 +350,14 @@
     return isWaiting && rested === view.words ? 'Searching' : nameOf(view);
   });
 
-  /** The list stands at its top then, and the hand stays on the word it has pressed. */
+  /** The list stands at its top then, and the hand stays on the word it has pressed, unless she is
+   * writing. */
   async function choose(isChosen: boolean): Promise<void> {
     if (!best) return;
     choice.places[isChosen ? bestKeyOf(view) : key] = 0;
     best.isChosen = isChosen;
     await tick();
+    if (document.activeElement !== document.body) return;
     const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
     pressed?.focus({ preventScroll: true });
   }
@@ -469,16 +475,19 @@
     {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
     {#if members && (!lone || rested === view.words)}
-      <div class={{ members: !lone && members.length }}>
-        {#each lone ? members : leading(members) as name (name)}
-          <Near
-            swarm={board.swarm}
-            source={{ type: 'author', name }}
-            rating={ratingOf(name)}
-            letters={lone ? 0 : word.length}
-          />
-        {/each}
-      </div>
+      <!-- An empty box would take the first heading for a second one. -->
+      {#if members.length}
+        <div class={{ members: !lone }}>
+          {#each lone ? members : leading(members) as name (name)}
+            <Near
+              swarm={board.swarm}
+              source={{ type: 'author', name }}
+              rating={ratingOf(name)}
+              letters={lone ? 0 : word.length}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if lone}
         {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
         <p role="status">{apart?.line}</p>
@@ -496,7 +505,7 @@
         <h2>{name}</h2>
       {/if}
       {#if isFeed && name === ALL}
-        {#each waiting as sent (sent.id)}
+        {#each waiting as { sent, until } (sent.id)}
           <Row
             row={asRow(sent)}
             href={sentPostIn(board.swarm, sent.id)}
@@ -507,8 +516,9 @@
             isUnread={false}
             round={choice.round}
             isLead={false}
+            isAgreed={false}
             hasTopic
-            waits={sent.state.type === 'queued' ? clockOf(sent.state.until) : null}
+            waits={until}
             texts={undefined}
             onneed={() => () => {}}
           />
@@ -527,6 +537,7 @@
             {isOpen}
             me={board.me}
             {draft}
+            round={choice.round}
           />
         {:else}
           <Row
@@ -539,6 +550,7 @@
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            isAgreed={isFeed && name === 'Most agreed'}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
             texts={texts.of(row.listed.item)}

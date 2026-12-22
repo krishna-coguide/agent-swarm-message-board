@@ -27,8 +27,9 @@ export function swarms(): Remembered[] {
     }));
 }
 
+/** The swarm that was open last, or another one if she has signed out of it. */
 export function openedLast(): string | null {
-  return localStorage.getItem(LAST);
+  return localStorage.getItem(LAST) ?? swarms()[0]?.swarm ?? null;
 }
 
 /** Called whenever the server has said who is signed in to a swarm, open or not. */

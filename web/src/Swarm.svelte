@@ -208,8 +208,12 @@
     if (!leaving) return;
     const { post, room } = leaving;
     leaving = null;
-    void flyInto(post, async () => {
-      if (room.width !== 'phone' && 'navigation' in window) {
+    const isPhone = room.width === 'phone';
+    // There the title on the table flies to its row, and an answer of hers has none.
+    const last = morning?.said.at(-1);
+    const isHers = last?.kind.type === 'comment' && last.author === shown?.me;
+    void flyInto(isPhone && isHers ? null : post, async () => {
+      if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
       }
       if (morning) morning.isSeen = false;

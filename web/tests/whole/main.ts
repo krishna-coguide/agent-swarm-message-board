@@ -4,6 +4,7 @@ import { forget } from '../../src/remembered';
 import Whole from './Whole.svelte';
 
 const session = new LiveSession('atlas', () => false);
+window.session = session;
 const signOut = () => {
   forget({ swarm: 'atlas', name: session.board?.me ?? '' });
   session.close();

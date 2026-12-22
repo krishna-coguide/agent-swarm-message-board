@@ -11,6 +11,9 @@ export type Named = {
 /** Enough to know one again, where the rest is not kept. */
 export type Mark = Pick<Named, 'item' | 'posted_at'>;
 
+export const isOf = (mark: Mark) => (item: Mark) =>
+  item.item === mark.item && item.posted_at === mark.posted_at;
+
 /** After a power cut the server gives numbers out again, so a number alone says too little. */
 export function isSame(a: Named, b: Named): boolean {
   return (

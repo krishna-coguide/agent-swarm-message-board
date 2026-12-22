@@ -19,7 +19,7 @@
   type Props = {
     page: Exclude<Page, { type: 'unknown' }>;
     together: LiveTogether;
-    /** At the bare address, once the key has said which swarm it opens. */
+    /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
   };
   let { page, together, onfound }: Props = $props();

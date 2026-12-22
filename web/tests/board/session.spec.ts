@@ -366,3 +366,56 @@ test('a file the server could not delete is asked for again with each connection
   await expect.poll(marks).toEqual([]);
   expect(asked()).toEqual([post.item, post.item]);
 });
+
+for (const isSame of [true, false])
+  test(`the line breaks while she reads that a file could not be deleted, and then ${isSame ? 'it is asked for again' : 'another post has the number: nothing is asked for'}`, async ({
+    page,
+    server,
+  }) => {
+    const [post] = server.items as [Item];
+    const asked = () => server.calls.filter(({ type }) => type === 'take_back').length;
+    const marks = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/taking/')));
+    server.files.add('abc');
+    server.deletesNothing = true;
+    let isReading = false;
+    server.onCall = ({ type }) => {
+      isReading = type === 'read' && asked() === 1;
+      return isReading ? new Promise(() => {}) : true;
+    };
+    await page.evaluate((on) => void window.session.board?.takings.take(on, 'abc'), post);
+    await expect.poll(() => isReading).toBe(true);
+
+    server.onCall = () => true;
+    server.deletesNothing = false;
+    if (!isSame) server.items[0] = { ...post, posted_at: post.posted_at + 9 };
+    await server.cut();
+    await expect.poll(marks).toEqual([]);
+    expect(asked()).toBe(isSame ? 2 : 1);
+  });
+
+test('of a file she takes back and then sends once more nothing says that it is gone', async ({
+  page,
+  server,
+}) => {
+  const [post] = server.items as [Item];
+  server.files.add('abc');
+  const taking = () => page.evaluate((on) => window.session.board?.takings.of(on, 'abc'), post);
+  await page.evaluate((on) => window.session.board?.takings.take(on, 'abc'), post);
+  expect(await taking()).toBe('gone');
+  await page.evaluate(() => {
+    const files = [{ name: 'a.csv', file: 'abc', size: 9, kind: null, remarks: [] }];
+    window.session.board?.send({ type: 'comment', to: 1, body: 'Once more', files }, 1);
+  });
+  await expect(comments(page)).toHaveText(['Since noon', 'Once more']);
+  expect(await taking()).toBe('twice');
+});
+
+test('marks that would swap the numbers of a title do not reach its row', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, 'Pay \u2067100 - 1\u2069 euros');
+  await press(page, '1 new');
+  await expect(posts(page).first()).toContainText('Pay 100 - 1 euros');
+});

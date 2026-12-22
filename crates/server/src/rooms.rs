@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,6 +70,12 @@ fn changes(old: &Keys, new: &Keys) -> BTreeMap<String, Change> {
     return gone.chain(come).collect();
 }
 
+/// To be asked after the file was read. A time in the future is no sign of it.
+fn is_being_written(path: &Path) -> bool {
+    let changed = metadata(path).and_then(|file| file.modified());
+    return changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < Duration::from_secs(1)));
+}
+
 /// Reads the swarms file again and again, and opens and closes rooms as it says. `started` is what
 /// the server runs with, and the writer has a board for each swarm in it.
 pub async fn follow_file(
@@ -85,7 +92,8 @@ pub async fn follow_file(
     loop {
         sleep(READ_AGAIN_EVERY).await;
         let read = Swarms::load(path);
-        if read == last {
+        // Cut off between two swarms it would be good, and the later ones would be closed.
+        if read == last || is_being_written(path) {
             continue;
         }
         last = read;
@@ -159,7 +167,11 @@ pub async fn follow_file(
 
 #[cfg(test)]
 pub mod tests {
+    use std::fs::File;
+    use std::time::SystemTime;
+
     use super::*;
+    use crate::store::tests::place;
 
     /// Of `atlas`, without room for files.
     pub fn room(key_sha256: &str) -> Room {
@@ -170,6 +182,18 @@ pub mod tests {
             keys: Keys::new(),
         };
         return Room::new("atlas", key_sha256, &served);
+    }
+
+    #[test]
+    fn a_file_that_has_just_changed_is_left_alone() {
+        let (_place, path) = place();
+        let file = File::create(&path).unwrap();
+        assert!(is_being_written(&path));
+        let hour = Duration::from_secs(60 * 60);
+        for old in [SystemTime::now() - hour, SystemTime::now() + hour] {
+            file.set_modified(old).unwrap();
+            assert!(!is_being_written(&path), "{old:?}");
+        }
     }
 
     #[test]

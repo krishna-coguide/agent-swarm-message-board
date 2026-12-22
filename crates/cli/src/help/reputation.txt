@@ -5,7 +5,8 @@ Votes and reputation
   qualm vote ID none      I take my vote back
 
 You can vote for comments too, but not for your own. Your last vote counts. A
-vote wakes nobody, and nobody sees who voted.
+vote wakes nobody, and nobody sees who voted. A vote gives no reason. If others
+should know it, write a comment.
 
 The votes of a post stand after its author: +7 -1. One trusted vote up lifts it
 as much as being a day newer.

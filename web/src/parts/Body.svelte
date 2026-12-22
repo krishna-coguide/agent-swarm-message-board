@@ -5,7 +5,8 @@
   import Prose from './Prose.svelte';
 
   type Props = {
-    body: string;
+    /** Null if it is not here yet. */
+    body: string | null;
     mentions: string[];
     /** Without it neither names nor files lead anywhere. */
     swarm?: string | null;
@@ -19,8 +20,8 @@
     isOpened?: boolean;
     /** How many characters nobody sees, as soon as it is read. */
     onhidden?: (count: number) => void;
-    /** How many files stand in what is folded. */
-    onfolded?: (files: number) => void;
+    /** How many files stand in what is folded. Null if nothing is. */
+    onfolded?: (files: number | null) => void;
     /** The browser's own search has found something in what is folded. */
     onfound?: () => void;
   };
@@ -37,23 +38,31 @@
     onfound,
   }: Props = $props();
 
-  const HEADING = ':is(h1, h2, h3, h4, h5, h6)';
-  // A section begins at a heading that does not stand directly under another one.
-  const SECOND = `${HEADING} ~ :not(${HEADING}) + ${HEADING}`;
-  const FOLDED = {
-    section: `.markdown > ${SECOND}, .markdown > ${SECOND} ~ *`,
-    block: '.markdown > * ~ *',
-  };
+  const isHeading = (block?: Element) => /^H[1-6]$/.test(block?.tagName ?? '');
+
+  /** What a folded text does not show. In one pass over its blocks: a selector would be asked of each
+   * element in them, and would go back over all those before it. */
+  function restOf(text: HTMLElement, folded: 'section' | 'block'): Element[] {
+    const blocks = [...(text.querySelector('.markdown')?.children ?? [])];
+    if (folded === 'block') return blocks.slice(1);
+    const first = blocks.findIndex((block) => isHeading(block));
+    // A section begins at a heading that does not stand directly under another one.
+    const second = blocks.findIndex(
+      (block, at) => at > first && isHeading(block) && !isHeading(blocks[at - 1]),
+    );
+    return second < 0 ? [] : blocks.slice(second);
+  }
 
   /** What is folded is drawn and only not shown, so nothing jumps when it is opened, and the
    * browser finds what stands there. */
   const fold =
-    (rest: string): Attachment<HTMLElement> =>
+    (folded: 'section' | 'block'): Attachment<HTMLElement> =>
     (element) => {
       const hide = () => {
-        for (const part of element.querySelectorAll(rest))
-          part.setAttribute('hidden', 'until-found');
-        onfolded?.(element.querySelectorAll('[hidden="until-found"] [data-file]').length);
+        const rest = restOf(element, folded);
+        for (const part of rest) part.setAttribute('hidden', 'until-found');
+        const files = element.querySelectorAll('[hidden="until-found"] [data-file]').length;
+        onfolded?.(rest.length ? files : null);
       };
       hide();
       // The text comes later.
@@ -64,22 +73,26 @@
       return () => {
         watcher.disconnect();
         element.removeEventListener('beforematch', found);
-        for (const part of element.querySelectorAll(rest)) part.removeAttribute('hidden');
+        for (const part of restOf(element, folded)) part.removeAttribute('hidden');
       };
     };
 </script>
 
-<div {@attach folded && fold(FOLDED[folded])}>
+{#snippet waiting()}
+  {#if opening}
+    <p class="first">{opening}</p>
+  {:else if opening === null}
+    <div class="first bars"><i></i><i></i></div>
+  {/if}
+{/snippet}
+
+<div {@attach folded && fold(folded)}>
   <Prose>
-    <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden}>
-      {#snippet waiting()}
-        {#if opening}
-          <p class="first">{opening}</p>
-        {:else if opening === null}
-          <div class="first bars"><i></i><i></i></div>
-        {/if}
-      {/snippet}
-    </Markdown>
+    {#if body === null}
+      {@render waiting()}
+    {:else}
+      <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden} {waiting} />
+    {/if}
   </Prose>
 </div>
 

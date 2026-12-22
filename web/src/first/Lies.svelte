@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Files from '../files/Files.svelte';
   import { addressOf, comesByItself, getOwner, isReadable, type Shown } from '../files/shown';
+  import { unturned } from '../markdown/hidden';
   import Body from '../parts/Body.svelte';
   import type { Item } from '../wire';
   import { cutOff } from './cutOff';
@@ -106,7 +107,7 @@
       download={page ? undefined : next.file.name}
       onclick={page ? undefined : owner?.readAgain}
     >
-      {next.file.name}
+      {unturned(next.file.name)}
     </a>
   {:else if next && lying.others.every((one) => kindOf(one) === 'picture')}
     <button
@@ -186,6 +187,9 @@
 
   .words {
     overflow: hidden;
+    /* What clips reaches as far as the numbers of a list stand out. */
+    margin-left: -8px;
+    padding-left: 8px;
     overflow-wrap: anywhere;
 
     :global(.markdown > * + *) {
@@ -261,7 +265,10 @@
       -webkit-line-clamp: var(--caption-lines);
       line-clamp: var(--caption-lines);
       overflow: hidden;
-      text-wrap: pretty;
+
+      &:not(.loose) {
+        text-wrap: pretty;
+      }
     }
 
     .row {

@@ -103,7 +103,7 @@ export class LiveBoard implements Board {
       waits: () => this.waits,
       isOffline: () => this.offlineSince !== null,
       newest: () => items.newest,
-      arrived: (answer, on, then) => this.arrived(answer, on, then),
+      arrived: (answer, on, hasRow, then) => this.arrived(answer, on, hasRow, then),
       drop: (sent) => {
         this.sents = this.sents.filter((other) => other !== sent);
       },
@@ -111,6 +111,7 @@ export class LiveBoard implements Board {
       uploads: (on) => this.uploadsAt(on),
       uplink,
       bringBack,
+      sentAgain: (files) => this.takings.sentAgain(files),
       forgetFiles: (sent) => {
         // The same text may be on its way once more, with another topic.
         const others = this.sents
@@ -444,7 +445,7 @@ export class LiveBoard implements Board {
     void this.learn('topics');
   }
 
-  private arrived(answer: Mark, on: number | null, then: () => void): void {
+  private arrived(answer: Mark, on: number | null, hasRow: boolean, then: () => void): void {
     this.shared.wrote(answer);
     void this.learn('topics');
     const shown = this.threads
@@ -452,7 +453,9 @@ export class LiveBoard implements Board {
       .map(([, thread]) => thread)
       .filter((thread) => this.shared.threads.has(thread) && thread.isOn(on));
     for (const thread of shown) thread.wrote(answer, then);
-    if (shown.length === 0) then();
+    const feed = this.list(SWARM, '');
+    if (on === null && hasRow && this.shared.lists.has(feed)) feed.wrote(answer, then);
+    else if (shown.length === 0) then();
     // It may stand there as new already, if its answer was lost and it was only found now.
     for (const live of this.shared.live()) live.connected();
   }

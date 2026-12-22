@@ -22,12 +22,12 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
-use crate::SwarmsFile;
 use crate::socket::Context;
 use crate::store::{
     Fault, MIB, Moment, Size, check, directory_of, free, remove, size, sync_directory, with_suffix,
 };
 use crate::writer::{Write, written};
+use crate::{SwarmsFile, quoted};
 
 /// Bytes that a backup leaves free on the disk it goes to, because the server may use it too.
 const ROOM_LEFT: u64 = 1024 * MIB;
@@ -76,7 +76,7 @@ impl Claim {
         // Turso looks for the log beside the link, and starts without the newest posts.
         if database.is_symlink() {
             return Err(format!(
-                "{shown} is a link: name the file itself in \"database\""
+                "{shown} is a link: name the file itself in `database`"
             ));
         }
         let file = File::options()
@@ -338,7 +338,7 @@ pub fn replace_credential(
             "A swarm and a name are each 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -. Nothing was changed."
         ));
     }
-    let shown = path.display();
+    let shown = quoted(&path.display().to_string());
     let database = SwarmsFile::read(path)?.database;
     let connected = UnixStream::connect(with_suffix(&database, ".admin"));
     let socket = connected.map_err(|error| match error.kind() {
@@ -481,7 +481,7 @@ fn fits(size: u64, free: u64) -> Result<(), String> {
 /// copy is known to be whole, one after the other, and each is on disk before the next: whatever
 /// interrupts it, the old board is still there or the server refuses to start.
 pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String> {
-    let database = &std::path::absolute(&file.database).map_err(|error| error.to_string())?;
+    let database = &file.database;
     not_for_another(directory_of(database))?;
     let _claim = Claim::new(database)?;
     let restored = with_suffix(database, ".restored");

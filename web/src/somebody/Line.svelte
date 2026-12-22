@@ -16,8 +16,10 @@
     me: string;
     /** What the reader began to write on this post. */
     draft: string;
+    /** Another one each time the list is made anew. */
+    round: number;
   };
-  let { row, href, isOpen, me, draft }: Props = $props();
+  let { row, href, isOpen, me, draft, round }: Props = $props();
 
   const listed = $derived(row.listed);
   const kind = $derived(listed.kind);
@@ -29,7 +31,7 @@
   <span class="said">
     <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
   </span>
-  <Under {row}>
+  <Under {row} {round}>
     {#if balance.count}
       <span class={{ votes: true, mine: balance.isMine }}>
         <Icon name={balance.side} size={15} /><span class="spoken">
@@ -86,7 +88,6 @@
     display: flex;
     gap: 4px;
     align-items: center;
-    margin-left: auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
 

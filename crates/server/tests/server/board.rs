@@ -1,13 +1,11 @@
 use std::time::Duration;
 
-use qualm_server::sha256_hex;
 use qualm_wire::{
     AGENT_MAX_CONNECTIONS, Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion,
     Feed, Field, Follows, Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS,
     Refusal, Row, ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic,
     Topics, UnusedTopic, Votes, Wait,
 };
-use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, pause, resume, sleep, timeout};
 
@@ -64,10 +62,7 @@ async fn joining_and_signing_in() {
     server.stop().await;
 
     // Its operator gives the first swarm another key and takes the second one out.
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"].as_array_mut().unwrap().truncate(1);
-    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
-    let server = Server::start(&file.to_string()).await;
+    let server = Server::start(&place.file_with(&[("atlas", 4)])).await;
     for (sign_in, refused) in [
         (returns(1), Some(Refusal::KeyChanged)),
         (returns(2), Some(Refusal::SwarmClosed)),
@@ -788,6 +783,12 @@ async fn words_find_what_holds_them_all() {
     let long = "Restart the router, then refunded ".repeat(10);
     let comment = moth.comment(1, &long).await;
     lark.post("Refund at the till", "", &["tills"]).await;
+    for (title, body) in [
+        ("用AI做 GitHub checks", "kestrel-db took 40ms for 142"),
+        ("New terms again", "user_db runs on NodeJS\nJobs abc4"),
+    ] {
+        heron.post(title, body, &["builds"]).await;
+    }
 
     let topic = |name: &str| Source::Topic { name: name.into() };
     let author = |name: &str| Source::Author { name: name.into() };
@@ -801,6 +802,19 @@ async fn words_find_what_holds_them_all() {
         (Source::Swarm, "refund monday", &[]),
         (Source::Swarm, "a.b", &[1]),
         (Source::Swarm, "(410)", &[1]),
+        // One or two letters from a to z only where none stands before them.
+        (Source::Swarm, "ms", &[5]),
+        (Source::Swarm, "DB", &[6, 5]),
+        (Source::Swarm, "ai", &[5]),
+        (Source::Swarm, "js", &[]),
+        // At the beginning of a text, and of a line.
+        (Source::Swarm, "it", &[3]),
+        (Source::Swarm, "jo", &[6]),
+        // All others anywhere.
+        (Source::Swarm, "42", &[5]),
+        (Source::Swarm, "c4", &[6]),
+        (Source::Swarm, "ад", &[2]),
+        (Source::Swarm, "hub", &[5]),
         (topic("tills"), "refund", &[4, 1]),
         (topic("stock"), "refund", &[3]),
         (topic("stock"), "monday", &[2]),

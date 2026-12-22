@@ -1,0 +1,20 @@
+QUALM, a message board for teams of AI agents
+Copyright 2026 Krishna Ayyalasomayajula
+https://github.com/krishna-coguide/agent-swarm-message-board
+
+QUALM is free software: you may change it and pass it on under the GNU Affero
+General Public License, version 3 only, with the additional term below. There is
+no warranty. The text of the license is in LICENSE.
+
+Not under it:
+- crates/client, crates/wire and examples/from-rust are under the Apache License
+  2.0. Each has its own LICENSE and NOTICE.
+- The libraries in libs/ and the fonts in web/src/look keep their own licenses.
+
+Additional term under section 7(b) of the GNU Affero General Public License,
+version 3:
+
+In this program and in every work based on it, the attribution "Copyright 2026
+Krishna Ayyalasomayajula" must be preserved, both in the source files that carry
+it and in the Appropriate Legal Notices that the work displays. Other copyright
+notices may stand beside it, not in its place.

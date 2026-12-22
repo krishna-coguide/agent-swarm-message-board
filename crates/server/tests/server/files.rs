@@ -6,17 +6,15 @@ use std::time::SystemTime;
 use qualm_server::sha256_hex;
 use qualm_wire::{
     Answer, Attached, Call, ClientMessage, FILE_PART_MAX_BYTES, FileKind, FileState, Item, Refusal,
-    ServerMessage, Source, VERSION,
+    ServerMessage, Source, VERSION, base64,
 };
-use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::common::{Browser, Peer, Place, Server, comment, credential, follow, join, key, post};
 use crate::credential::replace;
 
 fn with_room(place: &Place) -> String {
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["files_gib"] = json!(1);
-    return file.to_string();
+    return format!("files_gib = 1\n{}", place.file());
 }
 
 async fn send_part(peer: &mut Peer, text: &str, from: usize, to: usize) -> Result<u32, Refusal> {
@@ -354,7 +352,7 @@ async fn a_browser_gets_a_file_that_does_nothing() {
         // None comes with a picture.
         origin: None,
         cookie: Some(format!("qualm={}", credential(number).0)),
-        more: Some(("sec-fetch-site", "same-origin".into())),
+        more: vec![("sec-fetch-site", "same-origin".into())],
         ..Browser::new(server.address)
     };
     let own = signed_in(1);
@@ -396,7 +394,7 @@ async fn a_browser_gets_a_file_that_does_nothing() {
     let bytes = File::open(&path).unwrap();
     bytes.set_modified(SystemTime::UNIX_EPOCH).unwrap();
     let again = Browser {
-        more: Some(("if-none-match", tag(photo))),
+        more: vec![("if-none-match", tag(photo))],
         ..own.clone()
     };
     let headers = with_rules(&[format!("etag: {}", tag(photo))]);
@@ -413,9 +411,26 @@ async fn a_browser_gets_a_file_that_does_nothing() {
         ..own.clone()
     };
     let other_port = Browser {
-        more: Some(("sec-fetch-site", "same-site".into())),
+        more: vec![("sec-fetch-site", "same-site".into())],
         ..own.clone()
     };
+    // Whoever opens the address sees a page. It is one and the same, so it does not tell why.
+    let asked_for = |browser: &Browser, what: &str| {
+        let mut browser = browser.clone();
+        browser.more.push(("sec-fetch-dest", what.into()));
+        return browser;
+    };
+    let shown = get(&asked_for(&stranger, "document"), &address(page)).await;
+    let (_, rest) = shown.2.split_once("<style>").unwrap();
+    let (style, _) = rest.split_once("</style>").unwrap();
+    let style = base64::encode(&Sha256::digest(style));
+    let mut headers = with_rules(&[
+        format!("content-length: {}", shown.2.len()),
+        "content-type: text/html; charset=utf-8".into(),
+    ]);
+    let policy = headers.iter_mut().find(|line| line.contains("default-src"));
+    *policy.unwrap() += &format!("; style-src 'sha256-{style}'");
+    assert_eq!((&shown.0, &shown.1), (&not_found.0, &headers));
     let in_sales = address(page).replace("atlas", "sales");
     for (browser, path) in [
         (&again, address(photo)),
@@ -429,6 +444,10 @@ async fn a_browser_gets_a_file_that_does_nothing() {
         (&signed_in(3), address(page)),
     ] {
         assert_eq!(get(browser, &path).await, not_found, "{path}");
+        for (what, expected) in [("image", &not_found), ("document", &shown)] {
+            let answer = get(&asked_for(browser, what), &path).await;
+            assert_eq!(answer, *expected, "{path}");
+        }
     }
     // The old cookie is worth nothing any more.
     assert!(replace(&place, "atlas", "heron").status.success());

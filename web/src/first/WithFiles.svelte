@@ -4,8 +4,9 @@
   import { on as listen } from 'svelte/events';
   import type { Board, Draft, Sent } from '../board/board';
   import type { UploadState } from '../board/uploads.svelte';
-  import { endingOf } from '../files/shown';
+  import { partsOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
+  import { isDrawn } from '../writing/Enclosure.svelte';
   import { readText } from '../writing/marks';
   import { remarksOn } from '../writing/remarks';
   import Text from '../writing/Text.svelte';
@@ -58,6 +59,15 @@
       .files.map(({ name }) => name)
       .filter((name) => uploads.list.some(({ upload }) => upload.name === name)),
   );
+  /** What is seen of the first file, as long as nothing is written. A style would need `~ *` inside
+   * `:has`, which Firefox and WebKit ask anew for everything that is drawn on the page. */
+  const unsaid = $derived.by((): 'row' | 'picture' | 'name' | null => {
+    const { texts, files } = splitPieces(draft.body, uploads.names);
+    if (sent || !files.length || texts.some(Boolean) || files[0]?.words) return null;
+    if (files.find(({ name }) => name === lying[0])?.words === null) return 'row';
+    const first = uploads.list.find(({ upload }) => upload.name === lying[0]);
+    return first && isDrawn(first.upload, first.state) ? 'picture' : 'name';
+  });
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
   // Asks for each name once, so that it is drawn as one.
@@ -194,19 +204,23 @@
 </script>
 
 {#snippet name(name: string)}
-  {const ending = $derived(endingOf(name))}
-  <span class="name"><span>{name.slice(0, name.length - ending.length)}</span>{ending}</span>
+  {const [stem, ending] = $derived(partsOf(name))}
+  <span class="name"><span>{stem}</span>{ending}</span>
 {/snippet}
 
 {const more = $derived((sent?.call ?? draft).files.length - 1)}
 <div
-  class={{ files: true, apart: isApart, ...(!isApart && isCut) }}
+  class={{ files: true, apart: isApart, bare: unsaid === 'row', ...(!isApart && isCut) }}
   bind:this={box}
   {@attach watchEdges}
   {@attach mark}
   {@attach isApart && followPresses}
   {@attach isApart && lie}
 >
+  <!-- Beside a picture the line asks what it shows. -->
+  {#if isApart && unsaid && unsaid !== 'picture'}
+    <span class="says" aria-hidden="true">{label}</span>
+  {/if}
   <Text
     bind:this={field}
     bind:text={() => sent?.call.body ?? draft.body, write}
@@ -354,6 +368,17 @@
     margin: 0;
     padding: 8px 0;
     line-height: 24px;
+
+    /* As long as nothing is written her line is the one above it. */
+    &.bare :global(.parts > .empty:first-child) {
+      height: auto;
+    }
+
+    .says {
+      position: absolute;
+      color: var(--text-3);
+      pointer-events: none;
+    }
 
     .more,
     :global(:is(.picture, .row, .beside > p)) {

@@ -19,8 +19,11 @@ use crate::attach;
 use crate::failure::{Code, Failure, because, reached};
 use crate::help;
 use crate::join;
-use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
+use crate::print::follow::{
+    Followed, Following, Remaining, Removed, USUAL_FEED, still_heard, wait_ends_with,
+};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
+use crate::print::paint::Paint;
 use crate::print::pull::{Asked, How, OUTPUT_MAX_CHARS, Pull, room};
 use crate::print::skip::Skipped;
 use crate::print::{self, Away, ONLY_INBOX, OfOne, Several, Voted};
@@ -163,6 +166,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             let share = OUTPUT_MAX_CHARS / agents.len();
             let asked = |agent: &Agent| Looking {
                 share,
+                paint: agent.paint,
                 words: None,
                 topic: topic.clone(),
                 author: author.clone(),
@@ -194,6 +198,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             let agent = Agent::sign_in(acting, json, typed)?;
             let asked = Looking {
                 share: OUTPUT_MAX_CHARS,
+                paint: agent.paint,
                 words: Some(words.join(" ")),
                 topic,
                 author: None,
@@ -233,7 +238,7 @@ fn guide(json: bool) -> Result<u8, Failure> {
         let names = names.iter().map(Saved::to_string).collect();
         print::json(&print::Guide { names, guide })
     } else {
-        guide
+        paint(&io::stdout()).over_guide(&guide)
     });
 }
 
@@ -270,6 +275,7 @@ struct Agent {
     /// ` --as NAME` if the command had it, to be printed back.
     flag: String,
     json: bool,
+    paint: Paint,
     /// Every word after `qualm`.
     typed: Vec<String>,
     /// Other names of this swarm are saved here. The key is saved for all of them.
@@ -363,6 +369,11 @@ impl Agent {
             who,
             flag,
             json,
+            paint: if json {
+                Paint::None
+            } else {
+                paint(&io::stdout())
+            },
             typed,
         });
     }
@@ -599,6 +610,7 @@ fn no_such_post(posts: &[u64], flag: &str) -> Failure {
 }
 
 async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
+    let heard = still_heard(&parts.posts);
     let result = agent
         .client
         .unsubscribe(name.clone(), Remove::Parts(parts))
@@ -621,13 +633,20 @@ async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8,
     })?;
     let is_there = holds.is_some();
     let remaining = Remaining::new(name.clone(), holds.unwrap_or_default(), &agent.who);
-    return say(&if agent.json {
-        print::json(&remaining)
-    } else if is_there {
-        remaining.text()
-    } else {
-        no_feed(&name)
-    });
+    if agent.json {
+        if let Some(heard) = heard {
+            tell(&print::note(&heard, None, true));
+        }
+        return say(&print::json(&remaining));
+    }
+    let mut text = match is_there {
+        true => remaining.text(),
+        false => no_feed(&name),
+    };
+    if let Some(heard) = heard {
+        text += &format!("{heard}\n");
+    }
+    return say(&text);
 }
 
 /// Its position goes with the feed, so the way back is printed before anything is sent.
@@ -641,6 +660,7 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
             no_feed(&name)
         });
     };
+    let heard = still_heard(&feed.follows.posts);
     let removed = Removed::new(feed, all.newest, &agent.who, &agent.flag);
     if agent.json {
         // An answer on stdout would say that it is done.
@@ -650,11 +670,17 @@ async fn remove_feed(mut agent: Agent, name: String) -> Result<u8, Failure> {
     }
     let result = agent.client.unsubscribe(name.clone(), Remove::Whole).await;
     result.map_err(|error| agent.failed(error))?;
-    return say(&if agent.json {
-        print::json(&removed)
-    } else {
-        format!("Removed {name} as {}.\n", agent.who)
-    });
+    if agent.json {
+        if let Some(heard) = heard {
+            tell(&print::note(&heard, None, true));
+        }
+        return say(&print::json(&removed));
+    }
+    let mut text = format!("Removed {name} as {}.\n", agent.who);
+    if let Some(heard) = heard {
+        text += &format!("{heard}\n");
+    }
+    return say(&text);
 }
 
 fn no_feed(name: &str) -> String {
@@ -1122,7 +1148,7 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
     let mut asked = asked(&agent, how, limit, &feeds, count);
     let reading = Reading {
         only: with_inbox(&feeds),
-        room: Some(room(asked.share)),
+        room: Some(room(asked.share, asked.paint)),
     };
     let is_alone = count == 1;
     let who = agent.who.clone();
@@ -1180,6 +1206,7 @@ fn said_of(who: &Saved, said: &str) -> String {
 fn asked(agent: &Agent, how: How, limit: Option<Limit>, feeds: &[String], count: usize) -> Asked {
     return Asked {
         share: OUTPUT_MAX_CHARS / count,
+        paint: agent.paint,
         how,
         limit,
         // The inbox comes with every feed, and `--skip` refuses its name.
@@ -1217,6 +1244,12 @@ async fn say_what_ends_it(agent: &mut Agent, feeds: &[String]) {
         None
     };
     if let Some(note) = note {
+        // Or it stands out more than the post that ends the wait.
+        let note = if agent.json {
+            note
+        } else {
+            paint(&io::stderr()).over(&note)
+        };
         tell(&print::note(&note, None, agent.json));
     }
 }
@@ -1298,7 +1331,7 @@ async fn look_back(mut agent: Agent, id: u64, feeds: Vec<String>) -> Result<u8, 
     let asked = asked(&agent, How::From(id), None, &feeds, 1);
     let reading = Reading {
         only: with_inbox(&feeds),
-        room: Some(room(asked.share)),
+        room: Some(room(asked.share, asked.paint)),
     };
     return match agent.client.look_back(&reading, id).await {
         Ok(looked) => show(
@@ -1503,7 +1536,7 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     return say(&if agent.json {
         print::json(&read)
     } else {
-        read.text(&agent.flag, now())
+        agent.paint.over(&read.text(&agent.flag, now()))
     });
 }
 
@@ -1831,6 +1864,12 @@ pub fn surroundings() -> Result<Surroundings, Failure> {
         // The working directory has no links in it, so this must not have any either.
         home: path("HOME").and_then(|home| PathBuf::from(home).canonicalize().ok()),
     });
+}
+
+/// JSON is never painted.
+fn paint(stream: &impl IsTerminal) -> Paint {
+    let variable = |name: &str| std::env::var(name).unwrap_or_default();
+    return Paint::new(stream.is_terminal(), variable);
 }
 
 fn now() -> u64 {

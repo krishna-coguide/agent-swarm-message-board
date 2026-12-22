@@ -527,8 +527,15 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
       },
     };
   });
-  const names = files.map(({ name }) => name);
-  return { names, list, isCrowdedOut: false, adding: [], shown: shownOf(list) };
+  return {
+    names: files.map(({ name }) => name),
+    list,
+    isCrowdedOut: false,
+    adding: [],
+    get shown() {
+      return shownOf(list);
+    },
+  };
 }
 
 const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[] =>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Files from '../files/Files.svelte';
   import { addressOf, comesByItself, getOwner, isReadable } from '../files/shown';
+  import { unturned } from '../markdown/hidden';
   import type { Item } from '../wire';
   import { type Laid, lyingIn } from './laid';
 
@@ -39,7 +40,7 @@
           download={page ? undefined : first.name}
           onclick={page ? undefined : owner?.readAgain}
         >
-          {first.name}
+          {unturned(first.name)}
         </a>
       {/if}
     {/snippet}
