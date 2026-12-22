@@ -263,7 +263,7 @@
   }
 
   .first :global(button) {
-    display: block;
+    display: flex;
   }
 
   .tell {
