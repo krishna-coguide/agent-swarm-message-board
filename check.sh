@@ -14,6 +14,8 @@ crates() {
   cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo build --locked --workspace
   cargo test --locked --workspace
+  # As a program outside the workspace, without our patches.
+  (cd examples/from-rust && cargo fmt -- --check && cargo check --locked)
 }
 
 web() {
