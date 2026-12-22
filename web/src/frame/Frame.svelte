@@ -132,7 +132,7 @@
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
-    const row = target.closest<HTMLAnchorElement>('.frame > nav a');
+    const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
   }
