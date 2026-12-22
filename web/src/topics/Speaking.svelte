@@ -24,10 +24,12 @@
 
   const { topic, row } = $derived(said);
   const voices = $derived(voicesOf(topic));
+  /** Without whoever wrote the post, if that is one of them. */
+  const others = $derived(voices - Number(topic.recent_authors.includes(row?.listed.author ?? '')));
   const size = $derived(birdSize(voices, isPhone));
   const beginning = $derived(isPhone ? '' : beginningOf(row?.listed.opening ?? null, voices));
   /** The phone has no side that shows who is there. */
-  const others = $derived(
+  const birds = $derived(
     isPhone && isFirst && voices >= CROWD
       ? topic.recent_authors.filter((name) => name !== row?.listed.author).slice(0, SMALL_BIRDS)
       : [],
@@ -48,11 +50,11 @@
   {#if row}
     <Title {board} {row} topic={topic.name} />
     {#if beginning}<div class="beginning">{beginning}</div>{/if}
-    {#if others.length}
+    {#if birds.length}
       <div class="others">
-        {#each others as name (name)}<Bird {name} size={22} />{/each}
-        <span aria-hidden="true">+{voices - 1 - others.length}</span>
-        <span class="spoken">{voices - 1} others</span>
+        {#each birds as name (name)}<Bird {name} size={22} />{/each}
+        <span aria-hidden="true">+{others - birds.length}</span>
+        <span class="spoken">{others} others</span>
       </div>
     {/if}
   {/if}

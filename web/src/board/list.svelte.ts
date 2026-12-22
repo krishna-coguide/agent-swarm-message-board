@@ -108,12 +108,14 @@ export class LiveList implements List, Live {
   }
 
   opened(): void {
-    const { shown } = this.held;
+    const { shown, waiting } = this.held;
     // Before the rows are there, the first page says what is newest.
     if (this.source.type === 'inbox' || !Array.isArray(shown)) return;
-    // Only what she was shown: what waits is still new to her.
-    if (this.mark && (!shown[0] || !isNewer(shown[0], this.mark))) return;
-    this.setMark(shown[0]);
+    // Only what she was shown: what waits is still new to her, also below what she has just written.
+    const oldest = waiting.at(-1);
+    const seen = oldest ? shown.find((row) => isNewer(oldest, row)) : shown[0];
+    if (this.mark && (!seen || !isNewer(seen, this.mark))) return;
+    this.setMark(seen);
   }
 
   /** Another tab may have opened it. */
