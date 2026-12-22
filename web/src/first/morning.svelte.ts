@@ -133,8 +133,14 @@ export class Morning {
 
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
-    // A text begun under New post would be sent without anybody seeing it here.
-    if (this.#rows.length === 0) return this.#newPost.body === '';
+    // A text begun under New post would be sent without anybody seeing it here, and one that was not
+    // stored would be forgotten.
+    if (this.#rows.length === 0) {
+      const isUnstored = this.#board.unsettled.some(
+        ({ call }) => call.type === 'post' && call.body,
+      );
+      return this.#newPost.body === '' && !isUnstored;
+    }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;
     const [post] = this.said;

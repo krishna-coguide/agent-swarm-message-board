@@ -349,6 +349,18 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await expect(dana.window).toBeVisible();
 });
 
+test('a post with a text that was not stored is not hidden by the room', async ({ dana, page }) => {
+  await dana.open();
+  await expect(dana.line).toBeVisible();
+  await page.evaluate(() => {
+    const { board } = window;
+    board.fate = { code: 'cannot_store' };
+    const words = { title: 'Nightly', body: 'Two tests failed.', topics: ['nightly'] };
+    board.send({ type: 'post', ...words, new_topics: [], files: [] }, null);
+  });
+  await expect(dana.window).toBeVisible();
+});
+
 test('a word begun while the window comes is an answer and no vote', async ({ dana, page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
