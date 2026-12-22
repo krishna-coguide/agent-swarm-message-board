@@ -332,9 +332,16 @@
   const DOUBLE_MS = 500;
   /** When she last pressed a button beside a text that is not posted. */
   let pressedAt = -DOUBLE_MS;
+  /** After a press another of these buttons can come under her hand, of the same text or of the next
+   * one, and the second press of a double one would do what she never meant. */
+  function unlessDouble(act: () => void): void {
+    const at = performance.now();
+    const isDouble = at - pressedAt < DOUBLE_MS;
+    pressedAt = at;
+    if (!isDouble) act();
+  }
 
   function retry(sent: Sent) {
-    pressedAt = performance.now();
     if (sent.state.type !== 'refused') {
       own = [...own, sent];
       sent.retry();
@@ -348,19 +355,9 @@
   }
 
   function takeBack(sent: Sent) {
-    pressedAt = performance.now();
     sent.takeBack();
     reply?.touch();
     reply?.focus();
-  }
-
-  /** After a press this button can come under her hand, of the same text or of the next one, and the
-   * second press of a double one would throw away what she never meant. */
-  function throwAway(sent: Sent) {
-    const at = performance.now();
-    if (at - pressedAt < DOUBLE_MS) return;
-    pressedAt = at;
-    sent.throwAway();
   }
 
   export function press(vote: 'up' | 'down'): void {
@@ -674,9 +671,9 @@
       answers={authorOf(toComment(sent))}
       step={steps[end + index] ?? 0}
       lines={linesAt(steps, end + index)}
-      onretry={() => retry(sent)}
-      ontakeback={() => takeBack(sent)}
-      onthrowaway={() => throwAway(sent)}
+      onretry={() => unlessDouble(() => retry(sent))}
+      ontakeback={() => unlessDouble(() => takeBack(sent))}
+      onthrowaway={() => unlessDouble(() => sent.throwAway())}
     />
   {/each}
 {/snippet}
