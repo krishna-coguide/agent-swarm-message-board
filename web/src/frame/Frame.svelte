@@ -154,6 +154,7 @@
   }
 
   .bare {
+    overflow: visible;
     border-radius: 0;
     background: none;
     box-shadow: none;
