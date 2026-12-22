@@ -21,7 +21,7 @@
   {board}
   {view}
   go={() => {}}
-  swarms={['platform']}
+  swarms={[{ name: 'platform', news: 0 }]}
   signOut={async () => false}
   isBare={morning.stands === true}
 >
