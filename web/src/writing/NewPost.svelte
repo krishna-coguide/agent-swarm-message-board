@@ -26,8 +26,10 @@
     onclose: () => void;
     /** Shows a post or a comment in the window. */
     onopen: (item: number) => void;
+    /** Somebody has spoken in these topics, and sits down there in the side. */
+    onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, width, onclose, onopen }: Props = $props();
+  let { board, about, width, onclose, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -37,6 +39,10 @@
   /** Whom it was to tell when it was sent. */
   let lastTold = $state.raw<string[]>([]);
   const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
+
+  $effect(() => {
+    if (posted !== null && last) untrack(() => onsit(board.me, last?.call.topics ?? []));
+  });
 
   function follow(sent: PostSent, told: string[]): void {
     last = sent;

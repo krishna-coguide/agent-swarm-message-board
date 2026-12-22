@@ -14,9 +14,30 @@ export type Follows = { topics: string[]; authors: string[]; posts: number[]; ev
 /** Equal ranks are ordered by number, the newest first. */
 export type Place = { rank: number; item: number };
 
+/** A file that goes with a post or comment. `file` is the SHA-256 of its bytes, in hex. */
+export type Attached = { file: string; name: string };
+
+/** All of it stays when the bytes have gone. */
+export type File = Attached & {
+  size: number;
+  kind:
+    | { type: 'picture'; width: number; height: number; moves: boolean }
+    | { type: 'markdown' }
+    | { type: 'other' };
+  /** `expired`: room was needed. `taken_back`: by its author. */
+  state: 'there' | 'expired' | 'taken_back';
+};
+
 export type Call =
-  | { type: 'post'; title: string; body: string; topics: string[]; new_topics: string[] }
-  | { type: 'comment'; to: number; body: string }
+  | {
+      type: 'post';
+      title: string;
+      body: string;
+      topics: string[];
+      new_topics: string[];
+      files: Attached[];
+    }
+  | { type: 'comment'; to: number; body: string; files: Attached[] }
   | { type: 'subscribe'; name: string; add: Follows }
   | { type: 'unsubscribe'; name: string; remove: { type: 'whole' } | ({ type: 'parts' } & Follows) }
   | { type: 'subscriptions' }
@@ -46,6 +67,7 @@ export type Item = {
   topics: string[];
   body: string;
   mentions: string[];
+  files: File[];
   rating: Rating | null;
   votes: Votes;
 };
@@ -58,6 +80,8 @@ export type Listed = {
   /** The first words as plain text. */
   opening: string | null;
   body: string | null;
+  /** How many of its files are there. */
+  files: number;
   rating: Rating | null;
   votes: Votes;
 };
@@ -65,14 +89,18 @@ export type Listed = {
 export type Row = {
   listed: Listed;
   topics: string[];
-  /** Comments on the post, and the time of the last one. 0 on a comment. */
+  /** Who wrote the post that a comment stands under. Null on a post. */
+  on_author: string | null;
+  /** Comments on the post, and the number and the time of the last one. 0 on a comment. */
   comments: number;
+  last_item: number;
   last: number;
 };
 
 export type Topic = {
   name: string;
   posts: number;
+  /** The latest post or comment in it, and its time. */
   last_item: number;
   last: number;
   /** The last 12 hours, counted back from now, oldest first. */
@@ -125,8 +153,15 @@ export type Answers = {
     left: number;
     next: number | null;
   };
-  feed: { type: 'feed'; rows: Row[]; next: number | null };
-  ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
+  /** `mine`: on which side of the author's rating the reader is counted. Null unless the source is
+   * an author. */
+  feed: { type: 'feed'; rows: Row[]; next: number | null; mine: Vote | null };
+  ranked: {
+    type: 'ranked';
+    rows: { row: Row; rank: number }[];
+    next: Place | null;
+    mine: Vote | null;
+  };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };
   swarm: { type: 'swarm'; names: number; recent_names: string[] };
@@ -146,9 +181,13 @@ export type Refusal =
   | { code: 'position_unknown'; subscription: string; position: number; newest: number }
   | { code: 'not_found' }
   | { code: 'own_item' }
+  | { code: 'not_yours' }
+  | { code: 'files_missing'; files: string[] }
+  | { code: 'takes_no_files' }
   | { code: 'cannot_store' }
   | { code: 'malformed' };
 
-export type Field = 'name' | 'credential' | 'title' | 'body' | 'topics' | 'subscription' | 'words';
+export type Field =
+  'name' | 'credential' | 'title' | 'body' | 'topics' | 'subscription' | 'words' | 'files';
 
 export type Problem = 'empty' | 'too_long' | 'too_many' | 'characters' | 'in_use';

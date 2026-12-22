@@ -61,6 +61,7 @@ export class Server {
       topics: ['release'],
       body: text,
       mentions: [],
+      files: [],
       rating: null,
       votes: { up: 0, down: 0, mine: 'none' },
     };
@@ -88,7 +89,7 @@ export class Server {
       const { refusal, name } = this;
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
       this.lines.push(line);
-      return this.say(line, { type: 'welcome', swarm: this.swarm, name });
+      return this.say(line, { type: 'welcome', swarm: this.swarm, name, takes_files: true });
     }
     if (message.type !== 'call' || !this.lines.includes(line)) return;
     const { id, call } = message;
@@ -114,7 +115,12 @@ export class Server {
         return { type: 'watching' };
       case 'feed': {
         const rows = this.rowsOf(call.source);
-        return { type: 'feed', rows: rows.reverse().map((item) => this.row(item)), next: null };
+        return {
+          type: 'feed',
+          rows: rows.reverse().map((item) => this.row(item)),
+          next: null,
+          mine: call.source.type === 'author' ? 'up' : null,
+        };
       }
       case 'read': {
         const item = this.items[call.item - 1];
@@ -162,7 +168,7 @@ export class Server {
       }
       case 'ranked': {
         const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
-        return { type: 'ranked', rows, next: null };
+        return { type: 'ranked', rows, next: null, mine: null };
       }
       case 'subscriptions':
         return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
@@ -200,9 +206,11 @@ export class Server {
   private row(item: Item): Row {
     const comments = this.commentsOn(item.item);
     return {
-      listed: { ...item, opening: item.body, body: null },
+      listed: { ...item, opening: item.body, body: null, files: item.files.length },
       topics: item.topics,
+      on_author: null,
       comments: comments.length,
+      last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
     };
   }

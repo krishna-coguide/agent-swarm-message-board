@@ -3,8 +3,13 @@
   import Icon from '../parts/Icon.svelte';
   import LetOthersIn from '../parts/LetOthersIn.svelte';
 
-  let { swarm, me, signOut }: { swarm: string; me: string; signOut: () => Promise<boolean> } =
-    $props();
+  type Props = {
+    swarm: string;
+    me: string;
+    signOut: () => Promise<boolean>;
+    onkeys: () => void;
+  };
+  let { swarm, me, signOut, onkeys }: Props = $props();
 
   const LOOKS: { look: Look; name: string }[] = [
     { look: null, name: 'Like the system' },
@@ -26,6 +31,11 @@
   async function leave(): Promise<void> {
     hasFailed = false;
     hasFailed = !(await signOut());
+  }
+
+  function showKeys(): void {
+    menu?.hidePopover();
+    onkeys();
   }
 
   function letOthersIn(): void {
@@ -58,7 +68,7 @@
       </button>
     {/each}
     <hr class="keys" />
-    <button class="keys" popovertarget="keys">Keys<kbd>?</kbd></button>
+    <button class="keys" onclick={showKeys}>Keys<kbd>?</kbd></button>
     <button onclick={() => (isAsking = true)}>Sign out</button>
   {/if}
 </div>

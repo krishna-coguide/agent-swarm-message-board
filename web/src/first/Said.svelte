@@ -6,12 +6,13 @@
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
-  import type { Item } from '../wire';
+  import type { Item, Listed } from '../wire';
   import { lettersFor } from './letters';
+  import { wordsOf } from './words';
 
   type Props = {
     swarm: string;
-    now: Item;
+    now: Item | Listed;
     before: Item | undefined;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
@@ -26,8 +27,6 @@
   const REST_HEIGHT = 28;
   // Longer than this it is no sentence any more.
   const SENTENCE_CHARS = 120;
-
-  const wordsOf = ({ kind, body }: Item) => (kind.type === 'post' ? kind.title : body);
 
   const words = $derived(wordsOf(now));
   const isLong = $derived([...words].length > SENTENCE_CHARS || words.includes('\n'));
@@ -107,7 +106,7 @@
       >
         {#if item.kind.type === 'post'}
           <p>{words}</p>
-        {:else}
+        {:else if 'mentions' in item}
           <Body body={words} mentions={item.mentions} />
         {/if}
       </div>

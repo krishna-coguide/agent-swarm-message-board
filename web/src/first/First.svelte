@@ -6,6 +6,7 @@
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
   import type { Seat } from './seat';
+  import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
   import Table from './Table.svelte';
 
@@ -17,8 +18,10 @@
     from?: Seat | null;
     /** The door, which stands under the room until then, is not seen any more. */
     uncover?: () => void;
+    /** Time for the window, with the post that ends the room open. `staying` sit on at its field. */
+    leave?: (post: number, staying: string[]) => void;
   };
-  let { board, morning, isPhone, from = null, uncover }: Props = $props();
+  let { board, morning, isPhone, from = null, uncover, leave }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
@@ -27,7 +30,9 @@
   let width = $state(0);
   let height = $state(0);
 
-  const speaker = $derived(morning.on === null ? null : (morning.said.at(-1)?.author ?? null));
+  const speaker = $derived(
+    morning.end?.author ?? (morning.on === null ? null : (morning.said.at(-1)?.author ?? null)),
+  );
   const taken = $derived.by(() => {
     if (isPhone) return TABLE.phone;
     return speaker ? TABLE.said : TABLE.empty;
@@ -36,10 +41,9 @@
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
   function syllablesOf(name: string): number {
-    const own = morning.said
-      .filter(({ author }) => author === name)
-      .map(({ kind, body }) => (kind.type === 'post' ? kind.title : body));
+    const own = morning.said.filter(({ author }) => author === name).map(wordsOf);
     if (name === board.me) own.push(morning.line);
+    if (isNews && name === morning.end?.author) own.push(wordsOf(morning.end));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
   }
 
@@ -64,14 +68,41 @@
   }
 
   onMount(() => {
+    morning.isSeen = true;
     if (isArriving) arrive(ALONE_MS, ARRIVE_MS);
     else if (from) uncover?.();
+    return () => (morning.isSeen = false);
   });
 
   /** Whoever types or clicks never waits. A key still held down from the door is no letter. */
   function hurry(event: KeyboardEvent | PointerEvent): void {
     if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
+
+  /** The post that ends the room does not stand on the table yet. */
+  const isNews = $derived(morning.end !== null && morning.end.item !== morning.on);
+  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
+  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
+  // meanwhile keeps the room.
+  const READ_MS = 1300;
+  const isEnding = $derived(morning.end !== null);
+  let isRead = $state(false);
+  $effect(() => {
+    if (!isEnding) return;
+    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
+    return () => {
+      clearTimeout(timer);
+      isRead = false;
+    };
+  });
+  $effect(() => {
+    const { end } = morning;
+    if (isRead && end)
+      leave?.(
+        end.item,
+        untrack(() => morning.stayAt(end)),
+      );
+  });
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.
   const PATIENCE_MS = 120_000;

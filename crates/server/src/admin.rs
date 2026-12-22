@@ -1,0 +1,414 @@
+//! What whoever runs the server does with its database: copy it while the server runs, and put a
+//! copy back while none does.
+
+use std::fs::{self, DirBuilder, File, TryLockError};
+use std::io::{self, BufRead, Read, Write as _};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustix::process::geteuid;
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+use tokio::select;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
+use tokio::time::{sleep, timeout};
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+
+use crate::SwarmsFile;
+use crate::store::{Moment, check, directory_of, remove, sync_directory, with_suffix};
+use crate::writer::Write;
+
+/// Bytes that a backup leaves free on the disk it goes to, because the server may use it too.
+const ROOM_LEFT: u64 = 1024 * MIB;
+const MIB: u64 = 1024 * 1024;
+/// Bytes.
+const QUESTION_MAX: u64 = 1024;
+/// How long one question may take. Turso's log grows for as long as a backup is copying. In an hour
+/// that is some tens of megabytes, and a board that takes longer is larger than any foreseen.
+const ANSWER_MAX: Duration = Duration::from_secs(60 * 60);
+
+/// One line of JSON on the admin socket.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Question {
+    /// Answered with a line of JSON, a `Result<u64, String>`, and that many bytes: the log. Then
+    /// the asker copies the database and sends a byte when it is done. A byte back tells it that
+    /// the server held the database for it all that time. Without it the copy is worth
+    /// nothing, also if a check finds no damage in it.
+    Backup,
+}
+
+/// The right to use the files of a database. The kernel ends it with the process, however that dies.
+/// The file stays, or two processes could each lock one of that name.
+struct Claim(File);
+
+impl Claim {
+    fn new(database: &Path) -> Result<Claim, String> {
+        let shown = database.display();
+        // Turso looks for the log beside the link, and starts without the newest posts.
+        if database.is_symlink() {
+            return Err(format!(
+                "{shown} is a link: name the file itself in \"database\""
+            ));
+        }
+        let file = File::options()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(with_suffix(database, ".lock"))
+            .map_err(|error| format!("cannot lock {shown}: {error}"))?;
+        return match file.try_lock() {
+            Ok(()) => Ok(Claim(file)),
+            Err(TryLockError::WouldBlock) => {
+                Err(format!("{shown} is in use by a server or by a restore"))
+            }
+            Err(TryLockError::Error(error)) => Err(format!("cannot lock {shown}: {error}")),
+        };
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // Closing is not enough: a program that is just being started has a copy of the descriptor.
+        if let Err(error) = self.0.unlock() {
+            error!(%error, "the database stays locked until this process ends");
+        }
+    }
+}
+
+/// A server's hold on its database, and the socket that only its owner can open.
+pub struct Admin {
+    listener: UnixListener,
+    _claim: Claim,
+}
+
+impl Admin {
+    /// Comes before anything else is done with the database.
+    pub fn open(database: &Path) -> Result<Admin, String> {
+        let claim = Claim::new(database)?;
+        if with_suffix(database, ".restored").exists() {
+            return Err(format!(
+                "a restore of {} has not finished: run `qualm-server restore FILE BACKUP` again, then start the server",
+                database.display()
+            ));
+        }
+        // Whoever left it there is gone, or the claim would have failed.
+        let path = with_suffix(database, ".admin");
+        let listener = remove(&path)
+            .and_then(|()| UnixListener::bind(&path).map_err(|error| error.to_string()))
+            .map_err(|error| format!("cannot listen on {}: {error}", path.display()))?;
+        return Ok(Admin {
+            listener,
+            _claim: claim,
+        });
+    }
+
+    /// Answers questions until `stop` is cancelled.
+    pub async fn serve(
+        &self,
+        log: &Arc<File>,
+        writes: mpsc::Sender<Write>,
+        stop: &CancellationToken,
+    ) {
+        let mut asked = JoinSet::new();
+        loop {
+            select! {
+                () = stop.cancelled() => break,
+                accepted = self.listener.accept() => match accepted {
+                    Ok((socket, _)) => {
+                        asked.spawn(timeout(ANSWER_MAX, answer(socket, log.clone(), writes.clone())));
+                    }
+                    Err(error) => {
+                        error!(%error, "the admin socket took no question");
+                        sleep(Duration::from_secs(1)).await;
+                    }
+                },
+                Some(ended) = asked.join_next() => match ended {
+                    Ok(Ok(Ok(()))) => {}
+                    Ok(Ok(Err(error))) => warn!(%error, "whoever asked on the admin socket is gone"),
+                    Ok(Err(_)) => warn!("a question on the admin socket took too long"),
+                    Err(error) => error!(%error, "a question on the admin socket ended badly"),
+                }
+            }
+        }
+        if !asked.is_empty() {
+            warn!("the stop cut off a question on the admin socket: a backup, if it was for one");
+        }
+        // Until they have ended, they may still read what the claim is for.
+        asked.shutdown().await;
+    }
+}
+
+async fn answer(
+    socket: tokio::net::UnixStream,
+    log: Arc<File>,
+    writes: mpsc::Sender<Write>,
+) -> io::Result<()> {
+    let mut socket = BufReader::new(socket);
+    let mut line = String::new();
+    (&mut socket)
+        .take(QUESTION_MAX)
+        .read_line(&mut line)
+        .await?;
+    let moment = match serde_json::from_str(&line) {
+        Ok(Question::Backup) => moment(log, writes).await,
+        Err(_) => Err("this server does not know that question".into()),
+    };
+    let length = moment.as_ref().map(|moment| moment.log.len());
+    let mut line = serde_json::to_string(&length).expect("numbers and texts are always JSON");
+    line.push('\n');
+    socket.write_all(line.as_bytes()).await?;
+    let Ok(Moment { held, log }) = moment else {
+        return Ok(());
+    };
+    socket.write_all(&log).await?;
+    drop(log);
+    socket.read_exact(&mut [0]).await?;
+    socket.write_all(b"\n").await?;
+    drop(held);
+    info!("a backup has its copy");
+    return Ok(());
+}
+
+async fn moment(log: Arc<File>, writes: mpsc::Sender<Write>) -> Result<Moment, String> {
+    let (reply, answered) = oneshot::channel();
+    let stopping = "the server is stopping";
+    if writes.send(Write::Moment { log, reply }).await.is_err() {
+        return Err(stopping.into());
+    }
+    return answered.await.unwrap_or_else(|_| Err(stopping.into()));
+}
+
+/// Copies the database of the running server. `target` appears last, so it is whole or not there.
+pub async fn backup(file: &SwarmsFile, target: &Path) -> Result<(), String> {
+    let shown = target.display();
+    if target.symlink_metadata().is_ok() {
+        return Err(format!(
+            "{shown} is there already, and a backup replaces nothing"
+        ));
+    }
+    let database = &file.database;
+    let made = async {
+        let from = File::open(database)
+            .map_err(|error| format!("cannot read {}: {error}", database.display()))?;
+        // Two that go to the same place would write into one file.
+        from.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => "another backup of this board is being made".into(),
+            TryLockError::Error(error) => format!("cannot lock {}: {error}", database.display()),
+        })?;
+        enough_room(database, target).map_err(|error| error.to_string())??;
+        return make(&with_suffix(target, ".unfinished"), target, async |new| {
+            copy(database, &from, new)?;
+            return check(new).await.map_err(|error| {
+                format!("{error}. The board itself may be damaged: keep every older backup")
+            });
+        })
+        .await;
+    };
+    let made: Result<(), String> = made.await;
+    return made.map_err(|error| format!("cannot make {shown}: {error}"));
+}
+
+/// Copies the database and its log as the server holds them. See `Moment` for why this is whole.
+fn copy(database: &Path, mut from: &File, new: &Path) -> Result<(), String> {
+    let path = with_suffix(database, ".admin");
+    let mut socket = UnixStream::connect(&path)
+        .map_err(|error| format!("no server answers at {}: {error}", path.display()))?;
+    let (mut log, mut copy) = (create(&with_suffix(new, "-wal"))?, create(new)?);
+    let ended = |error: io::Error| format!("the server ended or gave up waiting: {error}");
+    let full = |error: io::Error| error.to_string();
+
+    let mut question = serde_json::to_string(&Question::Backup).expect("a word is always JSON");
+    question.push('\n');
+    socket.write_all(question.as_bytes()).map_err(ended)?;
+    let mut answers = io::BufReader::new(socket.try_clone().map_err(ended)?);
+    let mut line = String::new();
+    answers.read_line(&mut line).map_err(ended)?;
+    let length: Result<u64, String> =
+        serde_json::from_str(&line).map_err(|error| ended(error.into()))?;
+    let length = length?;
+    let copied = io::copy(&mut (&mut answers).take(length), &mut log).map_err(full)?;
+    if copied < length {
+        return Err(ended(io::ErrorKind::UnexpectedEof.into()));
+    }
+    io::copy(&mut from, &mut copy).map_err(full)?;
+    socket.write_all(b"\n").map_err(ended)?;
+    return answers.read_exact(&mut [0]).map_err(ended);
+}
+
+fn create(path: &Path) -> Result<File, String> {
+    let mut options = File::options();
+    // Not `fs::copy`, which also takes over who may read the file.
+    let options = options.write(true).create_new(true).mode(0o600);
+    return options
+        .open(path)
+        .map_err(|error| format!("cannot make {}: {error}", path.display()));
+}
+
+/// Has a database built under the name `new` and gives it its own name once it is whole and on
+/// disk. What an interrupted try left is replaced.
+async fn make(
+    new: &Path,
+    name: &Path,
+    build: impl AsyncFnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let log = with_suffix(new, "-wal");
+    let clear = || remove(new).and_then(|()| remove(&log));
+    clear()?;
+    let made = match build(new).await {
+        Ok(()) => finish(new, &log, name),
+        Err(error) => Err(error),
+    };
+    return made.map_err(|error| match clear() {
+        Ok(()) => error,
+        Err(left) => format!("{error}. {} is still there: {left}", new.display()),
+    });
+}
+
+fn finish(new: &Path, log: &Path, name: &Path) -> Result<(), String> {
+    if fs::metadata(log).is_ok_and(|log| log.len() > 0) {
+        return Err("a part of it is still in its log".into());
+    }
+    remove(log)?;
+    File::open(new)
+        .and_then(|file| file.sync_all())
+        .map_err(|error| format!("cannot sync it: {error}"))?;
+    return rename(new, name);
+}
+
+/// Replaces nothing, and is on disk when it returns.
+fn rename(from: &Path, to: &Path) -> Result<(), String> {
+    if to.symlink_metadata().is_ok() {
+        return Err(format!("{} is there already", to.display()));
+    }
+    fs::rename(from, to).map_err(|error| format!("cannot rename {}: {error}", from.display()))?;
+    sync_directory(to)?;
+    return sync_directory(from);
+}
+
+fn enough_room(database: &Path, target: &Path) -> io::Result<Result<(), String>> {
+    let log = with_suffix(database, "-wal");
+    let size = fs::metadata(database)?.len() + fs::metadata(log).map_or(0, |log| log.len());
+    let disk = rustix::fs::statvfs(directory_of(target))?;
+    let free = disk.f_bavail.saturating_mul(disk.f_frsize);
+    return Ok(fits(size, free));
+}
+
+fn fits(size: u64, free: u64) -> Result<(), String> {
+    let needed = size + ROOM_LEFT;
+    if free < needed {
+        let [free, needed] = [free / MIB, needed.div_ceil(MIB)];
+        return Err(format!(
+            "its disk has {free} MiB free, and it needs {needed}"
+        ));
+    }
+    return Ok(());
+}
+
+/// Puts a backup in the place of the database and says what it did. Only names change after the
+/// copy is known to be whole, one after the other, and each is on disk before the next: whatever
+/// interrupts it, the old board is still there or the server refuses to start.
+pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String> {
+    let database = &std::path::absolute(&file.database).map_err(|error| error.to_string())?;
+    not_for_another(directory_of(database))?;
+    let _claim = Claim::new(database)?;
+    let restored = with_suffix(database, ".restored");
+    let old = with_suffix(database, ".old");
+    let goes_on = restored.exists();
+    if !goes_on {
+        if old.exists() {
+            return Err(format!(
+                "{} holds the board from before an earlier restore: move it away first",
+                old.display()
+            ));
+        }
+        prepare(backup, database, &restored)
+            .await
+            .map_err(|error| {
+                let shown = backup.display();
+                return format!("cannot restore {shown}: {error}. The board is as it was");
+            })?;
+    }
+    put_in_place(database, &restored, &old)
+        .map_err(|error| format!("cannot finish: {error}. Run it again once that is repaired"))?;
+
+    let mut said = match goes_on {
+        true => "Finished the restore that was interrupted, with the backup named then.".into(),
+        false => format!("Restored {} to {}.", backup.display(), database.display()),
+    };
+    if old.exists() {
+        said += &format!(" The board from before is in {}.", old.display());
+    }
+    return Ok(said);
+}
+
+/// What root makes is root's, and a server with a user of its own could not open it.
+fn not_for_another(directory: &Path) -> Result<(), String> {
+    let shown = directory.display();
+    let owner = fs::metadata(directory).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    if geteuid().is_root() && owner.uid() != 0 {
+        return Err(format!(
+            "{shown} belongs to user {0}, and root's files would keep the server out: run this as that user, with `sudo -u '#{0}'`",
+            owner.uid()
+        ));
+    }
+    return Ok(());
+}
+
+/// Leaves a whole copy of the backup under the name `restored`. The old board is not touched.
+async fn prepare(backup: &Path, database: &Path, restored: &Path) -> Result<(), String> {
+    let log = with_suffix(backup, "-wal");
+    if fs::metadata(&log).is_ok_and(|log| log.len() > 0) {
+        return Err(format!(
+            "a server has used it since, and its last posts are in {}. To go back to that board, put both files in the place of the database by hand",
+            log.display()
+        ));
+    }
+    return make(
+        &with_suffix(database, ".copying"),
+        restored,
+        async |copying| {
+            let mut from = File::open(backup).map_err(|error| error.to_string())?;
+            io::copy(&mut from, &mut create(copying)?).map_err(|error| error.to_string())?;
+            return check(copying).await;
+        },
+    )
+    .await;
+}
+
+/// The old log goes before the new database gets its name: beside it, it would destroy it.
+fn put_in_place(database: &Path, restored: &Path, old: &Path) -> Result<(), String> {
+    for file in [&with_suffix(database, "-wal"), database] {
+        if file.exists() {
+            // An interrupted restore may have made it.
+            let mut directory = DirBuilder::new();
+            let made = directory.recursive(true).mode(0o700).create(old);
+            made.map_err(|error| format!("cannot make {}: {error}", old.display()))?;
+            rename(file, &old.join(file.file_name().unwrap_or_default()))?;
+        }
+    }
+    return rename(restored, database);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_leaves_room_on_its_disk() {
+        for (size, free, expected) in [
+            (0, ROOM_LEFT, true),
+            (0, ROOM_LEFT - 1, false),
+            (5_000, ROOM_LEFT + 5_000, true),
+            (5_001, ROOM_LEFT + 5_000, false),
+        ] {
+            assert_eq!(fits(size, free).is_ok(), expected, "{size} {free}");
+        }
+    }
+}

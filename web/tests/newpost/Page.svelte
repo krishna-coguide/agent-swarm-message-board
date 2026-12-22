@@ -40,6 +40,7 @@
         width={room.width}
         onclose={() => go(feed(page.about), 'push')}
         onopen={(item) => go(feed(item), 'push')}
+        onsit={(name, topics) => room.moving.sit(name, topics)}
       />
     {:else if page.type === 'window'}
       <Window {board} {choice} view={page.view} {go} {room} />

@@ -16,7 +16,7 @@
   import { flushSync, type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
-  import { addressOf, type Go, type View } from '../router';
+  import { addressOf, type Go, topicsOf, type View } from '../router';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
@@ -24,8 +24,8 @@
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
-  import { voicesOf } from './voices';
   import type { Swarm } from './swarm';
+  import { voicesOf } from './voices';
   import type { Width } from './width';
 
   type Props = {
@@ -38,13 +38,15 @@
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
     signOut: () => Promise<boolean>;
+    /** "Keys" in the menu. */
+    onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
     /** The row "New post". Only beside the first morning, which has no list to carry the button. */
     onnewpost?: () => void;
     /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
     invite?: Snippet;
-    /** The field belongs to the page beside the column. */
+    /** The page of all topics is open, and the field belongs to it. On the phone it has its own. */
     finding?: Finding;
   };
   let {
@@ -55,6 +57,7 @@
     width,
     swarms,
     signOut,
+    onkeys,
     isUnfolded = $bindable(),
     onnewpost,
     invite,
@@ -106,6 +109,7 @@
   const isLit = (source: Wire.Source) =>
     !(isLitInMoving && source.type === 'topic') && isHere(source);
 
+  const hasMoreTopics = $derived((moving.answer?.total ?? 0) > topics.length);
   const hasNews = $derived(
     followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
   );
@@ -117,11 +121,16 @@
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
   const hrefOf = (source: Wire.Source) => addressOf(board.swarm, { source, words: '', item: null });
 
+  type Crowd = {
+    birds: string[];
+    voices: number;
+    /** How many more than the birds spoke. */
+    rest: number;
+    isWide: boolean;
+  };
+
   /** The liveliest topics show their crowd in rows, the others up to three on their line. */
-  function crowdOf(
-    topic: Wire.Topic,
-    hasRows: boolean,
-  ): { birds: string[]; rest: number; isWide: boolean } {
+  function crowdOf(topic: Wire.Topic, hasRows: boolean): Crowd {
     const voices = voicesOf(topic);
     const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
@@ -129,7 +138,31 @@
     else if (isWide && width === 'phone') shown = voices > 18 ? 17 : voices;
     else if (isWide) shown = voices > 12 ? 11 : voices > 6 && voices < 12 ? 5 : voices;
     const birds = topic.recent_authors.slice(0, shown);
-    return { birds, rest: isWide && !isStrip ? voices - birds.length : 0, isWide };
+    const rest = isWide && !isStrip ? voices - birds.length : 0;
+    const known = topic.recent_authors.slice(0, voices);
+    return moving
+      .joinedIn(topic.name)
+      .reduce((crowd, name) => seat(crowd, name, known.includes(name)), {
+        birds,
+        voices,
+        rest,
+        isWide,
+      });
+  }
+
+  /** On a free place at the end of the row, or else on the last one: no row begins for anybody, or
+   * all that stands below would move. */
+  function seat(crowd: Crowd, name: string, isCounted: boolean): Crowd {
+    const { birds, rest, isWide } = crowd;
+    if (birds.includes(name)) return crowd;
+    const hasRest = isWide && !isStrip;
+    const places = isStrip ? 2 : !isWide ? 3 : width === 'phone' ? 9 : 6;
+    const isFree = rest === 0 && birds.length % places !== 0;
+    // The number of the others needs a place as well.
+    const kept = isFree ? birds : birds.slice(0, hasRest && rest === 0 ? -2 : -1);
+    const voices = crowd.voices + (isCounted ? 0 : 1);
+    const all = [...kept, name];
+    return { birds: all, voices, rest: hasRest ? voices - all.length : 0, isWide };
   }
 
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
@@ -139,6 +172,7 @@
   };
 
   let field = $state<Find>();
+  const own = $derived(width === 'phone' ? undefined : finding);
 
   const searched = $derived(view?.words ?? '');
 
@@ -178,16 +212,16 @@
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
-    <button class="find" aria-label="Search" onclick={find}>
+    <button class="find" data-key="/" aria-label="Search" onclick={find}>
       <Icon name="search" size={17} />
     </button>
   {:else}
     <Find
       bind:this={field}
-      words={finding?.words ?? searched}
-      hear={finding?.hear ?? search}
-      press={finding?.press}
-      below={finding?.below}
+      words={own?.words ?? searched}
+      hear={own?.hear ?? search}
+      press={own?.press}
+      below={own?.below}
     />
   {/if}
   <div
@@ -202,15 +236,30 @@
         <Icon name="pen" size={18} /><span class="name">New post</span>
       </button>
     {/if}
+    {#if topics.length || hasMoreTopics}
+      <div class="head">
+        {#if topics.length}<h2>Moving</h2>{/if}
+        {#if hasMoreTopics}
+          <a
+            href={topicsOf(board.swarm)}
+            aria-current={finding ? 'page' : undefined}
+            onclick={fold}
+          >
+            All topics
+          </a>
+        {/if}
+      </div>
+    {/if}
     {#if topics.length}
-      <h2>Moving</h2>
       <div class="moving">
-        {#each topics as { topic, birds, rest, isWide } (topic.name)}
+        {#each topics as { topic, birds, voices, rest, isWide } (topic.name)}
           <Topic
             {topic}
             href={hrefOf({ type: 'topic', name: topic.name })}
             isLit={isLitInMoving && topic.name === open}
             {birds}
+            joined={moving.joinedIn(topic.name)}
+            {voices}
             {rest}
             {isWide}
             isSmall={isStrip}
@@ -262,6 +311,7 @@
         swarm={board.swarm}
         me={board.me}
         {signOut}
+        {onkeys}
       />{/if}
   </div>
 </nav>
@@ -302,13 +352,29 @@
     mask: linear-gradient(#000 calc(100% - 40px), transparent);
   }
 
-  h2 {
+  .head {
+    display: flex;
+    justify-content: space-between;
+    padding-right: 10px;
+  }
+
+  h2,
+  .head a {
     margin: 20px 0 5px;
     padding: 0 10px;
     color: var(--text-3);
     font-size: 12.5px;
     font-weight: 500;
     line-height: 16px;
+  }
+
+  .head a {
+    border-radius: 4px;
+    text-decoration: none;
+
+    &:is(:hover, [aria-current]) {
+      color: var(--text-1);
+    }
   }
 
   .link {
@@ -435,7 +501,8 @@
       padding: 0 0 12px;
     }
 
-    h2 {
+    h2,
+    .head {
       display: none;
     }
 
@@ -522,7 +589,8 @@
       font-size: 14px;
     }
 
-    h2 {
+    h2,
+    .head a {
       margin-top: 16px;
       font-size: 13.5px;
     }

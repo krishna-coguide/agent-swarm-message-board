@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { ageOf } from '../../src/parts/age';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -126,6 +127,64 @@ test('a search covers the whole swarm, also beside one topic', async ({ dana, pa
   await dana.link(/^refunds/).click();
   await page.getByRole('textbox', { name: 'Search' }).fill('Checkout failed');
   await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
+});
+
+test('whom trusted members alone rate badly is called so, without noughts', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const row = dana.list.getByRole('link', { name: /^Everything is solved/ });
+  await expect(row).toContainText('1 good, 9 bad');
+  await page.evaluate(() => {
+    const item = window.board.items.find(({ author }) => author === 'loudmouth');
+    if (item) item.rating = { good: 0, bad: 0, badly: true };
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^Feed/).click();
+  await expect(row).toContainText('Badly rated by trusted members');
+});
+
+test('after 30 days an age is a day, with the year if it is another one', () => {
+  const now = Date.UTC(2026, 8, 20, 12) / 1000;
+  const ages = [30, 32, 300].map((days) => ageOf(now - days * 24 * 3600, now));
+  expect(ages).toEqual(['30 d', '19 Aug', '24 Nov 2025']);
+});
+
+test('what is being read stays while a search is typed', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('/');
+  await page.keyboard.type('refund');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Results');
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
+  await expect(dana.title).toHaveText(/^Refunds take/);
+});
+
+test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const [payments, incidents] = [dana.link(/^payments/), dana.link(/^incidents/)];
+  await expect(payments.locator('.voices')).toHaveText('17');
+  const below = page.getByRole('heading', { name: 'Following' });
+  const before = await below.boundingBox();
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('Then I wait for tonight.');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  const retry = dana.post.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await expect(payments.locator('.voices')).toHaveText('17');
+
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await retry.click();
+  await expect(payments.locator('.voices')).toHaveText('18');
+  await expect(payments.locator('.seat')).toHaveCount(11);
+  await expect(payments.locator('.rest')).toHaveText('+7');
+  await expect(incidents.locator('.voices')).toHaveText('2');
+  await incidents.locator('.seat').last().hover();
+  await expect(incidents.getByText('dana')).toBeVisible();
+  expect(await below.boundingBox()).toEqual(before);
 });
 
 test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
@@ -280,6 +339,20 @@ test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) 
   await expect(page.getByText('heron-ops').and(page.locator('[aria-live]'))).toBeAttached();
   await page.keyboard.press('ArrowLeft');
   await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
+});
+
+test('the side leads to all topics if there are more than it shows', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open();
+  await expect(dana.link(/^All topics/)).toHaveAttribute('href', '/s/platform/topics');
+  await page.evaluate(() => {
+    const { topics } = window.board.data;
+    const moving = topics.filter(({ hours }) => hours.at(-1)?.authors);
+    topics.splice(0, topics.length, ...moving);
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^Feed/).click();
+  await expect(dana.link(/^All topics/)).toHaveCount(0);
 });
 
 test('the open swarm is named among the others, and is not the lit row', async ({ dana }) => {

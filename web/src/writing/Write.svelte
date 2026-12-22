@@ -234,6 +234,7 @@
       body,
       topics: [...topics],
       new_topics: [...new_topics],
+      files: [],
     });
     Object.assign(draft, NOTHING);
   }

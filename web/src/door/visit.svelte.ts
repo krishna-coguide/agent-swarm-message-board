@@ -1,4 +1,5 @@
 import { limits } from '../../../crates/wire/examples.json';
+import type { Seat } from '../first/seat';
 import { openedLast, remember, swarms } from '../remembered';
 import type { Refusal } from '../wire';
 import {
@@ -68,6 +69,7 @@ export class Visit {
   #rested = $state('');
   #awake = $state(false);
   #leaving = $state(false);
+  #empties = $state(false);
   #lightIsBack = $state(false);
   #opened = 0;
   #resting: ReturnType<typeof setTimeout> | undefined;
@@ -92,7 +94,8 @@ export class Visit {
   constructor(
     readonly swarm: string | null,
     refusal: Turned,
-    readonly enter: (swarm: string) => void,
+    readonly enter: (swarm: string, seat: Seat | null) => void,
+    readonly joined: (swarm: string) => void,
   ) {
     const meaning = refusal === 'foreign' ? 'in_the_way' : refusal && meaningOf(refusal);
     const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
@@ -191,6 +194,7 @@ export class Visit {
     }
     if (this.isDark) says = SAYS.dark();
     return {
+      empties: this.#empties,
       open: !this.#leaving && (this.name !== '' || this.hasNewKey),
       awake: this.#awake,
       speaks:
@@ -268,7 +272,7 @@ export class Visit {
 
   stay(): void {
     const swarm = this.swarm ?? openedLast() ?? swarms()[0]?.swarm;
-    if (swarm !== undefined) this.enter(swarm);
+    if (swarm !== undefined) this.enter(swarm, null);
   }
 
   /** The same join once more. */
@@ -288,14 +292,20 @@ export class Visit {
     this.step = { at: 'form', trouble: null };
   }
 
-  goIn(): void {
-    if (this.step.at !== 'joined') return;
+  /** With a seat she is the first one here: everybody leaves, and she is handed over where she sits.
+   * At once, because a phone shows its keyboard only within the press. */
+  goIn(seat: Seat | null): void {
+    if (this.step.at !== 'joined' || this.#leaving) return;
     if (!this.saved && !this.askedToSave) {
       this.askedToSave = true;
       return;
     }
     if (this.step.kept === 'yes') {
-      this.#leave(this.step.swarm);
+      if (seat) {
+        this.#leaving = this.#empties = true;
+        this.#awake = false;
+        this.enter(this.step.swarm, seat);
+      } else this.#leave(this.step.swarm);
       return;
     }
     // Not signed in here after all.
@@ -492,6 +502,7 @@ export class Visit {
       case 'new': {
         const joined = { at: 'joined', swarm, kept } as const;
         this.step = { ...joined, seated: false };
+        if (kept === 'yes') this.joined(swarm);
         this.#later(460, () => {
           this.step = { ...joined, seated: true };
         });
@@ -522,7 +533,7 @@ export class Visit {
   #leave(swarm: string): void {
     this.#leaving = true;
     this.#awake = false;
-    this.#later(WALL_MS, () => this.enter(swarm));
+    this.#later(WALL_MS, () => this.enter(swarm, null));
   }
 
   #later(ms: number, then: () => void): ReturnType<typeof setTimeout> {
