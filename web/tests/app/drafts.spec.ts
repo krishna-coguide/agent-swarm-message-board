@@ -103,3 +103,61 @@ test('a file goes up in one tab while she writes in the other: both stay', async
     files: [{ name: 'night.log', file: expect.stringMatching(/^[0-9a-f]{64}$/) }],
   });
 });
+
+/** The page looks at the draft, and before it writes it once, the other tab does `act`. */
+async function meanwhile(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.route('**/meanwhile', async (route) => {
+    await act();
+    await route.fulfill();
+  });
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.includes('/draft/')) {
+        Storage.prototype.setItem = setItem;
+        const request = new XMLHttpRequest();
+        // Nothing else happens on the page until the answer is there.
+        request.open('GET', '/meanwhile', false);
+        request.send();
+      }
+      setItem.call(this, key, value);
+    };
+  });
+}
+
+for (const last of ['the hash of a file', 'her words'] as const) {
+  test(`what two tabs write at the same moment is all kept, ${last} last`, async ({ tabs }) => {
+    const { server, one, other } = tabs;
+    const gone = Promise.withResolvers<boolean>();
+    server.onCall = ({ type }) => type !== 'send_part' || gone.promise;
+    const files = ['night.log', 'noon.log'].map((name) => ({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(`${name}: two tests fail`),
+    }));
+    await one.locator('input[type=file]').setInputFiles(files);
+    await expect(other.getByText('2 files are on their way.')).toBeVisible();
+    await reply(other).last().fill('Read the end');
+    await expect(reply(one).last()).toHaveValue('Read the end');
+
+    // The second file is read only once the first has gone up.
+    const words = 'Read the end, and call Ada';
+    if (last === 'her words') {
+      await meanwhile(other, async () => {
+        gone.resolve(true);
+        await expect(send(one)).toBeEnabled();
+      });
+      await reply(other).last().fill(words);
+    } else {
+      await meanwhile(one, () => reply(other).last().fill(words));
+      gone.resolve(true);
+    }
+
+    await expect(send(other)).toBeEnabled();
+    await expect(reply(one).last()).toHaveValue(words);
+    await other.close();
+    await one.reload();
+    await expect(reply(one).last()).toHaveValue(words);
+    await expect(send(one)).toBeEnabled();
+  });
+}

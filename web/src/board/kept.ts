@@ -202,7 +202,12 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+    return textIn(localStorage.getItem(this.draftKey(on)));
+  }
+
+  /** What another tab has just written of this text, also if it is written over by now. */
+  heard(on: Mark | null, { key, newValue }: StorageEvent): Text | null {
+    return key === this.draftKey(on) ? textIn(newValue) : null;
   }
 
   /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
@@ -337,6 +342,16 @@ export class Kept {
   }
 }
 
+/** Two tabs have written at the same moment. The words are those of the later text, but only the tab
+ * that sends a file up knows its hash, and the size that goes with it. */
+export const joinedWith = (earlier: Text, later: Text): Text => ({
+  ...later,
+  files: later.files.map((file) => {
+    const known = earlier.files.find((other) => other.name === file.name && other.file !== '');
+    return file.file === '' && known ? known : file;
+  }),
+});
+
 /** Rises also if the clock is set back, or the tabs would not know which text is the last. */
 export const laterThan = (before: number) => Math.max(Date.now(), before + 1);
 
@@ -370,13 +385,19 @@ function wholeLetter(letter: Fields): Fields {
   return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
-function read<T>(
-  key: string,
+const textIn = (kept: string | null) =>
+  parse(kept, isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+
+const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
+  parse(localStorage.getItem(key), check, whole);
+
+function parse<T>(
+  text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,
 ): T | null {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const kept: unknown = JSON.parse(text ?? 'null');
     const value = isObject(kept) && !Array.isArray(kept) ? whole(kept) : kept;
     return check(value) ? value : null;
   } catch {

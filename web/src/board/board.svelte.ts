@@ -123,7 +123,11 @@ export class LiveBoard implements Board {
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
     const { signal } = this.closed;
-    window.addEventListener('storage', () => this.look(), { signal });
+    const hear = (event: StorageEvent) => {
+      this.look();
+      for (const [, draft] of this.drafts.entries()) draft.crossed(event);
+    };
+    window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
     document.addEventListener('visibilitychange', () => this.look(), { signal });
