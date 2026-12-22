@@ -572,12 +572,14 @@ test('the Enter that ends a composition in Safari sends no half-written name', a
 });
 
 test('a name takes only what a name can have, and says when it is too long', async ({ page }) => {
-  for (const [typed, name] of [
-    ['Dana Smith', 'dana-smith'],
-    [' -dana', 'dana'],
-    ['dänä_1', 'dn1'],
+  for (const [typed, name, odd] of [
+    ['Dana Smith', 'dana-smith', false],
+    [' -dana', 'dana', false],
+    ['#dana', 'dana', false],
+    ['dänä_1', 'dn1', true],
+    ['ä-dana', 'dana', true],
   ] as const) {
-    expect(nameIn(typed).name, typed).toBe(name);
+    expect(nameIn(typed), typed).toEqual({ name, odd });
   }
   await page.goto('/s/atlas/enter');
   await nameField(page).fill('atlas/dana');
@@ -589,4 +591,24 @@ test('a name takes only what a name can have, and says when it is too long', asy
   await expect(nameField(page)).toHaveAccessibleDescription(
     'At most 32 characters, this one has 41.',
   );
+  // What an input method puts together is read too, whichever of the two comes last.
+  for (const [length, ...order] of [
+    [42, 'compositionend', 'input'],
+    [43, 'input', 'compositionend'],
+  ] as const) {
+    await nameField(page).evaluate(
+      (field: HTMLInputElement, { length, order }) => {
+        field.value = 'a'.repeat(length);
+        const input = { bubbles: true, inputType: 'insertCompositionText' };
+        for (const type of order)
+          field.dispatchEvent(
+            type === 'input' ? new InputEvent(type, input) : new CompositionEvent(type),
+          );
+      },
+      { length, order },
+    );
+    await expect(nameField(page)).toHaveAccessibleDescription(
+      `At most 32 characters, this one has ${length}.`,
+    );
+  }
 });
