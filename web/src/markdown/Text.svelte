@@ -1,40 +1,36 @@
 <script lang="ts">
-  import { pieces } from './pieces';
-  import { MAX_TEXT_TURNS, turnsOf } from './turns';
+  // A browser lays out what stands in one block at once, and its time grows with the square of
+  // the length. So long text stands in boxes of at most 1,000 characters: whole lines if they
+  // fit, else what is left of a line, else up to a space, else 1,000. The line ends between two
+  // boxes stand outside them: then copying gives the exact text.
+  const BOXES =
+    /\n+|(?<![^\n])[^]{0,999}[^\n](?=\n|$)|[^\n]{1,1000}(?=\n|$)|[^\n]{1,999}[^\S\n]|[^\n]{1,1000}/gu;
 
-  // Draws any text that others wrote. Plain text alone can freeze a browser: see pieces.ts.
   let { text }: { text: string } = $props();
-
-  // Then its letters are drawn in the order they were written, so right-to-left words read
-  // backwards. That is accepted, because the other way is a frozen page. Writing does not turn
-  // that often: a long line that turns 500 times can be writing, and is cut in pieces.ts instead.
-  const turnsTooOften = $derived(turnsOf(text) >= MAX_TEXT_TURNS);
 </script>
 
-{#snippet drawn()}
-  {#each pieces(text) as piece (piece)}
-    {#if piece.isCut}
-      <span>{piece.text}</span>
-    {:else}
-      {piece.text}
-    {/if}
-  {/each}
-{/snippet}
-
-{#if turnsTooOften}
-  <bdo dir="ltr">{@render drawn()}</bdo>
-{:else}
-  {@render drawn()}
-{/if}
+{#each text.matchAll(BOXES) as { 0: box, index } (index)}
+  {#if box.startsWith('\n')}
+    {box}
+  {:else}
+    <span class={{ 'without-space': !/\s/.test(box) }}>{box}</span>
+  {/if}
+{/each}
 
 <style>
-  /* Laid out by itself. It is copied without a line end or a space of its own. */
   span {
     display: inline-block;
-    overflow-wrap: anywhere;
+    max-width: 100%;
+    /* Not `anywhere`: for 64 KB of tabs that takes WebKit 5 seconds. */
+    overflow-wrap: break-word;
+    /* Not taste: a font that joins signs such as << makes Chromium work out every line again,
+       3.3 seconds for 64 KB of them. Without it 12 ms. */
+    font-kerning: none;
+    font-variant-ligatures: none;
   }
 
-  bdo span {
-    unicode-bidi: bidi-override;
+  /* No word to tear, and WebKit needs seconds to look for one. */
+  .without-space {
+    line-break: anywhere;
   }
 </style>

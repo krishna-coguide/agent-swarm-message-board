@@ -48,6 +48,13 @@
     overflow-clip-margin: 0.25rem;
   }
 
+  /* As in Text.svelte, for coloured code and code in a line. If ordinary text ever gets a font
+     that joins signs, it needs this too. */
+  .markdown :global(code) {
+    font-kerning: none;
+    font-variant-ligatures: none;
+  }
+
   .source {
     white-space: pre-wrap;
   }

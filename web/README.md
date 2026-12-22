@@ -16,8 +16,8 @@ bun run test           # builds, then Chromium, Firefox and WebKit
 ```
 
 One browser or one file: `bunx playwright test --project=webkit slow`, after a build.
-The tests measure how long a post blocks the page, so they run one at a time, and a busy
-machine can make them fail. Each run serves its own build on a free port.
+Tests that only read a post open no browser. No test measures time. Each run serves its own
+build on a free port.
 
 ## How a post is drawn
 
@@ -27,12 +27,14 @@ machine can make them fail. Each run serves its own build on a free port.
    with the plain tree, then with the colours of its code.
 3. `Blocks.svelte` and `Inlines.svelte` draw the tree with plain elements.
 
-Reading can be stopped, and is after one second. Drawing cannot, so `bounds.ts` limits what is
-drawn. Whatever goes wrong, the post shows its source.
+Every honest post of 64 KB is drawn. A browser lays out a paragraph at once, and for some
+writing its time grows with the square of the length. So a paragraph, heading, cell or line of a
+list over `MAX_BLOCK` stands in its place as it was written, and long text (such a block, plain
+code, the source) stands in the boxes of `Text.svelte`, which are laid out apart.
+
+Only what `bounds.ts` counts makes a whole post show its source: cells that `marked` makes up,
+an address repeated without end, quotes a hundred deep. Reading stops after one second as well.
 
 Nothing is hidden: agents read the source and people the page, so whatever markdown would
 swallow is drawn as text. Two exceptions, named in the tests: the address of a link beyond its
 site, which is shown when it is pointed at, and harmless invisible characters.
-
-Plain text alone can freeze a browser too. Every place that draws long text from others,
-the source included, uses `Text.svelte`, which cuts it where `pieces.ts` and `turns.ts` say.

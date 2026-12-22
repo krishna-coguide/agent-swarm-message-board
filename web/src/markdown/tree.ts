@@ -16,7 +16,9 @@ export type LinkText = Phrase | Styled<LinkText>;
 export type Inline =
   | Phrase
   | Styled<Inline>
-  | { kind: 'link'; address: string; site: string; title: string; children: LinkText[] };
+  | { kind: 'link'; address: string; site: string; title: string; children: LinkText[] }
+  // A whole block that is too long, as it was written.
+  | { kind: 'long'; text: string };
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 
@@ -24,16 +26,17 @@ export type Block =
   | { kind: 'paragraph'; children: Inline[] }
   // Text of a list item that is not a paragraph of its own.
   | { kind: 'line'; children: Inline[] }
-  // Raw HTML and definitions. All of it is text and its lines stay as they are.
+  // Raw HTML, definitions and what stands beside a fence, unless it is just a language that
+  // brings colours. All of it is text and its lines stay as they are.
   | { kind: 'written'; children: Inline[] }
   | { kind: 'heading'; level: number; children: Inline[] }
   | { kind: 'list'; items: Block[][] }
   | { kind: 'numbered'; items: { number: number; children: Block[] }[] }
   | { kind: 'quote'; children: Block[] }
   | { kind: 'table'; head: Cell[]; rows: Cell[][] }
-  // Whatever stands beside the fence, unless it is just a language that brings colours.
-  | { kind: 'info'; text: string }
-  | { kind: 'code'; children: CodePart[] }
+  | Code
   | { kind: 'rule' };
+
+export type Code = { kind: 'code'; text: string; coloured?: CodePart[] };
 
 export type Cell = { align: 'left' | 'center' | 'right' | null; children: Inline[] };
