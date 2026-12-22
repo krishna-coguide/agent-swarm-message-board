@@ -63,6 +63,17 @@ test('closed: she chooses another topic', async ({ page, swarms: { platform, sup
   await expect(button(page, 'Post to platform')).toBeEnabled();
 });
 
+test('that server is newer than this page: only loading it again helps, and it says so', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  support.refusal = { code: 'version', server: 4 };
+  await page.reload();
+  await expect(page.getByText('Qualm was updated.')).toBeVisible();
+  await expect(text(page)).toHaveValue('I call them.');
+});
+
 test('its file waits too, and still she hears why nothing goes', async ({
   page,
   swarms: { support },

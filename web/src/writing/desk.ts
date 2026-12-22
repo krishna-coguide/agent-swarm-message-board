@@ -74,7 +74,7 @@ export const amongAll = (together: Together, me: string): Desk => ({
     return homes.find((home) => together.boards.some(({ swarm }) => swarm === home)) ?? null;
   },
   get isOutdated() {
-    return together.boards.some(({ isOutdated }) => isOutdated);
+    return together.isTooOld || together.boards.some(({ isOutdated }) => isOutdated);
   },
   get unkept() {
     return together.unkept;
