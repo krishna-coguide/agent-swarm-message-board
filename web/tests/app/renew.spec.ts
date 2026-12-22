@@ -377,6 +377,31 @@ test('she copied one, and made another that she did not copy: she is asked again
   await expect(heading(page)).toHaveText('Did you save your password?');
 });
 
+test('she can make another only once the line is there', async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  const { promise, resolve } = Promise.withResolvers<null>();
+  let lines = 0;
+  let asked = '';
+  await page.routeWebSocket('**/s/atlas/socket', async (line) => {
+    // The door asks over the first who is there.
+    lines += 1;
+    if (lines > 1) await promise;
+    const program = line.connectToServer();
+    line.onMessage((message) => {
+      asked += String(message);
+      program.send(message);
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Waiting for the connection' })).toBeDisabled();
+  resolve(null);
+  await press(page, 'Make a new one');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  expect(asked.split('"swap"')).toHaveLength(2);
+});
+
 test('she copied one, and the answer to another gets lost: she is asked again', async ({
   page,
 }) => {

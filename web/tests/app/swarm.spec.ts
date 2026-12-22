@@ -249,6 +249,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await page.evaluate(() => {
     const seen = new Set<string>();
     const look = () => {
+      // Firefox leaves a text out that has changed and is not laid out yet.
+      document.body.getBoundingClientRect();
       const { innerText } = document.body;
       const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
@@ -324,9 +326,11 @@ test('a file that the server lets go while its text waits goes up once more with
 
 test('a row that stood there before its typeface finds its order once that has come', async ({
   page,
+  browserName,
 }) => {
   const server = new Server();
-  // Her name has just no room beside the rest. In the typeface that stands in for it, it has.
+  // In Chromium her name has just no room beside the rest, and in the typeface that stands in for it,
+  // it has. In the others it is the other way round.
   server.name = 'otter-3';
   server.store('heron', null, 'Refunds fail');
   server.store('amber', 1, 'Local time of the site?');
@@ -346,7 +350,8 @@ test('a row that stood there before its typeface finds its order once that has c
     await promise;
     await route.continue();
   });
-  await page.reload();
+  // WebKit calls it loaded only once the typeface is there.
+  await page.reload({ waitUntil: 'commit' });
   const row = page.getByRole('article', { name: /not posted yet/ });
   const name = row.getByText('otter-3', { exact: true });
   const state = row.getByText('Not posted yet');
@@ -354,7 +359,7 @@ test('a row that stood there before its typeface finds its order once that has c
   resolve(null);
   await expect
     .poll(async () => ((await state.boundingBox())?.y ?? 0) - ((await name.boundingBox())?.y ?? 0))
-    .toBeGreaterThan(10);
+    .toBe(browserName === 'chromium' ? 20 : 0);
   expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 

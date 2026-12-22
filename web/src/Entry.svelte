@@ -290,6 +290,7 @@
         renewal={crowd ? null : (renewal ?? asked)}
         isAway={session?.isAway}
         {waitsForTab}
+        hasLine={board?.offlineSince === null}
       />
     {/key}
   </div>
