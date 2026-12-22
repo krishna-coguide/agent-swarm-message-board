@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, ClientMessage, VERSION};
+use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, VERSION};
 use tokio::time::sleep;
 
 use crate::common::{Peer, Place, credential, join, key, post};
@@ -188,10 +188,19 @@ async fn what_was_answered_survives_a_kill() {
     let mut titles = BTreeSet::new();
     let newest = heron.post("The last one", "", &["orders"]).await.item;
     for item in 1..=newest {
-        let Ok(Answer::Item(item)) = heron.call(Call::Read { item }).await else {
+        let read = heron.call(Call::Read { item, room: None }).await;
+        let Ok(Answer::Read(Discussion {
+            item:
+                Item {
+                    kind: Kind::Post { title },
+                    ..
+                },
+            ..
+        })) = read
+        else {
             panic!("{item} is missing");
         };
-        assert!(titles.insert(item.title));
+        assert!(titles.insert(title));
     }
     program.stop();
 }

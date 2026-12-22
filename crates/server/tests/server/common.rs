@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Key, PULLED_MAX_CHARS, Part, Posted, Refusal,
-    ServerMessage, SignIn, VERSION,
+    Answer, Call, ClientMessage, Credential, Follows, Key, Pin, Posted, Pulled, ROOM_DEFAULT_CHARS,
+    Refusal, ServerMessage, SignIn, VERSION, Wait,
 };
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -93,27 +93,43 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         title: title.into(),
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
+        new_topics: Vec::new(),
     };
 }
 
 pub fn follow(topics: &[&str]) -> Call {
     return Call::Subscribe {
         name: "helpdesk".into(),
-        topics: topics.iter().copied().map(String::from).collect(),
+        add: Follows {
+            topics: topics.iter().copied().map(String::from).collect(),
+            ..Follows::default()
+        },
     };
 }
 
-pub fn confirm(part: &Part) -> Call {
+/// Without a pin for `after` it begins at the saved position.
+pub fn pull(after: Option<u64>, wait: Wait) -> Call {
+    let pin = after.map(|after| Pin {
+        subscription: "helpdesk".into(),
+        after,
+    });
+    return Call::Pull {
+        only: None,
+        after: pin.into_iter().collect(),
+        wait,
+        room: None,
+    };
+}
+
+pub fn confirm(pulled: &Pulled) -> Call {
     return Call::Confirm {
-        subscription: part.subscription.clone(),
-        run: part.run,
-        from: part.from,
-        to: part.to,
+        run: pulled.run,
+        parts: pulled.parts.clone(),
     };
 }
 
-pub fn items(part: &Part) -> Vec<u64> {
-    return part.items.iter().map(|listed| listed.item).collect();
+pub fn items(pulled: &Pulled) -> Vec<u64> {
+    return pulled.items.iter().map(|listed| listed.item).collect();
 }
 
 /// A bare socket that says exactly what a test tells it to.
@@ -177,17 +193,7 @@ impl Peer {
     /// None once the server has closed.
     pub async fn receive(&mut self) -> Option<ServerMessage> {
         return match self.socket.next().await {
-            Some(Ok(Message::Text(text))) => {
-                let message = serde_json::from_str(&text).unwrap();
-                if let ServerMessage::Answer {
-                    answer: Answer::Pulled { .. },
-                    ..
-                } = message
-                {
-                    assert!(text.chars().count() <= PULLED_MAX_CHARS);
-                }
-                Some(message)
-            }
+            Some(Ok(Message::Text(text))) => Some(serde_json::from_str(&text).unwrap()),
             Some(Ok(Message::Close(_)) | Err(_)) | None => None,
             Some(Ok(other)) => panic!("{other:?}"),
         };
@@ -222,19 +228,24 @@ impl Peer {
         }
     }
 
-    pub async fn pull(&mut self, after: Option<u64>) -> Result<Part, Refusal> {
-        let id = self.ask(Call::Pull { after, wait: false }).await;
+    pub async fn pull(&mut self, after: Option<u64>) -> Result<Pulled, Refusal> {
+        let id = self.ask(pull(after, Wait::No)).await;
         return self.pulled(id).await;
     }
 
     /// Starts a wait. `pulled` ends it.
     pub async fn wait(&mut self, after: Option<u64>) -> u32 {
-        return self.ask(Call::Pull { after, wait: true }).await;
+        return self.ask(pull(after, Wait::Unread)).await;
     }
 
-    pub async fn pulled(&mut self, id: u32) -> Result<Part, Refusal> {
+    pub async fn pulled(&mut self, id: u32) -> Result<Pulled, Refusal> {
         match self.answer(id).await.expect("an answer")? {
-            Answer::Pulled { mut parts } if parts.len() == 1 => return Ok(parts.remove(0)),
+            Answer::Pulled(pulled) if pulled.parts.len() == 1 => {
+                assert_eq!(pulled.parts[0].items, items(&pulled));
+                let json = serde_json::to_string(&pulled.items).unwrap();
+                assert!(json.chars().count() <= ROOM_DEFAULT_CHARS as usize);
+                return Ok(pulled);
+            }
             other => panic!("{other:?}"),
         }
     }
