@@ -963,7 +963,6 @@ mod tests {
         }
     }
 
-    /// No call makes a second subscription yet, so both are put in by hand.
     #[tokio::test]
     async fn a_confirm_moves_all_parts_or_none() {
         let (_place, path) = place();
