@@ -331,7 +331,7 @@ fn items_that_were_printed_but_not_marked_come_again() {
     assert_eq!((said.code, ids(&one_line(&said.out))), (Some(0), vec![1]));
     assert_eq!(
         one_line(&said.err),
-        json!({"note": "Could not mark these read. They will come again.", "code": "bad_credential"})
+        json!({"note": "Could not mark these read. They may come again.", "code": "bad_credential"})
     );
     // The server did store it. Only the answer was lost.
     assert!(ids(&shell.succeed_json(&["pull"])).is_empty());
