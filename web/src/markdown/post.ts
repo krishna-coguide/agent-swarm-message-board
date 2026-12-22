@@ -1,7 +1,15 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { isUnbroken, MAX_BIRDS, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import {
+  isUnbroken,
+  MAX_BIRDS,
+  MAX_CELLS,
+  MAX_CHARACTERS,
+  MAX_COLOURED,
+  MAX_DEPTH,
+  PAPER_TIMES,
+} from './bounds';
 import { type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
@@ -47,21 +55,27 @@ export class Post {
   private readonly unnamed: Set<string>;
   private readonly unplaced: Set<string>;
   private readonly plainCode: { block: Code; language: string }[] = [];
+  private readonly times: number;
   private characters = 0;
   private birds = 0;
   private depth = 0;
 
-  /** `files` are the names of those that go with the post. No two are alike. */
+  /** `files` are the names of those that go with the post. No two are alike. `isPaper`: the text is
+   * one of them, and does not answer for the others. */
   constructor(
     body: string,
     mentions: string[],
     private readonly files: string[] = [],
+    isPaper = false,
   ) {
+    this.times = isPaper ? PAPER_TIMES : 1;
     this.mentions = new Set(mentions);
     this.unnamed = new Set(files);
     this.unplaced = new Set(files);
-    const blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
-    const rest = [...this.unnamed].map((name) => ({ name, sentence: '' }));
+    const blocks = this.readBlocks(
+      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+    );
+    const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
       ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
       : blocks;
@@ -191,7 +205,7 @@ export class Post {
     const block: Code = { kind: 'code', text: token.text };
     const info = token.lang ?? '';
     const language = info.split(/\s/)[0];
-    if (language && lowlight.registered(language)) {
+    if (language && lowlight.registered(language) && token.text.length <= MAX_COLOURED) {
       this.plainCode.push({ block, language });
     }
     if (info === '' || lowlight.registered(info)) return [block];
@@ -356,7 +370,7 @@ export class Post {
 
   private addCharacters(count: number): void {
     this.characters += count;
-    if (this.characters > MAX_CHARACTERS) throw new RangeError('too many characters');
+    if (this.characters > MAX_CHARACTERS * this.times) throw new RangeError('too many characters');
   }
 
   private nested<Result>(read: () => Result): Result {
