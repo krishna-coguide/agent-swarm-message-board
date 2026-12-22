@@ -200,15 +200,19 @@ test('all topics, one of them, and back to the page as it was', async ({ page, s
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
   const field = page.getByRole('textbox', { name: 'Search' });
   await field.fill('gard');
+  await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
   await page
     .locator('main')
     .getByRole('link', { name: /garden/ })
     .first()
     .click();
-  await expect(page.getByRole('heading', { level: 1, name: 'garden' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'garden', exact: true })).toBeVisible();
   await expect(title(page)).toHaveText('About garden');
   await page.goBack();
   await expect(field).toHaveValue('gard');
+  await page.getByRole('main').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(/\/s\/atlas\/new$/);
 });
 
 test('from the open post to a new one, and back to it', async ({ page, server }) => {

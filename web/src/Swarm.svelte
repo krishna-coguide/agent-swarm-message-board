@@ -129,10 +129,10 @@
 
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
-    if (page.type !== 'new' || isStill || event.key !== 'c' || isTyping(event)) return;
+    if (page.type === 'window' || isStill || event.key !== 'c' || isTyping(event)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
-    openNewPost(page.about);
+    openNewPost(page.type === 'new' ? page.about : null);
   }
 
   async function signOut(): Promise<boolean> {
