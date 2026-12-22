@@ -11,8 +11,7 @@ const FIXED: Record<string, string> = { Version: '1.0', BaseRenditionIsHDR: 'Fal
  * shine wrongly. */
 export function shineIn(notes: string): Record<string, string> | null {
   const found: Record<string, string> = {};
-  for (const [, name = ''] of notes.matchAll(/(?<!xmlns:)\bhdrgm:(\w+)/g)) {
-    const value = new RegExp(`\\bhdrgm:${name}="([^"]*)"`).exec(notes)?.[1] ?? '';
+  for (const [, name = '', value = ''] of notes.matchAll(/\bhdrgm:(\w+)(?:="([^"]*)")?/g)) {
     if (NUMBERS.includes(name) && /^-?\d+(\.\d+)?$/.test(value))
       found[name] = Number(value).toFixed(6);
     else if (FIXED[name] === value) found[name] = value;
