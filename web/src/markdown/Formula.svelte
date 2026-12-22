@@ -1,0 +1,142 @@
+<script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
+  import ScrollBox from './ScrollBox.svelte';
+  import './temml.css';
+  import type { Formula, Part, Sign } from './tree';
+
+  let { formula }: { formula: Formula } = $props();
+
+  // Firefox draws a sign with a font of its own as large as the letter that it stands beside. In a row
+  // it keeps its size.
+  const SMALLER = /^(?:mfrac|mroot|msu[bp]|msubsup|mover|munder|munderover|mmultiscripts)$/;
+  const OWN_FONT = /^m(?:n|text)$/;
+
+  const draw: Attachment<HTMLElement> = (element) => {
+    const [first, ...others] = formula.rows.map((row) => nodeOf(plain('math', row)));
+    const rest = document.createElement('span');
+    rest.append(...others);
+    element.replaceChildren(...(first ? [first] : []), rest);
+  };
+
+  const plain = (element: Sign['element'], children: Part[]): Sign => ({
+    element,
+    settings: {},
+    styles: {},
+    looks: [],
+    children,
+  });
+
+  function nodeOf({ element, settings, styles, looks, children }: Sign): Element {
+    const node = document.createElementNS('http://www.w3.org/1998/Math/MathML', element);
+    for (const [name, value] of Object.entries(settings)) node.setAttribute(name, value);
+    if (formula.isApart && element === 'math') node.setAttribute('displaystyle', 'true');
+    Object.assign(node.style, styles);
+    if (looks.length) node.setAttribute('class', looks.join(' '));
+    for (const child of children) {
+      if (typeof child === 'string') node.append(child);
+      else if (SMALLER.test(element) && OWN_FONT.test(child.element))
+        node.append(nodeOf(plain('mrow', [child])));
+      else node.append(nodeOf(child));
+    }
+    return node;
+  }
+</script>
+
+{#snippet signs()}<span class={{ formula: true, apart: formula.isApart }} {@attach draw}
+  ></span>{/snippet}
+
+{#if formula.isApart}
+  <ScrollBox name="Formula">{@render signs()}</ScrollBox>
+{:else}
+  {@render signs()}
+{/if}{#if formula.label}{` ${formula.label}`}{/if}
+
+<style>
+  .formula {
+    color: var(--text-1);
+  }
+
+  .formula :global {
+    math {
+      font-family: 'Latin Modern Math', math;
+      line-height: normal;
+      /* Firefox would take the dot off an i that carries something. */
+      font-feature-settings: 'dtls' off;
+    }
+
+    :is(mn, mtext, mo[stretchy='false']) {
+      font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .box {
+      padding: 3pt;
+      border: 1px solid;
+    }
+
+    .strike {
+      background: linear-gradient(
+        transparent calc(55% - 0.03em),
+        currentColor 0 calc(55% + 0.03em),
+        transparent 0
+      );
+    }
+
+    .strike-up,
+    .strike-down,
+    .strike-both {
+      --up: linear-gradient(
+        to bottom right,
+        transparent calc(50% - 0.03em),
+        currentColor 0 calc(50% + 0.03em),
+        transparent 0
+      );
+      --down: linear-gradient(
+        to bottom left,
+        transparent calc(50% - 0.03em),
+        currentColor 0 calc(50% + 0.03em),
+        transparent 0
+      );
+
+      padding: 0.5ex 0;
+    }
+
+    .strike-up {
+      background: var(--up);
+    }
+
+    .strike-down {
+      background: var(--down);
+    }
+
+    .strike-both {
+      background: var(--up), var(--down);
+    }
+  }
+
+  /* A new line begins under the first relation. */
+  .apart {
+    display: flex;
+    align-items: baseline;
+    padding: 6px 0 10px;
+    font-size: 1.1em;
+
+    :global(math) {
+      flex: none;
+    }
+
+    > :global(span) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      row-gap: 0.8em;
+    }
+  }
+
+  .formula:not(.apart) :global {
+    mfrac > * {
+      padding: 0.12em 0;
+      font-size: 0.82em;
+    }
+  }
+</style>

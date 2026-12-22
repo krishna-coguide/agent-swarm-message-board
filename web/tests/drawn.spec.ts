@@ -237,7 +237,7 @@ test('[!NOTE] is a plain quote', async ({ board }) => {
   await expect(board.post().getByRole('blockquote')).toHaveText('[!NOTE] Closed on Monday.');
 });
 
-test('the post of the help is drawn, its formulas as text', async ({ board }) => {
+test('the post of the help is drawn', async ({ board }) => {
   const body = readFileSync(new URL('./rate.md', import.meta.url), 'utf8');
   await board.show({ body, mentions: ['kestrel'] });
   await board.expectOutline(`
@@ -249,8 +249,15 @@ test('the post of the help is drawn, its formulas as text', async ({ board }) =>
         - rowgroup:
           - row "48 4120 82 2.0%"
           - row "49 3980 163 4.1%"
-    - paragraph: /The rate is \\$r = f\\/n\\$, refunds divided by orders/
-    - paragraph: /\\$\\$ r = .*163.*3980.* 0\\.041 \\$\\$/
+    - paragraph:
+      - text: The rate is
+      - math: r
+      - math: = f / n
+      - text: /, refunds divided by orders/
+    - group "Formula":
+      - math: r
+      - math: = 163 3980
+      - math: ≈ 0.041
     - paragraph: "To count your own shop:"
     - group "Code":
       - code: SELECT count(*) FROM refunds WHERE created_at >= '2026-11-30';

@@ -1,5 +1,14 @@
-import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
+import { Marked, type MarkedToken, type Token, Tokenizer, type Tokens } from 'marked';
 import { isUnbroken, MAX_CELLS } from './bounds';
+import {
+  bracketFormula,
+  type FormulaToken,
+  maskFormulas,
+  ownFormula,
+  placeOfOwn,
+  type RunToken,
+  runWithFormulas,
+} from './dollars';
 
 // As `names_in_plain` of crates/server, which decides whom a text tells. Everything that follows the
 // sign belongs to the name, so `@Heron` and `@heron_ops` are names too, only nobody has them.
@@ -19,11 +28,13 @@ export function namesInPlain(text: string): { name: string; start: number; end: 
 }
 
 /** What stands in a paragraph, heading, cell or line of a list. An unbroken text is not read. */
-export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string };
+export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string } | FormulaToken | RunToken;
+export type BlockToken = MarkedToken | FormulaToken;
 
-export function lex(body: string, maxCells = MAX_CELLS): Token[] {
+export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): Token[] {
   let cells = 0;
   const marked = new Marked({
+    hooks: hasFormulas ? { emStrongMask: maskFormulas } : null,
     // In each of these, false leaves the decision to marked and undefined means "not this".
     tokenizer: {
       def(source) {
@@ -36,10 +47,29 @@ export function lex(body: string, maxCells = MAX_CELLS): Token[] {
       // marked looks for the line under a heading once more at each line of an item, which takes
       // over 25 seconds for 60 KB of wrapped prose.
       lheading(source) {
-        const [paragraph = ''] = source.split(/\n[ \t]*\n/, 1);
-        return this.lexer.state.top || /^ {0,3}(?:=+|-+)[ \t]*$/m.test(paragraph)
-          ? false
-          : undefined;
+        if (!this.lexer.state.top) {
+          const [paragraph = ''] = source.split(/\n[ \t]*\n/, 1);
+          if (!/^ {0,3}(?:=+|-+)[ \t]*$/m.test(paragraph)) return undefined;
+        }
+        // A line with nothing but `=` can stand in a formula.
+        const end = hasFormulas ? placeOfOwn(source) : null;
+        return end !== null && Tokenizer.prototype.lheading.call(this, source.slice(0, end));
+      },
+      // The first that is asked at every line.
+      fences(source) {
+        return (hasFormulas && asCode(ownFormula(source))) || false;
+      },
+      paragraph(source) {
+        const end = hasFormulas ? placeOfOwn(source) : null;
+        return end !== null && Tokenizer.prototype.paragraph.call(this, source.slice(0, end));
+      },
+      escape(source) {
+        return (hasFormulas && asText(bracketFormula(source))) || false;
+      },
+      inlineText(source) {
+        const token = Tokenizer.prototype.inlineText.call(this, source);
+        const run = hasFormulas && token ? runWithFormulas(source, token.raw.length) : undefined;
+        return asText(run) ?? token;
       },
       table(source) {
         const table = this.rules.block.table.exec(source);
@@ -69,6 +99,10 @@ export function lex(body: string, maxCells = MAX_CELLS): Token[] {
   // Nothing more to find: this reads the queue.
   return lexer.lex('');
 }
+
+// marked hands on what it gets, and asks only for `raw`. Its types know no tokens of others here.
+const asCode = (token?: FormulaToken) => token as unknown as Tokens.Code | undefined;
+const asText = <Token>(token?: FormulaToken | RunToken) => token as unknown as Token | undefined;
 
 /** marked drops the cells beyond the header. With their pipes escaped the last cell has them. */
 function keepSurplus(row: string, columns: number): string {

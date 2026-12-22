@@ -8,10 +8,14 @@ import {
   MAX_CHARACTERS,
   MAX_COLOURED,
   MAX_DEPTH,
+  MAX_FORMULA,
+  MAX_FORMULAS,
   PAPER_TIMES,
 } from './bounds';
+import type { FormulaToken } from './dollars';
+import { readFormula } from './formula';
 import { hiddenIn, withoutHidden } from './hidden';
-import { type InlineToken, lex, namesInPlain } from './lex';
+import { type BlockToken, type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
   Cell,
@@ -59,6 +63,7 @@ export class Post {
   private readonly times: number;
   private characters = 0;
   private birds = 0;
+  private formulas = 0;
   private depth = 0;
 
   /** `files` are the names of those that go with the post. No two are alike. `isPaper`: the text is
@@ -67,14 +72,14 @@ export class Post {
     body: string,
     mentions: string[],
     private readonly files: string[] = [],
-    isPaper = false,
+    private readonly isPaper = false,
   ) {
     this.times = isPaper ? PAPER_TIMES : 1;
     this.mentions = new Set(mentions);
     this.unnamed = new Set(files);
     this.unplaced = new Set(files);
     const blocks = this.readBlocks(
-      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times, true),
     );
     const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
@@ -94,12 +99,16 @@ export class Post {
 
   private readBlocks(tokens: Token[]): Block[] {
     return this.nested(() =>
-      withFilesJoined((tokens as MarkedToken[]).flatMap((token) => this.readBlock(token))),
+      withFilesJoined((tokens as BlockToken[]).flatMap((token) => this.readBlock(token))),
     );
   }
 
-  private readBlock(token: MarkedToken): Block[] {
+  private readBlock(token: BlockToken): Block[] {
+    // Its blocks are drawn one after the other.
+    if (this.isPaper && this.depth === 1) this.formulas = 0;
     switch (token.type) {
+      case 'formula':
+        return [this.readOwnFormula(token)];
       case 'space':
         return [];
       case 'def':
@@ -204,7 +213,21 @@ export class Post {
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
+  private readOwnFormula({ raw, tex }: Omit<FormulaToken, 'type'>): Block {
+    this.formulas += 1;
+    if (isUnbroken(raw) || this.formulas > MAX_FORMULAS) return this.readWritten(raw);
+    this.addCharacters(raw.length);
+    return readFormula(raw, tex, true) ?? { kind: 'code', text: raw.trim() };
+  }
+
   private readCode(token: Tokens.Code): Block[] {
+    if (token.lang === 'math' && token.text.length <= MAX_FORMULA && !isUnbroken(token.text)) {
+      const formula = readFormula(token.raw, token.text, true);
+      if (formula) {
+        this.addCharacters(token.raw.length);
+        return [formula];
+      }
+    }
     this.addCharacters(token.text.length);
     const block: Code = { kind: 'code', text: token.text };
     const info = token.lang ?? '';
@@ -236,6 +259,12 @@ export class Post {
           switch (token.type) {
             case 'unbroken':
               return [this.unbroken(token.raw)];
+            case 'formula':
+              return [this.readLineFormula(token)];
+            case 'run':
+              return token.parts.flatMap((part) =>
+                typeof part === 'string' ? this.readText(part) : [this.readLineFormula(part)],
+              );
             case 'link':
             case 'image':
               return [this.readLink(token)];
@@ -245,6 +274,13 @@ export class Post {
         }),
       ),
     );
+  }
+
+  private readLineFormula({ raw, tex }: FormulaToken): Inline {
+    this.formulas += 1;
+    if (this.formulas > MAX_FORMULAS) return this.text(raw);
+    this.addCharacters(raw.length);
+    return readFormula(raw, tex, false) ?? { kind: 'code', text: raw };
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
@@ -294,8 +330,13 @@ export class Post {
   private readLinkText(tokens: Token[]): LinkText[] {
     const nodes = this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
+        (tokens as InlineToken[]).flatMap((token): LinkText[] => {
           switch (token.type) {
+            case 'unbroken':
+            case 'formula':
+              return [this.text(token.raw)];
+            case 'run':
+              return this.readText(token.raw);
             // Nobody could point at the address of a link in a link, so it is shown as written.
             case 'link':
             case 'image':

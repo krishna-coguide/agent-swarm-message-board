@@ -1,0 +1,300 @@
+import temml from 'temml';
+import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
+import { countIn } from './hidden';
+import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
+
+// What Temml makes. It calls the function that gives it unstable: a test holds its shape.
+type Node = {
+  type?: string;
+  text?: string;
+  href?: string;
+  attributes?: Record<string, unknown>;
+  style?: Record<string, unknown>;
+  classes?: string[];
+  children?: Node[];
+};
+
+const COMMAND = /\\([a-zA-Z@]+|[^])/g;
+
+// Whatever stands in them can vanish: arguments that nobody sees, and names of one's own.
+const HIDING = new Set(
+  (
+    'phantom hphantom vphantom mathchoice TextOrMath def gdef edef xdef let futurelet global long ' +
+    'newcommand renewcommand providecommand definecolor ref eqref matrix prescript tmspace'
+  ).split(' '),
+);
+// They build their content two and three times: twenty in each other are millions of elements before
+// anybody can count them.
+const COPYING = new Set('mathllap llap equilibriumRight equilibriumLeft cancelto'.split(' '));
+
+/** Null if it stands as it was written: Temml cannot draw it, it is past a bound, or something in it
+ * would not be seen. */
+export function readFormula(raw: string, tex: string, isOwn: boolean): Formula | null {
+  if (countIn(raw, true)) return null;
+  const labels: string[] = [];
+  const unnamed = tex.replace(/\\label\s*\{[^{}]*\}|\\[^]/g, (found) => {
+    if (!found.startsWith('\\label')) return found;
+    labels.push(found);
+    return '';
+  });
+  // Temml has lines only in a table: a `\\\\` without one would run two of them into each other.
+  const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
+  const signs =
+    signsOf(unnamed, isOwn) ?? (isOwn && unnamed.includes('\\\\') ? signsOf(inLines, true) : null);
+  if (!signs) return null;
+  const rows = rowsOf(signs);
+  return {
+    kind: 'formula',
+    text: raw.trim(),
+    rows,
+    isApart: isOwn || rows.some(isLong),
+    label: labels.join(' '),
+  };
+}
+
+export function signsOf(tex: string, isOwn: boolean): Part[] | null {
+  const names = Array.from(tex.matchAll(COMMAND), ([, name = '']) => name);
+  if (names.some((name) => HIDING.has(name) || name.includes('@'))) return null;
+  if (names.filter((name) => COPYING.has(name)).length > MAX_COPIES) return null;
+  // In TeX the rest of the line would be a comment.
+  const source = tex.replace(/\\[^]|%/g, (found) => (found === '%' ? '\\%' : found));
+  try {
+    const tree = temml.__renderToMathMLTree(source, {
+      displayMode: isOwn,
+      throwOnError: true,
+      trust: false,
+      maxExpand: 200,
+      maxSize: [2.5, 20],
+    }) as Node;
+    const signs = new Signs().read(tree);
+    return isWhole(source, signs) ? signs : null;
+  } catch {
+    return null;
+  }
+}
+
+const ELEMENTS: ReadonlySet<string> = new Set<Sign['element']>([
+  'math',
+  'mrow',
+  'mstyle',
+  'mi',
+  'mo',
+  'mn',
+  'mtext',
+  'mspace',
+  'mfrac',
+  'msqrt',
+  'mroot',
+  'msub',
+  'msup',
+  'msubsup',
+  'munder',
+  'mover',
+  'munderover',
+  'mmultiscripts',
+  'mprescripts',
+  'mtable',
+  'mtr',
+  'mtd',
+]);
+// What they do more would shift their content, lay it over another or put a ground under it.
+const ROWS = new Set(['mpadded', 'none', 'mphantom', 'menclose']);
+
+const STRIKES: Record<string, Look> = {
+  updiagonalstrike: 'strike-up',
+  downdiagonalstrike: 'strike-down',
+  'updiagonalstrike downdiagonalstrike': 'strike-both',
+  horizontalstrike: 'strike',
+  box: 'box',
+};
+
+const IS = /^(?:true|false)$/;
+const LENGTH = /^(?:\d+\.?\d*|\.\d+)(?:em|ex|pt|px)$|^0$/;
+const SETTINGS: Record<Setting, RegExp> = {
+  accent: IS,
+  accentunder: IS,
+  displaystyle: IS,
+  fence: IS,
+  form: /^(?:prefix|infix|postfix)$/,
+  largeop: IS,
+  linethickness: LENGTH,
+  lspace: LENGTH,
+  mathvariant: /^normal$/,
+  maxsize: LENGTH,
+  minsize: LENGTH,
+  movablelimits: IS,
+  rspace: LENGTH,
+  scriptlevel: /^[0-2]$/,
+  separator: IS,
+  stretchy: IS,
+  symmetric: IS,
+};
+const BORDER = /^0\.\d+em (?:solid|dashed|double) ?$/;
+const STYLES: Record<Exclude<SignStyle, 'marginLeft'>, RegExp> = {
+  borderBottom: BORDER,
+  borderLeft: BORDER,
+  borderRight: BORDER,
+  borderTop: BORDER,
+  fontWeight: /^(?:bold|normal)$/,
+  paddingLeft: LENGTH,
+  paddingRight: LENGTH,
+};
+const LOOKS =
+  /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
+
+// A gap to the left as `\!` makes it. More would lay one sign over another.
+const MAX_GAP_EM = 0.1667;
+const MAX_GAPS_EM = 1;
+
+/** Temml's tree as one of ours. What ours has no word for is left out. */
+class Signs {
+  private elements = 0;
+  private gaps = 0;
+
+  read(node: Node, level = 1): Part[] {
+    if (typeof node.text === 'string' && !node.children) return [node.text];
+    if (node.href !== undefined) throw new RangeError('a link');
+    const { type, children = [] } = node;
+    if (!type) return children.flatMap((child) => this.read(child, level));
+
+    this.elements += 1;
+    if (this.elements > MAX_ELEMENTS || level > MAX_LEVELS) throw new RangeError('too large');
+    if (!ELEMENTS.has(type) && !ROWS.has(type)) throw new RangeError('an unknown element');
+    // Beside a number at the side, which we do not have: nothing in a post stands at the right.
+    if (type === 'mtd' && String(node.style?.width).endsWith('%') && !children.length) return [];
+    const attributes = node.attributes ?? {};
+    if (type === 'mo' && !children.length) {
+      if (attributes.linebreak) return [];
+      throw new RangeError('the end of a line that is none');
+    }
+    // A black box: without its ground nobody would see that something stands there.
+    if (type === 'mspace' && 'mathbackground' in attributes) throw new RangeError('a box');
+    const classes = node.classes ?? [];
+    const isLine = classes.includes('tml-cancel') || classes.includes('tml-cancelto');
+    return [
+      {
+        element: ROWS.has(type) ? 'mrow' : (type as Sign['element']),
+        settings: settingsOf(type, attributes),
+        styles: this.stylesOf(node),
+        looks: looksOf(node),
+        // They only hold a place, and we draw the line ourselves.
+        children:
+          type === 'mphantom' || isLine
+            ? []
+            : children.flatMap((child) => this.read(child, level + 1)),
+      },
+    ];
+  }
+
+  private stylesOf({ style = {}, attributes = {} }: Node): Sign['styles'] {
+    const styles: Sign['styles'] = {};
+    for (const [name, rule] of Object.entries(STYLES) as [keyof typeof STYLES, RegExp][]) {
+      const value = style[name];
+      if (typeof value === 'string' && rule.test(value)) styles[name] = value;
+    }
+    if (attributes.style === 'font-weight:bold') styles.fontWeight = 'bold';
+    const gap = /^-(0?\.\d+)em$/.exec(String(style.marginLeft))?.[1];
+    if (gap && Number(gap) <= MAX_GAP_EM && this.gaps + Number(gap) <= MAX_GAPS_EM) {
+      this.gaps += Number(gap);
+      styles.marginLeft = `-${gap}em`;
+    }
+    return styles;
+  }
+}
+
+function settingsOf(type: string, attributes: Record<string, unknown>): Sign['settings'] {
+  const settings: Sign['settings'] = {};
+  for (const [name, rule] of Object.entries(SETTINGS) as [Setting, RegExp][]) {
+    const value = attributes[name];
+    if (value !== undefined && rule.test(String(value))) settings[name] = String(value);
+  }
+  if (type === 'mspace')
+    for (const name of ['width', 'height'] as const) {
+      const value = String(attributes[name]);
+      if (LENGTH.test(value)) settings[name] = value;
+    }
+  return settings;
+}
+
+function looksOf({ type, attributes = {}, classes = [], style = {} }: Node): Look[] {
+  const looks = classes.filter((name): name is Look => LOOKS.test(name));
+  if (type === 'menclose') {
+    const strike = STRIKES[String(attributes.notation)];
+    if (!strike) throw new RangeError('an unknown frame');
+    looks.push(strike);
+  }
+  // `\cancelto`, and `\boxed` with its kin.
+  if (classes.includes('menclose')) looks.push('strike-up');
+  if (style.border) looks.push('box');
+  if (style.textAlign === 'left') looks.push('tml-left');
+  return looks;
+}
+
+const RELATION = /^\s*[=≈≠<>≤≥≡∼≃→⇒∝]\s*$/u;
+const PLUS = /^\s*[+−±∓×⋅]\s*$/u;
+// About as many as a line has on a phone.
+const MOST_IN_ROW = 36;
+
+const isLong = (parts: Part[]) => wordsOf(parts).length > MOST_IN_ROW;
+
+function rowsOf(signs: Part[]): Part[][] {
+  let parts = signs;
+  for (;;) {
+    const [only] = parts;
+    if (parts.length !== 1 || typeof only !== 'object') break;
+    if (only.element !== 'math' && (only.element !== 'mrow' || hasOwnLook(only))) break;
+    parts = only.children;
+  }
+  return cutBefore(RELATION, parts).flatMap((row) => (isLong(row) ? cutBefore(PLUS, row) : [row]));
+}
+
+function cutBefore(sign: RegExp, parts: Part[]): Part[][] {
+  const rows: Part[][] = [[]];
+  for (const part of parts) {
+    const isBetween =
+      typeof part === 'object' && part.element === 'mo' && part.settings.form !== 'prefix';
+    if (isBetween && sign.test(wordsOf([part]))) {
+      // At the beginning of a row it would lose its room.
+      rows.push([{ ...part, settings: { ...part.settings, form: 'infix' } }]);
+    } else rows.at(-1)?.push(part);
+  }
+  return rows.filter((row) => row.length > 0);
+}
+
+const hasOwnLook = ({ looks, styles }: Sign) => looks.length > 0 || Object.keys(styles).length > 0;
+
+export const wordsOf = (parts: Part[]): string =>
+  parts.map((part) => (typeof part === 'string' ? part : wordsOf(part.children))).join('');
+
+const COLOUR = String.raw`\{\s*(?:#[\da-fA-F]+|red|green|blue|black|white|gray|orange|purple|brown|pink|cyan|magenta|yellow|teal|violet|olive|lime)\s*\}`;
+/** What only says how something is set. */
+const SETTING = new RegExp(
+  [
+    String.raw`\\begin\s*\{(?:d?array|subarray)\}(?:\[[tbc]\])?\{(?:[lcr|:\s]|@\{\s*\})*\}`,
+    String.raw`\\begin\s*\{align(?:at\*?|edat)\}\{\d*\}`,
+    String.raw`\\(?:begin|end)\s*\{[a-zA-Z]+\*?\}(?:\[[tbc]\])?`,
+    String.raw`\\(?:color|textcolor|colorbox)\s*${COLOUR}`,
+    String.raw`\\fcolorbox\s*${COLOUR}\s*${COLOUR}`,
+    String.raw`\\smash\s*\[[tb]\]`,
+    String.raw`(?<=\\genfrac\s*(?:\{[^{}]*\}\s*){3})\{[0-3]?\}`,
+    String.raw`[-+]?(?:\d+\.?\d*|\.\d+)\s*(?:em|ex|mu|pt|px|mm|cm|in|pc|bp|dd|cc|nd|nc|sp)(?![a-zA-Z])`,
+    String.raw`\\(?:[a-zA-Z]+|[^])`,
+  ].join('|'),
+  'g',
+);
+
+/** Whether each letter and digit of the source is drawn, as often as it is written. Below the names
+ * in `HIDING`, and not instead of them: the letters of `\sin` stand in for hidden ones. */
+function isWhole(source: string, signs: Part[]): boolean {
+  const drawn = countLetters(wordsOf(signs));
+  const written = countLetters(source.replace(SETTING, ' '));
+  return [...written].every(([letter, count]) => (drawn.get(letter) ?? 0) >= count);
+}
+
+function countLetters(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  // A drawn letter is often one of its own: a script L, a bold x.
+  for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}]/gu) ?? [])
+    counts.set(letter, (counts.get(letter) ?? 0) + 1);
+  return counts;
+}

@@ -14,6 +14,8 @@ function lettersToShow(source: string): string[] {
       .replaceAll(/&(?:amp|copy|lt|gt);/g, '')
       .replaceAll(/^1\. /gm, '')
       .replaceAll(/^```(?:sql|html)$/gm, '')
+      // Of a formula its signs, and not their names.
+      .replaceAll(/\$[^$]+\$/g, (formula) => formula.replaceAll(/\\[a-zA-Z]+/g, ''))
       // The label of a link stands at its definition.
       .replaceAll(/(?<=\])\[([^\]]+)\]/g, (use, label: string) =>
         source.includes(`[${label}]: `) ? '' : use,

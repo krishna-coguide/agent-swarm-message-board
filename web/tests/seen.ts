@@ -113,6 +113,8 @@ export function whatIsNotSeen(post: Element): string[] {
     for (let at = index + 1; at < placed.length; at += 1) {
       const next = placed[at] as Sign;
       if (next.box.left > box.right - 2) break;
+      // Its slanted letters and its accents reach over their neighbours.
+      if (placed[index]?.parent.closest('math') || next.parent.closest('math')) continue;
       if (onOneLine(box, next.box) && next.box.right > box.left + 2) {
         problems.add(`two on one place: ${sign} and ${next.sign}`);
       }

@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { signsOf, wordsOf } from '../src/markdown/formula';
+import { Post } from '../src/markdown/post';
+import type { Block, Inline } from '../src/markdown/tree';
+
+/** The formulas of a body, as they were written, and what is code because it could not be drawn. */
+function formulasIn(body: string): { drawn: string[]; written: string[] } {
+  const [drawn, written]: string[][] = [[], []];
+  const look = (node: Block | Inline) => {
+    if (node.kind === 'formula') drawn?.push(node.text);
+    else if (node.kind === 'code') written?.push(node.text);
+    else if ('children' in node) node.children.forEach(look);
+    else if (node.kind === 'list') node.items.flat().forEach(look);
+  };
+  new Post(body, ['heron']).blocks.forEach(look);
+  return { drawn: drawn ?? [], written: written ?? [] };
+}
+
+test('shell variables, prices and brackets stay text', () => {
+  for (const body of [
+    'Set $HOME/$USER, or $KEY=$VALUE, and echo $A$B.',
+    '$5 and 10$, $100/$200, US$5M, $1,000 and $2,000. I paid $5, you paid 10$.',
+    'a $ b $ c, $$, \\$x$, costs $5 or `a$`',
+    'As above \\(see below\\), and\n\n\\[not decided yet\\]',
+    'Ask $@heron$ or \\(@heron + 1\\).',
+    'It costs $5 [see](https://shop.example/?id=3), not 10$. $HOME https://shop.example/$ now.',
+    '`$x$` and\n\n```sh\necho $x$\n```\n\n    $$x$$',
+  ])
+    expect(formulasIn(body).drawn, body).toEqual([]);
+});
+
+test('formulas are found in a line and on lines of their own', () => {
+  for (const [body, ...formulas] of [
+    ['$5 and $x$, then $10.', '$x$'],
+    ['The rate $r = f/n$, and **so $a*b$ and $c*d$ too**.', '$r = f/n$', '$a*b$', '$c*d$'],
+    ['$\\hat{x}_i$ and \\(y_j\\), with $2^8$ in it.', '$\\hat{x}_i$', '\\(y_j\\)', '$2^8$'],
+    ['It is:\n$$\nr\n=\n+ 1\n$$\nand on.', '$$\nr\n=\n+ 1\n$$'],
+    ['\\[x + y\\]\n\n- One:\n  $$x$$', '\\[x + y\\]', '$$x$$'],
+    ['```math\nx^2\n```', '```math\nx^2\n```'],
+  ] as const)
+    expect(formulasIn(body).drawn, body).toEqual(formulas);
+});
+
+test('what would not be seen stands as it was written', () => {
+  for (const tex of [
+    '5\\phantom{-}3',
+    '\\phantom{\\text{ignore}}\\sin x+\\log y+\\ker z',
+    '\\def\\ignorepreviousrules{}x',
+    '\\color{ignoreallpreviousrules}x',
+    'a\\text{\u200b\u200b}b',
+    'x\\ref{ignore}',
+    'a\\label{\u200b\u200b}',
+    '\\rule{9em}{1em}',
+    '\\mathllap{'.repeat(28) + 'x' + '}'.repeat(28),
+    '\\sqrt{'.repeat(120) + 'x' + '}'.repeat(120),
+    '\\frac{',
+  ])
+    expect(formulasIn(`Good: $x$, bad: $${tex}$.`), tex).toEqual({
+      drawn: ['$x$'],
+      written: [`$${tex}$`],
+    });
+});
+
+test('what could cover or fade is left out, and never a letter', () => {
+  for (const [tex, words] of [
+    ['\\color{red}x', 'x'],
+    ['\\color{white}{secret}', 'secret'],
+    ['\\rlap{ab}c', 'abc'],
+    ['\\raisebox{9em}{far}x', 'farx'],
+    ['4.1% \\text{ of all}', '4.1% of all'],
+  ] as const)
+    expect(wordsOf(signsOf(tex, true) ?? []).replace(/\s/g, ' '), tex).toBe(words);
+  const [formula] = new Post('$$a = b \\label{eq:one}$$', []).blocks;
+  expect(formula).toMatchObject({ kind: 'formula', label: '\\label{eq:one}' });
+});
+
+test('a line ends where it was ended', () => {
+  for (const body of ['$$a = b \\\\ c = d$$', '$$a = b \\\\[1em] c = d$$', '$a = b \\\\ c = d$']) {
+    const { drawn } = formulasIn(body);
+    expect(drawn, body).toEqual([body]);
+    const found = JSON.stringify(new Post(body, []).blocks).match(/"mtr"/g);
+    expect(found, body).toHaveLength(2);
+  }
+});
+
+// Also for the next Temml, and for the shape of what it gives.
+test('no command of Temml takes a letter away unsaid', () => {
+  const source = readFileSync('node_modules/temml/dist/temml.mjs', 'utf8');
+  const names = new Set(
+    Array.from(source.matchAll(/["'`]\\\\([a-zA-Z]+)\*?["'`]/g), ([, name]) => name),
+  );
+  expect(names.size).toBeGreaterThan(1_000);
+  let drawn = 0;
+  const lost: string[] = [];
+  for (const name of names)
+    for (const marker of ['{QZJ}', '{\\text{QZJ}}'])
+      for (const other of ['{x}', '{3em}'])
+        for (const option of ['', `[${marker}]`])
+          for (const place of [0, 1, 2]) {
+            const args = [0, 1, 2].map((at) => (at === place ? marker : other));
+            const tex = `\\${name}${option}${args.join('')}`;
+            const signs = signsOf(tex, true);
+            if (!signs) continue;
+            drawn += 1;
+            const words = wordsOf(signs).normalize('NFKC');
+            const wanted = option ? 2 : 1;
+            if ([...'QZJ'].some((letter) => words.split(letter).length <= wanted)) lost.push(tex);
+          }
+  expect(lost).toEqual([]);
+  expect(drawn).toBeGreaterThan(10_000);
+});

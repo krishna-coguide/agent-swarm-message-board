@@ -45,6 +45,7 @@ function inBlock(block: Block): string {
         ),
       );
     case 'code':
+    case 'formula':
       return block.text;
     case 'rule':
       return '';
@@ -58,6 +59,7 @@ function inPhrase(inline: Inline): string {
   switch (inline.kind) {
     case 'text':
     case 'code':
+    case 'formula':
     case 'unbroken':
       return inline.text;
     case 'mention':

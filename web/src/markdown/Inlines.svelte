@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getAround } from './around';
   import FileWord from './FileWord.svelte';
+  import Formula from './Formula.svelte';
   import Inlines from './Inlines.svelte';
   import Mention from './Mention.svelte';
   import Opened from './Opened.svelte';
@@ -26,6 +27,8 @@
     <code><Opened text={inline.text} isExact /></code>
   {:else if inline.kind === 'code'}
     <code>{inline.text}</code>
+  {:else if inline.kind === 'formula'}
+    <Formula formula={inline} />
   {:else if inline.kind === 'mention'}
     <Mention mention={inline} />
   {:else if inline.kind === 'break'}

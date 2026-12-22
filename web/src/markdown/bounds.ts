@@ -29,3 +29,14 @@ const RIGHT_TO_LEFT_WITHOUT_SPACE =
 export function isUnbroken(block: string): boolean {
   return RIGHT_TO_LEFT_WITHOUT_SPACE.test(block);
 }
+
+// Of one formula. Honest ones have 30 elements and 8 levels.
+export const MAX_FORMULA = 4_000;
+export const MAX_LINE_FORMULA = 1_000;
+export const MAX_ELEMENTS = 12_000;
+export const MAX_LEVELS = 12;
+// Commands in it that build their content more than once.
+export const MAX_COPIES = 3;
+// `$a$` sixteen thousand times stops a browser for more than a second. So many of a post, or of one
+// block of a Markdown file, are drawn.
+export const MAX_FORMULAS = 4_000;
