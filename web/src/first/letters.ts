@@ -11,13 +11,22 @@ const PHONE: Letters[] = [
   { size: 22, line: 29, track: -0.022 },
 ];
 
-/** How large a sentence stands on the table. The longer it is the smaller, and in the largest size
- * only as long as it stays on one line. */
+/** The widest the table gets in a window. */
+const TABLE_PX = 640;
+
+/** How large a sentence stands on the table: in the largest size as long as it stays on one line,
+ * and very long ones in the smallest. */
 export function lettersFor(words: string, room: { width: number; isPhone: boolean }): Letters {
   const { length } = [...words];
   const [large, middle, small] = (room.isPhone ? PHONE : WINDOW) as [Letters, Letters, Letters];
-  // A letter is a little less than half as wide as it is high.
-  const fits = length * large.size * 0.456 <= room.width - (room.isPhone ? 40 : 64);
-  if (length <= 26 && fits) return large;
+  const line = room.isPhone ? room.width - 40 : Math.min(room.width, TABLE_PX) - 64;
+  if (widthOf(words, large) <= line) return large;
   return length <= 60 ? middle : small;
+}
+
+function widthOf(words: string, { size, track }: Letters): number {
+  const pen = new OffscreenCanvas(0, 0).getContext('2d');
+  if (!pen) return Infinity;
+  pen.font = `600 ${size}px 'Hanken Grotesk'`;
+  return pen.measureText(words).width + [...words].length * track * size;
 }
