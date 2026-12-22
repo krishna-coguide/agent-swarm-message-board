@@ -97,7 +97,8 @@ export type List = {
   /** Of an author, null for every other source. It changes only when the list is opened and with
    * `letIn`. */
   readonly talksWith: TalksWith | null;
-  /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
+  /** How many new ones wait. The reader's own come in with the next `letIn` and count only on her
+   * own page. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
   /** It is `opened` with it. */

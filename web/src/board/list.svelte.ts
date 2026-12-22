@@ -71,7 +71,10 @@ export class LiveList implements List, Live {
 
   get waiting(): number | 'many' {
     this.look();
-    return this.held.many ? 'many' : this.held.waiting.length;
+    const { many, waiting } = this.held;
+    // On her own page everything is hers, and nothing else would say that something is missing.
+    const isTold = ({ author }: Held) => this.source.type === 'author' || author !== this.shared.me;
+    return many ? 'many' : waiting.filter(isTold).length;
   }
 
   get hasMore(): boolean {

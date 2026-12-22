@@ -194,6 +194,7 @@ export class ScriptedBoard implements Board {
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
     const talksWith = () => this.talksWith;
+    const { me } = this;
     const list: List = {
       get rows() {
         if (!isAnswered()) return null;
@@ -207,8 +208,10 @@ export class ScriptedBoard implements Board {
         return talksWith()?.[source.name] ?? null;
       },
       get waiting() {
-        const { length } = waiting();
-        return length > MOST_WAITING ? 'many' : length;
+        const all = waiting();
+        return all.length > MOST_WAITING
+          ? 'many'
+          : all.filter(({ author }) => source.type === 'author' || author !== me).length;
       },
       hasMore: false,
       letIn() {

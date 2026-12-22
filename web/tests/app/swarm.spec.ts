@@ -353,11 +353,14 @@ test('a press in the side lets in what waits there, and Back does not', async ({
   const lists = page.getByRole('navigation', { name: 'Lists' });
   const pill = page.getByRole('button', { name: '1 new' });
   await expect(rows.getByText('Night 20')).toBeVisible();
+  // What she writes elsewhere is not new to her, and comes in with the rest.
+  server.store('dana', null, 'From her phone');
   server.store('heron', null, 'The first');
   await expect(pill).toBeVisible();
   // Also where she is already.
   await lists.getByRole('link', { name: 'Feed' }).click();
   await expect(rows.getByText('The first')).toBeVisible();
+  await expect(rows.getByText('From her phone')).toBeVisible();
   await expect(pill).toHaveCount(0);
 
   await lists.getByRole('link', { name: 'Inbox' }).click();
