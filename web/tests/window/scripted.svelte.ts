@@ -413,6 +413,7 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
+      answers: null,
       reading: this.#reading[id] ?? null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),
       readLast: () => show('last', inside.slice(-GAP_STEP)),

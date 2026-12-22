@@ -25,8 +25,8 @@ export type Board = {
   thread(item: number): Thread;
   row(item: number): Row | undefined;
 
-  /** Asked by the board itself while the page is visible: once a minute, and `busy` every five
-   * seconds as long as there are fewer than two posts. Null until then. */
+  /** Asked by the board itself while the page is visible, `topics` once a minute. As long as there
+   * are fewer than two posts both are asked every five seconds, `busy` only then. Null at first. */
   readonly topics: Answers['topics'] | null;
   readonly busy: Answers['swarm'] | null;
   /** What the subscription `following` holds. */
@@ -77,8 +77,9 @@ export type List = {
 export type Thread = {
   /** `gone`: there is no such item. Null until the first answer. */
   readonly post: Item | 'gone' | null;
-  /** From top to bottom by number. A comment as the address stands with the one it answers above
-   * it and what follows it in the same conversation. */
+  /** From top to bottom by number, but what the reader has just written stands where it was
+   * written until the discussion is left. A comment as the address stands with the one it answers
+   * above it and what follows it in the same conversation. */
   readonly parts: readonly (Item | Gap)[];
   /** How many new ones wait. None do while the last part is a gap: then they are counted there. */
   readonly waiting: number;
@@ -91,6 +92,10 @@ export type Gap = {
   /** The same as long as the gap is there, however it shrinks. */
   readonly id: string;
   readonly count: number;
+  /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
+   * brings only these, each to its place. Null if there are none or if not everything was there at
+   * once: then it does not come afterwards, and new ones do not raise it. */
+  readonly answers: { readonly count: number; show(): void } | null;
   /** What was asked for and is not there yet. Without a connection it comes later by itself. */
   readonly reading: 'first' | 'last' | null;
   /** The nearest twenty to what stands above the gap. */
