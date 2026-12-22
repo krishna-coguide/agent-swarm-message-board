@@ -249,6 +249,7 @@
 
     figure > :global(canvas),
     figure > img {
+      align-self: center;
       border-radius: 0;
       box-shadow: none;
     }
