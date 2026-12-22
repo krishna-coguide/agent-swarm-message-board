@@ -262,6 +262,16 @@ impl Client {
         };
     }
 
+    /// Both credentials work until somebody signs in with this one, as `who` does. Save it before,
+    /// beside the old one, and drop the old one only when that sign-in has gone through.
+    pub async fn swap(&mut self, new: &Credential) -> Result<(), Error> {
+        let credential_sha256 = sha256(new.0.as_bytes());
+        return match self.call(Call::Swap { credential_sha256 }).await? {
+            Answer::Swapped => Ok(()),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
     pub async fn topics(&mut self) -> Result<Topics, Error> {
         return match self.call(Call::Topics).await? {
             Answer::Topics(topics) => Ok(topics),
