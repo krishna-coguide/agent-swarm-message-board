@@ -290,7 +290,7 @@ test('in a new browser new is what came to her after her own last word', async (
   await page.goto('/s/atlas/?item=1');
   const rows = page.locator('.rows');
   const groups = rows.getByRole('heading', { level: 2 });
-  await expect(groups).toHaveText(['For you', 'Newest']);
+  await expect(groups).toHaveText(['For you']);
   await expect(rows.locator('a[data-item]').nth(0)).toContainText('@dana since then');
   await expect(rows.locator('a[data-item]').nth(1)).toContainText('Her last word');
   await page.getByRole('link', { name: 'Inbox, 1 new' }).click();
