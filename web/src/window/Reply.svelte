@@ -287,7 +287,11 @@
       class="close"
       aria-label="Reply to the post instead"
       onmousedown={(event) => event.preventDefault()}
-      onclick={() => (draft.to = null)}
+      onclick={() => {
+        draft.to = null;
+        // The cross goes. On a phone the keyboard would come up unasked.
+        if (!isPhone) field?.focus();
+      }}
     >
       <Icon name="close" size={isOpen ? 14 : 16} />
     </button>

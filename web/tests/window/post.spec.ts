@@ -23,6 +23,9 @@ test('a half written reply stays through all that happens around it', async ({ d
 
   await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
   await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+  await dana.title.click();
+  await dana.post.getByRole('button', { name: 'Reply to the post instead' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to tern-lead' })).toBeFocused();
 
   await page.evaluate(() => (window.board.offlineSince = Date.now()));
   await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
