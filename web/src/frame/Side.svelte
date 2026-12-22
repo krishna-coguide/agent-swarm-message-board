@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
@@ -22,6 +22,10 @@
     signOut: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
+    /** The row "New post". Only beside the first morning, which has no list to carry the button. */
+    onnewpost?: () => void;
+    /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
+    invite?: Snippet;
   };
   let {
     board,
@@ -32,9 +36,11 @@
     swarms,
     signOut,
     isUnfolded = $bindable(),
+    onnewpost,
+    invite,
   }: Props = $props();
 
-  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded);
+  const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
   const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
   const topics = $derived(
@@ -144,6 +150,11 @@
   <div class="lists">
     {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
+    {#if onnewpost && width !== 'phone'}
+      <button class="link" onclick={onnewpost}>
+        <Icon name="pen" size={18} /><span class="name">New post</span>
+      </button>
+    {/if}
     {#if topics.length}
       <h2>Moving</h2>
       <div class="moving">
@@ -202,6 +213,7 @@
       {/each}
     {/if}
   </div>
+  {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <Bird name={board.me} size={24} />
     {#if !isStrip}<span class="name">{board.me}</span><Menu me={board.me} {signOut} />{/if}
@@ -429,6 +441,10 @@
     font-variant-numeric: tabular-nums;
     font-weight: 550;
     white-space: nowrap;
+  }
+
+  .invite {
+    flex: none;
   }
 
   .me {
