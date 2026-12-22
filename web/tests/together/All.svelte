@@ -1,9 +1,18 @@
 <script lang="ts">
+  import type { PlacedRow } from '../../src/board/board';
   import type { LiveTogether } from '../../src/board/together.svelte';
 
   let { together }: { together: LiveTogether } = $props();
 
   let isOpen = $state(true);
+  let isBest = $state(false);
+  const best = $derived(together.best);
+
+  function why(placed: PlacedRow): string {
+    const reason = best.reasonFor(placed);
+    if (reason === 'author') return `by ${placed.row.listed.author}`;
+    return reason ? `for ${reason.topic}` : '';
+  }
   const feed = $derived(together.list({ type: 'swarm' }, ''));
   const inbox = $derived(together.list({ type: 'inbox' }, ''));
 </script>
@@ -34,6 +43,21 @@
     {/each}
   </ul>
   <button onclick={() => feed.letIn()}>{feed.waiting} new</button>
+  <button onclick={() => (isBest = !isBest)}>{isBest ? 'Newest' : 'Best'}</button>
+  {#if isBest}
+    <button onclick={() => best.again()}>Best again</button>
+    {#if best.rows}
+      <ul aria-label="Best">
+        {#each best.rows as placed (`${placed.board.swarm} ${placed.row.listed.item}`)}
+          <li>
+            {placed.row.listed.opening} in {placed.board.swarm}
+            {why(placed)}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if best.hasMore}<button onclick={() => best.more()}>More of the best</button>{/if}
+  {/if}
   {#if feed.rows}
     <ul aria-label="Posts">
       {#each feed.rows as { board, row } (`${board.swarm} ${row.listed.item}`)}

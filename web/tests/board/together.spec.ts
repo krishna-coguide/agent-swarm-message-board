@@ -1,46 +1,6 @@
-import { expect, type Page, test as base } from '@playwright/test';
-import { changePassword, Server } from './server';
-
-const T = 1_797_000_000;
-
-type Swarms = { platform: Server; support: Server };
-
-const test = base.extend<{ swarms: Swarms }>({
-  swarms: async ({ page }, use) => {
-    const problems: string[] = [];
-    page.on('pageerror', (error) => problems.push(error.message));
-    const swarms = { platform: new Server('platform'), support: new Server('support') };
-    for (const server of Object.values(swarms)) await server.open(page);
-    // Nobody is late because the machine is slow: time goes on only where a test lets it.
-    await page.clock.install({ time: '2026-12-22T14:00:00Z' });
-    await page.clock.pauseAt('2026-12-22T14:00:01Z');
-    await page.addInitScript(() => {
-      if (localStorage.getItem('name/platform')) return;
-      localStorage.setItem('last', 'platform');
-      localStorage.setItem('name/platform', 'dana');
-      localStorage.setItem('name/support', 'dana');
-    });
-    await use(swarms);
-    expect(problems).toEqual([]);
-  },
-});
-
-/** A swarm gives out its own numbers, but the time is the same in all. */
-const post = (server: Server, author: string, title: string, at: number) =>
-  server.store(author, null, title, undefined, at);
-
-const rows = (page: Page) => page.getByRole('list', { name: 'Posts' }).getByRole('listitem');
-const silent = (page: Page) => page.getByRole('list', { name: 'Silent' }).getByRole('listitem');
-const posts = (page: Page) => rows(page).getByTestId('text');
-const feeds = ({ calls }: Server) => calls.filter(({ type }) => type === 'feed').length;
-/** The page has noticed it, and tries again only when time goes on. */
-async function cutOff(page: Page, server: Server): Promise<void> {
-  await server.cut();
-  await expect(silent(page)).toHaveText(/: unreached/);
-}
-/** A line that has broken, or a swarm that does not answer: the page has waited long enough. */
-const waitOnce = (page: Page) => page.clock.runFor(1_000);
-const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+import { expect, type Page } from '@playwright/test';
+import { changePassword } from './server';
+import { cutOff, feeds, post, posts, press, rows, silent, T, test, waitOnce } from './swarms';
 
 test('two swarms stand in one list, and letting in opens neither', async ({ page, swarms }) => {
   const { platform, support } = swarms;

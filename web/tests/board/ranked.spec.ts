@@ -64,8 +64,7 @@ class Swarm implements RankedPart {
       .filter((post) => !next || isAfter(post, next))
       .sort((a, b) => (isAfter(a, b) ? 1 : -1));
     const page = left.slice(0, PAGE);
-    const isKnown = ({ item }: Place) => loaded?.some((other) => other.item === item);
-    this.loaded = [...(loaded ?? []), ...page.filter((post) => !isKnown(post))];
+    this.loaded = [...(loaded ?? []), ...page];
     this.next = left.length > PAGE ? (page.at(-1) ?? null) : null;
   }
 

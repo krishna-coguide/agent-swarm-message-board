@@ -1,4 +1,4 @@
-import type { Place } from '../wire';
+import type { Follows, Place, Row } from '../wire';
 
 /** A post and its swarm, because two swarms give out the same numbers. */
 export type RankedPost = Place & { readonly swarm: string };
@@ -6,7 +6,8 @@ export type RankedPost = Place & { readonly swarm: string };
 /** What one swarm has brought to the list of all of them, best first. */
 export type RankedPart = {
   readonly swarm: string;
-  /** Null until the first answer. A post that has moved since stands where it was answered first. */
+  /** Null until the first answer. A post that has moved since can be in it twice, and stands where it
+   * was answered first. */
   readonly loaded: readonly Place[] | null;
   /** Where the next page begins. Null at the end. */
   readonly next: Place | null;
@@ -49,7 +50,8 @@ export class RankedMerger {
   /** After any part has changed, come or gone. */
   changed(): void {
     const parts = this.parts();
-    const isIn = ({ swarm }: RankedPost) => parts.some((part) => part.swarm === swarm);
+    const isIn = ({ swarm }: RankedPost) =>
+      parts.some((part) => part.swarm === swarm && part.loaded);
     this.list.shown = this.list.shown?.filter(isIn) ?? null;
     this.goOn(parts);
   }
@@ -97,6 +99,16 @@ function firstToEnd(parts: readonly RankedPart[]) {
       return next && isAwaited ? [{ swarm, end: { ...next, swarm }, more: () => part.more() }] : [];
     })
     .sort((a, b) => byRank(a.end, b.end))[0];
+}
+
+/** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
+export function liftOf(
+  follows: readonly Follows[],
+  { listed: { author, topics } }: Row,
+): { topic: string } | 'author' | null {
+  const topic = topics.find((name) => follows.some((held) => held.topics.includes(name)));
+  if (topic) return { topic };
+  return follows.some(({ authors }) => authors.includes(author)) ? 'author' : null;
 }
 
 function leftIn(parts: readonly RankedPart[], shown: readonly RankedPost[]): RankedPost[] {

@@ -1,0 +1,45 @@
+import { expect, type Page, test as base } from '@playwright/test';
+import { Server } from './server';
+
+export const T = 1_797_000_000;
+
+type Swarms = { platform: Server; support: Server };
+
+export const test = base.extend<{ swarms: Swarms }>({
+  swarms: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('pageerror', (error) => problems.push(error.message));
+    const swarms = { platform: new Server('platform'), support: new Server('support') };
+    for (const server of Object.values(swarms)) await server.open(page);
+    // Nobody is late because the machine is slow: time goes on only where a test lets it.
+    await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+    await page.clock.pauseAt('2026-12-22T14:00:01Z');
+    await page.addInitScript(() => {
+      if (localStorage.getItem('name/platform')) return;
+      localStorage.setItem('last', 'platform');
+      localStorage.setItem('name/platform', 'dana');
+      localStorage.setItem('name/support', 'dana');
+    });
+    await use(swarms);
+    expect(problems).toEqual([]);
+  },
+});
+
+/** A swarm gives out its own numbers, but the time is the same in all. */
+export const post = (server: Server, author: string, title: string, at: number) =>
+  server.store(author, null, title, undefined, at);
+
+export const rows = (page: Page) => page.getByRole('list', { name: 'Posts' }).getByRole('listitem');
+export const silent = (page: Page) =>
+  page.getByRole('list', { name: 'Silent' }).getByRole('listitem');
+export const posts = (page: Page) => rows(page).getByTestId('text');
+export const feeds = ({ calls }: Server) => calls.filter(({ type }) => type === 'feed').length;
+/** The page has noticed it, and tries again only when time goes on. */
+export async function cutOff(page: Page, server: Server): Promise<void> {
+  await server.cut();
+  await expect(silent(page)).toHaveText(/: unreached/);
+}
+/** A line that has broken, or a swarm that does not answer: the page has waited long enough. */
+export const waitOnce = (page: Page) => page.clock.runFor(1_000);
+export const press = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true }).click();

@@ -1,17 +1,16 @@
 import { untrack } from 'svelte';
-import { createSubscriber, SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import { onRemembered, swarms } from '../remembered';
 import { apart } from './apart.svelte';
-import type { MergedList, PlacedRow, Together } from './board';
+import { LiveBest } from './best.svelte';
+import type { MergedBest, MergedList, PlacedRow, Together } from './board';
 import type { Held } from './held.svelte';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
+import { isInside, Presence } from './presence.svelte';
 import { LiveSession } from './session.svelte';
 import { Registry } from './shared';
 import { stakeIn } from './stake';
-
-/** A swarm that has not answered by then is late, and the others go on without it. */
-const LATE_MS = 1_000;
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
 
@@ -19,6 +18,7 @@ type Everywhere = { type: 'swarm' } | { type: 'inbox' };
 export class LiveTogether implements Together {
   private readonly sessions = new SvelteMap<string, LiveSession>();
   private readonly lists = new Registry<LiveMergedList>();
+  private order: LiveBest | null = null;
   /** So that whoever has a list asks again. */
   private changes = $state(0);
   private readonly stopListening: () => void;
@@ -61,6 +61,7 @@ export class LiveTogether implements Together {
           for (const [key, list] of this.lists.entries()) {
             if (!list.isLookedAt) this.lists.delete(key);
           }
+          if (!this.order?.isLookedAt) this.order = null;
           this.changes += 1;
         });
       });
@@ -91,16 +92,18 @@ export class LiveTogether implements Together {
     );
   }
 
+  get best(): MergedBest {
+    void this.changes;
+    this.order ??= apart(() => new LiveBest(() => this.known));
+    return this.order;
+  }
+
   close(): void {
     this.stopListening();
     this.stopFollowing();
     for (const session of this.sessions.values()) session.close();
   }
 }
-
-/** It has something in a list, or soon will. */
-const isInside = ({ board, refusal, isAway }: LiveSession) =>
-  board !== null || !(refusal || isAway);
 
 class LiveMerged implements Merged<Held> {
   shown = $state.raw<readonly Placed<Held>[] | null>(null);
@@ -110,17 +113,16 @@ class LiveMerged implements Merged<Held> {
 
 class LiveMergedList implements MergedList {
   private readonly merged = new LiveMerged();
-  private readonly late = new SvelteSet<string>();
-  private readonly clocks = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly loaded = new Map<string, unknown>();
+  private readonly presence: Presence;
   /** Who reads each swarm. */
   private readonly names = new Map<string, string>();
   private isBegun = false;
   isLookedAt = false;
   private readonly merger: Merger<Held>;
 
-  private readonly inside = $derived.by(() => this.known().filter(isInside));
-  private readonly parts = $derived.by(() => this.inside.map((session) => this.partOf(session)));
+  private readonly parts = $derived.by(() =>
+    this.presence.inside.map((session) => this.partOf(session)),
+  );
   private readonly shownRows = $derived.by(
     (): readonly PlacedRow[] | null =>
       this.merged.shown?.flatMap((placed) => this.rowOf(placed)) ?? null,
@@ -129,15 +131,19 @@ class LiveMergedList implements MergedList {
     $effect.root(() => {
       this.isLookedAt = true;
       $effect(() => this.changed(this.parts));
-      return () => this.rest();
+      return () => {
+        this.isLookedAt = false;
+        this.presence.rest();
+      };
     }),
   );
 
   constructor(
     private readonly source: Everywhere,
     private readonly words: string,
-    private readonly known: () => readonly LiveSession[],
+    known: () => readonly LiveSession[],
   ) {
+    this.presence = new Presence(known);
     this.merger = new Merger(
       this.merged,
       () => this.parts,
@@ -162,7 +168,7 @@ class LiveMergedList implements MergedList {
   }
 
   get news(): number | 'many' {
-    const all = this.inside.map(({ swarm }) => this.listOf(swarm)?.news ?? 0);
+    const all = this.presence.inside.map(({ swarm }) => this.listOf(swarm)?.news ?? 0);
     return all.reduce((sum, news) => (sum === 'many' || news === 'many' ? 'many' : sum + news), 0);
   }
 
@@ -173,12 +179,12 @@ class LiveMergedList implements MergedList {
   letIn(): void {
     this.letPartsIn();
     this.merger.letIn();
-    this.waitForThem();
+    this.presence.waitFor(this.merger.awaited());
   }
 
   more(): void {
     this.merger.more();
-    this.waitForThem();
+    this.presence.waitFor(this.merger.awaited());
   }
 
   /** When the list begins at the top: a post that she follows has one row in the Inbox, and that
@@ -190,78 +196,48 @@ class LiveMergedList implements MergedList {
 
   private changed(parts: readonly Part<Held>[]): void {
     untrack(() => {
-      for (const { swarm, loaded } of parts) {
-        if (this.loaded.get(swarm) === loaded) continue;
-        this.loaded.set(swarm, loaded);
-        this.answered(swarm);
-      }
-      this.hearSessions();
+      this.presence.hear(parts);
+      this.hearNames();
       // Nothing of it is on view yet.
       if (!this.isBegun) this.letPartsIn();
       this.isBegun = true;
       this.merger.changed();
-      this.waitForThem();
+      this.presence.waitFor(this.merger.awaited());
     });
   }
 
   /** A swarm can come in from another tab while she reads here. Then its posts wait like those of a
    * late one, and nothing moves. */
-  private hearSessions(): void {
-    const { inside, names } = this;
-    const isIn = (swarm: string) => inside.some((session) => session.swarm === swarm);
-    for (const swarm of this.loaded.keys()) if (!isIn(swarm)) this.loaded.delete(swarm);
-    for (const { swarm, board } of inside) {
+  private hearNames(): void {
+    const { names } = this;
+    for (const { swarm, board } of this.presence.inside) {
       if (!board) continue;
       if (names.has(swarm) && names.get(swarm) !== board.me) this.merger.forget(swarm);
       names.set(swarm, board.me);
     }
   }
 
-  private waitForThem(): void {
-    for (const swarm of this.merger.awaited()) {
-      if (this.clocks.has(swarm)) continue;
-      this.clocks.set(
-        swarm,
-        setTimeout(() => this.late.add(swarm), LATE_MS),
-      );
-    }
-  }
-
-  private answered(swarm: string): void {
-    clearTimeout(this.clocks.get(swarm));
-    this.clocks.delete(swarm);
-    this.late.delete(swarm);
-  }
-
-  /** Nobody looks at it any more. */
-  private rest(): void {
-    this.isLookedAt = false;
-    for (const swarm of [...this.clocks.keys()]) this.answered(swarm);
-    this.loaded.clear();
-  }
-
-  private partOf({ swarm, board, silence }: LiveSession): Part<Held> {
-    // A page that is too old is not silent, and yet nothing comes any more.
-    const isHeard = silence === null && !board?.offlineSince;
+  private partOf(session: LiveSession): Part<Held> {
+    const { swarm, board } = session;
     const list = board?.list(this.source, this.words);
     return {
       swarm,
       loaded: list?.loaded ?? null,
       hasMore: list?.hasMore ?? false,
       isMany: list?.waiting === 'many',
-      isAwaited: isHeard && !this.late.has(swarm),
+      isAwaited: this.presence.isAwaited(session),
       more: () => list?.more(),
       startAnew: () => list?.letInUnopened(),
     };
   }
 
   private listOf(swarm: string): LiveList | undefined {
-    const session = this.inside.find((other) => other.swarm === swarm);
+    const session = this.presence.inside.find((other) => other.swarm === swarm);
     return session?.board?.list(this.source, this.words);
   }
 
   private rowOf({ swarm, post }: Placed<Held>): PlacedRow[] {
-    const board = this.inside.find((session) => session.swarm === swarm)?.board;
+    const board = this.presence.inside.find((session) => session.swarm === swarm)?.board;
     return board && post.asRow ? [{ board, row: post.asRow }] : [];
   }
 }

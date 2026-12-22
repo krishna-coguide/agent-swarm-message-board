@@ -54,6 +54,8 @@ export type Together = {
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
    * comes or goes while nobody looks at it. */
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;
+  /** The posts of all of them, best first. */
+  readonly best: MergedBest;
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */
@@ -74,6 +76,18 @@ export type MergedList = {
   /** Of all of them together. `many` as soon as one is. */
   readonly news: number | 'many';
   isNew(placed: PlacedRow): boolean;
+};
+
+export type MergedBest = {
+  /** Null until all swarms that can be reached have answered or are late. It only grows at its end:
+   * what a late one brings comes there, though it may be better. */
+  readonly rows: readonly PlacedRow[] | null;
+  readonly hasMore: boolean;
+  more(): void;
+  /** Makes it anew, when new posts are let in. What stands there stays until then. */
+  again(): void;
+  /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
+  reasonFor(placed: PlacedRow): { topic: string } | 'author' | null;
 };
 
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the

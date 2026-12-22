@@ -42,6 +42,10 @@ export class Server {
   mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
+  /** In a subscription that she has made in a terminal. */
+  elsewhere: Partial<Follows> | null = null;
+  /** By the number of the post. */
+  readonly ranks = new Map<number, number>();
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -229,17 +233,26 @@ export class Server {
       case 'take_back':
         return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {
-        const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
-        return { type: 'ranked', rows, next: null };
+        const { after } = call;
+        const places = this.rowsOf(call.source)
+          .map(({ item }) => ({ item, rank: this.ranks.get(item) ?? 0 }))
+          .sort((a, b) => b.rank - a.rank || b.item - a.item)
+          .filter(({ item, rank }) => !after || (rank - after.rank || item - after.item) < 0);
+        const page = places.slice(0, this.mostRows);
+        const rows = page.flatMap(({ item, rank }) => {
+          const stored = this.items[item - 1];
+          return stored ? [{ row: this.row(stored), rank }] : [];
+        });
+        return { type: 'ranked', rows, next: places[page.length] ? (page.at(-1) ?? null) : null };
       }
       case 'subscriptions':
         return {
           type: 'subscriptions',
           run: 1,
           newest: this.items.length,
-          subscriptions: this.following.length
-            ? [{ name: 'following', follows: this.follows(), position: 0, unread: 0, held: 0 }]
-            : [],
+          subscriptions: Object.entries(this.subscriptions()).map(([name, follows]) => ({
+            ...{ name, follows, position: 0, unread: 0, held: 0 },
+          })),
         };
       case 'subscribe':
         this.following.push(...call.add.posts);
@@ -264,6 +277,14 @@ export class Server {
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
     throw new Error(call.type);
+  }
+
+  private subscriptions(): Record<string, Follows> {
+    const following = this.follows();
+    return {
+      ...(this.following.length && { following }),
+      ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
+    };
   }
 
   private follows(): Follows {
