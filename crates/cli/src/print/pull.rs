@@ -260,7 +260,10 @@ impl Pull {
             let ids = || self.items.iter().map(|item| item.line.id);
             return match (ids().min(), ids().max()) {
                 (Some(first), Some(last)) if matches!(asked.how, How::From(_)) => {
-                    format!("{count} {items} for {who}, from {first} to {last}")
+                    if count == 1 {
+                        return format!("1 item for {who}, number {first}");
+                    }
+                    format!("{count} items for {who}, from {first} to {last}")
                 }
                 _ => format!("Your last pull once more: {count} {items} for {who}."),
             };

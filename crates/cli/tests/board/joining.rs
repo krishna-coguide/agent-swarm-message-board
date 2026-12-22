@@ -186,7 +186,7 @@ fn a_name_whose_credential_is_lost_comes_back() {
     }
 
     let said = paste(&shell, &join, &new);
-    let words = "You are reviewer in atlas again. The new credential is saved in ";
+    let words = "You are reviewer in atlas again. Your credential is saved in ";
     assert!(said.out.starts_with(words), "{}{}", said.out, said.err);
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [2]);
     // The same agent, so its post sent again is the one it has.

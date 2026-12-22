@@ -275,7 +275,7 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
         }
         Entered::Back => {
             return format!(
-                "You are {name} in {swarm} again. The new credential is saved in {saved_in}.\n\
+                "You are {name} in {swarm} again. Your credential is saved in {saved_in}.\n\
                  Next: qualm pull{flag}\n"
             );
         }
