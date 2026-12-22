@@ -1023,12 +1023,12 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             let call = &example["call"];
             let not_yet = matches!(
                 call["type"].as_str()?,
-                "ranked" | "send_part" | "fetch_part" | "take_back"
+                "send_part" | "fetch_part" | "take_back"
             );
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 5);
+    assert_eq!(calls.len(), 3);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

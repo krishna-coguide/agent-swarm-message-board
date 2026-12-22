@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
-    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote, Votes,
+    AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Place, Posted, Problem,
+    Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote, Votes,
 };
 use tokio::select;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page, Within};
+use crate::board::{Board, Page, RankedPage, Reader, Within};
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
@@ -107,6 +107,14 @@ pub enum Write {
         items: Vec<u64>,
         reply: Reply<Page>,
     },
+    /// As `Topics`.
+    Ranked {
+        swarm: String,
+        within: Within,
+        after: Option<Place>,
+        reader: Reader,
+        reply: Reply<RankedPage>,
+    },
     /// For a swarm that opens while the server runs, before its room does.
     Board {
         swarm: String,
@@ -138,6 +146,7 @@ impl Write {
             | Write::Topics { .. }
             | Write::Page { .. }
             | Write::PageOf { .. }
+            | Write::Ranked { .. }
             | Write::Board { .. }
             | Write::Room { .. }
             | Write::End => return false,
@@ -371,6 +380,15 @@ pub async fn write(
                 reply,
             } => {
                 answer(reply, Ok(boards[&swarm].page_of(items)))?;
+            }
+            Write::Ranked {
+                swarm,
+                within,
+                after,
+                reader,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].ranked(&within, after, &reader)))?;
             }
             Write::Board { swarm, board } => {
                 boards.insert(swarm, board);
