@@ -196,7 +196,7 @@
     {/if}
   </div>
   {#if topics}
-    <span class="topics">
+    <span class="topics" data-acts>
       {#each [...(topics.taken ? [topics.taken] : []), ...topics.others] as name (name)}
         <button
           onmousedown={keepFocus}
