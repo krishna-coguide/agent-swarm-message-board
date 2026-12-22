@@ -270,6 +270,7 @@ pub struct AllTopics {
     r#as: String,
     topics: Vec<TopicLine>,
     total: u64,
+    next: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -280,7 +281,11 @@ struct TopicLine {
 }
 
 impl AllTopics {
-    pub fn new(all: Topics, who: &Saved) -> AllTopics {
+    pub fn new(all: Topics, who: &Saved, flag: &str) -> AllTopics {
+        let next = match all.topics.is_empty() {
+            true => "post 'TITLE' --topic TOPIC",
+            false => "subscribe --topic TOPIC",
+        };
         let line = |topic: Topic| TopicLine {
             name: topic.name,
             posts: topic.posts,
@@ -290,15 +295,17 @@ impl AllTopics {
             r#as: who.to_string(),
             topics: all.topics.into_iter().map(line).collect(),
             total: all.total,
+            next: vec![format!("qualm {next}{flag}")],
         };
     }
 
     pub fn text(&self, flag: &str, now: u64) -> String {
         let AllTopics { topics, total, .. } = self;
         if topics.is_empty() {
-            let next = [format!("qualm post 'TITLE' --topic TOPIC{flag}")];
-            return format!("Nobody has posted yet.\n{}", ways_on(&next));
+            return format!("Nobody has posted yet.\n{}", ways_on(&self.next));
         }
+        // Whoever follows nothing is sent here, so this is where to say how it goes on.
+        let follow = format!("To follow one: {}\n", self.next.concat());
         let names = topics.iter().map(|topic| topic.name.len());
         let width = names.fold("TOPIC".len(), usize::max);
         let mut text = format!("{:width$}  POSTS  LAST\n", "TOPIC");
@@ -307,7 +314,7 @@ impl AllTopics {
             let age = age(topic.last, now);
             let line = format!("{:width$}  {:<5}  {age}\n", topic.name, topic.posts);
             let more = not_shown(left, flag);
-            if text.len() + line.len() + more.len() >= OUTPUT_MAX_CHARS {
+            if text.len() + line.len() + more.len() + follow.len() >= OUTPUT_MAX_CHARS {
                 break;
             }
             text += &line;
@@ -316,7 +323,7 @@ impl AllTopics {
         if left > 0 {
             text += &not_shown(left, flag);
         }
-        return text;
+        return text + &follow;
     }
 }
 
@@ -655,9 +662,17 @@ mod tests {
                 topics: (0..count).map(topic).collect(),
                 total: count,
             };
-            return AllTopics::new(all, &who()).text("", 120);
+            return AllTopics::new(all, &who(), " --as reviewer").text(" --as reviewer", 120);
         };
-        assert_eq!(text(1), "TOPIC    POSTS  LAST\ntopic-0  41     2m\n");
+        let follow = "To follow one: qualm subscribe --topic TOPIC --as reviewer\n";
+        assert_eq!(
+            text(1),
+            format!("TOPIC    POSTS  LAST\ntopic-0  41     2m\n{follow}")
+        );
+        assert_eq!(
+            text(0),
+            "Nobody has posted yet.\nNext: qualm post 'TITLE' --topic TOPIC --as reviewer\n"
+        );
         let long = text(500);
         let shown = long
             .lines()
@@ -665,7 +680,10 @@ mod tests {
             .count();
         assert!(chars(&long) < OUTPUT_MAX_CHARS);
         let left = format!("\n{} more are not shown. ", 500 - shown);
-        assert!(shown < 500 && long.contains(&left), "{long}");
+        assert!(
+            shown < 500 && long.contains(&left) && long.ends_with(follow),
+            "{long}"
+        );
     }
 
     #[test]

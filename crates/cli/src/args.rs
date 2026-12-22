@@ -162,6 +162,7 @@ pub enum Command {
     /// Marks nothing read. The last line has the command for the next screen. To see what is new
     /// in your own feeds: qualm pull --peek
     Feed {
+        /// Only this topic
         #[arg(long)]
         topic: Option<String>,
         /// Go on below this number, as the last line of a screen says

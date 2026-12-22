@@ -899,7 +899,7 @@ async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Res
 async fn topics(mut agent: Agent) -> Result<u8, Failure> {
     let result = agent.client.topics().await;
     let all = result.map_err(|error| agent.failed(error))?;
-    let all = AllTopics::new(all, &agent.who);
+    let all = AllTopics::new(all, &agent.who, &agent.flag);
     return say(&if agent.json {
         print::json(&all)
     } else {

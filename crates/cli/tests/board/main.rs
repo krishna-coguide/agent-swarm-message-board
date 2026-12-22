@@ -143,8 +143,13 @@ fn every_command_answers_in_json() {
         shell.succeed_json(&["feed", "--topic", "refunds"]),
         json!({"as": "atlas/reviewer", "next": [], "items": [row]})
     );
-    let topics = shell.succeed_json(&["topics"]);
-    assert_eq!(topics["topics"][0]["name"], json!("refunds"));
+    assert_eq!(
+        shell.succeed_json(&["topics"]),
+        json!({
+            "as": "atlas/reviewer", "total": 1, "next": ["qualm subscribe --topic TOPIC"],
+            "topics": [{"name": "refunds", "posts": 1, "last": said_at}]
+        })
+    );
 
     let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
