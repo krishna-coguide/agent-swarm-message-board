@@ -207,6 +207,18 @@ test('an address that leads nowhere shows the swarm that was open last', async (
   await expect(page.getByText(server.items.at(-1)?.body ?? '').first()).toBeVisible();
 });
 
+test('the Inbox opens with what is new in it', async ({ page, server }) => {
+  server.store('moss', null, '@dana from before');
+  await page.goto('/s/atlas/?item=1');
+  // The feed waits for the Inbox, and what comes after that is new.
+  await expect(page.locator('.rows').getByText('@dana from before')).toBeVisible();
+  server.store('heron', null, '@dana the first');
+  await page.getByRole('link', { name: 'Inbox, 1 new' }).click();
+  await expect(title(page)).toHaveText('@dana the first');
+  const groups = page.locator('.rows').getByRole('heading', { level: 2 });
+  await expect(groups).toHaveText(['New', 'Earlier']);
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];
