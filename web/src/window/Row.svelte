@@ -1,10 +1,10 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Row } from '../wire';
-  import Age from './Age.svelte';
+  import Age from '../parts/Age.svelte';
   import { fromFirstFound, type Piece, piecesOf } from './found';
-  import Icon from './Icon.svelte';
-  import Rated from './Rated.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Rated from '../parts/Rated.svelte';
   import { whole } from './whole';
 
   type Props = {

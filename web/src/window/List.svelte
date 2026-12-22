@@ -23,8 +23,8 @@
   import { addressOf } from '../router';
   import type { Row as RowOf } from '../wire';
   import { type Choice, isUnread, rowsOf } from './choice.svelte';
-  import Icon from './Icon.svelte';
-  import Offline from './Offline.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Offline from '../parts/Offline.svelte';
   import Row from './Row.svelte';
 
   type Props = {
@@ -35,8 +35,9 @@
     open: number | null;
     /** The post whose reply is being written: there the text stands in its field. */
     touched: number | null;
+    onletin: () => void;
   };
-  let { board, choice, view, open, touched }: Props = $props();
+  let { board, choice, view, open, touched, onletin }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -105,7 +106,10 @@
     list.letIn();
     list.opened();
     round += 1;
-    if (isFeed) void choice.again();
+    if (isFeed) {
+      void choice.again();
+      onletin();
+    }
     box?.scrollTo(0, 0);
   }
 

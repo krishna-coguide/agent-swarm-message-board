@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
+  import Icon from '../parts/Icon.svelte';
 
   let { count, onclick }: { count: number; onclick: () => void } = $props();
 </script>

@@ -2,13 +2,13 @@
   import type { Board } from '../board/board';
   import { addressOf, type View } from '../router';
   import type { Source } from '../wire';
-  import Icon, { type IconName } from './Icon.svelte';
+  import Icon, { type IconName } from '../parts/Icon.svelte';
 
-  type Props = { board: Board; view: View; isUnfolded: boolean };
+  type Props = { board: Board; view: View | null; isUnfolded: boolean };
   let { board, view, isUnfolded = $bindable() }: Props = $props();
 
   const news = $derived(board.list({ type: 'inbox' }, '').news);
-  const isHere = (type: Source['type']) => !isUnfolded && view.source.type === type;
+  const isHere = (type: Source['type']) => !isUnfolded && view?.source.type === type;
 </script>
 
 {#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}

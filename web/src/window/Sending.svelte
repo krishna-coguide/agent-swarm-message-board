@@ -1,8 +1,8 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
-  import Body from './Body.svelte';
-  import { reasonOf } from './refusal';
+  import Body from '../parts/Body.svelte';
+  import { reasonOf } from '../parts/refusal';
 
   type Props = {
     board: Board;

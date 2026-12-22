@@ -4,10 +4,10 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import type { Item } from '../wire';
-  import { stoppedAt } from './age';
-  import { getNow } from './clock.svelte';
-  import Icon from './Icon.svelte';
-  import { SEND_KEYS } from './keys';
+  import { stoppedAt } from '../parts/age';
+  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { SEND_KEYS } from '../parts/keys';
   import { commentProblem } from './limits';
 
   type Props = {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Board } from '../board/board';
-  import Icon from './Icon.svelte';
+  import Icon from '../parts/Icon.svelte';
 
   let { board, author }: { board: Board; author: string } = $props();
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
   import Window from '../../src/window/Window.svelte';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
@@ -15,11 +16,13 @@
 </script>
 
 {#if page.type === 'window'}
-  <Window
+  <Frame
     {board}
     view={page.view}
     {go}
     swarms={['platform', 'support', 'office']}
     signOut={() => {}}
-  />
+  >
+    {#snippet children(room)}<Window {board} view={page.view} {go} {...room} />{/snippet}
+  </Frame>
 {/if}

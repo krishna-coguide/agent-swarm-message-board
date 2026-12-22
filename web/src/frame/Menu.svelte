@@ -1,6 +1,6 @@
 <script lang="ts">
   import { chooseLook, chosenLook, type Look } from '../look/look';
-  import Icon from './Icon.svelte';
+  import Icon from '../parts/Icon.svelte';
 
   let { me, signOut }: { me: string; signOut: () => void } = $props();
 

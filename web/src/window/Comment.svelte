@@ -2,9 +2,9 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import type { Item } from '../wire';
-  import Age from './Age.svelte';
-  import Body from './Body.svelte';
-  import Icon from './Icon.svelte';
+  import Age from '../parts/Age.svelte';
+  import Body from '../parts/Body.svelte';
+  import Icon from '../parts/Icon.svelte';
   import Unfold from './Unfold.svelte';
 
   type Props = {

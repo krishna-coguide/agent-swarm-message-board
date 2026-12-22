@@ -4,22 +4,22 @@
   import type { Board, Sent } from '../board/board';
   import { addressOf } from '../router';
   import type { Item } from '../wire';
-  import { timeOf } from './age';
-  import Age from './Age.svelte';
-  import Body from './Body.svelte';
-  import { getNow } from './clock.svelte';
+  import { timeOf } from '../parts/age';
+  import Age from '../parts/Age.svelte';
+  import Body from '../parts/Body.svelte';
+  import { getNow } from '../parts/clock.svelte';
   import Comment from './Comment.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
-  import Icon from './Icon.svelte';
-  import LetIn from './LetIn.svelte';
-  import Rated from './Rated.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Waiting from './Waiting.svelte';
+  import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import Sending from './Sending.svelte';
   import Told from './Told.svelte';
   import Unfold from './Unfold.svelte';
-  import Votes, { balanceOf } from './Votes.svelte';
+  import Votes, { balanceOf } from '../parts/Votes.svelte';
   import Which from './Which.svelte';
 
   type Props = {
@@ -248,7 +248,7 @@
           </div>
         {/if}
       {/each}
-      {#if thread.waiting}<LetIn count={thread.waiting} onclick={() => thread.letIn()} />{/if}
+      {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
   {/if}

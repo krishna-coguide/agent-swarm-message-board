@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Gap } from '../board/board';
-  import Icon from './Icon.svelte';
+  import Icon from '../parts/Icon.svelte';
 
   type Props = {
     gap: Gap;

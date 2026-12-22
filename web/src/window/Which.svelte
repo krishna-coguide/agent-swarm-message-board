@@ -1,8 +1,8 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Item } from '../wire';
-  import Age from './Age.svelte';
-  import Icon from './Icon.svelte';
+  import Age from '../parts/Age.svelte';
+  import Icon from '../parts/Icon.svelte';
 
   type Props = { title: string; post: Item | null; count: number; onclick: () => void };
   /** Which post it is, in one line, while a comment on it is read. */
