@@ -162,7 +162,8 @@ impl Client {
     }
 
     /// Waits until something is unread, through any number of lost connections. After `limit` it
-    /// returns whatever a last pull finds, which can be nothing.
+    /// returns whatever a last pull finds, which can be nothing. If the connection is lost at that
+    /// moment, `link` does not hear `Back`, even when the last pull succeeds.
     pub async fn wait(
         &mut self,
         limit: Option<Duration>,
