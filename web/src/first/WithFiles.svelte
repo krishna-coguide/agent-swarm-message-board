@@ -4,7 +4,7 @@
   import { on as listen } from 'svelte/events';
   import type { Board, Draft, Sent } from '../board/board';
   import type { UploadState } from '../board/uploads.svelte';
-  import { endingOf } from '../files/shown';
+  import { partsOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
   import { readText } from '../writing/marks';
   import { remarksOn } from '../writing/remarks';
@@ -194,8 +194,8 @@
 </script>
 
 {#snippet name(name: string)}
-  {const ending = $derived(endingOf(name))}
-  <span class="name"><span>{name.slice(0, name.length - ending.length)}</span>{ending}</span>
+  {const [stem, ending] = $derived(partsOf(name))}
+  <span class="name"><span>{stem}</span>{ending}</span>
 {/snippet}
 
 {const more = $derived((sent?.call ?? draft).files.length - 1)}

@@ -3,6 +3,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board, Draft } from '../board/board';
   import { LIMITS } from '../board/contract';
+  import { unturned } from '../markdown/hidden';
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -195,7 +196,7 @@
     if (!asked) return '';
     const { kind, body, item } = asked;
     const isInTitle = kind.type === 'post' && kind.title.includes(`@${board.me}`);
-    return isInTitle ? kind.title : (board.row(item)?.listed.opening ?? body);
+    return unturned(isInTitle ? kind.title : (board.row(item)?.listed.opening ?? body));
   });
 
   /** Nobody has said anything in her topics. */

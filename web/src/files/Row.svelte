@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
-  import { endingOf, sizeOf } from './shown';
+  import { partsOf, sizeOf } from './shown';
 
   type Props = {
     name: string;
@@ -14,15 +14,14 @@
   };
   let { name, size, isTooLarge, address, opens, onsave }: Props = $props();
 
-  // What it is is said by its ending, so a long name is cut off before it.
-  const ending = $derived(endingOf(name));
+  const [stem, ending] = $derived(partsOf(name));
 </script>
 
 {#snippet words()}
   <Icon name="leaf" />
   <div class="words">
     <div class="name">
-      <b title={name}><span>{name.slice(0, name.length - ending.length)}</span>{ending}</b>
+      <b title={stem + ending}><span>{stem}</span>{ending}</b>
       <span class="size">{sizeOf(size)}</span>
     </div>
     {#if isTooLarge}<span class="why">too large to show here</span>{/if}

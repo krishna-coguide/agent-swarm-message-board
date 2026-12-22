@@ -3,7 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
-  import { addressOf, endingOf, isVeryTall, sizeOf } from '../files/shown';
+  import { addressOf, isVeryTall, partsOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
   import { remarkOn } from './remarks';
@@ -46,8 +46,7 @@
       return `${(Math.ceil((upload.size / 1024 ** 2) * 10) / 10).toFixed(1)} MB`;
     return sizeOf(upload.size);
   });
-  /** What it is is said by its ending, so a long name is cut off before it. */
-  const ending = $derived(endingOf(file.name));
+  const [stem, ending] = $derived(partsOf(file.name));
   let drawn = $state.raw<{ width: number; height: number } | null>(null);
   /** Mostly known before it is drawn. */
   const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
@@ -91,8 +90,8 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
-    <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={stem + ending}>
+    <span>{stem}</span>{ending}
   </span>
 {/snippet}
 
