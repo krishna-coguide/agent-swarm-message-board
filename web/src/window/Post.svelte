@@ -157,6 +157,12 @@
     votes?.press(vote);
   }
 
+  /** What the lit line or the button offers: the post behind a comment, then all of its text. */
+  export function unfold(): void {
+    if (isLine) void showPost();
+    else onunfold();
+  }
+
   export function write(): void {
     reply?.focus();
   }

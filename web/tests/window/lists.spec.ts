@@ -128,6 +128,17 @@ test('a search covers the whole swarm, also beside one topic', async ({ dana, pa
   await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
 });
 
+test('what is being read stays while a search is typed', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('/');
+  await page.keyboard.type('refund');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Results');
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
+  await expect(dana.title).toHaveText(/^Refunds take/);
+});
+
 test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
   await dana.open();
   const topics = page.locator('.moving a');
