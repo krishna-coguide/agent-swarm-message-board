@@ -1079,10 +1079,8 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
         room: Some(room(asked.share)),
     };
     let is_alone = count == 1;
-    let whose = match is_alone {
-        true => String::new(),
-        false => format!("{}: ", agent.who),
-    };
+    let who = agent.who.clone();
+    let of_one = |said: String| if is_alone { said } else { said_of(&who, &said) };
     let result = if matches!(how, How::Wait | How::WaitAndPeek) {
         if is_alone {
             say_what_ends_it(&mut agent, &feeds).await;
@@ -1090,17 +1088,14 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
         let link = |link| {
             let note = match link {
                 Link::Lost(cause) => {
-                    format!("{whose}{} Still trying.", because(cause, &agent.server))
+                    format!("{} Still trying.", because(cause, &agent.server))
                 }
-                Link::Busy(limit) => format!(
-                    "{whose}{} Still trying.",
-                    reached(limit, &agent.who.to_string())
-                ),
-                Link::Back => format!(
-                    "{whose}The server answers now. The wait goes on, and what came meanwhile is not skipped."
-                ),
+                Link::Busy(limit) => {
+                    format!("{} Still trying.", reached(limit, &who.to_string()))
+                }
+                Link::Back => "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into(),
             };
-            tell(&print::note(&note, None, agent.json));
+            tell(&print::note(&of_one(note), None, agent.json));
         };
         let start = Instant::now();
         let time = |limit: Option<Limit>| limit.map(Limit::duration);
@@ -1117,7 +1112,7 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
         Ok(pulled) => Ok(pulled),
         Err(error) => {
             let mut failure = not_pulled(&mut agent, error, &feeds).await;
-            failure.message.insert_str(0, &whose);
+            failure.message = of_one(failure.message);
             Err(failure)
         }
     };
@@ -1126,6 +1121,14 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
         asked,
         result,
     };
+}
+
+/// Beside other names. What begins with the name already says whose it is.
+fn said_of(who: &Saved, said: &str) -> String {
+    if said.starts_with(&who.to_string()) {
+        return said.into();
+    }
+    return format!("{who}: {said}");
 }
 
 fn asked(agent: &Agent, how: How, limit: Option<Limit>, feeds: &[String], count: usize) -> Asked {
@@ -1449,7 +1452,7 @@ async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failu
         match look(&mut agent, &asked, None).await {
             Ok(screen) => found.push((agent.who, asked, screen)),
             Err(mut failure) => {
-                failure.message.insert_str(0, &format!("{}: ", agent.who));
+                failure.message = said_of(&agent.who, &failure.message);
                 if failure.code.exit() != 5 {
                     return Err(failure);
                 }
