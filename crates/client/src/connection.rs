@@ -202,7 +202,7 @@ mod tests {
 
     use rustls::crypto::CryptoProvider;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+    use rustls::{ServerConfig, ServerConnection};
 
     use super::*;
     use crate::tests::closed_port;
@@ -259,7 +259,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
             // Once the client has spoken, it has set the provider for the whole process.
             stream.peek(&mut [0]).unwrap();
             let provider = CryptoProvider::get_default().unwrap().clone();
@@ -272,9 +272,9 @@ mod tests {
                     PrivateKeyDer::try_from(key).unwrap(),
                 )
                 .unwrap();
-            let session = ServerConnection::new(Arc::new(config)).unwrap();
-            let refused = StreamOwned::new(session, stream).read(&mut [0]);
-            assert!(refused.is_err());
+            let mut session = ServerConnection::new(Arc::new(config)).unwrap();
+            // The client refuses the certificate, so this ends with an error.
+            session.complete_io(&mut stream).ok();
         });
         return format!("https://127.0.0.1:{port}");
     }
