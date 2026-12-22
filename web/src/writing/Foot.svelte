@@ -105,6 +105,8 @@
         {const [what, ...how] = $derived(foot.problem.split(/(?<=\.) /))}
         <b>{what}</b>
         {how.join(' ')}
+      {:else if foot.says === 'no files'}
+        <b>This server takes no files.</b>
       {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
