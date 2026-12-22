@@ -110,6 +110,9 @@ impl Shell {
     /// `program` with an environment in which only what a test says is set.
     pub fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
+        for proxy in ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"] {
+            command.env_remove(proxy);
+        }
         command
             .current_dir(&self.dir)
             .env_remove("QUALM_AS")

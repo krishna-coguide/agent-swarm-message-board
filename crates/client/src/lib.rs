@@ -4,10 +4,12 @@
 //! logger for that level prints keys and credentials.
 
 mod connection;
+mod proxy;
 #[cfg(test)]
 mod tests;
 
 pub use connection::Address;
+pub use proxy::Proxy;
 
 use std::time::Duration;
 
@@ -32,6 +34,9 @@ pub enum Error {
     /// refusal if the server did not let this client in to ask again.
     Unconfirmed(Option<Refusal>),
     Refused(Refusal),
+    /// The proxy does not let this client through to the server, or wants another password. Only a
+    /// person can change it.
+    ProxyRefused,
     /// The server broke the protocol.
     Unexpected,
 }
@@ -39,6 +44,8 @@ pub enum Error {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cause {
     NoServer,
+    /// Nothing at the proxy's address answers like a proxy, or not in time.
+    NoProxy,
     Certificate,
     /// Something answered, but not a QUALM server.
     NotQualm,

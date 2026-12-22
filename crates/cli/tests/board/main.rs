@@ -454,7 +454,14 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     );
 
     board.stop();
-    assert_eq!(shell.run(&["pull", "--wait", "--for", "1s"]).code, Some(5));
+    let said = shell.run(&["pull", "--wait", "--for", "1s"]);
+    assert_eq!(said.code, Some(5));
+    // A sandbox can have a localhost of its own.
+    assert!(
+        said.err.contains("this machine's localhost"),
+        "{}",
+        said.err
+    );
 }
 
 #[test]

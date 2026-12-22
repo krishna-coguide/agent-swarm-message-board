@@ -15,6 +15,7 @@ use qualm_wire::{
 use crate::args::{Acting, Args, Command, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::print::{self, Asked, How};
+use crate::proxy;
 use crate::store::{Saved, Store, Surroundings, Swarm};
 
 /// A wait that ran out of time.
@@ -125,7 +126,7 @@ struct Agent {
     json: bool,
     /// Every word after `qualm`.
     typed: Vec<String>,
-    server: String,
+    server: Address,
     client: Client,
 }
 
@@ -147,14 +148,13 @@ impl Agent {
         let name = acting.name.or_else(inherited);
         let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
-        let server = Address::parse(&swarm.server)
-            .map_err(|error| Failure::from_client(error, &who.to_string(), &flag, &swarm.server))?;
+        let server = proxy::server(&swarm.server)?;
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
         return Ok(Agent {
-            server: server.as_str().into(),
-            client: Client::new(server, credential),
+            client: Client::new(server.clone(), credential),
+            server,
             who,
             flag,
             json,
@@ -239,8 +239,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
     let found = Store::find(&around)?;
     let (store, who, is_new) = match (server, found) {
         (Some(server), found) => {
-            let server =
-                Address::parse(server).map_err(|error| join_failed(error, name, server))?;
+            let server = proxy::server(server)?;
             let key = given_key(prompt)?;
             let store = match found {
                 Some(store) => store,
@@ -352,8 +351,7 @@ async fn join_saved(
         }
     };
     let swarm = store.swarm(&id)?;
-    let server =
-        Address::parse(&swarm.server).map_err(|error| join_failed(error, name, &swarm.server))?;
+    let server = proxy::server(&swarm.server)?;
     let who = Saved {
         swarm: id,
         name: name.into(),
@@ -410,10 +408,10 @@ async fn enter(
     let sent = Credential(credential.0.clone());
     let swarm = Client::join(server, Key(key.0.clone()), name.into(), sent)
         .await
-        .map_err(|error| join_failed(error, name, server.as_str()))?;
+        .map_err(|error| join_failed(error, name, server))?;
     // It becomes the name of a directory.
     if name_problem(&swarm).is_some() {
-        return Err(join_failed(Error::Unexpected, name, server.as_str()));
+        return Err(join_failed(Error::Unexpected, name, server));
     }
     let who = Saved {
         swarm,
@@ -427,7 +425,7 @@ async fn enter(
     return Ok(who);
 }
 
-fn join_failed(error: Error, name: &str, server: &str) -> Failure {
+fn join_failed(error: Error, name: &str, server: &Address) -> Failure {
     return match error {
         Error::Unconfirmed(refusal) => Failure::unconfirmed("The name", refusal, name, ""),
         error => Failure::from_client(error, name, "", server),

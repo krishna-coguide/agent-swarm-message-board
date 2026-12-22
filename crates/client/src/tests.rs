@@ -254,6 +254,26 @@ async fn a_lost_post_stays_unconfirmed_when_the_door_is_shut() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_was_sent_stays_unconfirmed_when_a_proxy_refuses_the_repeat() {
+    for (stores, expected) in [
+        (true, Error::Unconfirmed(None)),
+        (false, Error::ProxyRefused),
+    ] {
+        let mut tries = 0;
+        let result: Result<(), Error> = repeat(stores, async |unanswered| {
+            tries += 1;
+            if tries == 2 {
+                return Err(Error::ProxyRefused);
+            }
+            *unanswered = Some(Cause::Silent);
+            return Err(Error::Unreachable(Cause::Dropped));
+        })
+        .await;
+        assert_eq!(result, Err(expected));
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_lost_post_is_settled_by_a_refusal_of_the_post() {
     let peer = Peer::new().await;
     let mut client = peer.client();
