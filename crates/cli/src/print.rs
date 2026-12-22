@@ -644,7 +644,6 @@ pub fn quoted(typed: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::io::ErrorKind;
     use std::process::Command;
 
     use qualm_wire::{NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS};
@@ -1048,15 +1047,12 @@ support
     }
 
     /// What `qualm` is given when a shell runs a printed command.
-    fn given(shell: &str, command: &str) -> Option<Vec<String>> {
+    fn given(shell: &str, command: &str) -> Vec<String> {
         let script =
             format!("cd /var/empty 2>/dev/null; qualm() {{ printf '%s\\0' \"$@\"; }}\n{command}");
-        let output = match Command::new(shell).args(["-c", &script]).output() {
-            Err(error) if error.kind() == ErrorKind::NotFound => return None,
-            output => output.unwrap(),
-        };
-        let text = String::from_utf8(output.stdout).unwrap();
-        return Some(text.split_terminator('\0').map(String::from).collect());
+        let output = Command::new(shell).args(["-c", &script]).output();
+        let text = String::from_utf8(output.expect(shell).stdout).unwrap();
+        return text.split_terminator('\0').map(String::from).collect();
     }
 
     #[test]
@@ -1086,14 +1082,11 @@ support
             let typed = ["post", "--topic", "b c", "--", title].map(String::from);
             let command = again(&typed, " --as reviewer");
             for shell in ["sh", "bash", "zsh"] {
-                match given(shell, &command) {
-                    Some(given) => assert_eq!(
-                        given,
-                        ["post", "--topic", "b c", "--as", "reviewer", "--", title],
-                        "{shell}: {command}"
-                    ),
-                    None => assert_ne!(shell, "sh"),
-                }
+                assert_eq!(
+                    given(shell, &command),
+                    ["post", "--topic", "b c", "--as", "reviewer", "--", title],
+                    "{shell}: {command}"
+                );
             }
         }
     }

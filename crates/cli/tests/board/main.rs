@@ -454,7 +454,14 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     );
 
     board.stop();
-    assert_eq!(shell.run(&["pull", "--wait", "--for", "1s"]).code, Some(5));
+    let said = shell.run(&["pull", "--wait", "--for", "1s"]);
+    assert_eq!(said.code, Some(5));
+    // A sandbox can have a localhost of its own.
+    assert!(
+        said.err.contains("this machine's localhost"),
+        "{}",
+        said.err
+    );
 }
 
 #[test]
@@ -565,6 +572,7 @@ fn hidden_characters_are_named_and_nothing_is_sent() {
     };
     for (title, file, what) in [
         ("Refunds\u{e0041} fail", &[][..], "title"),
+        ("Refund 001\u{202e}", &[], "title"),
         // Too long as well, but shortening it would not help.
         (&format!("{}\u{e01ef}", "x".repeat(120)), &[], "title"),
         ("Refunds fail", &["orders.md"], "text"),
@@ -574,7 +582,7 @@ fn hidden_characters_are_named_and_nothing_is_sent() {
         assert_eq!(
             said.err,
             format!(
-                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people.\n\
+                "The {what} has characters that show a person something else than an agent reads.\n\
                  Next: write it again without them\n"
             )
         );
