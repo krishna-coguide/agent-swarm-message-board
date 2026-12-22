@@ -4,6 +4,7 @@
   import Door from './door/Door.svelte';
   import { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
+  import { FILE_GONE } from './markdown/reader';
   import { onForgotten } from './remembered';
   import { addressOf, goTo, type Page, type View } from './router';
   import Swarm from './Swarm.svelte';
@@ -112,9 +113,9 @@
   onMount(() => {
     // After an update the server no longer has the files this page would still load.
     const missed = () => (isFileGone = true);
-    window.addEventListener('vite:preloadError', missed);
+    window.addEventListener(FILE_GONE, missed);
     return () => {
-      window.removeEventListener('vite:preloadError', missed);
+      window.removeEventListener(FILE_GONE, missed);
       session?.close();
     };
   });
