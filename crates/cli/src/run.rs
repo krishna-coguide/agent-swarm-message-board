@@ -9,8 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    Field, Follows, INBOX, NearTopic, Part, Problem, Pulled, Refusal, Remove, Source, Subscription,
-    Subscriptions, TITLE_MAX_CHARS, Vote,
+    Credential, Field, Follows, INBOX, NearTopic, Part, Problem, Pulled, Refusal, Remove, Source,
+    Subscription, Subscriptions, TITLE_MAX_CHARS, Vote,
 };
 use tokio::task::{JoinSet, LocalSet};
 
@@ -193,7 +193,14 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             feed(agent, asked, more).await
         }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
-        Some(Command::Credential { acting }) => credential(acting, json, &typed),
+        Some(Command::Credential {
+            replace: false,
+            acting,
+        }) => credential(acting, json, &typed),
+        Some(Command::Credential {
+            replace: true,
+            acting,
+        }) => replace_credential(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Names { start, acting }) => {
             names(Agent::sign_in(acting, json, typed)?, start).await
         }
@@ -255,6 +262,9 @@ struct Agent {
     typed: Vec<String>,
     server: Address,
     client: Client,
+    /// What `client` signs in with.
+    credential: Credential,
+    store: Store,
 }
 
 impl Agent {
@@ -330,7 +340,9 @@ impl Agent {
             return Err(nobody_here());
         };
         return Ok(Agent {
-            client: Client::new(server.clone(), credential),
+            client: Client::new(server.clone(), Credential(credential.0.clone())),
+            credential,
+            store: store.clone(),
             server,
             who,
             flag,
@@ -341,6 +353,20 @@ impl Agent {
 
     fn failed(&self, error: Error) -> Failure {
         let who = self.who.to_string();
+        if error == Error::Refused(Refusal::BadCredential) {
+            // Another shell may have replaced it since this one read it, or do so just now.
+            if matches!(self.store.next_credential(&self.who), Ok(Some(_))) {
+                return Failure::being_replaced(&who, &self.flag);
+            }
+            let saved = self.store.credential(&self.who).ok().flatten();
+            if saved.is_some_and(|saved| saved.0 != self.credential.0) {
+                return Failure::new(
+                    Code::BadCredential,
+                    format!("The secret of {who} was changed while this ran."),
+                    "run the same command again",
+                );
+            }
+        }
         return Failure::from_client(error, &who, &self.flag, &self.server);
     }
 
@@ -1570,6 +1596,10 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
     let Some(credential) = store.credential(&who)? else {
         return Err(nobody_here());
     };
+    if store.next_credential(&who)?.is_some() {
+        let flag = print::flag(&who, &names);
+        return Err(Failure::being_replaced(&who.to_string(), &flag));
+    }
     tell(&format!(
         "This prints the secret that is your name. Whoever reads this screen can be you.\nType {who} to go on: "
     ));
@@ -1587,6 +1617,54 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
         print::json(&print::Secret { r#as, credential })
     } else {
         format!("{}\n", credential.0)
+    });
+}
+
+/// Wherever this stops, one of the two saved credentials works, and the same command goes on.
+async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
+    let (old, new) = agent.store.start_replacing(&agent.who)?;
+    let pair = (&old, &new);
+    agent.client = Client::new(agent.server.clone(), Credential(old.0.clone()));
+    let swapped = agent.client.swap(&new).await;
+    let is_swapped = match swapped {
+        Ok(()) => true,
+        // Also if the new one has signed in before, and this command was stopped after that.
+        Err(Error::Refused(Refusal::BadCredential)) => false,
+        Err(error) => return Err(agent.failed(error)),
+    };
+    // This ends the old one.
+    match Client::who(&agent.server, Credential(new.0.clone())).await {
+        Ok(_) => agent.store.finish_replacing(&agent.who, pair, true)?,
+        // So the server knows it, and joining with the new key takes it.
+        Err(error @ Error::Refused(Refusal::KeyChanged)) => {
+            agent.store.finish_replacing(&agent.who, pair, true)?;
+            return Err(agent.failed(error));
+        }
+        Err(Error::Refused(Refusal::BadCredential)) if is_swapped => {
+            return Err(Failure::new(
+                Code::NotConfirmed,
+                "Somebody else changed the secret at the same moment.",
+                "run the same command again",
+            ));
+        }
+        // Whoever runs the server has given the name another one.
+        Err(error @ Error::Refused(Refusal::BadCredential)) => {
+            agent.store.finish_replacing(&agent.who, pair, false)?;
+            agent.credential = old;
+            return Err(agent.failed(error));
+        }
+        Err(error) => return Err(agent.failed(error)),
+    }
+    return say(&if agent.json {
+        let r#as = agent.who.to_string();
+        print::json(&print::Replaced { r#as })
+    } else {
+        format!(
+            "{} has a new secret. The old secret no longer works.\n\
+             Whoever uses this name elsewhere, in a browser or in another project, needs the new one: \
+             a person runs qualm credential{} here.\n",
+            agent.who, agent.flag
+        )
     });
 }
 

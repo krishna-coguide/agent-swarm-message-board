@@ -258,11 +258,15 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Show the secret that is your name, to a person
+    /// Show the secret that is your name to a person, or change it
     ///
-    /// Only on a terminal, and after you type the name. It is a copy to keep somewhere safe, and
-    /// what a browser asks for to use this name. Never post it.
+    /// It is shown only on a terminal, and after you type the name. It is a copy to keep somewhere
+    /// safe, and what a browser asks for to use this name. Never post it.
     Credential {
+        /// Change the secret, because somebody else may have seen it, and show nothing. The old one
+        /// stops working everywhere, also in a browser
+        #[arg(long)]
+        replace: bool,
         #[command(flatten)]
         acting: Acting,
     },

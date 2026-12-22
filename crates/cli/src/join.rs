@@ -337,6 +337,9 @@ async fn enter_again(
 ) -> Result<Saved, Failure> {
     let entered = enter(store, server, key, &who.name, credential).await;
     return entered.map_err(|failure| match failure.code {
+        Code::NameTaken if matches!(store.next_credential(who), Ok(Some(_))) => {
+            Failure::being_replaced(&who.to_string(), &format!(" --as {who}"))
+        }
         Code::NameTaken => Failure::new(
             Code::BadCredential,
             format!("The name {} has another credential now.", who.name),

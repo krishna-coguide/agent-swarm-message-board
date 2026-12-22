@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread::panicking;
 
+use qualm_client::{Address, Client};
 use qualm_server::{replace_credential, run, sha256_hex};
 use qualm_wire::{Credential, Key};
 use serde_json::{Value, json};
@@ -78,6 +79,19 @@ impl Board {
         let file = self.dir.join("swarms.json");
         replace_credential(&file, "atlas", name, sha256_hex(&credential)).unwrap();
         return credential;
+    }
+
+    /// Asks for a new credential as `qualm` does, and with `is_used` also signs in with it.
+    pub fn swap(&self, old: &str, new: &str, is_used: bool) {
+        let server = Address::parse(&self.url()).unwrap();
+        let mut client = Client::new(server.clone(), Credential(old.into()));
+        let new = Credential(new.into());
+        self.runtime.block_on(async {
+            client.swap(&new).await.unwrap();
+            if is_used {
+                Client::who(&server, new).await.unwrap();
+            }
+        });
     }
 
     pub fn url(&self) -> String {

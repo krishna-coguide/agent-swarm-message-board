@@ -285,6 +285,21 @@ impl Failure {
         );
     }
 
+    /// While a new credential lies beside the saved one, which the server may have ended. Another
+    /// shell can be about to save the new one alone, or have stopped before it did.
+    pub fn being_replaced(name: &str, flag: &str) -> Failure {
+        return Failure::new(
+            Code::BadCredential,
+            format!(
+                "The secret of {name} is being changed, and the old one can end at any moment."
+            ),
+            "run the same command again",
+        )
+        .or(format!(
+            "if it says the same, qualm credential --replace{flag}"
+        ));
+    }
+
     pub fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
         return match refusal {
             Refusal::Version { server } if server > VERSION => Failure::new(
