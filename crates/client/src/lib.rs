@@ -4,12 +4,14 @@
 //! logger for that level prints keys and credentials.
 
 mod connection;
+mod files;
 mod proxy;
 #[cfg(test)]
 mod tests;
 mod wait;
 
 pub use connection::Address;
+pub use files::sha256;
 pub use proxy::Proxy;
 
 use std::time::Duration;

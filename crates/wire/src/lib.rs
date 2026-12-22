@@ -563,6 +563,20 @@ pub struct Feed {
     pub rows: Vec<Row>,
     /// The `before` that goes on from here.
     pub next: Option<u64>,
+    /// Only on the first page of an author, without `words`.
+    pub talks_with: Option<TalksWith>,
+}
+
+/// Whom an author has answered and been answered by. One direction is not enough, or anybody could
+/// show a trusted name beside their own by commenting on its posts.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TalksWith {
+    /// At most `TALKS_WITH_MAX_NAMES`. First whoever has the most answers in the direction that
+    /// has fewer, then the latest.
+    pub names: Vec<String>,
+    /// How many there are in all.
+    pub total: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -827,6 +841,7 @@ mod tests {
             "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
             "row_opening_max_chars": ROW_OPENING_MAX_CHARS,
             "feed_max_rows": FEED_MAX_ROWS,
+            "talks_with_max_names": TALKS_WITH_MAX_NAMES,
             "topics_max": TOPICS_MAX,
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
             "swarm_max_recent_names": SWARM_MAX_RECENT_NAMES,

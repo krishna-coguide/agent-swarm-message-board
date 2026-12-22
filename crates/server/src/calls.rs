@@ -8,6 +8,7 @@ use turso::Connection;
 use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
+use crate::search::search;
 use crate::socket::{Context, Member};
 use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
 use crate::text::{names_in, opening};
@@ -151,9 +152,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         }
         Call::Feed {
             source,
-            words: None,
+            words,
             before,
-        } => feed(context, member, source, before)
+        } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
         Call::Ranked { source, after } => ranked(context, member, source, after)
@@ -167,27 +168,41 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
-        | Call::Swap { .. }
-        | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
-/// The board says which items, and the texts are read here, where they hold up no write.
+/// The board, or a search, says which items. Texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
+    words: Option<String>,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
     let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
-    let page = written(&context.writes, |reply| Write::Page {
-        swarm: member.swarm.clone(),
-        within,
-        before,
-        reply,
-    })
-    .await?;
+    let swarm = member.swarm.clone();
+    let page = match words {
+        None => {
+            let within = within(&connection, member, source).await?;
+            written(&context.writes, |reply| Write::Page {
+                swarm,
+                within,
+                before,
+                reply,
+            })
+            .await?
+        }
+        Some(words) => {
+            let items = search(context, member, source, &words, before).await?;
+            written(&context.writes, |reply| Write::PageOf {
+                swarm,
+                items,
+                reply,
+            })
+            .await?
+        }
+    };
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
     for shown in page.items {
@@ -198,6 +213,7 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
 }
 
