@@ -6,17 +6,15 @@
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import Word from '../parts/Word.svelte';
-  import type { Refusal } from '../wire';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
-  import { NOT_IN, together, Visit } from './visit.svelte';
+  import { NOT_IN, together, type Turned, Visit } from './visit.svelte';
   import { TROUBLES } from './words';
 
   type Props = {
     /** Null at the server's bare address: only the key knows which swarm it opens. */
     swarm: string | null;
-    /** What the server said to the cookie of this browser, if it was asked. */
-    refusal: Refusal | null;
+    refusal: Turned;
     enter: (swarm: string) => void;
   };
   let { swarm, refusal, enter }: Props = $props();

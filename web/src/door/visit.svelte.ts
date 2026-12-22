@@ -17,6 +17,10 @@ const ASK_AGAIN_MS = 3_000;
 const QUICK_MS = 250;
 const WALL_MS = 420;
 
+/** What the server said to the cookie of this browser, if it was asked and it was no yes. `foreign`:
+ * it welcomed another name than the one remembered here. */
+export type Turned = Refusal | 'foreign' | null;
+
 /** Whether the browser is signed in after the yes. `foreign`: by the cookie of another program. */
 type Kept = 'yes' | 'no' | 'foreign' | 'old page';
 
@@ -80,15 +84,17 @@ export class Visit {
   #unconfirmed = $state('');
   /** Typed at sign-in, before the new key was asked for. */
   #password = '';
+  /** The server knew a cookie of this browser before the press. */
+  #keepsCookies = false;
   /** Said once that whoever is signed in here may lose the place. */
   #agreed = false;
 
   constructor(
     readonly swarm: string | null,
-    refusal: Refusal | null,
+    refusal: Turned,
     readonly enter: (swarm: string) => void,
   ) {
-    const meaning = refusal && meaningOf(refusal);
+    const meaning = refusal === 'foreign' ? 'in_the_way' : refusal && meaningOf(refusal);
     const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
     if (meaning === null) return;
     if (meaning === 'swarm_closed') {
@@ -345,6 +351,7 @@ export class Visit {
       return names.filter((name, index) => names.indexOf(name) === index);
     }
     const here = await whoIsHere(swarm);
+    this.#keepsCookies = here.type === 'welcome';
     const name =
       here.type === 'welcome'
         ? here.name
@@ -456,7 +463,7 @@ export class Visit {
     // another program on the same host can have set one that stands in its way.
     const here = await whoIsHere(swarm);
     if (this.#gone) return;
-    const kept = keptBy(here, name);
+    const kept = this.#keptBy(here, name);
     if (kept === 'yes' || kept === 'old page') remember({ swarm, name });
     else if (this.as !== 'new') {
       this.step = { at: 'form', trouble: NOT_IN[kept] };
@@ -484,6 +491,14 @@ export class Visit {
     }
   }
 
+  #keptBy(here: Reply, name: string): Kept {
+    if (here.type === 'welcome') return here.name === name ? 'yes' : 'foreign';
+    if (here.type === 'lost') return 'yes';
+    if (here.refusal.code === 'version') return 'old page';
+    if (here.refusal.code !== 'bad_credential') return 'yes';
+    return this.#keepsCookies || seesForeignCookie() ? 'foreign' : 'no';
+  }
+
   /** The wall closes, and then the window opens. */
   #leave(swarm: string): void {
     this.#leaving = true;
@@ -500,14 +515,6 @@ export class Visit {
   #sleep(ms: number): Promise<void> {
     return new Promise((resolve) => this.#later(ms, resolve));
   }
-}
-
-function keptBy(here: Reply, name: string): Kept {
-  if (here.type === 'welcome') return here.name === name ? 'yes' : 'foreign';
-  if (here.type === 'lost') return 'yes';
-  if (here.refusal.code === 'version') return 'old page';
-  if (here.refusal.code !== 'bad_credential') return 'yes';
-  return seesForeignCookie() ? 'foreign' : 'no';
 }
 
 export const together = (names: string[]) => new Intl.ListFormat('en').format(names);
