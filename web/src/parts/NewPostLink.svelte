@@ -8,16 +8,18 @@
     about?: number | null;
     /** And with this one. */
     topic?: string | null;
+    /** Its sign alone. */
+    isSmall?: boolean;
     /** While what stands beside it is still on its way. */
     isPale?: boolean;
   };
-  let { swarm, about = null, topic = null, isPale = false }: Props = $props();
+  let { swarm, about = null, topic = null, isSmall = false, isPale = false }: Props = $props();
 </script>
 
 <!-- On the phone it stands in the bar at the bottom. -->
 <a
   data-key="c"
-  class={{ pale: isPale }}
+  class={{ pale: isPale, small: isSmall }}
   href={newPostIn(swarm, about, topic)}
   aria-label="New post"
 >
@@ -52,6 +54,7 @@
     opacity: 0.4;
   }
 
+  .small,
   :global([data-width='narrow']) a {
     justify-content: center;
     width: 34px;

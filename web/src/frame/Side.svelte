@@ -15,7 +15,7 @@
   import { flushSync, type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
-  import { addressOf, type Go, topicsOf, type View } from '../router';
+  import { addressOf, topicsOf, type View } from '../router';
   import type { SigningOut } from '../signOut';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
@@ -33,7 +33,9 @@
     moving: Moving;
     /** Null where no row is lit. */
     view: View | null;
-    go: Go;
+    search: (words: string) => void;
+    /** On the middle widths one searches elsewhere. */
+    onask?: () => void;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
@@ -53,7 +55,8 @@
     board,
     moving,
     view,
-    go,
+    search,
+    onask,
     width,
     swarms,
     signOut,
@@ -178,11 +181,6 @@
 
   const searched = $derived(view?.words ?? '');
 
-  /** Always in the whole swarm, also beside one topic. */
-  function search(words: string): void {
-    go({ source: { type: 'swarm' }, words, item: null }, searched ? 'replace' : 'push');
-  }
-
   let isPointedAt = $state(false);
   let hasKeyboard = $state(false);
 
@@ -195,7 +193,7 @@
     hasKeyboard = target instanceof Element && target.matches(':focus-visible');
   }
 
-  /** Also what the key `/` does. */
+  /** On the page of all topics, whose field is in the column. */
   export function find(): void {
     if (isStrip) isUnfolded = true;
     // The field is only there once the column is unfolded, and the next letter belongs into it.
@@ -230,7 +228,7 @@
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
-    <button class="find" data-key="/" aria-label="Search" onclick={find}>
+    <button class="find" data-key="/" aria-label="Search" onclick={onask}>
       <Icon name="search" size={17} />
     </button>
   {:else}
@@ -239,6 +237,7 @@
       words={own?.words ?? searched}
       hear={own?.hear ?? search}
       press={own?.press}
+      onask={own ? undefined : onask}
       below={own?.below}
     />
   {/if}

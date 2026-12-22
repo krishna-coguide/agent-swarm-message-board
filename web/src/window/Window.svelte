@@ -70,7 +70,6 @@
   });
 
   const back = $derived.by((): View | null => {
-    if (view.words) return { ...view, words: '', item: open };
     if (view.source.type === 'author' && view.item !== null) return { ...view, item: null };
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
   });
@@ -105,6 +104,15 @@
   {letIn}
 >
   {#snippet list(isTouched)}
-    <List bind:this={listed} {board} {choice} {view} {open} {isTouched} {letIn} />
+    <List
+      bind:this={listed}
+      {board}
+      {choice}
+      {view}
+      {open}
+      {isTouched}
+      search={room.search}
+      {letIn}
+    />
   {/snippet}
 </Columns>

@@ -157,11 +157,16 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await expect(dana.title).toBeVisible();
 });
 
-test('a search covers the whole swarm, also beside one topic', async ({ dana, page }) => {
+test('a search covers the whole swarm, also beside one topic, and ends there', async ({
+  dana,
+  page,
+}) => {
   await dana.open(`?item=${CHECKOUT}`);
   await dana.link(/^refunds/).click();
   await page.getByRole('textbox', { name: 'Search' }).fill('Checkout failed');
-  await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
+  await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
 });
 
 test('whom trusted members alone rate badly is called so, without noughts', async ({
@@ -372,6 +377,24 @@ test('on the middle width a press unfolds the lists, and a choice folds them', a
   await dana.link(/^customers/).click();
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
   await expect(dana.link(/^customers/)).toHaveCount(0);
+});
+
+test('on the middle widths one searches at the head of the list, and nothing lies over it', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+  await page.keyboard.press('/');
+  await page.keyboard.type('polite');
+  const found = dana.list.getByRole('link', { name: /kestrel-care/ });
+  await found.click();
+  await expect(found).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue('polite');
+  await page.keyboard.press('Escape');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
 });
 
 test('in a low strip the topics give way, and the way to Following stays in sight', async ({
