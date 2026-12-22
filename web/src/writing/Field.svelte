@@ -2,8 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Body from '../parts/Body.svelte';
-  import { type Line, linesOf, lookBefore, piecesOf } from './marks';
-  import { namesIn } from './names';
+  import { type Line, linesOf, lookBefore, readText } from './marks';
 
   type Props = {
     text: string;
@@ -20,6 +19,8 @@
     known: (name: string) => boolean;
     /** Shows the text as others will see it. */
     reading: boolean;
+    /** It is on its way, or may be. */
+    isLocked?: boolean;
     ontouch: () => void;
     onsend: () => void;
   };
@@ -32,6 +33,7 @@
     find,
     known,
     reading,
+    isLocked = false,
     ontouch,
     onsend,
   }: Props = $props();
@@ -51,26 +53,36 @@
   /** There is no room for the offer behind the caret. */
   let isBelow = $state(false);
 
+  const looks = $derived(readText(text, known));
   let drawn: Line[] = [];
   const lines = $derived.by(() => {
-    drawn = linesOf(drawn, piecesOf(text, known));
+    drawn = linesOf(drawn, looks.lines);
     return drawn;
   });
-  const mentions = $derived([...new Set(namesIn(text).map(({ name }) => name))].filter(known));
 
   /** What is written of a name up to the caret. */
-  const start = $derived.by(() => {
-    if (caret === null || isComposing || /^[\w-]/.test(text.slice(caret))) return null;
-    const written = /(?<![\p{L}\p{N}])@([a-z0-9-]*)$/iu.exec(text.slice(0, caret))?.[1];
-    return written === undefined || lookBefore(lines, caret) === 'code'
-      ? null
-      : written.toLowerCase();
+  const written = $derived.by(() => {
+    if (
+      caret === null ||
+      isComposing ||
+      isLocked ||
+      /^[\p{Alphabetic}\p{N}_-]/u.test(text.slice(caret))
+    )
+      return null;
+    const word =
+      text
+        .slice(0, caret)
+        .split(/\p{White_Space}/u)
+        .at(-1) ?? '';
+    if (word.includes('://') || lookBefore(lines, caret) === 'code') return null;
+    return /(?<![\p{Alphabetic}\p{N}])@([\p{Alphabetic}\p{N}_-]*)$/u.exec(word)?.[1] ?? null;
   });
+  const start = $derived(written?.toLowerCase() ?? null);
   const offers = $derived(
     [...people, ...(found?.names ?? [])].filter((name) => name.startsWith(start ?? '')),
   );
   const offer = $derived(
-    start === null || start === refusedOffer || offers.includes(start) ? undefined : offers[0],
+    written === null || start === refusedOffer || offers.includes(written) ? undefined : offers[0],
   );
   const isNobody = $derived(!!start && found?.start === start && offers.length === 0);
 
@@ -86,6 +98,11 @@
     );
     return () => left.abort();
   });
+
+  /** The name at the caret, as far as it is written. It may be going on. */
+  export function unfinished(): string | null {
+    return written;
+  }
 
   export function focus(): void {
     field.focus({ preventScroll: true });
@@ -222,6 +239,7 @@
     bind:this={field}
     bind:value={() => text, write}
     rows="1"
+    readonly={isLocked}
     placeholder={label}
     aria-label={label}
     {onkeydown}
@@ -230,7 +248,7 @@
     oncompositionend={() => (isComposing = false)}
     {@attach (field) => field.setSelectionRange(field.value.length, field.value.length)}></textarea>
   {#if reading}
-    <div class="read"><Body body={text} {mentions} /></div>
+    <div class="read"><Body body={text} mentions={looks.names.filter(known)} /></div>
   {:else if note}
     <b
       class={['note', { out: !isNoteBehind }]}
@@ -255,12 +273,12 @@
         <kbd>Tab</kbd>
       {:else}
         <span class="nobody"></span>
-        <b>Nobody here is called {start}</b>
+        <b>Nobody here is called {written}</b>
       {/if}
     </button>
   {/if}
   <p class="spoken" role="status">
-    {offer ? `${offer}, Tab takes it` : isNobody ? `Nobody here is called ${start}` : ''}
+    {offer ? `${offer}, Tab takes it` : isNobody ? `Nobody here is called ${written}` : ''}
   </p>
 </div>
 
