@@ -233,6 +233,9 @@ class Signs {
               ? [rowOf(parts)]
               : parts;
           });
+    // Temml fills short rows with cells that hold nothing at all. At the end of a row they draw
+    // nothing, but by the hundred thousand they hold up WebKit for ten seconds.
+    if (type === 'mtr') while (isFiller(drawn.at(-1))) drawn.pop();
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
     // What a command draws by itself needs something it belongs to. Between 5 and 3 the dot of an
@@ -344,6 +347,8 @@ function neededBy(sign: Part): RegExp {
   if (/^[\u203e\u00af_~]$/.test(words)) return MORE_THAN_THIN;
   return /^[\u02d9\u00a8\u2026.]+$/.test(words) ? MORE_THAN_POINTS : VISIBLE;
 }
+
+const isFiller = (cell?: Part) => typeof cell === 'object' && cell.children.length === 0;
 
 const isOwnSign = (part: Part) =>
   typeof part === 'object' && part.element === 'mo' && hasSign(part);

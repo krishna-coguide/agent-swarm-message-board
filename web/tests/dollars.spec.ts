@@ -293,6 +293,14 @@ test('the end of a line never joins two numbers', () => {
   expect(rows).toHaveLength(2);
 });
 
+test('a short row has no more cells than were written', () => {
+  const cellsOf = (tex: string) =>
+    JSON.stringify(readFormula(`$$${tex}$$`, tex, true)).split('"element":"mtd"').length - 1;
+  expect(cellsOf('\\begin{matrix}1&2&3\\\\4\\\\5&6\\end{matrix}')).toBe(6);
+  // A box to fill in is one of them.
+  expect(cellsOf('\\begin{array}{|c|c|c|}1&2&3\\\\4&\\boxed{}\\end{array}')).toBe(5);
+});
+
 test('few letters never make thousands of elements', () => {
   const isDrawn = (tex: string) => readFormula(`$$${tex}$$`, tex, true) !== null;
   const table = (columns: number, rows: number) =>
