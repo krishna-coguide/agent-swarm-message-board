@@ -65,9 +65,12 @@
     font-style: normal;
   }
 
+  /* What has no room goes to a second row, and that is not shown. So no topic is cut. */
   .who {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    height: 18px;
     overflow: hidden;
     color: var(--text-3);
     font-size: 13px;
