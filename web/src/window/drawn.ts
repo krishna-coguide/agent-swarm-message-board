@@ -2,30 +2,26 @@
 const LONGEST_MS = 10_000;
 
 /** Calls `then` once every text in the box is drawn. For what is hidden until then: no ResizeObserver
- * can say it, because WebKit draws no frame for what cannot be seen, and without a frame it reports no
- * size. If a text never comes `then` is called all the same, or it would stay hidden for good. */
+ * can say it, because WebKit does not report the size of what cannot be seen, and nothing waits for a
+ * frame, which can come seconds late on a slow machine. If a text never comes `then` is called all the
+ * same, or it would stay hidden for good. */
 export function onceDrawn(box: HTMLElement, then: () => void): () => void {
-  let frame = 0;
   const look = () => {
     if (!box.querySelector('.first, .markdown:empty')) finish();
   };
-  // Not in the middle of drawing, because `then` changes the page.
-  const soon = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(look);
-  };
-  const watcher = new MutationObserver(soon);
+  // It calls after the drawing, not in the middle of it, so `then` may change the page.
+  const watcher = new MutationObserver(look);
+  const first = setTimeout(look);
   const net = setTimeout(() => finish(), LONGEST_MS);
   const stop = () => {
     watcher.disconnect();
     clearTimeout(net);
-    cancelAnimationFrame(frame);
+    clearTimeout(first);
   };
   function finish(): void {
     stop();
     then();
   }
   watcher.observe(box, { childList: true, subtree: true });
-  soon();
   return stop;
 }

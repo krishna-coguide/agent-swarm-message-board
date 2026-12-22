@@ -1,6 +1,7 @@
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+const MARCH = numberOf('Can we promise the export');
 const HALF = 'Half a line, and th';
 
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
@@ -22,6 +23,9 @@ test('a half written reply stays through all that happens around it', async ({ d
 
   await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
   await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+  await dana.title.click();
+  await dana.post.getByRole('button', { name: 'Reply to the post instead' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to tern-lead' })).toBeFocused();
 
   await page.evaluate(() => (window.board.offlineSince = Date.now()));
   await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
@@ -100,6 +104,58 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(good).toHaveAttribute('aria-pressed', 'true');
   await expect(good).toHaveText('15');
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('a link in a post to another site opens a new tab, and one to this site stays in this tab', async ({
+  dana,
+  page,
+  context,
+}) => {
+  await context.route('https://example.org/', (route) => route.fulfill({ body: 'June' }));
+  await dana.open();
+  const { origin } = new URL(page.url());
+  const body = `[ours](${origin}/s/platform/?item=${CHECKOUT}) and [theirs](https://example.org/)`;
+  await page.evaluate(
+    ({ item, body }) => {
+      const post = window.board.items.find((known) => known.item === item);
+      if (post) post.body = body;
+    },
+    { item: MARCH, body },
+  );
+  await dana.goTo(MARCH);
+  await dana.post.getByRole('link', { name: 'theirs' }).click();
+  await expect
+    .poll(() => context.pages().map((tab) => tab.url()))
+    .toContain('https://example.org/');
+  await expect(dana.title).toHaveText(/^Can we promise the export/);
+
+  const started = await page.evaluate(() => performance.timeOrigin);
+  await dana.post.getByRole('link', { name: 'ours' }).click();
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(started);
+  expect(context.pages()).toHaveLength(2);
+});
+
+test('if the field goes away while she writes, the rest of her word is no single keys', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const vote = () =>
+    page.evaluate(
+      (item) => window.board.items.find((known) => known.item === item)?.votes.mine,
+      CHECKOUT,
+    );
+  await page.keyboard.press('r');
+  await page.keyboard.type('We a');
+  const address = page.url();
+  await page.evaluate(() => document.activeElement?.remove());
+  await page.keyboard.type('dd the jump due');
+  expect(await vote()).toBe('none');
+  expect(page.url()).toBe(address);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('d');
+  expect(await vote()).toBe('down');
 });
 
 test('a press beside the words, inside the frame of the reply, leads into them', async ({
@@ -414,14 +470,43 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await dana.post.getByRole('button', { name: 'Read it' }).click();
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(field).toHaveValue('');
+  // Or her next letters would vote.
+  await expect(field).toBeFocused();
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
+
+  await field.fill('And by the keys.');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  await page.keyboard.press('Control+Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe('And by the keys.');
+});
+
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open();
+  await dana.goTo(4159);
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open();
+  await dana.goTo(4159);
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
 });
 
 test('further answers to the comment somebody came for come in at their places', async ({
   dana,
   page,
 }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
   const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
   await expect(gaps).toHaveText(['9 earlier', '162 later']);
@@ -478,6 +563,53 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
     'The hours:\n\n[hours.csv](<hours.csv>)',
   );
+});
+
+test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({
+  dana,
+  page,
+}) => {
+  const answers: (() => void)[] = [];
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        // It has nothing of it any more.
+        answers.push(() => say({ type: 'answer', id, answer: { type: 'has', has: 0 } }));
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((on) => {
+    const draft = window.board.draft(on);
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    draft.files = [{ name: 'lost.png', file: 'a'.repeat(64), size: 2048, kind, remarks: [] }];
+    draft.body = 'Here:\n\n![](<lost.png>)';
+  }, CHECKOUT);
+  const words = dana.post.getByRole('textbox', { name: 'What lost.png shows' });
+  const question = dana.post.getByText('What does it show?');
+  const again = dana.post.getByRole('button', { name: 'Add it again' });
+  await words.focus();
+  await expect(question).toBeVisible();
+  await expect.poll(() => answers.length).toBeGreaterThan(0);
+  for (const answer of answers) answer();
+  await expect(again).toBeVisible();
+
+  await page.keyboard.type('u');
+  await expect(words).toHaveValue('u');
+  await page.keyboard.press('Backspace');
+  await expect(words).toBeFocused();
+  await dana.post.getByRole('textbox').first().focus();
+  await expect(words).not.toBeInViewport();
 });
 
 test('where a picture leaves no room, Take out does not lie under the arrow', async ({
@@ -603,6 +735,29 @@ test('a Markdown file is read in the place of its post, and Escape leads back to
   await expect(dana.title).toHaveText(/^Do not deploy/);
   await expect(row).toBeFocused();
   await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+
+  // What she reads before sending lies under the file then, and is not sent unseen.
+  const count = () => page.evaluate(() => window.board.items.length);
+  const before = await count();
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  expect(await count()).toBe(before);
+  await dana.title.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByRole('textbox')).toBeFocused();
+  expect(await count()).toBe(before + 1);
+
+  // Nor does it keep the keys of the file's page.
+  await page.keyboard.type(HALF);
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('j');
+  await expect(dana.title).not.toHaveText('How the replay works');
 });
 
 test('a reply to a comment names whom it answers, before and after it is sent', async ({
@@ -623,10 +778,92 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
 });
 
 test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
   const newest = dana.post.getByRole('article').last();
   await expect(newest).toBeInViewport({ ratio: 1 });
   await expect(newest).toBeFocused();
   await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
+
+test('the files of a reply that is not posted yet are not those of the post above it', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await dana.open();
+  await page.evaluate((item) => {
+    const { board } = window;
+    const mine = board.items.find((known) => known.item === item);
+    if (!mine) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 320, height: 200, moves: false } as const;
+    const plot = { name: 'plot.png', file: 'a1', size: 9_000, kind };
+    const report = { name: 'report.md', size: 400, kind: { type: 'markdown' } } as const;
+    mine.files = [plot, { ...report, file: 'b2' }].map((file) => ({ ...file, state: 'there' }));
+    board.fate = 'silence';
+    const files = [plot, { ...report, file: 'c3' }].map((file) => ({ ...file, remarks: [] }));
+    board.send({ type: 'comment', to: item, body: 'The same plot.', files }, item);
+  }, MARCH);
+  await dana.goTo(MARCH);
+  const takeBack = { name: /^Take back/ };
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  const report = reply.getByRole('link', { name: /report\.md/ });
+  await expect(report).toHaveAttribute('href', /files\/c3$/);
+  await expect(reply.getByRole('button', takeBack)).toHaveCount(0);
+  await expect(dana.post.getByRole('button', takeBack)).toHaveCount(2);
+});
+
+test('once the last of two is taken back, nothing says any more that the swarm still has it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const { items } = window.board;
+    const mine = items.find((known) => known.item === item);
+    const below = items.find(({ kind }) => kind.type === 'comment' && kind.on === item);
+    if (!mine || !below) throw new Error('It is not in data.json.');
+    below.author = mine.author;
+    const kind = { type: 'other' } as const;
+    mine.files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, state: 'there' }];
+    below.files = mine.files;
+  }, MARCH);
+  // Even a server that takes no files any more takes them back.
+  await page.evaluate(() => (window.board.takesFiles = false));
+  await dana.goTo(MARCH);
+  const offers = dana.post.getByRole('button', { name: 'Take back names.csv' });
+  await expect(offers).toHaveCount(2);
+  const takeBack = async () => {
+    await offers.first().click();
+    await dana.post.getByRole('button', { name: 'Take back', exact: true }).click();
+  };
+  await takeBack();
+  const twice = dana.post.getByText('the same file was sent a second time');
+  await expect(twice).toBeVisible();
+  await takeBack();
+  await expect(dana.post.getByText('platform no longer has it.')).toHaveCount(2);
+  await expect(twice).toHaveCount(0);
+});
+
+test('a reply refused because its file is gone does not offer the file', async ({ dana, page }) => {
+  await dana.open(`?item=${MARCH}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const kind = { type: 'other' } as const;
+    const files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, remarks: [] }];
+    board.fate = { code: 'files_missing', files: ['a1'] };
+    const sent = board.send({ type: 'comment', to: item, body: 'All of them.', files }, item);
+    // The server had let it go before the reply came.
+    for (const { upload } of sent.uploads.list) upload.stage = 'gone';
+  }, MARCH);
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(reply).toContainText('names.csv is no longer here.');
+  await expect(reply).toContainText('names.csv, 9 KB, no longer kept');
+  await expect(reply.getByRole('link')).toHaveCount(0);
 });

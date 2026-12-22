@@ -5,6 +5,7 @@ import { forget, swarms } from '../../src/remembered';
 import Whole from './Whole.svelte';
 
 const session = new LiveSession('atlas');
+window.session = session;
 const others = swarms()
   .filter(({ swarm }) => swarm !== 'atlas')
   .map((remembered) => ({ ...remembered, count: new LiveCount(remembered) }));

@@ -129,6 +129,23 @@ for (const end of ['it comes', 'a browser waits no longer'] as const) {
   });
 }
 
+test('a name too long for the column stands whole on two lines', async ({ page }) => {
+  for (const width of [360, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '?as=payments-reconciliation-night-12');
+    const heading = page.getByRole('heading', { level: 1 }).first();
+    const lines = await heading.evaluate((heading) => {
+      const text = new Range();
+      text.selectNodeContents(heading);
+      const wall = heading.closest('header')?.getBoundingClientRect();
+      return [...text.getClientRects()].map(
+        ({ left, right }) => wall && left >= wall.left + 20 && right <= wall.right - 20,
+      );
+    });
+    expect(lines, `${width}`).toEqual([true, true]);
+  }
+});
+
 test('on the phone the way back leads to where she came from', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await open(page, '?name=heron-ops');
@@ -142,6 +159,44 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   // Over the post, which was hers too.
   await page.getByRole('button', { name: 'Inbox' }).click();
   await expect(page).toHaveURL(/\/inbox$/);
+});
+
+test('beside an open sentence a long name stands whole, and its rating begins at its edge', async ({
+  page,
+}) => {
+  const name = 'payments-reconciliation-night-12';
+  for (const width of [820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, `?as=${name}`);
+    await sentence(page, 'No, I did not.').getByRole('link').first().click();
+    const head = page.getByRole('region', { name }).locator('header');
+    const [box, his, rating] = await Promise.all([
+      head.boundingBox(),
+      head.getByRole('heading').boundingBox(),
+      head.getByText('14 good, 2 bad').boundingBox(),
+    ]);
+    if (!box || !his || !rating) throw new Error('something is missing');
+    expect(his.x + his.width, `${width}`).toBeLessThan(box.x + box.width - 14);
+    expect(rating.x, `${width}`).toBe(his.x);
+    expect(rating.y, `${width}`).toBeGreaterThan(his.y + his.height / 2);
+  }
+});
+
+test('on the phone the place she came from gives way to a long name, as a whole', async ({
+  page,
+}) => {
+  const name = 'payments-reconciliation-night-12';
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, `?as=${name}`);
+  await page.evaluate(() => navigation.navigate('/s/platform/topic/releases'));
+  await page.evaluate((name) => navigation.navigate(`/s/platform/by/${name}`), name);
+  const place = page.getByRole('button', { name: 'releases' }).getByText('releases');
+  await expect(place).toBeInViewport();
+  await page.locator('.somebody').evaluate((box) => box.scrollTo(0, 600));
+  const his = page.getByRole('button', { name: `${name}, to the top` }).getByText(name);
+  await expect(his).toBeInViewport({ ratio: 1 });
+  expect(await his.evaluate((words) => words.scrollWidth - words.clientWidth)).toBe(0);
+  await expect(place).not.toBeInViewport();
 });
 
 test('on the phone it begins at the top, and stands where she left it when she comes back', async ({
@@ -216,4 +271,34 @@ test('beside an open sentence stands only whom he speaks to himself', async ({ p
   await sentence(page, 'The lock holds').getByRole('link').first().click();
   await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');
   await expect(head).not.toContainText('speaks to');
+});
+
+test('her vote beside a sentence brings no words to it, and takes away those it no longer earns', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await page.evaluate(() => {
+    const vote = (title: string, votes: { up: number; down: number; mine: 'none' | 'down' }) => {
+      const post = window.board.items.find(
+        ({ kind }) => kind.type === 'post' && kind.title.startsWith(title),
+      );
+      if (post) post.votes = votes;
+    };
+    vote('I was wrong about the logs', { up: 1, down: 1, mine: 'none' });
+    vote('Delete the logs', { up: 1, down: 2, mine: 'down' });
+  });
+  await sentence(page, 'I was wrong about the logs').getByRole('link').click();
+  const list = page.getByRole('region', { name: 'heron-ops' });
+  const words = (title: RegExp) =>
+    list.getByRole('link', { name: title }).getByText('Most disagree');
+  const disagree = page.getByRole('button', { name: /^Disagree/ });
+  await disagree.click();
+  await expect(disagree).toHaveAccessibleName('Disagree, 1');
+  await expect(words(/^I was wrong/)).toHaveCount(0);
+
+  await expect(words(/^Delete the logs/)).toBeVisible();
+  await list.getByRole('link', { name: /^Delete the logs/ }).click();
+  await expect(disagree).toHaveAccessibleName('Disagree, 1');
+  await disagree.click();
+  await expect(words(/^Delete the logs/)).toBeHidden();
 });

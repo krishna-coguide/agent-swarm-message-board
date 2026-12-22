@@ -1,24 +1,12 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
-  import { addressOf, endingOf, sizeOf } from '../files/shown';
+  import { addressOf, isVeryTall, partsOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
-
-  const REMARKS: Record<Remark, string> = {
-    stands_still: 'This will not move once it is posted.',
-    too_large:
-      'This is too large to show here, so it can only be saved. At half the width it would show.',
-    far_too_large:
-      'This is too large to show here, so it can only be saved. A smaller picture would show.',
-    only_saved: "This can't be shown here, only saved.",
-    photo_may_tell: 'This photo may say where it was taken.',
-    film_may_tell: 'This film may say where it was taken.',
-    film_lost: 'Without its film.',
-  };
+  import { remarkOn } from './remarks';
 
   type Props = {
     file: FileLine;
@@ -58,10 +46,10 @@
       return `${(Math.ceil((upload.size / 1024 ** 2) * 10) / 10).toFixed(1)} MB`;
     return sizeOf(upload.size);
   });
-  /** What it is is said by its ending, so a long name is cut off before it. */
-  const ending = $derived(endingOf(file.name));
-  /** Its shape is known before it is drawn. */
-  const shape = $derived(upload.kind?.type === 'picture' ? upload.kind : null);
+  const [stem, ending] = $derived(partsOf(file.name));
+  let drawn = $state.raw<{ width: number; height: number } | null>(null);
+  /** Mostly known before it is drawn. */
+  const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
 
   /** Both in the unit of the whole: 7 of 18 MB. */
   function sentOf(sent: number, size: number): string {
@@ -82,8 +70,7 @@
         (picture) => {
           if (!isGone) {
             const { width, height } = picture;
-            canvas.style.setProperty('--wide', String(width));
-            canvas.style.setProperty('--high', String(height));
+            flushSync(() => (drawn = { width, height }));
             const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
             canvas.width = Math.round(width * scale);
             canvas.height = Math.round(height * scale);
@@ -103,8 +90,8 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
-    <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={stem + ending}>
+    <span>{stem}</span>{ending}
   </span>
 {/snippet}
 
@@ -130,13 +117,17 @@
 {/snippet}
 
 {#snippet remarks()}
-  {#each upload.remarks as remark (remark)}<p>{REMARKS[remark]}</p>{/each}
+  {#each upload.remarks as remark (remark)}<p>{remarkOn(remark)}</p>{/each}
 {/snippet}
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
     {#if upload.source || (upload.hash && isIn)}
-      <div class="picture" style:--wide={shape?.width} style:--high={shape?.height}>
+      <div
+        class={{ picture: true, begins: shape && isVeryTall(shape) }}
+        style:--wide={shape?.width}
+        style:--high={shape?.height}
+      >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
         {:else if upload.hash}
@@ -179,25 +170,28 @@
     flex: none;
     align-self: start;
     overflow: hidden;
+    width: var(--print);
+    aspect-ratio: var(--wide, 320) / var(--high, 176);
     border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
   /* As once it is posted. Never larger than it is. */
-  canvas {
-    display: block;
-    width: min(
+  .picture:not(.begins) {
+    --print: min(
       var(--wide, 320) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide, 320) / var(--high, 176)
     );
-    aspect-ratio: var(--wide, 320) / var(--high, 176);
+
+    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
+  canvas,
   img {
     display: block;
-    max-width: var(--picture-width, 320px);
-    max-height: var(--picture-height, 220px);
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
   }
 
   .beside {

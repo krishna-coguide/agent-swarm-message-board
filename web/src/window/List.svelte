@@ -87,9 +87,11 @@
 
   // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
   // and Best, then New post becomes its sign, then the name takes two lines if it has a hyphen, then
-  // the word of Follow goes, and last the word of what is new. On the phone, where New post stands at
-  // the bottom, the word of Follow goes before anything else. Each with the gap before it;
-  // "Following" also while she does not follow, or a press on it would move the others.
+  // the word of Follow goes, and last the word of what is new. Where a single post needs no Newest
+  // and Best, what is new goes down only if a part of the name would break otherwise, and that line
+  // is there also before something new is. On the phone, where New post stands at the bottom, the
+  // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
+  // does not follow, or a press on it would move the others.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
   const newPostPx = $derived(isPhone ? 0 : 112);
@@ -105,16 +107,23 @@
   const left = $derived(
     isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
   );
-  const isFreshBelow = $derived(hasOrders && left < newPostPx + freshPx);
-  // Never because something new came: without the line of Newest and Best its place is kept.
-  const isFreshKept = $derived(isLoaded && !hasOrders);
+  /** Where a name may break. No line ends before a digit. */
+  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
+  const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
+  const isFreshBelow = $derived.by(() => {
+    if (hasOrders) return left < newPostPx + freshPx;
+    if (left === Infinity || isPhone) return false;
+    const partWidth = canBreak ? brokenWidth : nameWidth;
+    return roomWidth - partWidth - BELL_PX < signPx + arrowPx;
+  });
+  // Never because something new came: where there is no line for it below, its place is kept.
+  const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
   const needed = $derived(signPx + (isFreshKept ? newPx : 0));
   const least = $derived(signPx + (isFreshKept ? arrowPx : 0));
   const isBroken = $derived.by(() => {
-    if (view.source.type !== 'topic' || left >= needed) return false;
-    const isTooLong = !isPhone && roomWidth - nameWidth - BELL_PX < least;
-    return hyphensIn(view.source.name).length > 0 || isTooLong;
+    if (left >= needed) return false;
+    return canBreak || (!isPhone && roomWidth - nameWidth - BELL_PX < least);
   });
   // Not wider than what stands beside it leaves, also before something new is there.
   const titleWidth = $derived(
@@ -128,9 +137,6 @@
   );
   const hasWord = $derived(beyond - FOLLOW_PX >= (isPhone ? newPx : needed));
   const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
-
-  /** Where a name may break. No line ends before a digit. */
-  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
    * the middle itself, and on the phone it ends in dots. */
@@ -307,12 +313,14 @@
     return isWaiting && rested === view.words ? 'Searching' : nameOf(view);
   });
 
-  /** The list stands at its top then, and the hand stays on the word it has pressed. */
+  /** The list stands at its top then, and the hand stays on the word it has pressed, unless she is
+   * writing. */
   async function choose(isChosen: boolean): Promise<void> {
     if (!best) return;
     choice.places[isChosen ? bestKeyOf(view) : key] = 0;
     best.isChosen = isChosen;
     await tick();
+    if (document.activeElement !== document.body) return;
     const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
     pressed?.focus({ preventScroll: true });
   }
@@ -397,7 +405,9 @@
 {/snippet}
 
 {#snippet orders()}
-  {#if best && hasOrders}
+  {#if !hasOrders && isFreshBelow && groups?.length}
+    <div class="order alone">{@render fresh()}</div>
+  {:else if best && hasOrders}
     <div class="order" role="group" aria-label="Order">
       <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
       <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
@@ -418,16 +428,19 @@
     {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
     {#if members && (!lone || rested === view.words)}
-      <div class={{ members: !lone && members.length }}>
-        {#each lone ? members : leading(members) as name (name)}
-          <Near
-            swarm={board.swarm}
-            source={{ type: 'author', name }}
-            rating={ratingOf(name)}
-            letters={lone ? 0 : word.length}
-          />
-        {/each}
-      </div>
+      <!-- An empty box would take the first heading for a second one. -->
+      {#if members.length}
+        <div class={{ members: !lone }}>
+          {#each lone ? members : leading(members) as name (name)}
+            <Near
+              swarm={board.swarm}
+              source={{ type: 'author', name }}
+              rating={ratingOf(name)}
+              letters={lone ? 0 : word.length}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if lone}
         {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
         <p role="status">{apart?.line}</p>
@@ -457,6 +470,7 @@
             {isOpen}
             me={board.me}
             {draft}
+            round={choice.round}
           />
         {:else}
           <Row
@@ -469,6 +483,7 @@
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            isAgreed={isFeed && name === 'Most agreed'}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
             texts={texts.of(row.listed.item)}
@@ -568,6 +583,16 @@
     /* As the heading whose place it takes. */
     &:not(:first-child) {
       padding-top: 16px;
+    }
+
+    /* What is new stands alone, 8 above the first row, and the line is there before it is. */
+    &.alone {
+      min-height: 31px;
+      padding-bottom: 13px;
+
+      > :global(.fresh) {
+        margin-left: 0;
+      }
     }
 
     button {

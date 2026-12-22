@@ -163,7 +163,7 @@ pub struct Browser {
     pub origin: Option<String>,
     /// Sent wherever a test says, while a real browser keeps to the cookie's path.
     pub cookie: Option<String>,
-    pub more: Option<(&'static str, String)>,
+    pub more: Vec<(&'static str, String)>,
 }
 
 /// What a door answers. `cookie` is the whole `Set-Cookie`.
@@ -182,7 +182,7 @@ impl Browser {
             origin: Some(format!("http://{host}")),
             host,
             cookie: None,
-            more: None,
+            more: Vec::new(),
         };
     }
 

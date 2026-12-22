@@ -2,9 +2,11 @@
   import { type Snippet, tick } from 'svelte';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
+  import { unturned } from '../markdown/hidden';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import { onGround } from './ground';
-  import { getOwner } from './shown';
+  import { getOwner, isVeryTall } from './shown';
   import Still from './Still.svelte';
   import Taking from './Taking.svelte';
 
@@ -48,6 +50,7 @@
   const isLost = $derived(motion ? motion.isLost : didFail);
   /** One in a draft lies still, whatever it is. */
   const moves = $derived(motion !== null && !motion.source);
+  const begins = $derived(isVeryTall({ width, height }));
   const alt = $derived.by(() => {
     if (!isSmall) return '';
     return `${sentence || file.name}${moves ? ', moving picture' : ''}`;
@@ -59,13 +62,13 @@
 
   let print = $state<HTMLButtonElement>();
 
-  // The button goes, and the focus with it to the picture.
+  // The button goes, and the focus with it to the picture. Not from her words, if she is writing.
   async function ask() {
     isAsked = true;
     didFail = false;
     void motion?.load();
     await tick();
-    print?.focus();
+    if (document.activeElement === document.body) print?.focus();
   }
 
   /** She may be writing, and goes on there once the large one is closed. The keyboard comes back here. */
@@ -85,7 +88,7 @@
 
 <figure
   data-file
-  class={{ across: width > 3 * height, tall: height > 3 * width, few: isSmall, long: isLong }}
+  class={{ across: width > 3 * height, tall: begins, few: isSmall, long: isLong }}
   style:--wide={width}
   style:--high={height}
 >
@@ -93,7 +96,7 @@
     <!-- Its place is kept, so that nothing jumps when it comes. -->
     <button
       type="button"
-      class="print"
+      class={{ print: true, begins }}
       bind:this={print}
       aria-label={isSmall ? null : 'Show large'}
       aria-describedby={isSmall ? null : id}
@@ -122,7 +125,9 @@
   {/if}
   {#if !isSmall || isLost}
     <figcaption>
-      <p {id} class={{ unsaid: !sentence }}>{sentence || file.name}</p>
+      <p {id} class={{ unsaid: !sentence, loose: isLoose(sentence) }}>
+        {sentence || unturned(file.name)}
+      </p>
       <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
         {#if isLost}
           <span role="status">This picture did not load.</span>
@@ -160,13 +165,15 @@
   }
 
   /* The sentence stands beside it, and a long one runs on below. Never larger than it is. */
-  .print {
+  .print:not(.begins) {
     --print: min(
       var(--wide) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide) / var(--high)
     );
+  }
 
+  .print {
     position: relative;
     float: left;
     width: var(--print);
@@ -194,17 +201,6 @@
     margin: 0 0 10px;
   }
 
-  /* Small as a whole it would be a strip. So it shows its beginning, and fades where it goes on. */
-  .tall .print {
-    --place: var(--picture-height, 220px);
-    --print: min(var(--wide) * 1px, var(--place) * 8 / 11);
-    --height: min(var(--high) * 1px, var(--place));
-    --soft: 48px;
-
-    height: var(--height);
-    aspect-ratio: auto;
-  }
-
   .few .print {
     --height: min(var(--high) * 1px, 76px);
     --print: calc(var(--height) * var(--wide) / var(--high));
@@ -230,7 +226,6 @@
 
   .few.tall .print {
     --print: min(var(--wide) * 1px, 56px);
-    --soft: 28px;
   }
 
   .few.long .print {
@@ -240,30 +235,16 @@
     aspect-ratio: auto;
   }
 
-  /* The fine line lies inside and fades with it. Outside it would be cut away. */
+  /* The fine line lies inside and fades with it, as at a very tall one. */
   .tall .print,
   .long .print {
     box-shadow: none;
   }
 
-  .tall .print > :global(:is(img, canvas)),
   .long .print > :global(:is(img, canvas)) {
     border: 1px solid var(--edge-strong);
     object-fit: cover;
     object-position: left top;
-  }
-
-  .tall .print > :global(:is(img, canvas)) {
-    /* All of it can have room: then nothing follows. */
-    --rest: calc(var(--print) * var(--high) / var(--wide) - var(--height));
-
-    mask-image: linear-gradient(
-      #000 calc(100% - clamp(0px, var(--rest) * 999, var(--soft))),
-      transparent
-    );
-  }
-
-  .long .print > :global(:is(img, canvas)) {
     mask-image: linear-gradient(to right, #000 calc(100% - var(--soft)), transparent);
   }
 

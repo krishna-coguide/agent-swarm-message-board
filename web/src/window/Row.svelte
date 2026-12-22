@@ -2,10 +2,12 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
+  import { unturned } from '../markdown/hidden';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
+  import { isDisputed } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
   import Begun from './Begun.svelte';
@@ -26,11 +28,13 @@
     round: number;
     /** It stands under "For you" or "Most agreed". */
     isLead: boolean;
+    /** It stands under "Most agreed" until the list is made anew, whatever comes. */
+    isAgreed: boolean;
     /** Left out where every row has the same one. */
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
-    /** All of the text, once it was asked for: its words, and as it was written. */
+    /** All of the text, once it was asked for: its words, its files' names, and as it was written. */
     texts: string[] | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
      * what is called when it is no longer. */
@@ -46,6 +50,7 @@
     isUnread,
     round,
     isLead,
+    isAgreed,
     hasTopic,
     lift = null,
     texts,
@@ -57,6 +62,12 @@
   const rating = $derived(listed.rating);
   const balance = $derived(listed.votes.up - listed.votes.down);
   const side = $derived(balance < 0 ? 'down' : 'up');
+  const isMost = $derived(isDisputed(listed.votes));
+  // Said only if it was so when the list was made, or a vote would move what she looks at.
+  const wasMost = $derived.by(() => {
+    void round;
+    return !isAgreed && untrack(() => isMost);
+  });
   const said = $derived(saidIn(listed));
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
@@ -75,7 +86,8 @@
     const all = isFurtherDown && texts?.find((text) => firstIn(text, sought) >= 0);
     // The one line of a post has room for a dozen letters in the narrowest list.
     const before = kind.type === 'post' ? 5 : undefined;
-    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), sought, before), words);
+    const found = fromFirstFound(all || (listed.opening ?? ''), sought, before);
+    return piecesOf(unturned(found), words);
   });
   /** To the end of the first word that is marked, and of those that follow directly. */
   const upTo = $derived.by(() => {
@@ -117,6 +129,10 @@
   {/each}
 {/snippet}
 
+{#snippet most()}
+  {#if wasMost}<span class={{ most: true, past: !isMost }}>Most disagree</span>{/if}
+{/snippet}
+
 <a
   class={{
     row: true,
@@ -146,19 +162,22 @@
     </span>
     <span class="facts" {@attach whole}>
       {#if kind.type === 'comment'}
-        <b>{listed.author}</b>
-        <Icon name="talk" size={15} />
-        <span class="on">{kind.on_title}</span>
+        <b data-breaks={wasMost ? '' : undefined}>{listed.author}</b>
+        <span class="about">
+          <Icon name="talk" size={15} />
+          <span class="on">{kind.on_title}</span>
+        </span>
+        {@render most()}
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
         {#if sought}
           <span class="hit">
             <b>{listed.author}</b>
             <span>{@render marked(opening.slice(0, upTo))}</span>
-            <span class="on">{@render marked(opening.slice(upTo))}</span>
+            <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
           </span>
         {:else}
-          <b data-breaks={rating?.badly ? '' : undefined}>{listed.author}</b>
+          <b data-breaks={rating?.badly || wasMost ? '' : undefined}>{listed.author}</b>
           <span class="about">
             {#if rating?.badly}<Rated {rating} />{/if}
             {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
@@ -170,8 +189,9 @@
           </span>
           <Age at={listed.posted_at} />
         {/if}
-        {#if balance || row.comments}
+        {#if balance || row.comments || wasMost}
           <span class="counts">
+            {@render most()}
             <span class={{ count: true, mine: listed.votes.mine === side }}>
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
@@ -235,6 +255,8 @@
     line-height: 20px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+    /* Marks piled on a letter would be painted over the other rows. */
+    clip-path: inset(-4px);
   }
 
   .unread .title {
@@ -311,27 +333,68 @@
     display: contents;
   }
 
-  /* Where a name has no room beside its rating, that stands below: the first line is that of every
-   * row. */
+  /* Where a name is cut beside what else stands there, a second line takes what is said about the
+   * author or where. */
   .facts:global([data-broken]) {
-    display: grid;
-    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    flex-wrap: wrap;
+    align-content: flex-start;
     gap: 0 var(--gap);
+    height: 36px;
+    padding-bottom: 18px;
 
-    > .about,
-    > .counts {
-      display: flex;
-      gap: var(--gap);
+    > b {
+      flex: 9999 1 0;
+      max-width: max-content;
+    }
+
+    /* Ends the first line. */
+    &::after {
+      width: 100%;
+      content: '';
     }
 
     > .about {
-      grid-area: 2 / 1 / auto / -1;
+      display: flex;
+      flex: 1 1 0;
+      order: 1;
+      align-items: center;
+      gap: var(--gap);
       min-width: 0;
+    }
+  }
+
+  /* Beside the longest names there is room only for the age. The numbers give way, into a line out
+   * of sight, and the words last. */
+  .facts:global([data-broken='all']) {
+    > .most,
+    > .counts {
+      order: 1;
     }
 
     > .counts {
-      grid-area: 1 / 3;
-      justify-self: end;
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0 var(--gap);
+      overflow: hidden;
+      height: 18px;
+
+      /* Alone in a line the words would be cut, not wrapped. */
+      &::before {
+        width: 1px;
+        height: 18px;
+        margin-right: calc(-1px - var(--gap));
+        content: '';
+      }
+    }
+
+    > .about:has(~ .counts) {
+      flex: none;
+    }
+
+    .topic {
+      display: none;
     }
   }
 
@@ -358,12 +421,29 @@
       flex: 0 1 auto;
     }
 
-    /* The text goes on without a gap. */
+    /* The text goes on without a gap. Where not even the dots have room it wraps out of sight. */
     > .on {
+      display: flex;
       flex: 1 1 0;
+      flex-wrap: wrap;
       width: 0;
+      height: 1lh;
       margin-left: calc(-1 * var(--gap));
       white-space: pre;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+
+      > span {
+        flex: 1 1 1em;
+        overflow: hidden;
+        min-width: 0;
+        text-overflow: ellipsis;
+      }
     }
   }
 
@@ -393,6 +473,26 @@
     gap: 4px;
     margin-left: auto;
     font-variant-numeric: tabular-nums;
+  }
+
+  .most {
+    flex: none;
+    margin-left: auto;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+
+  .most + .count {
+    margin-left: 0;
+  }
+
+  .unread .most,
+  .row[aria-current] .most {
+    color: var(--text-1);
+  }
+
+  .past {
+    visibility: hidden;
   }
 
   .count + .count {
@@ -450,7 +550,8 @@
       box-shadow: none;
     }
 
-    .row[aria-current]:not(.unread) .title {
+    .row[aria-current]:not(.unread) .title,
+    .row[aria-current]:not(.unread) .most {
       color: var(--text-2);
     }
 

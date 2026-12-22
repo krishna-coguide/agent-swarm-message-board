@@ -43,7 +43,7 @@
     position: static;
     width: auto;
     margin: 0;
-    padding: 0 2px;
+    padding: 0 2px 4px;
     border: 0;
     background: none;
     color: inherit;
@@ -56,6 +56,14 @@
     font-size: 15px;
     font-weight: 650;
     line-height: 20px;
+  }
+
+  /* In the side the signs stand a little above the middle of their words. */
+  @media (min-height: 760px) {
+    :global([data-width]:not([data-width='phone'])) section :global(dt button) {
+      position: relative;
+      top: -2px;
+    }
   }
 
   @media (max-height: 759px) {

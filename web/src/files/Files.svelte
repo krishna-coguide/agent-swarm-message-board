@@ -5,6 +5,7 @@
   import Picture from './Picture.svelte';
   import type { Taking as Became } from '../board/takings.svelte';
   import Row from './Row.svelte';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import { getOwner, inPieces, isReadable, lineOf, type Shown } from './shown';
   import Taking from './Taking.svelte';
@@ -15,8 +16,8 @@
     /** Draws them where there is less room than in a post, each with `one`. */
     arranged?: Snippet<
       [
-        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
         openNamed: (name: string) => void,
+        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
       ]
     >;
   };
@@ -62,7 +63,7 @@
 {#snippet one(it: Shown, isSmall = false, extras?: Snippet)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
-      {#if it.sentence}<p>{it.sentence}</p>{/if}
+      {#if it.sentence}<p class={{ loose: isLoose(it.sentence) }}>{it.sentence}</p>{/if}
       <p class="small">{lineOf(it.file)}</p>
       <Taking file={it.file} />
     </div>
@@ -80,7 +81,9 @@
       {extras}
     />
   {:else}
-    {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
+    {#if it.sentence}
+      <p class={{ above: true, loose: isLoose(it.sentence) }}>{it.sentence}</p>
+    {/if}
     <Row
       address={it.address}
       name={it.file.name}
@@ -95,7 +98,7 @@
 
 <div class="files">
   {#if arranged}
-    {@render arranged(one, openNamed)}
+    {@render arranged(openNamed, one)}
   {:else}
     <!-- No two files of a post have the same name. -->
     {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}

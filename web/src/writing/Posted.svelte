@@ -5,6 +5,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
+  import { unturned } from '../markdown/hidden';
   import Body from '../parts/Body.svelte';
   import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
@@ -19,10 +20,8 @@
   type Arrive = (places: Places, openBeak: (degrees: number) => void) => Promise<void>;
   type Props = {
     board: Board;
-    /** The number of the new post. */
-    item: number;
-    /** The same words, until the board has the item. */
-    sent: { title: string; body: string; topics: string[] };
+    /** The new post as this page knows it, until the board has read it. */
+    sent: Item & { kind: { type: 'post' } };
     told: string[];
     size: 'wide' | 'small' | 'phone';
     /** Who had asked, large beside the question. */
@@ -35,7 +34,7 @@
     /** Shows it in the window. */
     onopen: (item: number) => void;
   };
-  let { board, item, sent, told, size, asker, arrive, onsit, onfeed, onopen }: Props = $props();
+  let { board, sent, told, size, asker, arrive, onsit, onfeed, onopen }: Props = $props();
 
   // More would not stand beside the line. All of them are named in it.
   const MOST_BIRDS = 3;
@@ -43,17 +42,12 @@
   const MOST_ABOVE = 4;
   const AND = new Intl.ListFormat('en-GB');
 
-  const thread = $derived(board.thread(item));
+  const thread = $derived(board.thread(sent.item));
+  const post = $derived(thread.post && thread.post !== 'gone' ? thread.post : sent);
   ownFiles(
     () => board,
-    () => (thread.post === 'gone' ? null : thread.post),
+    () => post,
   );
-  const post = $derived.by(() => {
-    const { post } = thread;
-    if (!post || post === 'gone' || post.kind.type !== 'post')
-      return { ...sent, mentions: told, files: [] };
-    return { ...post, title: post.kind.title };
-  });
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
   const firstAnswer = $derived(answers.find(({ author }) => author !== board.me));
   /** Who answers steps out from among those told. Until it is said, the line above waits. */
@@ -164,6 +158,8 @@
 
   /** The answers that can be seen. The line above leads only to one that cannot. */
   const inSight = new SvelteSet<number>();
+  /** Nobody has read an answer whose text is not there yet. */
+  const drawn = new SvelteSet<number>();
   const read =
     (answer: Item): Attachment =>
     (element) => {
@@ -241,7 +237,7 @@
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
     <div class="words" bind:this={words}>
-      <h1 tabindex="-1" bind:this={title}><WholeNames text={post.title} /></h1>
+      <h1 tabindex="-1" bind:this={title}><WholeNames text={unturned(sent.kind.title)} /></h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
@@ -251,7 +247,7 @@
       {#if answers.length > 0}
         <div class="answers" bind:this={list}>
           {#each answers as answer (answer.item)}
-            <div tabindex="-1" {@attach read(answer)}>
+            <div tabindex="-1" {@attach drawn.has(answer.item) && read(answer)}>
               <Comment
                 {board}
                 comment={answer}
@@ -259,6 +255,7 @@
                 step={0}
                 lines={[]}
                 isFound={false}
+                onhidden={() => drawn.add(answer.item)}
                 onreply={() => onopen(answer.item)}
               />
             </div>

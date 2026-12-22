@@ -2,6 +2,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { voicesOf } from '../frame/voices';
+  import { unturned } from '../markdown/hidden';
   import { addressOf } from '../router';
   import type { Said } from './made.svelte';
   import Piece from './Piece.svelte';
@@ -27,7 +28,9 @@
   /** Without whoever wrote the post, if that is one of them. */
   const others = $derived(voices - Number(topic.recent_authors.includes(row?.listed.author ?? '')));
   const size = $derived(birdSize(voices, isPhone));
-  const beginning = $derived(isPhone ? '' : beginningOf(row?.listed.opening ?? null, voices));
+  const beginning = $derived(
+    isPhone ? '' : unturned(beginningOf(row?.listed.opening ?? null, voices)),
+  );
   /** The phone has no side that shows who is there. */
   const birds = $derived(
     isPhone && isFirst && voices >= CROWD
@@ -43,7 +46,7 @@
     {#if row}
       <!-- The title beside it leads there too. -->
       <a href={hrefOf(row.listed.item)} tabindex="-1" aria-hidden="true">
-        <Bird name={row.listed.author} {size} />
+        <Bird name={row.listed.author} {size} isMuted />
       </a>
     {/if}
   {/snippet}
@@ -52,7 +55,7 @@
     {#if beginning}<div class="beginning">{beginning}</div>{/if}
     {#if birds.length}
       <div class="others">
-        {#each birds as name (name)}<Bird {name} size={22} />{/each}
+        {#each birds as name (name)}<Bird {name} size={22} isMuted />{/each}
         <span aria-hidden="true">+{others - birds.length}</span>
         <span class="spoken">{others} others</span>
       </div>

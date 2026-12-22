@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -36,36 +36,386 @@ for (const [width, height] of [
   // Too low for the whole conversation.
   [1000, 420],
 ] as const) {
-  test(`the comment somebody came for is in sight and stays there, ${width} wide`, async ({
+  test(`the comment somebody came for stands there before its text, and stays there, ${width} wide`, async ({
     dana,
     page,
   }) => {
+    await holdTexts(page);
+    await page.addInitScript(() => (window.isLate = true));
     // Else the focus would still be scrolling.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
-    await expect(comment).toBeInViewport({ ratio: 0.9 });
-    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    const earlier = dana.post.getByRole('button', { name: '9 earlier' });
-    await earlier.focus();
-    const before = await comment.boundingBox();
+    await expect.poll(() => shareInSight(comment)).toBeGreaterThanOrEqual(0.9);
+    const shown = dana.post.getByRole('article');
+    await expect(shown).toHaveCount(1);
+    const later = dana.post.getByRole('button', { name: '162 later' });
+    await expect(later).toBeHidden();
+    expect(await isRead(page, 4185)).toBe(false);
+    const top = async () => (await comment.boundingBox())?.y;
+    const before = await top();
 
-    await earlier.press('Enter');
-    await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+    await letTextsCome(page);
+    await expect(later).toBeVisible();
+    await expect(shown).toHaveCount(2);
+    expect(await top()).toBe(before);
+
+    await dana.post.getByRole('button', { name: '12 earlier' }).press('Enter');
+    await expect(shown).toHaveCount(14);
     await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-    // It is put back in the frame in which the last text is drawn, before anybody sees it. A test
-    // can look in between.
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
-    expect(await comment.boundingBox()).toEqual(before);
+    await expect.poll(top).toBe(before);
   });
 }
 
+test('the comment somebody came for is in sight below a post with a long beginning', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === 4101);
+    if (!post) throw new Error('It is not in data.json.');
+    post.body = `${'The file is there, and nobody can read it. '.repeat(12)}\n\nAnd more.`;
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, 4110);
+  const comment = page.getByRole('article').filter({ hasText: "Tonight's run is the first" });
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  const before = await comment.boundingBox();
+  const earlier = dana.post.getByRole('button', { name: /earlier$/ });
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await expect.poll(() => comment.boundingBox()).toEqual(before);
+});
+
+for (const [item, width, what] of [
+  [4182, 390, 'one that answers the post'],
+  [4185, 390, 'one that answers another'],
+  [4102, 390, 'the first of all'],
+  [4153, 820, 'where the head gets another line'],
+  [4155, 820, 'where the head loses a line'],
+] as const) {
+  test(`on a slow line the comment she came for stands there before the conversation, and stays there, ${what}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.addInitScript(() => (window.isLate = true));
+    await page.setViewportSize({ width, height: 844 });
+    await dana.open(`?later&silent&item=${item}`);
+    const comment = dana.post.locator(`[data-comment="${item}"]`);
+    await expect(comment).toBeVisible();
+    await expect(comment.locator('.first')).not.toBeEmpty();
+    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeDisabled();
+    expect(await isRead(page, item)).toBe(false);
+    const before = await comment.boundingBox();
+
+    await page.evaluate(() => window.board.answer());
+    await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
+    await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+    expect(await comment.boundingBox()).toEqual(before);
+    await expect.poll(() => isRead(page, item)).toBe(true);
+  });
+}
+
+test('letters after "r" are no keys while the conversation is on its way, and then the caret is in the field', async ({
+  dana,
+  page,
+}) => {
+  await page.addInitScript(() => (window.isLate = true));
+  await dana.open('?later&silent&item=4185');
+  await expect(dana.post.locator('[data-comment="4185"]')).toBeVisible();
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const [before, address] = [await votes(), page.url()];
+  await page.keyboard.type('rdcu');
+
+  await page.evaluate(() => window.board.answer());
+  const field = dana.post.getByRole('textbox');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('The build is mine.');
+  await expect(field).toHaveValue('The build is mine.');
+  expect(await votes()).toEqual(before);
+  expect(page.url()).toBe(address);
+});
+
+test('the caret stays where she writes by the time the conversation comes', async ({
+  dana,
+  page,
+}) => {
+  await dana.open('?later&silent&item=4185');
+  await page.keyboard.type('r');
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.click();
+  await page.keyboard.type('pay');
+  await page.evaluate(() => window.board.answer());
+  await expect(dana.post.getByRole('textbox')).toBeVisible();
+  await page.keyboard.type('ments');
+  await expect(search).toHaveValue('payments');
+});
+
+test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open('?later&item=4182');
+  await expect(dana.title).toBeVisible();
+  const head = await dana.title.boundingBox();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  await expect(dana.post.locator('.text .bars')).toBeVisible();
+  await expect(comment).toBeVisible();
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeVisible();
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await dana.post.getByRole('button', { name: '9 earlier' }).press('Enter');
+  await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
+test('a text of the post that comes late moves nothing if she has scrolled past its place, and is not read', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 600 });
+  await dana.open('?later&item=4182');
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  const bars = dana.post.locator('.text .bars');
+  await expect(bars).toBeVisible();
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 250));
+  await expect(bars).not.toBeInViewport();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeAttached();
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 0));
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+});
+
+test('late, at the end of the page, nothing moves when the texts below come', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  await comment.hover();
+  await page.mouse.wheel(0, 3000);
+  const left = () =>
+    dana.post
+      .locator('.scroll')
+      .evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
+  await expect.poll(left).toBeLessThan(1);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+  expect(await top()).toBe(before);
+});
+
+test('late the post is a line where its head leaves no room for the comment somebody came for', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = page.getByRole('article').filter({ hasText: '312 orders failed' });
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  await expect(dana.title).toHaveCount(0);
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeInViewport();
+});
+
+test('where only the head of the post has room, no comment stands there without its text', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 680 });
+  await dana.open('?silent');
+  await page.evaluate(() => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === 4101);
+    if (!post) throw new Error('It is not in data.json.');
+    post.body = 'The file is there, and nobody can read it. '.repeat(12);
+    board.answer();
+    navigation.navigate('/s/platform/?item=4110');
+  });
+  // In the first look at which she is there.
+  const undrawn = await dana.post.locator('[data-comment="4110"]').evaluate(
+    (hers) =>
+      new Promise<number>((done) => {
+        const look = () => {
+          if (hers.checkVisibility({ visibilityProperty: true }))
+            done(document.querySelectorAll('.comments .markdown:empty').length);
+          else setTimeout(look);
+        };
+        look();
+      }),
+  );
+  expect(undrawn).toBe(0);
+  await expect(dana.post.getByRole('article')).not.toHaveCount(1);
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
+});
+
+test('the comment somebody came for stays where it is, also if all others have room', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await dana.open('?item=4159');
+  const comment = dana.post.locator('[data-comment="4159"]');
+  const top = async () => (await comment.boundingBox())?.y;
+  await expect(comment).toBeVisible();
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: /later$/ })).toBeVisible();
+  const before = await top();
+  const earlier = dana.post.getByRole('button', { name: /earlier$/ });
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
+test('what was folded away counts as read only once its text is there again', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  // The later ones have room only as long as they are empty.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open();
+  await letTextsCome(page);
+  await dana.goTo(4159);
+  const more = dana.post.getByRole('button', { name: '3 later' });
+  await expect(more).toBeVisible();
+  await page.evaluate(() => (window.holdsTexts = true));
+  await more.click();
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(3);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, 4162)).toBe(false);
+  await letTextsCome(page);
+  await expect.poll(() => isRead(page, 4162)).toBe(true);
+});
+
+test('a comment taller than the window shows its beginning, and what answers it is in sight', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await dana.open('?silent');
+  await page.evaluate(() => {
+    const { board } = window;
+    const hers = board.items.find((known) => known.item === 4110);
+    if (!hers) throw new Error('It is not in data.json.');
+    hers.body = 'It stops at the same table again. '.repeat(40);
+    board.answer();
+    navigation.navigate('/s/platform/?item=4110');
+  });
+  const comment = dana.post.locator('[data-comment="4110"]');
+  await expect(comment).toBeVisible();
+  const box = dana.post.locator('.scroll');
+  const under = async () =>
+    ((await comment.boundingBox())?.y ?? 0) - ((await box.boundingBox())?.y ?? 0);
+  await expect.poll(under).toBeCloseTo(10, 0);
+  await comment.getByRole('button', { name: /^Reply/ }).click();
+  await expect(dana.post.getByRole('textbox')).toBeFocused();
+  expect(await under()).toBeCloseTo(10, 0);
+
+  // Others after it are not shown, and what she sends stands before them.
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('Then I look at that table. '.repeat(8));
+  await dana.post.getByRole('textbox').press('Control+Enter');
+  const sent = page.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+  await expect(dana.post.getByRole('button', { name: /later$/ })).toBeAttached();
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  // The answer comes without a press.
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(sent).toBeInViewport({ ratio: 1 });
+});
+
+test('what she answers stands from the first moment where it will stand once stored', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await dana.open('?item=4170');
+  await page.evaluate(() => (window.board.fate = 'late'));
+  const answered = dana.post.locator('[data-comment="4170"]');
+  await answered.getByRole('button', { name: /^Reply/ }).click();
+  const text = 'Then I look at that table. '.repeat(12);
+  await dana.post.getByRole('textbox').fill(`${text}\n\n${text}`);
+  await dana.post.getByRole('textbox').press('Control+Enter');
+  const sent = dana.post.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  const place = async () => {
+    const box = await sent.boundingBox();
+    return [box?.x, box?.y, box?.width, box?.height].map((edge) => Math.round(edge ?? 0));
+  };
+  const before = await place();
+  expect(before[0]).toBeGreaterThan((await answered.boundingBox())?.x ?? 0);
+  // Directly above the field, although the page is shorter until its text is drawn.
+  const [, top = 0, , height = 0] = before;
+  const box = await dana.post.locator('.scroll').boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0) - top - height).toBeLessThan(40);
+
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(sent.getByRole('button', { name: 'Reply to dana' })).toBeVisible();
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  expect(await place()).toEqual(before);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
-  await dana.open('?item=4159');
+  await dana.open();
+  await dana.goTo(4159);
   // Until every text is drawn the page moves under the pointer.
   await expect(dana.post.getByRole('article').first()).toBeVisible();
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
@@ -188,6 +538,94 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
+test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const box = dana.post.locator('.scroll');
+  const pill = dana.post.getByRole('button', { name: / new$/ });
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half a reply');
+  /** From the end of the page, where the button stands right above the field. */
+  const press = async (count: number) => {
+    await expect(pill).toHaveText(`${count} new`);
+    await box.evaluate((box) => box.scrollTo(0, box.scrollHeight));
+    await pill.click();
+    await expect(pill).toHaveCount(0);
+    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  };
+  await arrive(page, 'I have it too. '.repeat(12));
+  // Long enough to be folded, and its button comes after its text.
+  await arrive(
+    page,
+    `${'And since this morning again. '.repeat(12)}\n\n${'More of it. '.repeat(12)}`,
+  );
+  await press(2);
+  await expect(dana.post.getByText('I have it too.')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByText('And since this morning')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
+
+  await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await press(1);
+  const last = dana.post.getByRole('article').last();
+  const under = async () =>
+    ((await last.boundingBox())?.y ?? 0) - ((await box.boundingBox())?.y ?? 0);
+  await expect.poll(under).toBeCloseTo(10, 0);
+  await expect(field).toHaveValue('Half a reply');
+  await expect(field).toBeFocused();
+});
+
+test('whoever presses what is new or a button of the list while she writes goes on writing, and votes for nothing', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.click();
+  await page.keyboard.type('Half a ');
+  // The second press finds something else there.
+  await dana.post.getByRole('button', { name: '1 new' }).dblclick();
+  await page.keyboard.type('du');
+  await dana.list.getByRole('button', { name: 'Best' }).click();
+  await expect(dana.list.getByRole('button', { name: 'Best' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.type('ck');
+  await expect(field).toHaveValue('Half a duck');
+  expect(await votes()).toEqual(before);
+});
+
+test('letters rest while she reads her own reply: they neither vote nor get into it unseen', async ({
+  dana,
+  page,
+}) => {
+  // WebKit leaves the caret in the hidden field there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half a ');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  const address = page.url();
+  await page.keyboard.type('duck');
+  await dana.post.getByRole('button', { name: 'Write' }).click();
+  await expect(field).toHaveValue('Half a ');
+  expect(page.url()).toBe(address);
+  expect(await votes()).toEqual(before);
+});
+
 test('a new comment waits if it would push down what is not confirmed', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
   await dana.open(`?item=${numberOf('@dana the customer')}`);
@@ -196,14 +634,15 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await page.keyboard.type('I am calling them.');
   await page.keyboard.press('Control+Enter');
   const retry = dana.post.getByRole('button', { name: 'Retry' });
-  await expect(retry).toBeInViewport();
+  await expect.poll(() => shareInSight(retry)).toBeGreaterThan(0);
   await arrive(page, 'I have it too.');
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
 
 /**
  * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
- * browser says nothing of the size of what cannot be seen, but for the first time.
+ * browser says nothing of the size of what cannot be seen, but for the first time. Nor does the page
+ * ever get a frame.
  */
 const holdTexts = (page: Page) =>
   page.addInitScript(() => {
@@ -215,6 +654,7 @@ const holdTexts = (page: Page) =>
       else ask();
     };
     window.holdsTexts = true;
+    window.requestAnimationFrame = () => 0;
     window.letTextsCome = () => {
       window.holdsTexts = false;
       for (const ask of held.splice(0)) ask();
@@ -234,30 +674,41 @@ const holdTexts = (page: Page) =>
     };
   });
 
-/** Once the page has drawn itself without them. */
-const letTextsCome = (page: Page) =>
-  page.evaluate(async () => {
-    for (let frames = 0; frames < 3; frames += 1) await new Promise(requestAnimationFrame);
-    window.letTextsCome();
+/** How much of it has its place in what she sees, 0 if it is hidden. `toBeInViewport` says it only
+ * once the browser has painted, and for that WebKit needs seconds on a machine that has just started. */
+const shareInSight = (comment: Locator) =>
+  comment.evaluateAll((found) => {
+    const [only] = found;
+    const box = only?.closest('.scroll')?.getBoundingClientRect();
+    if (!only || !box || found.length > 1) return 0;
+    const { top, bottom, left, right, width, height } = only.getBoundingClientRect();
+    const high = Math.min(bottom, box.bottom, innerHeight) - Math.max(top, box.top, 0);
+    const wide = Math.min(right, box.right, innerWidth) - Math.max(left, box.left, 0);
+    return (Math.max(high, 0) * Math.max(wide, 0)) / (width * height);
   });
 
-test('a conversation whose texts come late is shown, and so is a new comment', async ({
+const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
+
+const isRead = (page: Page, item: number) =>
+  page.evaluate((item) => {
+    const row = window.board.row(item);
+    return row && window.board.isRead(row);
+  }, item);
+
+test('a post counts as read only with its text, and a new comment whose text comes late is shown', async ({
   dana,
   page,
 }) => {
   await holdTexts(page);
   await page.setViewportSize({ width: 1440, height: 1200 });
   const undrawn = dana.post.locator('.markdown:empty');
-  await dana.open('?later&item=4185');
-  await expect(undrawn).not.toHaveCount(0);
-  await letTextsCome(page);
-  await expect(
-    page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' }),
-  ).toBeInViewport({ ratio: 0.9 });
-
-  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const post = numberOf('@dana the customer');
+  await dana.open(`?item=${post}`);
+  await expect(dana.title).toBeVisible();
+  expect(await isRead(page, post)).toBe(false);
   await letTextsCome(page);
   await expect(dana.post.getByRole('article')).not.toHaveCount(0);
+  await expect.poll(() => isRead(page, post)).toBe(true);
   await expect(undrawn).toHaveCount(0);
   await page.evaluate(() => (window.holdsTexts = true));
   await arrive(page, 'I have it too.');
@@ -288,12 +739,13 @@ test('once she scrolls up, nothing takes her to the end of what she has sent', a
   const place = () => dana.post.locator('.scroll').evaluate((box) => box.scrollTop);
   await expect.poll(place).toBeGreaterThan(60);
   const end = await place();
-  await dana.post.getByRole('article').last().hover();
+  const { x, y } = (await dana.post.locator('.scroll').boundingBox()) as { x: number; y: number };
+  // Unlike `hover`, which scrolls by itself if it does not get there at once.
+  await page.mouse.move(x + 80, y + 80);
   await page.mouse.wheel(0, -60);
   await expect.poll(place).toBe(end - 60);
   await letTextsCome(page);
   await expect(undrawn).toHaveCount(0);
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
   expect(await place()).toBe(end - 60);
 });
 
@@ -317,22 +769,6 @@ test('nothing below a post falls when its text is drawn', async ({ dana, page })
   expect(tops).toHaveLength(1);
 });
 
-test('all of a conversation stands there if it has room, else its beginning is folded', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1100 });
-  await dana.open('?item=4159');
-  const comments = dana.post.getByRole('article');
-  await expect(comments).toHaveCount(6);
-  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
-  await expect(gaps).toHaveCount(0);
-  await page.setViewportSize({ width: 1000, height: 480 });
-  await expect(comments).toHaveCount(6);
-  await dana.open('?item=4159');
-  await expect(gaps).toHaveText(['1 earlier', '3 later']);
-});
-
 test('under a post without a text its votes and comments are seen', async ({ dana, page }) => {
   await dana.open('?silent');
   const answer = await page.evaluate((item) => {
@@ -352,4 +788,61 @@ test('under a post without a text its votes and comments are seen', async ({ dan
   }, answer);
   await expect(page).toHaveURL(new RegExp(`item=${answer}$`));
   await expect(comment).toBeVisible();
+});
+
+test.describe('by finger and by mouse', () => {
+  test.use({ hasTouch: true });
+  for (const hand of ['finger', 'mouse'])
+    for (const [name, texts] of [
+      ['Throw it away', ['The first one.', 'The last one.']],
+      ['Change it', ['The first one.', 'The last one.']],
+      // What she tries again can be refused at once, and then the button comes in the place of Retry.
+      ['Retry', ['The last one.']],
+    ] as const)
+      test(`a double press on "${name}" by ${hand} does nothing to the text that comes under it, and the next one does`, async ({
+        dana,
+        page,
+      }) => {
+        await page.clock.install();
+        // All of it has room, so what comes next stands where the first one stood.
+        await page.setViewportSize({ width: 1440, height: 2400 });
+        await dana.open(`?item=${CHECKOUT}`);
+        await page.evaluate((isRetry) => {
+          window.board.fate = isRetry ? 'silence' : { code: 'not_found' };
+        }, name === 'Retry');
+        const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+        for (const [index, words] of texts.entries()) {
+          await dana.post.getByRole('textbox').fill(words);
+          await dana.post.getByRole('textbox').press('Control+Enter');
+          await expect(sent).toHaveCount(index + 1);
+        }
+        await expect(sent.locator('.markdown:empty')).toHaveCount(0);
+        await page.evaluate(() => (window.board.fate = { code: 'not_found' }));
+        const placeOf = async (name: string) => {
+          const box = await sent.first().getByRole('button', { name, exact: true }).boundingBox();
+          if (!box) throw new Error(`${name} is not there.`);
+          return box;
+        };
+        const { x, y, width, height } = await placeOf(name);
+        const at = [x + width / 2, y + height / 2] as const;
+        const press = () =>
+          hand === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at);
+        // However slow the machine is, no time passes between the two.
+        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+        await press();
+        await press();
+        await expect(sent).toHaveCount(1);
+        await expect(sent).toContainText('The last one.');
+        const isChange = name === 'Change it';
+        await expect(dana.post.getByRole('textbox')).toHaveValue(isChange ? 'The first one.' : '');
+        const under = await placeOf(isChange ? name : 'Throw it away');
+        expect(at[0]).toBeGreaterThan(under.x);
+        expect(at[0]).toBeLessThan(under.x + under.width);
+        expect(at[1]).toBeGreaterThan(under.y);
+        expect(at[1]).toBeLessThan(under.y + under.height);
+
+        await page.clock.runFor(500);
+        await press();
+        await expect(sent).toHaveCount(0);
+      });
 });

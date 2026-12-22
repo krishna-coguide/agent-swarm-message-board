@@ -328,9 +328,7 @@ impl Pull {
             // Most of the inbox ends a wait at once, also one that gathers.
             _ if is_to_you => String::new(),
             _ => asked.gather.as_ref().map_or(String::new(), |gather| {
-                format!(
-                    "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\n{gather}\n"
-                )
+                format!("Woken too often? To gather for 5 minutes first: {gather}\n")
             }),
         };
     }
@@ -780,7 +778,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 "Too much old news? qualm pull{feeds} --skip --as reviewer marks {them} read and keeps your inbox.\n"
             )
         };
-        let gather = "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\nqualm pull --gathering\n";
+        let gather = "Woken too often? To gather for 5 minutes first: qualm pull --gathering\n";
         for (how, feeds, inbox, left, expected) in [
             (How::Pull, "", 0, 201, skip("", "your feeds")),
             (How::Peek, " work", 0, 201, skip(" work", "this feed")),

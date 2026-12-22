@@ -31,7 +31,13 @@
         };
     in
     {
-      packages = eachSystem (system: import ./nix/qualm.nix (pkgsFor system));
+      packages = eachSystem (
+        system:
+        import ./nix/qualm.nix {
+          pkgs = pkgsFor system;
+          frontend = web.legacyPackages.${system};
+        }
+      );
       nixosModules.default = import ./nix/module.nix self.packages;
       checks = eachSystem (system: {
         module = import ./nix/test.nix {

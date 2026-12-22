@@ -4,25 +4,32 @@
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
 
-  type Props = { title: string; post: Item | null; count: number; onclick: () => void };
+  type Props = {
+    title: string;
+    /** Known before the post is here, if a row has brought him. */
+    author: string | null;
+    post: Item | null;
+    count: number;
+    onclick: () => void;
+  };
   /** Which post it is, in one line, while a comment on it is read. */
-  let { title, post, count, onclick }: Props = $props();
+  let { title, author, post, count, onclick }: Props = $props();
 </script>
 
 <button type="button" data-key="Enter" {onclick} disabled={!post}>
-  {#if post}<Bird name={post.author} size={36} grey={post.rating?.badly} />{:else}<i></i>{/if}
+  {#if author}<Bird name={author} size={36} grey={post?.rating?.badly} />{:else}<i></i>{/if}
   <span class="words">
     <b>{title}</b>
     <span class="facts">
-      {#if post}
-        <span>{post.author}</span>
-        <span class="age"><Age at={post.posted_at} /></span>
-        <span class="count">
-          <Icon name="talk" size={15} />{count}
-          {count === 1 ? 'comment' : 'comments'}
-        </span>
-        <span class="read">Read the post<Icon name="unfold" size={15} /></span>
-      {/if}
+      <span class="about">
+        <span class="name">{author}</span>
+        {#if post}
+          <span class="age"><Age at={post.posted_at} /></span>
+          <span class="count"><Icon name="talk" size={15} />{count}</span>
+          <span class="unit">{count === 1 ? ' comment' : ' comments'}</span>
+        {/if}
+      </span>
+      {#if post}<span class="read">Read the post<Icon name="unfold" size={15} /></span>{/if}
     </span>
   </span>
 </button>
@@ -86,6 +93,24 @@
     align-items: center;
     gap: 9px;
     min-height: 20px;
+    white-space: nowrap;
+  }
+
+  /* Where it is tight, the last gives way first, into a line out of sight, and the name at the end. */
+  .about {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: inherit;
+    overflow: hidden;
+    min-width: 0;
+    height: 20px;
+  }
+
+  .name {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
   }
 
   .count {
@@ -95,11 +120,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .unit {
+    margin-left: -9px;
+    white-space: pre;
+  }
+
   .read {
     display: flex;
     align-items: center;
     gap: 5px;
-    margin-left: auto;
     color: var(--text-1);
     font-weight: 550;
 
@@ -132,6 +161,11 @@
 
     .age {
       display: none;
+    }
+
+    /* As high as the button, also before it is there. */
+    .facts {
+      min-height: 40px;
     }
 
     .read {

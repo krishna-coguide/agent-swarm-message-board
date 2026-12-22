@@ -2,8 +2,8 @@ import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
-import { wordsOf } from '../../src/markdown/plain';
 import { Post } from '../../src/markdown/post';
+import { wordsOf } from '../../src/markdown/words';
 import type {
   Answers,
   Call,
@@ -91,6 +91,8 @@ export class ScriptedBoard implements Board {
   #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
+  /** The posts are there, the lists are still on their way. */
+  isListLate = $state(false);
   #lists: Record<string, List> = {};
   #threads: Record<number, ScriptedThread> = {};
 
@@ -98,7 +100,7 @@ export class ScriptedBoard implements Board {
   talksWith = $state.raw<Data['talksWith']>();
 
   /** Set by a test: what becomes of the next things sent. */
-  fate = $state<'stored' | 'silence' | Refusal>('stored');
+  fate = $state<'stored' | 'silence' | 'late' | Refusal>('stored');
   /** Set by a test: what stands in a gap is asked for and does not come. */
   isSlow = $state(false);
 
@@ -184,7 +186,7 @@ export class ScriptedBoard implements Board {
     if (known) return known;
     const all = () => this.#found(source, words);
     const waiting = () => all().filter(({ item }) => this.#waiting.has(item));
-    const isAnswered = () => this.isAnswered;
+    const isAnswered = () => this.isAnswered && !this.isListLate;
     const toRow = (item: Item) => this.#toRow(item);
     const isHeld = ({ item }: Item) => this.#waiting.has(item);
     const letIn = () => waiting().forEach(({ item }) => this.#waiting.delete(item));
@@ -303,7 +305,12 @@ export class ScriptedBoard implements Board {
         mine.files = mine.files.map((one) =>
           one.file === call.file ? { ...one, state: 'taken_back' } : one,
         );
-        return { type: 'taken_back', also_in: [] };
+        const also_in = this.items
+          .filter(({ files }) =>
+            files.some(({ file, state }) => file === call.file && state === 'there'),
+          )
+          .map(({ item }) => item);
+        return { type: 'taken_back', also_in };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
@@ -366,6 +373,8 @@ export class ScriptedBoard implements Board {
   carry(sent: ScriptedSent): void {
     if (this.offlineSince !== null) {
       sent.state = { type: 'waiting' };
+    } else if (this.fate === 'late') {
+      sent.state = { type: 'sending' };
     } else if (this.fate === 'silence') {
       sent.state = { type: 'unconfirmed', refusal: null };
     } else if (this.fate !== 'stored') {
@@ -375,7 +384,7 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+  #store({ call, on, uploads }: ScriptedSent): Answers['post'] | Answers['comment'] {
     const title = call.type === 'post' ? readText(call.title).names : [];
     const named = [...title, ...readText(call.body).names].filter(
       (name, index, all) => all.indexOf(name) === index,
@@ -399,7 +408,8 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
+      const files = uploads.shown;
+      this.items.push({ ...written, mentions, files, kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
@@ -410,6 +420,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
+    for (const thread of Object.values(this.#threads)) thread.wrote(stored.item);
     this.items.push({ ...written, mentions, files: [], kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
@@ -488,6 +499,8 @@ class ScriptedThread implements Thread {
   /** The gap in which each comment lies that is not shown. */
   #hidden = $state.raw<Record<number, string>>({});
   #reading = $state<Record<string, Gap['reading']>>({});
+  /** What was written above those that are not shown stays there, below the comment named here. */
+  #writtenBelow = $state.raw<Record<number, number>>({});
 
   constructor(
     readonly board: ScriptedBoard,
@@ -524,9 +537,25 @@ class ScriptedThread implements Thread {
   }
 
   get #all(): Item[] {
-    return this.board.items
+    const all = this.board.items
       .filter(({ kind }) => 'on' in kind && kind.on === this.#on)
       .sort((a, b) => a.item - b.item);
+    for (const [written, above] of Object.entries(this.#writtenBelow)) {
+      const own = all.splice(
+        all.findIndex(({ item }) => item === Number(written)),
+        1,
+      );
+      all.splice(all.findIndex(({ item }) => item === above) + 1, 0, ...own);
+    }
+    return all;
+  }
+
+  wrote(item: number): void {
+    const { parts } = this;
+    const last = parts.at(-1);
+    const above = parts.findLast((part): part is Item => !('type' in part));
+    if (last && 'type' in last && above)
+      this.#writtenBelow = { ...this.#writtenBelow, [item]: above.item };
   }
 
   get post(): Item | 'gone' | null {

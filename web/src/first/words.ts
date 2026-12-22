@@ -1,3 +1,4 @@
+import { unturned } from '../markdown/hidden';
 import type { Item, Listed } from '../wire';
 import { laidIn } from './laid';
 
@@ -8,5 +9,5 @@ export const wordsOf = ({ kind, body }: Item | Listed): string =>
 /** The same on one line. If it is nothing but pictures, what the first one shows. */
 export function spokenIn(item: Item): string {
   const { sentence, text, files } = laidIn(item);
-  return sentence || text || files[0]?.words || files[0]?.file.name || '';
+  return unturned(sentence || text || files[0]?.words || files[0]?.file.name || '');
 }

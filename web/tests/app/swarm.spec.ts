@@ -1,4 +1,4 @@
-import { expect, type Page, test as base } from '@playwright/test';
+import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
 
@@ -20,6 +20,9 @@ const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: tr
 
 const title = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
+/** The title, the reply field and the first words are there before it. */
+const text = (page: Page) =>
+  page.getByRole('region', { name: 'Open post' }).locator('.markdown > :not(.first)').first();
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 
 async function askToSignOut(page: Page): Promise<void> {
@@ -436,15 +439,125 @@ test('a second post ends the room: the window opens with it, and the next letter
   page,
 }) => {
   const server = new Server();
+  server.speaking = ['heron'];
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
+  await page.clock.install();
   await page.goto('/s/atlas/');
-  await page.getByRole('region', { name: 'First morning' }).getByRole('textbox').first().click();
-  server.store('moss', null, 'The nightly run is red');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().click();
+  server.store('moss', null, 'The nightly run is red', ['build']);
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await page.clock.fastForward(4000);
   await expect(title(page)).toHaveText('The nightly run is red');
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
   await page.keyboard.type('u');
   await expect(reply(page)).toHaveValue('u');
+  // Where they talk now, as whenever the feed opens.
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: /^build/ })).toBeVisible();
+});
+
+/** The room ends while the focus is there. */
+async function endsWhileAt(page: Page, at: Locator): Promise<Server> {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room).toBeVisible();
+  await at.focus();
+  await page.keyboard.down('u');
+  server.store('moss', null, 'The nightly run is red');
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(title(page)).toHaveText('The nightly run is red');
+  return server;
+}
+
+test('from a button that goes with the room her next letter is a reply, and a held one is none', async ({
+  page,
+}) => {
+  const server = await endsWhileAt(page, page.getByRole('button', { name: 'Let others in' }));
+  await page.keyboard.down('u');
+  await page.keyboard.up('u');
+  await page.keyboard.type('but');
+  await expect(reply(page)).toHaveValue('but');
+  expect(server.calls.filter(({ type }) => type === 'vote')).toEqual([]);
+});
+
+test('the window takes nobody away from what is still there', async ({ page }) => {
+  const feed = page.getByRole('link', { name: 'Feed' });
+  await endsWhileAt(page, feed);
+  await expect(feed).toBeFocused();
+});
+
+test('who answers the title of another post answers that post, and sees it before the window comes', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('dana', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  server.store('moss', null, 'The nightly run is red').body = '';
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('I look.');
+  await page.clock.fastForward(20_000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect
+    .poll(() => server.items.at(-1))
+    .toMatchObject({ body: 'I look.', kind: { on: 2, to: 2 } });
+  await expect(room.getByRole('textbox').first()).toHaveValue('');
+  await expect(room.getByText('I look.')).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(title(page)).toHaveText('The nightly run is red');
+  await expect(page.getByRole('region', { name: 'Open post' }).getByText('I look.')).toBeVisible();
+});
+
+test('her picture under a second post of her own opens large, and the room stays with that post', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('dana', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: SVG }),
+  );
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  // The clock stands still from here, or on a slow computer the room is over before she has pressed.
+  await page.clock.pauseAt(Date.now() + 10_000);
+  const kind = { type: 'picture', width: 1600, height: 840, moves: false } as const;
+  // From another tab, and both at once: what comes after the post has been read waits as new.
+  server.store('dana', null, 'The nightly run is red').body = '';
+  server.store('dana', 2, 'Look.\n\n![Two tests fail](<build.png>)').files = [
+    { file: 'a'.repeat(64), name: 'build.png', size: 2048, kind, state: 'there' },
+  ];
+  const show = room.getByRole('button', { name: 'Show large' }).first();
+  await expect(show).toBeAttached();
+  await page.clock.runFor(1000);
+  await show.click();
+  const large = page.getByRole('dialog', { name: 'Two tests fail' });
+  await expect(large).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(1000);
+  await expect(large).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  await page.clock.fastForward(7000);
+  await expect(title(page)).toHaveText('The nightly run is red');
 });
 
 test('who answers while she writes is heard after her own words', async ({ page }) => {
@@ -522,6 +635,31 @@ test('a picture lies on the table, and nobody takes it away while she looks at i
   await expect(room.getByText('I look at it.')).toBeVisible();
 });
 
+/** A picture into the first line. One that is slow is read only at the event `read`. */
+async function pasteFirst(line: Locator, name: string, isSlow = false): Promise<void> {
+  await line.evaluate(
+    async (field, { name, isSlow }) => {
+      const canvas = new OffscreenCanvas(640, 400);
+      canvas.getContext('2d');
+      const file = new File([await canvas.convertToBlob()], name);
+      if (isSlow) {
+        const isRead = new Promise((resolve) => addEventListener('read', resolve, { once: true }));
+        const { arrayBuffer } = Blob.prototype;
+        file.slice = (...at) => {
+          const part = Blob.prototype.slice.apply(file, at);
+          part.arrayBuffer = () => isRead.then(() => arrayBuffer.call(part));
+          return part;
+        };
+      }
+      const clipboardData = { files: [file], getData: () => '' };
+      const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+      field.dispatchEvent(paste);
+    },
+    { name, isSlow },
+  );
+}
+
 test('a picture in the very first line goes on in New post, with her words', async ({ page }) => {
   const server = new Server();
   server.onCall = (call) => call.type !== 'send_part';
@@ -529,18 +667,32 @@ test('a picture in the very first line goes on in New post, with her words', asy
   await page.goto('/s/atlas/');
   const line = page.getByRole('textbox', { name: /first thing/ });
   await line.fill('The build is red');
-  await line.evaluate(async (field) => {
-    const canvas = new OffscreenCanvas(640, 400);
-    canvas.getContext('2d');
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([await canvas.convertToBlob()], 'build.png'));
-    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    field.dispatchEvent(paste);
-  });
+  await pasteFirst(line, 'build.png');
   await expect(page).toHaveURL(/\/s\/atlas\/new$/);
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('The build is red');
   await expect(page.getByRole('figure', { name: 'build.png' })).toBeVisible();
   await expect(page.getByText('You stopped here')).toHaveCount(0);
+});
+
+test('a slow picture from the first line takes nothing of what she has begun in New post', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.onCall = (call) => call.type !== 'send_part';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const line = page.getByRole('textbox', { name: /first thing/ });
+  await pasteFirst(line, 'large.png', true);
+  await pasteFirst(line, 'small.png');
+  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  const text = page.getByRole('textbox', { name: 'Text' }).last();
+  await text.fill('Two tests failed.');
+
+  await page.evaluate(() => dispatchEvent(new Event('read')));
+  await expect(page.getByRole('figure', { name: 'large.png' })).toBeVisible();
+  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  await page.keyboard.type(' Look.');
+  await expect(page.getByText('Two tests failed. Look.')).toBeVisible();
 });
 
 test('an address that leads nowhere shows the swarm that was open last', async ({
@@ -577,11 +729,11 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(title(page)).toHaveText('@dana the second');
   await expect(page).toHaveTitle('(2) Qualm');
 
-  // The title comes before the text, and nobody has read what is not there yet.
-  await expect(reply(page)).toBeVisible();
+  // Nobody has read what is not there yet.
+  await expect(text(page)).toBeVisible();
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
-  await expect(reply(page)).toBeVisible();
+  await expect(text(page)).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   // Closing it is leaving too.
   await page.reload();

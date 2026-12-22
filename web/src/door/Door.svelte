@@ -16,7 +16,7 @@
   import { TROUBLES } from './words';
 
   type Props = {
-    /** Null at the server's bare address: only the key knows which swarm it opens. */
+    /** Null at `/enter`: only the key knows which swarm it opens. */
     swarm: string | null;
     refusal: Turned;
     /** Somebody has just signed out here, and may come back. */

@@ -167,6 +167,26 @@ test('what somebody asked can be left aside, and her words stay', async ({ poste
   ]);
 });
 
+test('no hidden mark swaps the numbers she is asked about, nor those beside a topic', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const pay = page.getByText('Pay 100 - 1 coins', { exact: false });
+  await poster.open(QUESTION);
+  await page.evaluate((question) => {
+    const last = window.board.topics?.topics.find(({ name }) => name === 'design')?.last_item;
+    for (const { item, kind } of window.board.items)
+      if (kind.type === 'post' && (item === question || item === last))
+        kind.title = 'Pay \u2067100 - 1\u2069 coins, @dana?';
+  }, QUESTION);
+  await expect(pay).toHaveCount(1);
+  await poster.button('Something else').click();
+  await expect(pay).toHaveCount(0);
+  await poster.button('Topic').click();
+  await page.keyboard.type('design');
+  await expect(pay).toBeVisible();
+});
+
 test('a post begins with the empty topic she stood in, and leaves nothing of it behind', async ({
   poster,
 }) => {
@@ -422,6 +442,19 @@ test('a dropped picture lands between her lines, and the post waits for it', asy
   const [post] = await poster.sent();
   expect(post?.body).toBe('What customers see:\n\n![25 hours](<hours.png>)\n\nIt is right.');
   expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
+});
+
+test('while she reads, Ctrl Enter posts, but not from the search', async ({ page, poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March is not possible.', 'support');
+  await poster.button('Read it').click();
+  await expect(poster.text).toBeHidden();
+  await page.getByRole('textbox', { name: 'Search' }).focus();
+  await page.keyboard.press('Control+Enter');
+  expect(await poster.sent()).toEqual([]);
+  await poster.button('Write').focus();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await poster.sent()).length).toBe(1);
 });
 
 test('a picture is not left behind when she wants to read while it is still prepared', async ({

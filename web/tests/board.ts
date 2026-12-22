@@ -23,14 +23,14 @@ function lettersToShow(source: string): string[] {
 
 const lettersOf = (text: string) => text.match(/[\p{L}\p{N}]/gu) ?? [];
 
-type Shown = { id?: string; body: string; mentions?: string[] };
+type Shown = Partial<PagePost> & Pick<PagePost, 'body'>;
 
 /** The bare page with posts on it. */
 class Board {
   constructor(readonly page: Page) {}
 
   async show(...posts: Shown[]): Promise<void> {
-    const next = posts.map(({ id = 'post', body, mentions = [] }) => ({ id, body, mentions }));
+    const next = posts.map((post) => ({ id: 'post', mentions: [], ...post }));
     await this.page.evaluate((next) => window.showPosts(next), next);
   }
 
@@ -73,12 +73,14 @@ class Board {
     for (const width of [320, 390, 1280]) {
       await this.page.setViewportSize({ width, height: 1_600 });
       await this.post(id).evaluate(async (post) => {
+        // By then the page is drawn for this width.
+        await new Promise(requestAnimationFrame);
         post.scrollIntoView();
         await document.fonts.ready;
       });
-      expect(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`).toEqual(
-        [],
-      );
+      expect
+        .soft(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`)
+        .toEqual([]);
     }
   }
 }

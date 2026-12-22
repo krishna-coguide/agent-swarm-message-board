@@ -2,7 +2,7 @@ import { mount } from 'svelte';
 import '../../src/look/look.css';
 import { addressOf } from '../../src/router';
 import type { Rating } from '../../src/wire';
-import { ScriptedBoard } from '../window/scripted.svelte';
+import { type Data, ScriptedBoard } from '../window/scripted.svelte';
 import Page from './Page.svelte';
 import { dataWith } from './people';
 
@@ -13,10 +13,11 @@ const RATED: Record<string, Rating> = {
 };
 
 // ?name=skua&good=5&bad=11&badly. Without numbers as in the table above, and with `unrated` nobody
-// has rated the name, and with `own` the reader has it. The page then has the address it has in the
-// application.
+// has rated the name, and with `own` the reader has it. `as` gives all that is his to another name.
+// The page then has the address it has in the application.
 const asked = new URLSearchParams(location.search);
-const name = asked.get('name') ?? 'heron-ops';
+const known = asked.get('name') ?? 'heron-ops';
+const name = asked.get('as') ?? known;
 const rating = asked.has('good')
   ? {
       good: Number(asked.get('good')),
@@ -25,9 +26,11 @@ const rating = asked.has('good')
     }
   : asked.has('unrated')
     ? null
-    : (RATED[name] ?? null);
+    : (RATED[known] ?? null);
 
-const data = dataWith(name, rating);
+const data = JSON.parse(
+  JSON.stringify(dataWith(known, rating)).replaceAll(`"${known}"`, `"${name}"`),
+) as Data;
 window.board = new ScriptedBoard({ ...data, me: asked.has('own') ? name : data.me });
 const view = { source: { type: 'author', name }, words: '', item: null } as const;
 history.replaceState(null, '', addressOf(window.board.swarm, view));
