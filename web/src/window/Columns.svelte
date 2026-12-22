@@ -14,6 +14,7 @@
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
+  import { DOUBLE_MS } from '../parts/double';
   import { isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
@@ -195,15 +196,18 @@
       post?.use();
   }
 
-  let wasButton = false;
+  let pressedAt = -DOUBLE_MS;
   /** Whoever presses a button while she writes goes on writing, unless it leads elsewhere by itself.
    * Without the caret her next letters would be keys, and vote. Those of the reply know it better. */
   function keepCaret(event: MouseEvent) {
-    const { target, detail } = event;
+    const { target, timeStamp } = event;
     const button = target instanceof Element && root?.contains(target) && target.closest('button');
-    // The second press of a double one may find something else there.
-    const isPress = button ? !button.form : wasButton && detail > 1;
-    wasButton = isPress || Boolean(button);
+    const isField = target instanceof Element && target.matches('input, textarea');
+    // The second press of a double one may find something else there. By finger only Chromium counts
+    // the two as one.
+    const isSecond = timeStamp - pressedAt < DOUBLE_MS && !isField;
+    const isPress = button ? !button.form : isSecond;
+    if (button || isSecond) pressedAt = timeStamp;
     if (isPress && document.activeElement?.matches('textarea')) event.preventDefault();
   }
 

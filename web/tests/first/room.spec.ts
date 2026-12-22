@@ -154,23 +154,19 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
-test('what she types in the topic takes the place of the hello', async ({ dana, page }) => {
-  const topic = page.getByRole('textbox', { name: 'Topic' });
+test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
   await dana.open();
-  for (const [key, typed, posted] of [
-    ['Tab', 'shop', 'shop'],
-    ['Enter', '', 'hello'],
-  ] as const) {
-    await page.keyboard.type('Good morning');
-    await page.keyboard.press(key);
-    await expect(topic).toBeFocused();
-    await page.keyboard.type(typed);
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Say more')).toBeVisible();
-    expect(await page.evaluate(() => window.board.items.at(-1)?.topics)).toEqual([posted]);
-    await page.reload();
-  }
+  await page.keyboard.type('Good morning');
+  await dana.room.getByRole('button', { name: 'Post' }).dblclick();
+  await expect(page.getByText('Say more')).toBeVisible();
+  await page.keyboard.type('and on');
+  await expect(dana.line).toHaveValue('and on');
+  expect(await page.evaluate(() => window.board.items.length)).toBe(1);
+
+  await page.evaluate(() => (window.board.fate = 'late'));
+  await dana.room.getByRole('button', { name: 'Reply' }).click();
+  await dana.room.getByRole('button', { name: 'Replying' }).click();
+  await expect(dana.line).toBeFocused();
 });
 
 test('a long topic takes a second line on the phone and leaves the button its place', async ({
@@ -442,6 +438,8 @@ for (const [width, swarm, me, isBack] of [
     await turn({ type: 'queued', limit, until, isAgain: false });
     const why = me === LONG ? `${me} has posted 240 times` : `${swarm} is very busy.`;
     await expect(dana.room.getByText(why)).toBeVisible();
+    // The place below her words gets its height with the frame, and WebKit answers before it.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
     const before = await places();
     if (isBack) {
       await dana.room.getByRole('button', { name: 'Take back' }).click();

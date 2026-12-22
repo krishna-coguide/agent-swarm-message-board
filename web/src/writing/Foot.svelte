@@ -248,8 +248,13 @@
         {:else if foot.says === 'shut' && foot.why === 'too many open'}
           Close one and I let you in.
         {:else if !isGone}
-          Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
-          {#if hasFiles}<br />Files stay while there is room.{/if}
+          {const isRefused = $derived(foot.says === 'thrown away' && foot.isFileRefused)}
+          <!-- Before "Thrown away." it would say that of her file. -->
+          <span class="why" role="status">{isRefused ? 'This server takes no files.' : ''}</span>
+          {#if !isRefused}
+            Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
+            {#if hasFiles}<br />Files stay while there is room.{/if}
+          {/if}
         {/if}
       </p>
     {/if}
@@ -375,6 +380,11 @@
   b {
     color: var(--text-1);
     font-weight: 600;
+  }
+
+  .why {
+    color: var(--text-1);
+    font-weight: 500;
   }
 
   button {

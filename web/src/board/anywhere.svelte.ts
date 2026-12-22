@@ -51,6 +51,11 @@ export class Anywhere implements Shelf, Moving {
     return this.goTo(found);
   }
 
+  /** Not joined yet: until then the later of two texts that crossed stays, as it was written. */
+  heard(): null {
+    return null;
+  }
+
   keep(text: Text | null): void {
     if (!text) {
       this.drop(this.id);

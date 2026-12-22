@@ -356,11 +356,17 @@
   let pressedAt = -DOUBLE_MS;
   /** After a press another of these buttons can come under her hand, of the same text or of the next
    * one, and the second press of a double one would do what she never meant. */
-  function unlessDouble(act: () => void): void {
+  async function unlessDouble(act: () => void): Promise<void> {
     const at = performance.now();
     const isDouble = at - pressedAt < DOUBLE_MS;
     pressedAt = at;
-    if (!isDouble) act();
+    if (isDouble) return;
+    const isByKey = document.activeElement?.matches('button:focus-visible');
+    act();
+    await tick();
+    // The button is gone, and what she types on would be keys, and vote.
+    const isWriting = post && board.draft(post.item).body !== '';
+    if (isByKey && isWriting && document.activeElement === document.body) reply?.focus();
   }
 
   function retry(sent: Sent) {

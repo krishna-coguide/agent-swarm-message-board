@@ -434,6 +434,43 @@ test.describe('a post that was begun without a swarm, and that support does not 
     ]);
   });
 
+  test('another tab takes it back while this one is away: it goes out from neither, and lies there once', async ({
+    page,
+    swarms,
+  }) => {
+    const { support } = swarms;
+    support.onCall = ({ type }) => {
+      if (type !== 'post') return true;
+      support.away = page;
+      return false;
+    };
+    await write(page, RELEASE_WORDS);
+    await choose(page, 'support', 'release');
+    await post(page);
+    await expect.poll(() => support.away).toBe(page);
+    support.onCall = () => true;
+    support.takesNothing = NEAR;
+    // Opened while it is on its way, a tab brings it too.
+    const other = await another(page, swarms);
+    await expect.poll(() => refused(other)).toBe(1);
+    await takeBack(other);
+    support.takesNothing = null;
+
+    const before = support.calls.length;
+    support.away = null;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    // What was on its way would go before this.
+    const since = () => support.calls.slice(before).map(({ type }) => type);
+    await expect.poll(since).toContain('subscriptions');
+    expect(since()).not.toContain('post');
+    expect(support.items).toEqual([]);
+    for (const tab of [page, other]) expect(await shown(tab)).toEqual(PLACED);
+    expect(await texts(page)).toEqual([['It is out.', 'support']]);
+    await page.reload();
+    await expect.poll(() => shown(page)).toEqual(PLACED);
+    expect(since()).not.toContain('post');
+  });
+
   test("somebody else's draft lies under its ID: his is not written over", async ({
     page,
     swarms: { support },

@@ -6,7 +6,8 @@ import type { Call } from '../../src/wire';
 
 const page = (page: Page) => page.getByRole('region', { name: 'Topics' });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
-const names = (of: Page) => page(of).locator('article h2 a').allTextContents();
+// Not below a role: Playwright would read it in two worlds of the page, and Firefox dies of that.
+const names = (of: Page) => of.locator('article h2 a').allTextContents();
 
 async function open(at: Page, address: string): Promise<void> {
   await at.goto(`/topics/${address}`);

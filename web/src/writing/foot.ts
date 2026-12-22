@@ -23,7 +23,7 @@ export type Foot =
   | { says: 'refused'; refusal: Refusal; isOffline: boolean }
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
-  | { says: 'thrown away' }
+  | { says: 'thrown away'; isFileRefused: boolean }
   /** Nobody is let in where it is to go. */
   | { says: 'shut'; why: Shut }
   /** The same, and nothing is known of it yet. */
@@ -90,7 +90,7 @@ export function footOf(facts: Facts): Foot {
   const ask = facts.isPlaceOpen ? 'Where? Add a topic' : 'Add a topic';
   if (facts.isLeft)
     return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
-  if (facts.isThrownAway) return { says: 'thrown away' };
+  if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.shut === 'unknown') return { says: 'waits' };
   if (facts.shut) return { says: 'shut', why: facts.shut };
   if (facts.isOffline) return { says: 'offline' };

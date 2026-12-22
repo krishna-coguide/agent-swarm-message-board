@@ -268,7 +268,12 @@
       class="chosen"
       disabled={isLocked}
       aria-label="Take #{name} away"
-      onclick={() => onremove(name)}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={({ detail }) => {
+        onremove(name);
+        // The keyboard's focus went with the button.
+        if (detail === 0) onenter();
+      }}
     >
       #{name}
     </button>
