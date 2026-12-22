@@ -204,6 +204,7 @@ mod tests {
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
     use super::*;
+    use crate::tests::closed_port;
 
     #[test]
     fn an_address_has_one_spelling_and_plain_http_stays_here() {
@@ -275,18 +276,17 @@ mod tests {
         return format!("https://127.0.0.1:{port}");
     }
 
-    fn without_a_listener() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        return format!("http://{}", listener.local_addr().unwrap());
-    }
-
     #[tokio::test]
     async fn a_failed_opening_says_why() {
+        let closed = closed_port();
         let bad_gateway = "HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n";
         let not_found = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
         for (address, expected) in [
             ("https://no-such-host.invalid".into(), Cause::NoServer),
-            (without_a_listener(), Cause::NoServer),
+            (
+                format!("http://{}", closed.local_addr().unwrap()),
+                Cause::NoServer,
+            ),
             (replying("http", bad_gateway), Cause::NoServer),
             (replying("http", not_found), Cause::NotQualm),
             (

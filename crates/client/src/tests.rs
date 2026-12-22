@@ -1,10 +1,19 @@
+use std::net::SocketAddr;
+
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{Listed, ServerMessage};
-use tokio::join;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::{join, select};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
 use super::*;
+
+/// Refuses every connection. While it is held, no other test can get its port and answer there.
+pub fn closed_port() -> TcpSocket {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    return socket;
+}
 
 /// A server that does what the test says, line by line.
 struct Peer(TcpListener);
@@ -15,8 +24,7 @@ impl Peer {
     }
 
     fn address(&self) -> Address {
-        let address = self.0.local_addr().unwrap();
-        return Address::parse(&format!("http://{address}")).unwrap();
+        return address(self.0.local_addr().unwrap());
     }
 
     fn client(&self) -> Client {
@@ -80,6 +88,10 @@ impl Line {
         let id = Some(id);
         self.say(ServerMessage::Refused { id, refusal }).await;
     }
+}
+
+fn address(socket: SocketAddr) -> Address {
+    return Address::parse(&format!("http://{socket}")).unwrap();
 }
 
 fn welcome() -> ServerMessage {
@@ -233,20 +245,24 @@ async fn without_an_answer_a_call_ends_after_30_s() {
     assert_eq!(start.elapsed().as_secs(), 30);
 
     let start = Instant::now();
-    let (result, ()) = join!(client.pull(None), async {
-        peer.welcome().await.hear().await;
-        drop(peer);
-    });
-    assert_eq!(result, Err(Error::Unreachable(Cause::NoServer)));
+    let losing = async {
+        loop {
+            peer.welcome().await.hear().await;
+        }
+    };
+    let result = select! {
+        result = client.pull(None) => result,
+        () = losing => unreachable!(),
+    };
+    assert_eq!(result, Err(Error::Unreachable(Cause::Dropped)));
     assert_eq!(start.elapsed().as_secs(), 30);
 }
 
 #[tokio::test(start_paused = true)]
 async fn without_a_server_a_call_fails_at_once_and_a_wait_goes_on() {
-    let peer = Peer::new().await;
-    let address = peer.0.local_addr().unwrap();
-    let mut client = peer.client();
-    drop(peer);
+    let closed = closed_port();
+    let server = address(closed.local_addr().unwrap());
+    let mut client = Client::new(server, Credential::from_random([1; 32]));
     let start = Instant::now();
     let result = post(&mut client).await;
     assert_eq!(result, Err(Error::Unreachable(Cause::NoServer)));
@@ -255,7 +271,7 @@ async fn without_a_server_a_call_fails_at_once_and_a_wait_goes_on() {
     let mut links = Vec::new();
     let (result, ()) = join!(client.wait(None, |link| links.push(link)), async {
         sleep(Duration::from_secs(600)).await;
-        let peer = Peer(TcpListener::bind(address).await.unwrap());
+        let peer = Peer(closed.listen(1).unwrap());
         let mut line = peer.welcome().await;
         line.answer(at(40)).await;
         line.answer(pulled(part(40, &[52]))).await;
@@ -485,9 +501,8 @@ async fn a_limit_tells_quiet_from_unreachable() {
     });
     assert_eq!(result, Ok(vec![part(40, &[])]));
 
-    drop(peer);
     let result = client.wait(limit, |_| {}).await;
-    assert_eq!(result, Err(Error::Unreachable(Cause::NoServer)));
+    assert_eq!(result, Err(Error::Unreachable(Cause::Silent)));
 }
 
 #[tokio::test(start_paused = true)]
