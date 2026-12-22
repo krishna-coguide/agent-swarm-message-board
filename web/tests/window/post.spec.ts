@@ -9,7 +9,7 @@ test('a half written reply stays through all that happens around it', async ({ d
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
 
-  await dana.post.getByRole('button', { name: 'Good' }).first().click();
+  await dana.post.getByRole('button', { name: 'Agree', exact: true }).first().click();
   await expect(field).toHaveValue(HALF);
 
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
@@ -81,7 +81,7 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await page.keyboard.press('r');
   await page.keyboard.type('jkudn/?r ');
   await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
-  const good = dana.post.getByRole('button', { name: 'Good' }).first();
+  const good = dana.post.getByRole('button', { name: 'Agree', exact: true }).first();
   await expect(good).toHaveAttribute('aria-pressed', 'false');
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
@@ -96,6 +96,38 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(good).toHaveAttribute('aria-pressed', 'true');
   await expect(good).toHaveText('15');
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('? hangs each key where it acts, and the next key does its work', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const hung = page.locator('kbd.hung');
+  const foot = page.locator('.foot kbd');
+  await expect(dana.post.getByText('The lock is live')).toBeVisible();
+  await page.keyboard.press('Shift+?');
+  await expect(hung).toHaveText(['c', 'n', 'u', 'd', 'Enter', 'j', 'k', 'r']);
+  // In the plain feed there is no step back.
+  await expect(foot).toHaveText(['Space']);
+  await expect(page.getByRole('status').filter({ hasText: 'These keys' })).toContainText('Agree');
+  await page.keyboard.press('Shift+?');
+  await expect(hung).toHaveCount(0);
+
+  // What is out of sight stands in words at the foot of the list.
+  await page.keyboard.press('Shift+?');
+  await page.keyboard.press('Enter');
+  await expect(hung).toHaveCount(0);
+  await expect(dana.post.getByRole('button', { name: 'Disagree' })).not.toBeInViewport();
+  await page.keyboard.press('Shift+?');
+  await expect(foot).toHaveText(['u', 'd', 'Space']);
+  await page.keyboard.press('j');
+  await expect(hung).toHaveCount(0);
+  await expect(dana.title).not.toHaveText(/^Checkout failed/);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Keys' }).click();
+  await expect(hung.first()).toBeVisible();
+  await page.mouse.wheel(0, 10);
+  await expect(hung).toHaveCount(0);
 });
 
 test('the rest of a long text cannot be reached before it is opened', async ({ dana, page }) => {

@@ -4,17 +4,18 @@
 
   let { rating }: { rating: Rating | null } = $props();
 
-  const words = $derived(
-    rating
-      ? [rating.good && `${rating.good} good`, rating.bad && `${rating.bad} bad`]
-          .filter(Boolean)
-          .join(', ')
-      : '',
-  );
+  // Trusted members decide alone, also where nobody else has rated.
+  const isByTrusted = $derived(rating?.badly && !rating.good && !rating.bad);
+  const words = $derived.by(() => {
+    if (isByTrusted) return 'Badly rated by trusted members';
+    return [rating?.good && `${rating.good} good`, rating?.bad && `${rating.bad} bad`]
+      .filter(Boolean)
+      .join(', ');
+  });
 </script>
 
 {#if words}
-  <span class={{ badly: rating?.badly }}>
+  <span class={{ badly: rating?.badly, long: isByTrusted }}>
     {#if rating?.badly}<Icon name="low" size={14} />{/if}{words}
   </span>
 {/if}

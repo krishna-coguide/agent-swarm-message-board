@@ -38,6 +38,8 @@
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
     signOut: () => Promise<boolean>;
+    /** "Keys" in the menu. */
+    onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
     /** The row "New post". Only beside the first morning, which has no list to carry the button. */
@@ -55,6 +57,7 @@
     width,
     swarms,
     signOut,
+    onkeys,
     isUnfolded = $bindable(),
     onnewpost,
     invite,
@@ -118,11 +121,16 @@
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
   const hrefOf = (source: Wire.Source) => addressOf(board.swarm, { source, words: '', item: null });
 
+  type Crowd = {
+    birds: string[];
+    voices: number;
+    /** How many more than the birds spoke. */
+    rest: number;
+    isWide: boolean;
+  };
+
   /** The liveliest topics show their crowd in rows, the others up to three on their line. */
-  function crowdOf(
-    topic: Wire.Topic,
-    hasRows: boolean,
-  ): { birds: string[]; rest: number; isWide: boolean } {
+  function crowdOf(topic: Wire.Topic, hasRows: boolean): Crowd {
     const voices = voicesOf(topic);
     const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
@@ -130,7 +138,31 @@
     else if (isWide && width === 'phone') shown = voices > 18 ? 17 : voices;
     else if (isWide) shown = voices > 12 ? 11 : voices > 6 && voices < 12 ? 5 : voices;
     const birds = topic.recent_authors.slice(0, shown);
-    return { birds, rest: isWide && !isStrip ? voices - birds.length : 0, isWide };
+    const rest = isWide && !isStrip ? voices - birds.length : 0;
+    const known = topic.recent_authors.slice(0, voices);
+    return moving
+      .joinedIn(topic.name)
+      .reduce((crowd, name) => seat(crowd, name, known.includes(name)), {
+        birds,
+        voices,
+        rest,
+        isWide,
+      });
+  }
+
+  /** On a free place at the end of the row, or else on the last one: no row begins for anybody, or
+   * all that stands below would move. */
+  function seat(crowd: Crowd, name: string, isCounted: boolean): Crowd {
+    const { birds, rest, isWide } = crowd;
+    if (birds.includes(name)) return crowd;
+    const hasRest = isWide && !isStrip;
+    const places = isStrip ? 2 : !isWide ? 3 : width === 'phone' ? 9 : 6;
+    const isFree = rest === 0 && birds.length % places !== 0;
+    // The number of the others needs a place as well.
+    const kept = isFree ? birds : birds.slice(0, hasRest && rest === 0 ? -2 : -1);
+    const voices = crowd.voices + (isCounted ? 0 : 1);
+    const all = [...kept, name];
+    return { birds: all, voices, rest: hasRest ? voices - all.length : 0, isWide };
   }
 
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
@@ -180,7 +212,7 @@
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
-    <button class="find" aria-label="Search" onclick={find}>
+    <button class="find" data-key="/" aria-label="Search" onclick={find}>
       <Icon name="search" size={17} />
     </button>
   {:else}
@@ -220,12 +252,14 @@
     {/if}
     {#if topics.length}
       <div class="moving">
-        {#each topics as { topic, birds, rest, isWide } (topic.name)}
+        {#each topics as { topic, birds, voices, rest, isWide } (topic.name)}
           <Topic
             {topic}
             href={hrefOf({ type: 'topic', name: topic.name })}
             isLit={isLitInMoving && topic.name === open}
             {birds}
+            joined={moving.joinedIn(topic.name)}
+            {voices}
             {rest}
             {isWide}
             isSmall={isStrip}
@@ -277,6 +311,7 @@
         swarm={board.swarm}
         me={board.me}
         {signOut}
+        {onkeys}
       />{/if}
   </div>
 </nav>

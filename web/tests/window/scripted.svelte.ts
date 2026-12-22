@@ -31,6 +31,8 @@ export type Data = {
   items: Item[];
   /** A conversation under one of the posts, in which somebody asks the reader. */
   later: Item[];
+  /** More posts in one topic, the newest first, and how many comments each has. */
+  payments: { post: Item; comments: number }[];
 };
 
 export const DATA = data as unknown as Data;
@@ -119,6 +121,26 @@ export class ScriptedBoard implements Board {
       ...this.data.later,
       ...later,
     );
+  }
+
+  /** The topic payments is as full as on the day it was drawn. */
+  fillPayments(): void {
+    const [first] = this.data.payments;
+    if (!first) return;
+    this.#waiting.add(first.post.item);
+    let next = first.post.item;
+    for (const [index, { post, comments }] of this.data.payments.entries()) {
+      this.items.push(post);
+      if (index > 1) this.#read.add(post.item);
+      if (post.kind.type !== 'post') continue;
+      const { title } = post.kind;
+      for (let count = 0; count < comments; count += 1) {
+        next += 1;
+        const kind = { type: 'comment', on: post.item, on_title: title, to: post.item } as const;
+        const body = `Comment ${count + 1}.`;
+        this.items.push({ ...post, item: next, author: 'amber', kind, body });
+      }
+    }
   }
 
   get newest(): number {

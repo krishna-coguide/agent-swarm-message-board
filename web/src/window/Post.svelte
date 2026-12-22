@@ -16,6 +16,7 @@
   import Waiting from './Waiting.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
+  import Seated from '../first/Seated.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import Sending from './Sending.svelte';
   import Told from './Told.svelte';
@@ -30,11 +31,15 @@
     isWhole: boolean;
     /** It lies over the list, as on the phone. */
     isCovering: boolean;
+    /** How much lies under the keyboard of a phone, in px. */
+    covered: number;
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
+    /** They sit at the field, on the way out of the first morning. */
+    staying: string[];
   };
-  let { board, item, isWhole, isCovering, onunfold, ontouch }: Props = $props();
+  let { board, item, isWhole, isCovering, covered, onunfold, ontouch, staying }: Props = $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
@@ -94,12 +99,22 @@
   const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   let scroll = $state<HTMLElement>();
+  let by = $state<HTMLElement>();
   let room = $state<HTMLElement>();
   let reply = $state<Reply>();
   let votes = $state<Votes>();
 
   $effect(() => {
     if (post && !isLine) board.markRead(post);
+  });
+
+  // What stood above the field goes up with it when the keyboard comes, and down again.
+  let scrolled = 0;
+  let wasCovered = 0;
+  $effect(() => {
+    const top = scrolled + covered - wasCovered;
+    if (covered !== wasCovered) scroll?.scrollTo({ top, behavior: 'instant' });
+    wasCovered = covered;
   });
 
   const authorOf = (item: number | null) =>
@@ -140,6 +155,12 @@
 
   export function press(vote: 'up' | 'down'): void {
     votes?.press(vote);
+  }
+
+  /** What the lit line or the button offers: the post behind a comment, then all of its text. */
+  export function unfold(): void {
+    if (isLine) void showPost();
+    else onunfold();
   }
 
   export function write(): void {
@@ -203,13 +224,18 @@
 {#if isLine}
   <Which {title} {post} {count} onclick={showPost} />
 {/if}
-<div class={{ scroll: true, under: isLine, held: isHeld }} bind:this={scroll}>
+<div
+  data-key="Space"
+  class={{ scroll: true, under: isLine, held: isHeld }}
+  bind:this={scroll}
+  onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
+>
   {#if thread.post === 'gone'}
     <p class="gone">There is no such post.</p>
   {:else if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
-      <div class="by">
+      <div class="by" bind:this={by}>
         <Bird name={head.author} size={40} grey={head.rating?.badly} />
         <div>
           <p><b>{head.author}</b><Rated rating={head.rating} /></p>
@@ -280,6 +306,17 @@
   {/if}
 </div>
 {#if post}
+  {#if staying.length}
+    <div class="seats">
+      <Seated
+        names={staying}
+        risen={comments.map(({ author }) => author)}
+        face={by?.firstElementChild ?? undefined}
+        isWriting={board.draft(post.item).body !== ''}
+        page={scroll}
+      />
+    </div>
+  {/if}
   <Reply
     bind:this={reply}
     {board}
@@ -318,12 +355,21 @@
           {count === 1 ? 'comment' : 'comments'}
         </span>
       {/if}
-      {#if !isWhole}<span class="unfold"><Unfold onclick={onunfold} /></span>{/if}
+      {#if !isWhole}<span class="unfold" data-key="Enter"><Unfold onclick={onunfold} /></span>{/if}
     </div>
   </div>
 {/snippet}
 
 <style>
+  /* As wide as the field, on its upper edge. */
+  .seats {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: 0;
+    margin: 0 44px;
+  }
+
   .scroll {
     flex: 1;
     min-height: 0;

@@ -11,6 +11,8 @@ export class Moving {
   /** Null at first. */
   answer = $state.raw<Answers['topics'] | null>(null);
   readonly topics = $derived(liveliest(this.answer?.topics ?? []));
+  /** Who has spoken in a topic since, by its name. */
+  #joined = $state.raw<Record<string, string[]>>({});
 
   constructor(board: Board) {
     this.#board = board;
@@ -20,6 +22,20 @@ export class Moving {
 
   async again(): Promise<void> {
     const answer = await this.#board.ask({ type: 'topics' });
-    if (answer.type === 'topics') this.answer = answer;
+    if (answer.type !== 'topics') return;
+    this.answer = answer;
+    this.#joined = {};
+  }
+
+  /** What somebody has just written is seen at once, and nothing else moves for it. */
+  join(name: string, topics: readonly string[]): void {
+    const news = topics.filter((topic) => !this.joinedIn(topic).includes(name));
+    const joined = { ...this.#joined };
+    for (const topic of news) joined[topic] = [...this.joinedIn(topic), name];
+    this.#joined = joined;
+  }
+
+  joinedIn(topic: string): string[] {
+    return this.#joined[topic] ?? [];
   }
 }

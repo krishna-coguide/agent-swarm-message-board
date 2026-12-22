@@ -42,6 +42,10 @@
   const AND = new Intl.ListFormat('en-GB');
   const OR = new Intl.ListFormat('en-GB', { type: 'disjunction' });
 
+  // The foot stands right under what is open above it. If a press closed that first, the button would
+  // move away under it, and no click would come. On a phone the keyboard stays as well.
+  const keepFocus = (event: MouseEvent) => event.preventDefault();
+
   // From the press on nothing of it can be changed, and nobody knows whether others see it already.
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
   const canRetry = $derived(
@@ -94,22 +98,27 @@
       {/if}
     </p>
     {#if offer}
-      <!-- The field keeps its caret, and the phone its keyboard. -->
       <button
+        onmousedown={keepFocus}
         type="button"
         class={{ tell: true, name: offer.bird }}
-        onmousedown={(event) => event.preventDefault()}
         onclick={offer.take}
       >
         {#if offer.bird}<Bird name={offer.bird} size={28} />{/if}{offer.words}
       </button>
     {:else if foot.says === 'may miss' && foot.name}
       {const name = $derived(foot.name)}
-      <button type="button" class="tell" onclick={() => ontell(name)}>Tell {name}</button>
+      <button onmousedown={keepFocus} type="button" class="tell" onclick={() => ontell(name)}>
+        Tell {name}
+      </button>
     {:else if foot.says === 'left'}
-      <button type="button" class="tell" onclick={onthrowaway}>Throw it away</button>
+      <button onmousedown={keepFocus} type="button" class="tell" onclick={onthrowaway}>
+        Throw it away
+      </button>
     {:else if foot.says === 'thrown away'}
-      <button type="button" class="tell" onclick={onbringback}>Bring it back</button>
+      <button onmousedown={keepFocus} type="button" class="tell" onclick={onbringback}>
+        Bring it back
+      </button>
     {/if}
     <p>
       {#if foot.says === 'unconfirmed'}
@@ -123,22 +132,41 @@
   </div>
   {#if foot.says === 'near'}
     {const { topic, near } = $derived(foot)}
-    <button type="button" class="read" onclick={() => onpostin(topic, true)}>
+    <button
+      onmousedown={keepFocus}
+      type="button"
+      class="read"
+      onclick={() => onpostin(topic, true)}
+    >
       Post in #{topic}
     </button>
-    <button type="button" class="post" onclick={() => onpostin(near.name, false)}>
+    <button
+      onmousedown={keepFocus}
+      type="button"
+      class="post"
+      onclick={() => onpostin(near.name, false)}
+    >
       Post in #{near.name}
     </button>
   {:else}
     {#if hasText && !isGone}
-      <button type="button" class="read sign" onclick={onread}>
+      <button onmousedown={keepFocus} type="button" class="read sign" onclick={onread}>
         <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
     {#if canRetry || foot.says === 'unconfirmed'}
-      <button type="button" class="post" disabled={!canRetry} onclick={onretry}>Retry</button>
+      <button
+        onmousedown={keepFocus}
+        type="button"
+        class="post"
+        disabled={!canRetry}
+        onclick={onretry}
+      >
+        Retry
+      </button>
     {:else}
       <button
+        onmousedown={keepFocus}
         type="button"
         class={{ post: true, pale: foot.says === 'left', posting: foot.says === 'posting' }}
         disabled={!canPost(foot) && foot.says !== 'left'}
@@ -158,9 +186,7 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    width: min(590px, 100% - var(--text-left) - 24px);
     min-height: 48px;
-    margin: 0 0 22px var(--text-left);
   }
 
   .says {
@@ -260,8 +286,6 @@
       flex-wrap: wrap;
       justify-content: flex-end;
       gap: 0 4px;
-      width: auto;
-      margin: 0;
       padding: 10px 10px 8px 18px;
       border-top: 1px solid var(--edge);
     }
