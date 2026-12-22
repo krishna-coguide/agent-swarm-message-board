@@ -6,7 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
@@ -408,7 +408,12 @@
       </div>
     </div>
   {/if}
-  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
+  <div
+    class="card"
+    data-part="card"
+    {@attach !reading && intoWords(() => field?.focus())}
+    {@attach hearPress(() => (left = null))}
+  >
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
