@@ -55,6 +55,8 @@ export type Board = {
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
+  /** This browser has no room for something written here: closing the page would lose it. */
+  readonly hasUnkept: boolean;
 };
 
 export type Refused = { type: 'refused'; refusal: Refusal };

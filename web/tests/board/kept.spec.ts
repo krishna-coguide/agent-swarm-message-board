@@ -106,6 +106,26 @@ test('a text without a field that came later gets an empty one', () => {
   expect(kept.letters()).toMatchObject([{ call: { topics: [], new_topics: [] }, on: null }]);
 });
 
+test('no room in the browser: it says so until each text is kept or gone', () => {
+  const kept = new Kept('atlas', 'dana');
+  const on = { item: 52, posted_at: 1 };
+  const { setItem } = localStorage;
+  const long = { ...EMPTY, body: 'long' };
+  Object.getPrototypeOf(localStorage).setItem = (key: string, value: string) => {
+    if (value.includes('long')) throw new Error('full');
+    setItem(key, value);
+  };
+  kept.keepDraft(on, long);
+  expect(kept.hasUnkept).toBe(true);
+  // Something small still fits. That does not keep the long one.
+  kept.markRead(on);
+  kept.keepDraft(null, { ...EMPTY, body: 'short' });
+  expect(kept.hasUnkept).toBe(true);
+  Object.getPrototypeOf(localStorage).setItem = setItem;
+  kept.keepDraft(on, long);
+  expect(kept.hasUnkept).toBe(false);
+});
+
 test('a refused comment is lost nowhere: not to a new text, a reload or a second tab', () => {
   const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
   const on = { item: 52, posted_at: 1 };

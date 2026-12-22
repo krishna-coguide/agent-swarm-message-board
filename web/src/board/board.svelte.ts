@@ -162,6 +162,10 @@ export class LiveBoard implements Board {
     return this.sents;
   }
 
+  get hasUnkept(): boolean {
+    return this.kept.hasUnkept;
+  }
+
   // What the connection brings.
 
   connected(connection: Connection): void {

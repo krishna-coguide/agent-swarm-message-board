@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { keyOf } from '../remembered';
 import type { Source } from '../wire';
 import type { Sent } from './board';
@@ -91,6 +92,8 @@ export class Kept {
   private marks = new Map<number, number>();
   private oldestMark = 0;
   private isClosed = false;
+  /** The keys of the texts that this browser has no room for. */
+  private readonly unkept = new SvelteSet<string>();
 
   constructor(
     private readonly swarm: string,
@@ -102,6 +105,11 @@ export class Kept {
   /** Nothing is written any more: whoever has signed out leaves nothing behind. */
   close(): void {
     this.isClosed = true;
+  }
+
+  /** Reactive. A text would be lost with the page. */
+  get hasUnkept(): boolean {
+    return this.unkept.size > 0;
   }
 
   /** The oldest first. */
@@ -116,11 +124,11 @@ export class Kept {
 
   /** Before the text goes out, or a crash in between would lose it. */
   keepLetter(letter: Letter): void {
-    this.write(this.key(`sent/${letter.id}`), letter);
+    this.keepText(this.key(`sent/${letter.id}`), letter);
   }
 
   dropLetter({ id }: Letter): void {
-    localStorage.removeItem(this.key(`sent/${id}`));
+    this.dropText(this.key(`sent/${id}`));
   }
 
   draft(on: Mark | null): Text | null {
@@ -128,8 +136,8 @@ export class Kept {
   }
 
   keepDraft(on: Mark | null, text: Text | null): void {
-    if (text) this.write(this.draftKey(on), text);
-    else localStorage.removeItem(this.draftKey(on));
+    if (text) this.keepText(this.draftKey(on), text);
+    else this.dropText(this.draftKey(on));
   }
 
   /** A text the server refused is a draft again, before what stands there by now. */
@@ -151,6 +159,8 @@ export class Kept {
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
     this.keepDraft(on, text);
     this.dropLetter(letter);
+    // There may be room for it only now.
+    if (this.hasUnkept) this.keepDraft(on, text);
     return text;
   }
 
@@ -189,12 +199,24 @@ export class Kept {
     this.oldestMark = marks.at(-1)?.item ?? 0;
   }
 
-  private write(key: string, value: unknown): void {
-    if (this.isClosed) return;
+  private keepText(key: string, text: Text | Letter): void {
+    if (this.write(key, text)) this.unkept.delete(key);
+    else this.unkept.add(key);
+  }
+
+  private dropText(key: string): void {
+    localStorage.removeItem(key);
+    this.unkept.delete(key);
+  }
+
+  /** False if the browser's room is full. */
+  private write(key: string, value: unknown): boolean {
+    if (this.isClosed) return true;
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch {
-      // The browser's room is full. The text still stands in its field and still goes out.
+      return false;
     }
   }
 
