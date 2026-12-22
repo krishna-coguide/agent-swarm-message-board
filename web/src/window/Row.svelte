@@ -137,12 +137,14 @@
 
 {#snippet place()}
   {#if swarm}
-    <span class="swarm"><Icon name="swarm" size={12} /><span class="spoken">in </span>{swarm}</span>
+    <span class="swarm" data-above>
+      <Icon name="swarm" size={12} /><span class="spoken">in </span>{swarm}
+    </span>
   {/if}
 {/snippet}
 
 {#snippet most()}
-  {#if wasMost}<span class={{ most: true, past: !isMost }}>Most disagree</span>{/if}
+  {#if wasMost}<span class={{ most: true, past: !isMost }} data-stays>Most disagree</span>{/if}
 {/snippet}
 
 <a
@@ -215,12 +217,15 @@
         {#if balance || row.comments || wasMost}
           <span class="counts">
             {@render most()}
-            <span class={{ count: true, mine: listed.votes.mine === side }}>
+            <span
+              class={{ count: true, mine: listed.votes.mine === side }}
+              data-stays={wasMost ? undefined : ''}
+            >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
               {/if}
             </span>
-            <span class="count">
+            <span class="count" data-stays={wasMost ? undefined : ''}>
               {#if row.comments}
                 <Icon name="talk" size={15} />{row.comments}<span class="spoken">
                   {row.comments === 1 ? 'comment' : 'comments'}
@@ -443,8 +448,10 @@
   /* With its swarm that is what takes the second line, and the numbers go along. The topic comes back
    * if there is room for it then. */
   .placed:global([data-broken]) {
-    height: 38px;
-    padding-bottom: 20px;
+    --below: calc(20px * (1 + var(--record, 0) + var(--words, 0)));
+
+    height: calc(18px + var(--below));
+    padding-bottom: var(--below);
 
     &::after {
       height: 2px;
@@ -487,8 +494,7 @@
   /* Where not even the name and the record of its author stand side by side, that has a line of its
    * own. */
   .placed:global([data-broken~='all']):has(:global(.badly)) {
-    height: 58px;
-    padding-bottom: 40px;
+    --record: 1;
 
     &::before {
       order: 2;
@@ -511,6 +517,23 @@
 
     &:has(:global(.badly)) > :global(time) {
       order: 1;
+    }
+  }
+
+  /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes
+   * along if it found no room either. */
+  .placed:global([data-broken~='low']) {
+    --words: 1;
+
+    align-items: flex-end;
+
+    > .most,
+    > .counts {
+      margin-top: 2px;
+    }
+
+    > .counts {
+      flex-basis: auto;
     }
   }
 

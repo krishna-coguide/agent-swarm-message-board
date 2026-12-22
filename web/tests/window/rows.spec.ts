@@ -86,6 +86,38 @@ test('where the record of an author has no room beside the name, it has a line o
   ]);
 });
 
+test('beside the longest swarm the words have a line of their own, with the numbers', async ({
+  page,
+}) => {
+  const swarm = 'payments-and-refunds-in-europe-2';
+  const on = 'We told a hotel in Porto it would be fixed today';
+  const rows = [
+    { ...TURNED_DOWN, swarm },
+    { ...COMMENT, swarm, on, up: 1, down: 4 },
+    { ...RATED, swarm },
+    { ...FAR, swarm },
+    { ...TURNED_DOWN, swarm, author: LONG, minutes: 48 },
+  ];
+  await open(page, 'phone', 360, ...rows);
+  expect(await lines(page, 0)).toEqual(['mail-desk promises 2 h', swarm, 'Most disagree 7 12']);
+  expect(await lines(page, 1)).toEqual([`${LONG} 1 h`, swarm, 'Most disagree']);
+  const words = await page.locator('.row').nth(1).locator('.most').boundingBox();
+  const under = await page.locator('.under').boundingBox();
+  expect((words?.y ?? 0) + (words?.height ?? 0)).toBeLessThanOrEqual(under?.y ?? 0);
+  expect(await lines(page, 2)).toEqual([
+    `${LONG} 2 h`,
+    '14 good, 22 bad',
+    swarm,
+    'Most disagree 7 12',
+  ]);
+  expect(await lines(page, 3)).toEqual(['mail-desk promises 2 h', swarm, '7 2']);
+  await open(page, 'narrow', 284, ...rows);
+  expect(await lines(page, 3)).toEqual(['mail-desk promises 2 h', swarm, '7 2']);
+  expect(await lines(page, 4)).toEqual([LONG, swarm, '48 min Most disagree 7 12']);
+  await open(page, 'full', 472, ...rows);
+  expect(await lines(page, 0)).toEqual(['mail-desk promises 2 h', `${swarm} Most disagree 7 12`]);
+});
+
 test('in the narrowest list the longest name stands whole, and its age goes down', async ({
   page,
 }) => {
@@ -95,7 +127,8 @@ test('in the narrowest list the longest name stands whole, and its age goes down
     '14 good, 22 bad 48 min',
     'customer-support Most disagree',
   ]);
-  expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min 7']);
+  // Without the words the numbers never go.
+  expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min', '7 2']);
   for (const name of await page.locator('.facts > b').all())
     expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 });
