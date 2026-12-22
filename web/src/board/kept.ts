@@ -192,6 +192,12 @@ export class Kept {
     return this.unkept.has(key) || read(key, isLetter, wholeLetter)?.at === letter.at;
   }
 
+  /** Another tab has seen the text stored, has taken it back or thrown it away. */
+  isGone({ id }: Letter): boolean {
+    const key = this.key(`sent/${id}`);
+    return !this.unkept.has(key) && localStorage.getItem(key) === null && this.isHere();
+  }
+
   /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over
    * the old one, so it is never nowhere, and after a crash nothing says that it was not sent. */
   renew(letter: Letter, after: number): Letter | null {
@@ -215,11 +221,7 @@ export class Kept {
   newer(on: Mark | null, than: Text): Text | null {
     const key = this.draftKey(on);
     if (this.isClosed || this.unkept.has(key)) return null;
-    if (localStorage.getItem(key) === null) {
-      // Signing out drops the name too, as clearing the storage does, and that empties no text.
-      const isHere = swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
-      return isHere && !isEmpty(than) ? NOTHING : null;
-    }
+    if (localStorage.getItem(key) === null) return this.isHere() && !isEmpty(than) ? NOTHING : null;
     const text = this.draft(on);
     if (!text || text.changedAt < than.changedAt) return null;
     return JSON.stringify(text) === JSON.stringify(than) ? null : text;
@@ -305,6 +307,11 @@ export class Kept {
     const marks = read(this.key('read'), isMarks) ?? [];
     this.marks = new Map(marks.map(({ item, posted_at }) => [item, posted_at]));
     this.oldestMark = marks.at(-1)?.item ?? 0;
+  }
+
+  /** Signing out drops the name too, as clearing the storage does, and that decides about no text. */
+  private isHere(): boolean {
+    return swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
   }
 
   private keepText(key: string, text: Text | Letter): void {

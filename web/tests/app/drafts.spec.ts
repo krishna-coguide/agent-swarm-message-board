@@ -67,6 +67,48 @@ test('sent in one tab it is gone in the other, and refused it stands there too',
   expect(server.items).toHaveLength(2);
 });
 
+for (const [what, becomes] of [
+  ['Change it', []],
+  ['Throw it away', []],
+  ['stored', ['Same here']],
+] as const)
+  test(`${what} in one tab: the other, which was away meanwhile, asks no more`, async ({
+    tabs,
+  }) => {
+    const { server, one, other } = tabs;
+    await reply(one).fill('Same here');
+    server.onCall = ({ type }) => {
+      if (type !== 'comment') return true;
+      server.away = one;
+      return false;
+    };
+    await send(one).click();
+    await expect.poll(() => server.away).toBe(one);
+    server.onCall = () => true;
+    if (what !== 'stored') server.takesNothing = { code: 'cannot_store' };
+    // Opened while it is on its way, a tab brings it too.
+    await other.reload();
+    if (what === 'stored') await expect.poll(() => server.items.length).toBe(2);
+    else await other.getByRole('button', { name: what }).click();
+    server.takesNothing = null;
+
+    const before = server.calls.length;
+    server.away = null;
+    // It would try by itself, only later.
+    await one.evaluate(() => window.dispatchEvent(new Event('online')));
+    // What was on its way would go before this.
+    const since = () => server.calls.slice(before).map(({ type }) => type);
+    await expect.poll(since).toContain('swarm');
+    expect(since()).not.toContain('comment');
+    expect(server.items.slice(1).map(({ body }) => body)).toEqual(becomes);
+    await expect(one.getByText(/^Not (posted|confirmed)/)).toHaveCount(0);
+    await expect(reply(one)).toHaveValue(what === 'Change it' ? 'Same here' : '');
+    await one.reload();
+    await expect(one.getByRole('article').filter({ hasText: 'Same here' })).toHaveCount(
+      becomes.length,
+    );
+  });
+
 test('words that the browser has no room for stay in their tab', async ({ tabs }) => {
   const { one, other } = tabs;
   await one.evaluate(() => {

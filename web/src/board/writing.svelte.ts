@@ -262,7 +262,11 @@ export class LiveSent implements Sent, InQueue {
 
   /** Another tab has written. */
   look(): void {
-    if (this.known.type === 'refused' && !this.post.kept.holds(this.letter)) this.leave();
+    const { kept } = this.post;
+    if (this.known.type === 'stored') return;
+    // A refused one can also have gone out again there.
+    if (this.known.type === 'refused' ? !kept.holds(this.letter) : kept.isGone(this.letter))
+      this.leave();
   }
 
   /** The server has let somebody in again. */
@@ -292,12 +296,15 @@ export class LiveSent implements Sent, InQueue {
 
   /** Nothing of it is on this page any more. */
   private leave(): void {
+    this.delivery.stop();
     this.post.queue.leave(this);
     this.post.forgetFiles(this);
     this.post.drop(this);
   }
 
   private hear(state: Known): void {
+    // Written back it would stand here again, or even go out.
+    if (state.type !== 'stored' && this.post.kept.isGone(this.letter)) return this.leave();
     this.known = state;
     if (state.type !== 'sending' && state.type !== 'stored') this.waited = null;
     if (state.type === 'refused' && state.refusal.code === 'files_missing') {

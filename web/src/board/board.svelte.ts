@@ -261,6 +261,9 @@ export class LiveBoard implements Board {
     this.offlineSince = null;
     this.isOutdated = false;
     this.takesFiles = takesFiles;
+    // What another tab has taken back must not go out from here, and one that slept may not have
+    // heard of it.
+    this.look();
     this.calls.connected((id, call) => connection.call(id, call));
     this.uplink.connect();
     // Before anything is read, or what is stored in between would never be heard of.
