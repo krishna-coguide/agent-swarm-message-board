@@ -1184,6 +1184,40 @@ for (const [when, reducedMotion, ms] of [
   });
 }
 
+for (const [how, width, reducedMotion, clickCount] of [
+  ['a press', 1440, 'no-preference', 1],
+  ['a double press', 1440, 'no-preference', 2],
+  ['a press with less motion', 1440, 'reduce', 1],
+  ['a press from the side', 1440, 'no-preference', 1],
+  ['a press on a link', 1024, 'no-preference', 1],
+] as const) {
+  test(`${how} that was meant for the room opens nothing and leaves her the reply`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion });
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+    await dana.open({ items, busy: joined(['dana', 'heron', 'moss']) });
+    await page.clock.runFor(100);
+    const feed = page.getByRole('link', { name: 'Feed' });
+    if (how === 'a press from the side') await feed.focus();
+    const aim = how === 'a press on a link' ? feed : dana.line;
+    const { x, y, height } = (await aim.boundingBox()) as Box;
+    await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
+    while (await dana.room.count()) await page.clock.runFor(10);
+    await page.mouse.click(x + 20, y + height / 2, { clickCount });
+    await page.keyboard.type('but good');
+    const opened = page.getByRole('region', { name: 'Open post' });
+    await expect(opened.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
+    await expect(opened.getByRole('textbox')).toHaveValue('but good');
+    const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+    expect(votes).toEqual(['none', 'none', 'none']);
+  });
+}
+
 test('on the phone a key puts the list in its place at once', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });

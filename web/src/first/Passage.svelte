@@ -132,6 +132,11 @@
     box-shadow: 0 0 0 8px var(--ground);
   }
 
+  .room,
+  .piece {
+    pointer-events: auto;
+  }
+
   .list {
     border-radius: 12px 0 0 12px;
     background: var(--list);

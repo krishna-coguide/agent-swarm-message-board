@@ -863,6 +863,26 @@ test('who speaks in the last moment before the window comes moves nobody at the 
   expect(asked()).toBe(before + 1);
 });
 
+test('what the picture of the room leaves free can be pressed while everybody goes home', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room).toBeVisible();
+  server.store('moss', null, 'The nightly run is red');
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  while (await room.count()) await page.clock.runFor(10);
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/inbox$/);
+});
+
 /** The room ends while the focus is there. */
 async function endsWhileAt(page: Page, at: Locator): Promise<Server> {
   const server = new Server();
