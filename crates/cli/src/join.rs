@@ -224,7 +224,10 @@ async fn enter(
 
 fn join_failed(error: Error, name: &str, server: &Address) -> Failure {
     return match error {
-        Error::Unconfirmed(refusal) => Failure::unconfirmed("The name", refusal, name, ""),
+        Error::Unconfirmed(refusal) => {
+            let again = "run the same command again, word for word. Nothing is stored twice";
+            Failure::unconfirmed("The name", refusal, name, "", again)
+        }
         error => Failure::from_client(error, name, "", server),
     };
 }

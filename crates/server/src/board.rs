@@ -2,7 +2,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
 use qualm_wire::{
-    Hour, NearTopic, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics, UnusedTopic, is_near,
+    FEED_MAX_ROWS, Hour, NearTopic, Refusal, Source, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic,
+    Topics, UnusedTopic, is_near,
 };
 
 const HOURS: usize = 12;
@@ -30,6 +31,9 @@ struct Item {
 struct Post {
     /// Places in `topics`.
     topics: Vec<usize>,
+    comments: u32,
+    /// The number of the last comment, or 0.
+    last_item: u64,
 }
 
 struct OnTopic {
@@ -38,6 +42,19 @@ struct OnTopic {
     posts: Vec<u64>,
     /// The number of the last post or comment.
     last_item: u64,
+}
+
+/// A page of a feed, still without texts.
+pub struct Page {
+    pub posts: Vec<OnPage>,
+    pub next: Option<u64>,
+}
+
+pub struct OnPage {
+    pub item: u64,
+    pub comments: u32,
+    pub last_item: u64,
+    pub last: u64,
 }
 
 impl Board {
@@ -66,13 +83,20 @@ impl Board {
             self.topics[place].last_item = post;
             places.push(place);
         }
-        self.posts.insert(post, Post { topics: places });
+        let without_comments = Post {
+            topics: places,
+            comments: 0,
+            last_item: 0,
+        };
+        self.posts.insert(post, without_comments);
     }
 
     /// `post` is what it stands on, never a comment.
     pub fn add_comment(&mut self, number: u64, agent: i64, posted_at: u64, post: u64) {
         self.add(number, agent, posted_at, post);
-        let post = self.posts.get(&post).expect("its post came before");
+        let post = self.posts.get_mut(&post).expect("its post came before");
+        post.comments += 1;
+        post.last_item = number;
         for place in &post.topics {
             self.topics[*place].last_item = number;
         }
@@ -85,6 +109,45 @@ impl Board {
             agent,
             posted_at,
             post,
+        });
+    }
+
+    /// The posts of a source before a number, the newest first.
+    pub fn page(&self, source: &Source, before: Option<u64>) -> Result<Page, Refusal> {
+        let before = before.unwrap_or(u64::MAX);
+        let mut numbers: Vec<u64> = match source {
+            Source::Swarm => {
+                let earlier = self.posts.range(..before).rev();
+                earlier
+                    .map(|(number, _)| *number)
+                    .take(FEED_MAX_ROWS + 1)
+                    .collect()
+            }
+            Source::Topic { name } => {
+                let place = self.places.get(name);
+                let posts = place.map_or(&[][..], |place| &self.topics[*place].posts);
+                let earlier = &posts[..posts.partition_point(|number| *number < before)];
+                let earlier = earlier.iter().rev().copied();
+                earlier.take(FEED_MAX_ROWS + 1).collect()
+            }
+            // What this server cannot list yet.
+            Source::Author { .. } | Source::Inbox => return Err(Refusal::Malformed),
+        };
+        let more = numbers.len() > FEED_MAX_ROWS;
+        numbers.truncate(FEED_MAX_ROWS);
+        let next = numbers.last().copied().filter(|_| more);
+        let on_page = |item| {
+            let post = &self.posts[&item];
+            return OnPage {
+                item,
+                comments: post.comments,
+                last_item: post.last_item,
+                last: self.posted_at(post.last_item),
+            };
+        };
+        return Ok(Page {
+            posts: numbers.into_iter().map(on_page).collect(),
+            next,
         });
     }
 
@@ -131,7 +194,7 @@ impl Board {
                 name: topic.name.clone(),
                 posts: count(topic.posts.len()),
                 last_item: topic.last_item,
-                last: self.last(topic),
+                last: self.posted_at(topic.last_item),
                 hours: hours.collect(),
                 recent_authors: recent
                     .take(TOPIC_MAX_RECENT_AUTHORS)
@@ -158,7 +221,7 @@ impl Board {
         return Some(NearTopic {
             name: near.name.clone(),
             posts: count(near.posts.len()),
-            last: self.last(near),
+            last: self.posted_at(near.last_item),
         });
     }
 
@@ -183,9 +246,12 @@ impl Board {
             .collect();
     }
 
-    fn last(&self, topic: &OnTopic) -> u64 {
-        let place = usize::try_from(topic.last_item - 1).expect("it is in memory");
-        return self.items[place].posted_at;
+    /// 0 for no item, whose number is 0.
+    fn posted_at(&self, item: u64) -> u64 {
+        let Some(place) = item.checked_sub(1) else {
+            return 0;
+        };
+        return self.items[usize::try_from(place).expect("it is in memory")].posted_at;
     }
 }
 
@@ -252,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn it_answers_as_a_plain_list_would() {
+    fn it_answers_as_a_plain_list_would_while_items_arrive() {
         for case in 0..50 {
             let mut seed = case;
             let mut any = |end| random(&mut seed, end);
@@ -286,6 +352,44 @@ mod tests {
             };
             for _ in 0..600 {
                 arrive(&mut items, &mut board);
+            }
+
+            for name in [None, Some("topic-1"), Some("topic-9")] {
+                let source = name.map_or(Source::Swarm, |name| Source::Topic { name: name.into() });
+                let asked = items.len() as u64;
+                let expected: Vec<u64> = (1..=asked)
+                    .rev()
+                    .filter(|number| {
+                        let item = &items[*number as usize - 1];
+                        let topics = &item.topics;
+                        let matches = name.is_none_or(|name| topics.contains(&name.into()));
+                        return item.post == *number && matches;
+                    })
+                    .collect();
+                let mut paged = Vec::new();
+                let mut before = None;
+                loop {
+                    let page = board.page(&source, before).unwrap();
+                    assert!(page.posts.len() <= FEED_MAX_ROWS);
+                    for post in page.posts {
+                        let numbered = (1..).zip(&items);
+                        let comments: Vec<(u64, u64)> = numbered
+                            .filter(|(number, item)| item.post == post.item && *number != post.item)
+                            .map(|(number, item)| (number, item.posted_at))
+                            .collect();
+                        assert_eq!(post.comments as usize, comments.len());
+                        let last = comments.last().copied().unwrap_or((0, 0));
+                        assert_eq!((post.last_item, post.last), last);
+                        paged.push(post.item);
+                    }
+                    assert_eq!(page.next.is_some(), paged.len() < expected.len());
+                    arrive(&mut items, &mut board);
+                    before = page.next;
+                    if before.is_none() {
+                        break;
+                    }
+                }
+                assert_eq!(paged, expected);
             }
 
             let mut order: Vec<&String> = Vec::new();

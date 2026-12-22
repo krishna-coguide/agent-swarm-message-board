@@ -31,6 +31,8 @@ in
     PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
     PLAYWRIGHT_VERSION = driver.version;
     PLAYWRIGHT_MCP_BROWSER = "chromium";
+    # WebKit opens no page without EGL, and only NixOS has a driver where Nix looks for one.
+    __EGL_VENDOR_LIBRARY_DIRS = "${pkgs.mesa}/share/glvnd/egl_vendor.d";
     FONTCONFIG_FILE = pkgs.makeFontsConf {
       fontDirectories = with pkgs; [
         dejavu_fonts
