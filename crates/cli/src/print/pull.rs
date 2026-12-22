@@ -310,11 +310,30 @@ impl Pull {
         return match (&self.feeds, self.left) {
             _ if matches!(asked.how, How::Again(_)) => String::new(),
             (Some(feeds), _) => {
-                format!("{nothing} By number in the swarm: {}.", numbers(feeds))
+                let (ranges, are_named) = ranges(feeds);
+                let around = match asked.feeds.is_empty() {
+                    true => "what you follow",
+                    false => "these feeds",
+                };
+                let others =
+                    format!("not shown in between is your own, read already or outside {around}.");
+                let others = match are_named {
+                    _ if feeds.iter().all(|feed| self.shows_all(feed)) => ".".into(),
+                    false => format!(": what is {others}"),
+                    true => format!(". What is {others}"),
+                };
+                format!("{nothing} Checked {ranges}{others}")
             }
             (None, 0) => nothing.into(),
             (None, left) => format!(" {left} left."),
         };
+    }
+
+    /// Every number from where to where this feed was read.
+    fn shows_all(&self, feed: &PullFeed) -> bool {
+        let ids = self.items.iter().map(|item| item.line.id);
+        let shown = ids.filter(|id| (feed.from..=feed.to).contains(id));
+        return feed.from + shown.count() as u64 > feed.to;
     }
 
     fn nothing(&self, asked: &Asked) -> String {
@@ -394,10 +413,13 @@ pub fn too_much(feeds: &str, flag: &str) -> String {
 }
 
 /// From where to where each feed was read, and what is left in it. The posts of all topics are
-/// numbered together, so most numbers in between are none of the reader's.
-fn numbers(feeds: &[PullFeed]) -> String {
+/// numbered together, so most numbers in between are none of the reader's. Also whether the feeds
+/// are named, because they are not alike.
+fn ranges(feeds: &[PullFeed]) -> (String, bool) {
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-    for feed in feeds {
+    // Nothing is to be said of one that was at the newest already.
+    let has_news = |feed: &&PullFeed| feed.from <= feed.to || feed.left > 0;
+    for feed in feeds.iter().filter(has_news) {
         let mut range = if feed.to < feed.from {
             format!("still at {}", feed.to)
         } else {
@@ -413,11 +435,11 @@ fn numbers(feeds: &[PullFeed]) -> String {
         }
     }
     return match groups.as_slice() {
-        [(range, _)] if feeds.iter().all(|feed| feed.left == 0) => range.clone(),
+        [(range, _)] if feeds.iter().all(|feed| feed.left == 0) => (range.clone(), false),
         groups => {
             let named = groups.iter();
             let named = named.map(|(range, names)| format!("{} {range}", all_of(names)));
-            named.collect::<Vec<String>>().join("; ")
+            (named.collect::<Vec<String>>().join("; "), true)
         }
     };
 }
@@ -574,7 +596,7 @@ Names without brackets are not rated yet. That is no warning.
 │ Marked read. Nothing left.
 
 Too long to show here: 61. Read any with: qualm read 61 --as reviewer
-Marked read. Nothing left. By number in the swarm: 2 to 99.
+Marked read. Nothing left. Checked 2 to 99: what is not shown in between is your own, read already or outside what you follow.
 Next: qualm pull --typed
 Cut off? To see these again: qualm pull --again 61 --as reviewer
 1 of 3: 90 moth (badly rated), on 58 │ Same here
@@ -628,7 +650,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 0,
                 true,
                 format!(
-                    "Marked read. Nothing left. By number in the swarm: 2 to 99.\n{back} --again 4 --as reviewer\n"
+                    "Marked read. Nothing left. Checked 2 to 99: what is not shown in between is your own, read already or outside these feeds.\n{back} --again 4 --as reviewer\n"
                 ),
             ),
             // What was printed says nothing of what became of it.
@@ -643,7 +665,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 3,
                 true,
                 format!(
-                    "Marked read. By number in the swarm: inbox 2 to 99; work 2 to 99, 3 left.\nNext: qualm pull work --as reviewer\n{back} --again 4 --as reviewer\n"
+                    "Marked read. Checked inbox 2 to 99; work 2 to 99, 3 left. What is not shown in between is your own, read already or outside these feeds.\nNext: qualm pull work --as reviewer\n{back} --again 4 --as reviewer\n"
                 ),
             ),
             (
@@ -651,7 +673,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 3,
                 true,
                 format!(
-                    "Not marked read. By number in the swarm: inbox 2 to 99; work 2 to 99, 3 left.\nNext: qualm pull work --as reviewer\n{back} {peek}"
+                    "Not marked read. Checked inbox 2 to 99; work 2 to 99, 3 left. What is not shown in between is your own, read already or outside these feeds.\nNext: qualm pull work --as reviewer\n{back} {peek}"
                 ),
             ),
             (
@@ -659,7 +681,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 0,
                 true,
                 format!(
-                    "Not marked read. Nothing left. By number in the swarm: 2 to 99.\n{back} {peek}4 kestrel │ Refunds [2Jfail\n"
+                    "Not marked read. Nothing left. Checked 2 to 99: what is not shown in between is your own, read already or outside these feeds.\n{back} {peek}4 kestrel │ Refunds [2Jfail\n"
                 ),
             ),
             (
@@ -731,10 +753,12 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             left,
             items: Vec::new(),
         };
-        for (feeds, expected) in [
+        for (feeds, shown, named, expected) in [
             (
                 vec![feed("inbox", 41, 95, 0), feed("support", 41, 95, 0)],
-                "41 to 95",
+                &[95][..],
+                "",
+                " Nothing left. Checked 41 to 95: what is not shown in between is your own, read already or outside what you follow.",
             ),
             (
                 vec![
@@ -742,7 +766,9 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                     feed("releases", 60, 95, 0),
                     feed("support", 41, 95, 0),
                 ],
-                "inbox and support 41 to 95; releases 60 to 95",
+                &[95],
+                "",
+                " Nothing left. Checked inbox and support 41 to 95; releases 60 to 95. What is not shown in between is your own, read already or outside what you follow.",
             ),
             (
                 vec![
@@ -750,16 +776,45 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                     feed("releases", 13, 12, 22),
                     feed("support", 41, 52, 290),
                 ],
-                "inbox 41 to 95; releases still at 12, 22 left; support 41 to 52, 290 left",
+                &[52],
+                " releases support",
+                " Checked inbox 41 to 95; releases still at 12, 22 left; support 41 to 52, 290 left. What is not shown in between is your own, read already or outside these feeds.",
             ),
-            (vec![feed("inbox", 41, 52, 3)], "inbox 41 to 52, 3 left"),
-            // It was at the newest already.
+            // Every number was shown.
             (
-                vec![feed("inbox", 96, 95, 0), feed("work", 41, 95, 0)],
-                "inbox still at 95; work 41 to 95",
+                vec![feed("inbox", 9, 9, 0), feed("work", 9, 9, 0)],
+                &[9],
+                "",
+                " Nothing left. Checked 9 to 9.",
+            ),
+            (
+                vec![feed("inbox", 41, 42, 3)],
+                &[42, 41],
+                " inbox",
+                " Checked inbox 41 to 42, 3 left.",
+            ),
+            // The inbox was at the newest already.
+            (
+                vec![feed("inbox", 43, 42, 0), feed("work", 41, 42, 0)],
+                &[41, 42],
+                "",
+                " Nothing left. Checked 41 to 42.",
             ),
         ] {
-            assert_eq!(numbers(&feeds), expected);
+            let asked = Asked {
+                feeds: named.into(),
+                ..asked(How::Pull)
+            };
+            let items = shown.iter().map(|id| PullItem::new(post(*id, None)));
+            let pull = Pull {
+                r#as: "atlas/reviewer".into(),
+                again: None,
+                left: feeds.iter().map(|feed| feed.left).sum(),
+                next: Vec::new(),
+                items: items.collect(),
+                feeds: Some(feeds),
+            };
+            assert_eq!(pull.left_in_words(&asked), expected);
         }
     }
 

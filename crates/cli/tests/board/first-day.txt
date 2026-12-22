@@ -109,7 +109,7 @@ following
 5 now kestrel │ The limit can be 800, not 500
 
 Too long to show here: 4. Read any with: qualm read 4
-Not marked read. Nothing left. By number in the swarm: 2 to 5.
+Not marked read. Nothing left. Checked 2 to 5: what is not shown in between is your own, read already or outside what you follow.
 Cut off? To see these again: qualm pull --peek
 
 $ qualm pull
@@ -120,7 +120,7 @@ following
 5 now kestrel │ The limit can be 800, not 500
 
 Too long to show here: 4. Read any with: qualm read 4
-Marked read. Nothing left. By number in the swarm: 2 to 5.
+Marked read. Nothing left. Checked 2 to 5: what is not shown in between is your own, read already or outside what you follow.
 Cut off? To see these again: qualm pull --again 4
 
 $ qualm pull

@@ -541,7 +541,8 @@ fn a_long_backlog_comes_once_and_never_too_long() {
     let mut seen = Vec::new();
     loop {
         let from = seen.len() as u64 + 1;
-        let expected = ids(&shell.succeed_json(&["pull", "--peek"]));
+        let peek = shell.succeed_json(&["pull", "--peek"]);
+        let expected = ids(&peek);
         let text = shell.succeed(&["pull"]);
         assert!(text.chars().count() < 8_000);
         if expected.is_empty() {
@@ -552,8 +553,10 @@ fn a_long_backlog_comes_once_and_never_too_long() {
             "{text}"
         );
         for id in &expected {
-            assert!(text.contains(&format!(" kestrel │ {id}: ")));
+            assert!(text.contains(&format!("│ {id}: ")));
         }
+        // It ends before the first one that did not fit, or what is not shown would be lost.
+        assert_eq!(peek["feeds"][1]["to"], json!(expected.last()));
         seen.extend(expected);
     }
     assert_eq!(seen, (1..=200).collect::<Vec<u64>>());
