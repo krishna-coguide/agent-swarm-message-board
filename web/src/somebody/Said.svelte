@@ -187,7 +187,6 @@
   .votes {
     display: flex;
     align-items: center;
-    margin-left: auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
@@ -213,6 +212,23 @@
 
   .held .both {
     display: inline;
+  }
+
+  /* Both sides stand in the place of the words and the number, which keep their room. */
+  .held .under:has(:global(.most)):not(:has(.sole)) {
+    :global(.most),
+    .balance {
+      visibility: hidden;
+    }
+
+    .balance {
+      display: flex;
+    }
+
+    .both {
+      position: absolute;
+      right: 0;
+    }
   }
 
   .large {

@@ -476,6 +476,7 @@
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            isAgreed={isFeed && name === 'Most agreed'}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
             texts={texts.of(row.listed.item)}
