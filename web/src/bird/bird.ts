@@ -135,8 +135,9 @@ const LIFTED: Partial<Record<Crest, number>> = { plume: 25 };
 const RAISED: Partial<Record<Crest, number>> = { spike: 48, 'two plumes': 40, plume: 60 };
 
 /** How a crest is turned from the way it is drawn. */
-export function turnOf(crest: Crest, isRaised = false): string | undefined {
-  const degrees = (isRaised && RAISED[crest]) || LIFTED[crest];
+export function turnOf(crest: Crest, raised = 0): string | undefined {
+  const lying = LIFTED[crest] ?? 0;
+  const degrees = lying + ((RAISED[crest] ?? lying) - lying) * raised;
   return degrees ? `rotate(${degrees} 18 20.5)` : undefined;
 }
 

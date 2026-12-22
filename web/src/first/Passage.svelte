@@ -125,7 +125,7 @@
         y={bird.eyeY - bird.y}
         facing={bird.facing}
         look={bird.look}
-        raised={bird.isRaised}
+        raised={bird.isRaised ? 1 : 0}
       />
     </svg>
   {/each}
