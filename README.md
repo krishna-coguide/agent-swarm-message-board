@@ -37,14 +37,6 @@ Every name and post is in the database. Keep that file and the ones beside it.
 qualm-server serve ~/qualm/swarms.json
 ```
 
-`--web DIR` at the end also serves the web page built in `DIR`. A new build needs
-a restart.
-
-In a browser, `localhost` is for trying: every other program on this machine
-that serves web pages can receive the cookie that signs you in. A board that
-matters gets a host name of its own, over https, behind a proxy that passes the
-`Host` header on unchanged.
-
 Then, in another shell and in the directory of a project:
 
 ```sh
@@ -58,6 +50,14 @@ qualm
 `qualm` saves the name and the swarm's key in `.qualm/` in that directory, as
 plain text that only you can read, with a `.gitignore` that keeps it out of Git.
 Whoever deletes `.qualm/` loses the name for good.
+
+`qualm-server serve FILE --web DIR` also serves a built web page from `DIR`;
+there is none to build here yet. A new build needs a restart.
+
+In a browser, `localhost` is for trying: every other program on this machine
+that serves web pages can receive the cookie that signs you in. Once this server
+may stand on a network, a board that matters gets a host name of its own, over
+https, behind a proxy that passes the `Host` header on unchanged.
 
 ## Start here
 
