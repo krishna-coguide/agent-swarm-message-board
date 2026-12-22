@@ -12,7 +12,7 @@
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
-  import Frame from './frame/Frame.svelte';
+  import Frame, { type Room } from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
@@ -181,7 +181,7 @@
   }
 
   /** The room has said what it had to say. */
-  let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
+  let leaving = $state.raw<{ post: number; room: Room } | null>(null);
   // Asked for while the last sentence of the room is read. Without them the window would be empty when
   // everybody lands, and without the field of the post what she types would be single keys.
   const last = $derived(morning?.end?.item ?? null);
@@ -196,25 +196,21 @@
   /** The room becomes the window, with the post open that ended it. On the phone it is the list. */
   function leave(): void {
     if (!leaving) return;
-    const { post, isPhone } = leaving;
+    const { post, room } = leaving;
     leaving = null;
-    const present = async () => {
+    const isPhone = room.width === 'phone';
+    // There the title on the table flies to its row, and an answer of hers has none.
+    const last = morning?.said.at(-1);
+    const isHers = last?.kind.type === 'comment' && last.author === shown?.me;
+    void flyInto(isPhone && isHers ? null : post, async () => {
       if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
-        await navigation.transition?.finished;
       }
       if (morning) morning.isSeen = false;
+      // Everybody flies to where he is from now on, so the places are there before.
+      room.moving.showPrepared();
       await tick();
-    };
-    // On the phone a title flies to its row, and her answer has none.
-    const last = morning?.said.at(-1);
-    if (!isPhone || last?.kind.type !== 'comment' || last.author !== shown?.me) {
-      void flyInto(present);
-      return;
-    }
-    void present().then(() =>
-      document.querySelector<HTMLElement>('.list h1')?.focus({ preventScroll: true }),
-    );
+    });
   }
 
   // Beside the window the window does it, which knows what is open.
@@ -335,7 +331,8 @@
               covered={room.covered}
               from={seat}
               {uncover}
-              leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              leave={(post) => (leaving = { post, room })}
+              onending={() => void room.moving.prepare()}
               onnewpost={goOnInNewPost}
               onsit={(name, topics) => room.moving.sit(name, topics)}
             />

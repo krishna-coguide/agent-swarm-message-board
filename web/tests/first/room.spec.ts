@@ -1190,20 +1190,88 @@ test('a post with a text that was not stored is not hidden by the room', async (
   await expect(dana.window).toBeVisible();
 });
 
-test('a word begun while the window comes is an answer and no vote', async ({ dana, page }) => {
+for (const [when, reducedMotion, ms] of [
+  ['before anybody sets off', 'no-preference', 0],
+  ['on the way', 'no-preference', 200],
+  ['with less motion', 'reduce', 0],
+] as const) {
+  test(`a word begun while the window comes is an answer and no vote, ${when}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+    await dana.open({ items, busy: joined(['dana', 'heron']) });
+    await page.clock.runFor(100);
+    await expect(dana.line).toBeFocused();
+    await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
+    const reply = page.getByRole('region', { name: 'Open post' }).getByRole('textbox');
+    // On the way home a picture of the title lies over it.
+    const titles = page.getByRole('heading', { name: 'Nightly', level: 1, includeHidden: true });
+    while ((await titles.count()) === 0) await page.clock.runFor(10);
+    await page.clock.runFor(ms);
+    await expect(titles).toHaveCount(reducedMotion === 'reduce' ? 1 : 2);
+    // To the window `u` and `d` are votes.
+    await page.keyboard.type('but good');
+    await expect(titles).toHaveCount(1);
+    await expect(reply).toHaveValue('but good');
+    const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+    expect(votes).toEqual(['none', 'none', 'none']);
+  });
+}
+
+for (const [how, width, reducedMotion, clickCount] of [
+  ['a press', 1440, 'no-preference', 1],
+  ['a double press', 1440, 'no-preference', 2],
+  ['a press with less motion', 1440, 'reduce', 1],
+  ['a press from the side', 1440, 'no-preference', 1],
+  ['a press on a link', 1024, 'no-preference', 1],
+] as const) {
+  test(`${how} that was meant for the room opens nothing and leaves her the reply`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion });
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+    await dana.open({ items, busy: joined(['dana', 'heron', 'moss']) });
+    await page.clock.runFor(100);
+    const feed = page.getByRole('link', { name: 'Feed' });
+    if (how === 'a press from the side') await feed.focus();
+    const aim = how === 'a press on a link' ? feed : dana.line;
+    const { x, y, height } = (await aim.boundingBox()) as Box;
+    await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
+    while (await dana.room.count()) await page.clock.runFor(10);
+    await page.mouse.click(x + 20, y + height / 2, { clickCount });
+    await page.keyboard.type('but good');
+    const opened = page.getByRole('region', { name: 'Open post' });
+    await expect(opened.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
+    await expect(opened.getByRole('textbox')).toHaveValue('but good');
+    const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+    expect(votes).toEqual(['none', 'none', 'none']);
+  });
+}
+
+test('on the phone a key puts the list in its place at once', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
-  const reply = page.getByRole('region', { name: 'Open post' }).getByRole('textbox');
-  await dana.open({ items, busy: joined(['dana', 'heron']) });
+  await dana.open({ items, busy: joined(['dana', 'heron', 'moss']) });
+  await page.clock.runFor(100);
   await expect(dana.line).toBeFocused();
-  await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
-  await reply.waitFor({ state: 'attached' });
-  // To the window `u` and `d` are votes.
-  await page.keyboard.type('but good');
-  await expect(page.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
-  await expect(reply).toHaveValue('but good');
-  const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
-  expect(votes).toEqual(['none', 'none', 'none']);
+  await dana.arrive(post(3, 'heron', 'Nightly'));
+  // Its row stands there under the title that goes up to it.
+  const titles = page.getByText('Nightly', { exact: true });
+  while ((await titles.count()) < 2) await page.clock.runFor(100);
+  await page.keyboard.press('Shift');
+  await expect(titles).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Nightly' })).toBeVisible();
 });
 
 test('the title that stands on the table is the post that opens, whatever comes meanwhile', async ({
