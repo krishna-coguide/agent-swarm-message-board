@@ -2,7 +2,6 @@ use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{Listed, ServerMessage};
 use tokio::join;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
 use super::*;
@@ -329,8 +328,8 @@ async fn a_repeated_confirm_carries_the_part_it_was_given() {
     assert_eq!(result, Err(Error::Refused(refusal())));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_long_wait_comes_back_as_fast_after_the_seventh_loss() {
+/// How long a wait was away after each of seven losses, on connections that last this long.
+async fn times_away(lasting: Duration) -> Vec<Duration> {
     let peer = Peer::new().await;
     let mut client = peer.client();
     let mut lost_at = Instant::now();
@@ -340,15 +339,29 @@ async fn a_long_wait_comes_back_as_fast_after_the_seventh_loss() {
         Link::Back => away.push(lost_at.elapsed()),
     };
     let (result, ()) = join!(client.wait(None, link), async {
-        peer.welcome().await.answer(at(40)).await;
-        for _ in 0..6 {
-            peer.welcome().await.hear_call().await;
+        let mut line = peer.welcome().await;
+        line.answer(at(40)).await;
+        for _ in 0..7 {
+            line.hear_call().await;
+            sleep(lasting).await;
+            drop(line);
+            line = peer.welcome().await;
         }
-        peer.welcome().await.answer(pulled(part(40, &[52]))).await;
+        line.answer(pulled(part(40, &[52]))).await;
     });
     assert!(result.is_ok());
+    return away;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wait_comes_back_fast_unless_it_is_dropped_at_once() {
+    let away = times_away(Duration::from_secs(40)).await;
     assert_eq!(away.len(), 7);
     assert!(away[6] <= Duration::from_millis(1_001), "{away:?}");
+
+    let away = times_away(Duration::ZERO).await;
+    assert_eq!(away.len(), 7);
+    assert!(away[6] >= Duration::from_secs(15), "{away:?}");
 }
 
 #[tokio::test(start_paused = true)]

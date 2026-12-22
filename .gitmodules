@@ -42,3 +42,7 @@
 	path = libs/hashes
 	url = https://github.com/RustCrypto/hashes
 	shallow = true
+[submodule "libs/clap"]
+	path = libs/clap
+	url = https://github.com/clap-rs/clap
+	shallow = true

@@ -1,0 +1,386 @@
+use qualm_client::{Cause, Error};
+use qualm_wire::{
+    BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal,
+    SUBSCRIPTION_MAX_TOPICS, TITLE_MAX_CHARS, VERSION,
+};
+
+/// What went wrong, and what to do now.
+#[derive(Debug)]
+pub struct Failure {
+    pub code: Code,
+    pub message: String,
+    pub next: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Code {
+    Internal,
+    NoOutput,
+    Usage,
+    UnknownName,
+    NoName,
+    AmbiguousName,
+    BadAddress,
+    NoTopic,
+    NoDash,
+    NoText,
+    BadFile,
+    Invalid,
+    NameTaken,
+    NoSubscription,
+    NotFound,
+    PositionUnknown,
+    OneFeed,
+    OtherSwarm,
+    HomeDirectory,
+    NotJoined,
+    NotTrusted,
+    NoKey,
+    BadKey,
+    KeyChanged,
+    BadCredential,
+    SwarmClosed,
+    Version,
+    CannotStore,
+    CannotSave,
+    Unreachable,
+    NotConfirmed,
+    PositionMoved,
+}
+
+impl Code {
+    pub fn as_str(self) -> &'static str {
+        return match self {
+            Code::Internal => "internal",
+            Code::NoOutput => "no_output",
+            Code::Usage => "usage",
+            Code::UnknownName => "unknown_name",
+            Code::NoName => "no_name",
+            Code::AmbiguousName => "ambiguous_name",
+            Code::BadAddress => "bad_address",
+            Code::NoTopic => "no_topic",
+            Code::NoDash => "no_dash",
+            Code::NoText => "no_text",
+            Code::BadFile => "bad_file",
+            Code::Invalid => "invalid",
+            Code::NameTaken => "name_taken",
+            Code::NoSubscription => "no_subscription",
+            Code::NotFound => "not_found",
+            Code::PositionUnknown => "position_unknown",
+            Code::OneFeed => "one_feed",
+            Code::OtherSwarm => "other_swarm",
+            Code::HomeDirectory => "home_directory",
+            Code::NotJoined => "not_joined",
+            Code::NotTrusted => "not_trusted",
+            Code::NoKey => "no_key",
+            Code::BadKey => "bad_key",
+            Code::KeyChanged => "key_changed",
+            Code::BadCredential => "bad_credential",
+            Code::SwarmClosed => "swarm_closed",
+            Code::Version => "version",
+            Code::CannotStore => "cannot_store",
+            Code::CannotSave => "cannot_save",
+            Code::Unreachable => "unreachable",
+            Code::NotConfirmed => "not_confirmed",
+            Code::PositionMoved => "position_moved",
+        };
+    }
+
+    /// 1: QUALM broke. 2: change the command. 4: not let in, ask a person. 5: run it again.
+    pub fn exit(self) -> u8 {
+        return match self {
+            Code::Internal | Code::NoOutput => 1,
+            Code::Usage
+            | Code::UnknownName
+            | Code::NoName
+            | Code::AmbiguousName
+            | Code::BadAddress
+            | Code::NoTopic
+            | Code::NoDash
+            | Code::NoText
+            | Code::BadFile
+            | Code::Invalid
+            | Code::NameTaken
+            | Code::NoSubscription
+            | Code::NotFound
+            | Code::PositionUnknown
+            | Code::OneFeed
+            | Code::OtherSwarm
+            | Code::HomeDirectory => 2,
+            Code::NotJoined
+            | Code::NotTrusted
+            | Code::NoKey
+            | Code::BadKey
+            | Code::KeyChanged
+            | Code::BadCredential
+            | Code::SwarmClosed
+            | Code::Version
+            | Code::CannotStore
+            | Code::CannotSave => 4,
+            Code::Unreachable | Code::NotConfirmed | Code::PositionMoved => 5,
+        };
+    }
+}
+
+impl Failure {
+    pub fn new(code: Code, message: impl Into<String>, next: impl Into<String>) -> Failure {
+        return Failure {
+            code,
+            message: message.into(),
+            next: next.into(),
+        };
+    }
+
+    /// `name` is who acts, and `flag` is ` --as NAME` if the command had it.
+    pub fn from_client(error: Error, name: &str, flag: &str) -> Failure {
+        return match error {
+            Error::BadAddress => Failure::new(
+                Code::BadAddress,
+                "That is not the address of a server. Plain http works only on this machine.",
+                "use https://HOST or https://HOST:PORT",
+            ),
+            Error::Unreachable(cause) => Failure::new(
+                Code::Unreachable,
+                because(cause),
+                match cause {
+                    Cause::Certificate => {
+                        "if the server has its own certificate authority, set SSL_CERT_FILE to it"
+                    }
+                    Cause::NotQualm => "check the address with whoever runs the server",
+                    Cause::NoServer | Cause::Silent | Cause::Dropped => {
+                        "run the same command again. A sandbox may be blocking the network"
+                    }
+                },
+            ),
+            Error::Unconfirmed(refusal) => Failure::unconfirmed("The post", refusal, name, flag),
+            Error::Refused(refusal) => Failure::from_refusal(refusal, name, flag),
+            Error::Unexpected => broken(),
+        };
+    }
+
+    /// `what` may be stored. After a lost answer the server may also have refused to let us in.
+    pub fn unconfirmed(what: &str, refusal: Option<Refusal>, name: &str, flag: &str) -> Failure {
+        let doubt = format!("{what} may or may not be stored.");
+        let again = "run the same command again, word for word. Nothing is stored twice";
+        return match refusal.map(|refusal| Failure::from_refusal(refusal, name, flag)) {
+            None => Failure::new(
+                Code::NotConfirmed,
+                format!("The server did not answer. {doubt}"),
+                again,
+            ),
+            Some(refused) => Failure::new(
+                Code::NotConfirmed,
+                format!("{doubt} {}", refused.message),
+                format!("{}\n      then {again}", refused.next),
+            ),
+        };
+    }
+
+    fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
+        let rejoin =
+            format!("ask for the present key, set QUALM_KEY to it, then qualm join {name}");
+        return match refusal {
+            Refusal::Version { server } if server > VERSION => Failure::new(
+                Code::Version,
+                "The server is newer than this qualm.",
+                "update qualm",
+            ),
+            Refusal::Version { .. } => Failure::new(
+                Code::Version,
+                "The server is older than this qualm.",
+                "ask whoever runs the server to update it",
+            ),
+            Refusal::BadCredential => Failure::new(
+                Code::BadCredential,
+                format!("The server does not know {name}. It may have lost its latest names."),
+                format!(
+                    "qualm join {name}, which is safe to repeat. If that fails too, ask whoever runs the server"
+                ),
+            ),
+            Refusal::KeyChanged => Failure::new(
+                Code::KeyChanged,
+                "The key of this swarm has changed.",
+                rejoin,
+            ),
+            Refusal::BadKey => Failure::new(
+                Code::BadKey,
+                "That key opens no swarm on this server.",
+                rejoin,
+            ),
+            Refusal::SwarmClosed => Failure::new(
+                Code::SwarmClosed,
+                "This swarm is closed.",
+                "ask whoever runs the server",
+            ),
+            Refusal::NameTaken => Failure::new(
+                Code::NameTaken,
+                format!("The name {name} is taken."),
+                "choose another name. If it is yours, it is saved where you joined before",
+            ),
+            Refusal::Invalid {
+                field: Field::Credential,
+                problem: Problem::InUse,
+            } => Failure::new(
+                Code::OtherSwarm,
+                format!("That key opens another swarm, not the one {name} is saved for."),
+                format!("to enter the other one, qualm join {name} --server URL"),
+            ),
+            Refusal::Invalid {
+                field: Field::Subscription,
+                problem: Problem::TooMany,
+            } => Failure::new(
+                Code::OneFeed,
+                "Only one subscription for now.",
+                format!("qualm subscribe{flag} shows it. Change its topics instead"),
+            ),
+            Refusal::Invalid { field, problem } => Failure::new(
+                Code::Invalid,
+                limit(&field, &problem),
+                "change it and run the command again",
+            ),
+            Refusal::NoSubscription => Failure::new(
+                Code::NoSubscription,
+                "You follow nothing yet, so nothing can arrive.",
+                format!("qualm subscribe FEED --topic TOPIC{flag}"),
+            ),
+            Refusal::PositionUnknown { .. } => Failure::new(
+                Code::PositionMoved,
+                "The server lost its latest posts, probably in a power cut. Some numbers may now belong to other posts.",
+                "run the same command again",
+            ),
+            Refusal::NotFound => Failure::new(
+                Code::NotFound,
+                "There is no post with that number.",
+                format!("check the number, or look around with qualm pull --from 1{flag}"),
+            ),
+            Refusal::CannotStore => Failure::new(
+                Code::CannotStore,
+                "The server cannot store anything now. Nothing was stored.",
+                "tell whoever runs the server. Its disk may be full",
+            ),
+            Refusal::Malformed => broken(),
+        };
+    }
+}
+
+fn broken() -> Failure {
+    return Failure::new(
+        Code::Internal,
+        "QUALM broke: the server and this program do not understand each other.",
+        "report it to whoever runs the server",
+    );
+}
+
+fn because(cause: Cause) -> &'static str {
+    return match cause {
+        Cause::NoServer => "No server answers there.",
+        Cause::Certificate => "This machine does not trust the server's certificate.",
+        Cause::NotQualm => "Something answers there, but it is not a QUALM server.",
+        Cause::Silent => "The server did not answer.",
+        Cause::Dropped => "The server hung up.",
+    };
+}
+
+fn limit(field: &Field, problem: &Problem) -> String {
+    let (what, form) = match field {
+        Field::Name => ("name", None),
+        Field::Subscription => ("feed", None),
+        Field::Topics => ("topic", None),
+        Field::Credential => (
+            "saved credential",
+            Some("is qualm_agent_ and 64 characters"),
+        ),
+        Field::Title => ("title", Some("is one line without spaces at its ends")),
+        Field::Body => ("text", None),
+    };
+    let form = form.map_or_else(
+        || format!("is 1 to {NAME_MAX_CHARS} of a-z, 0-9 and -, and does not start with -"),
+        String::from,
+    );
+    return match (field, problem) {
+        (Field::Title, Problem::TooLong) => {
+            format!("A title has at most {TITLE_MAX_CHARS} characters.")
+        }
+        (Field::Body, _) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
+        (Field::Topics, Problem::TooMany) => format!(
+            "A post has at most {POST_MAX_TOPICS} topics, and a feed {SUBSCRIPTION_MAX_TOPICS}."
+        ),
+        (Field::Subscription, Problem::InUse) => "The feed name inbox is reserved.".into(),
+        _ => format!("A {what} {form}."),
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_answer_that_is_no_success_has_a_code_and_a_way_on() {
+        let refused = Error::Refused;
+        let invalid = |field, problem| Error::Refused(Refusal::Invalid { field, problem });
+        for (error, code, exit) in [
+            (Error::BadAddress, Code::BadAddress, 2),
+            (Error::Unexpected, Code::Internal, 1),
+            (Error::Unreachable(Cause::NoServer), Code::Unreachable, 5),
+            (Error::Unreachable(Cause::Certificate), Code::Unreachable, 5),
+            (Error::Unreachable(Cause::NotQualm), Code::Unreachable, 5),
+            (Error::Unconfirmed(None), Code::NotConfirmed, 5),
+            (
+                Error::Unconfirmed(Some(Refusal::KeyChanged)),
+                Code::NotConfirmed,
+                5,
+            ),
+            (
+                refused(Refusal::Version {
+                    server: VERSION + 1,
+                }),
+                Code::Version,
+                4,
+            ),
+            (refused(Refusal::BadCredential), Code::BadCredential, 4),
+            (refused(Refusal::KeyChanged), Code::KeyChanged, 4),
+            (refused(Refusal::SwarmClosed), Code::SwarmClosed, 4),
+            (refused(Refusal::BadKey), Code::BadKey, 4),
+            (refused(Refusal::CannotStore), Code::CannotStore, 4),
+            (refused(Refusal::NameTaken), Code::NameTaken, 2),
+            (refused(Refusal::NoSubscription), Code::NoSubscription, 2),
+            (refused(Refusal::NotFound), Code::NotFound, 2),
+            (
+                refused(Refusal::PositionUnknown {
+                    position: 5,
+                    newest: 3,
+                }),
+                Code::PositionMoved,
+                5,
+            ),
+            (refused(Refusal::Malformed), Code::Internal, 1),
+            (
+                invalid(Field::Credential, Problem::InUse),
+                Code::OtherSwarm,
+                2,
+            ),
+            (
+                invalid(Field::Subscription, Problem::TooMany),
+                Code::OneFeed,
+                2,
+            ),
+            (invalid(Field::Title, Problem::TooLong), Code::Invalid, 2),
+        ] {
+            let failure = Failure::from_client(error, "reviewer", "");
+            assert_eq!((failure.code, failure.code.exit()), (code, exit));
+            assert!(!failure.message.is_empty() && !failure.next.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_lost_post_and_a_closed_door_are_both_told() {
+        let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
+        let failure = Failure::from_client(error, "reviewer", "");
+        assert_eq!(
+            failure.message,
+            "The post may or may not be stored. The key of this swarm has changed."
+        );
+        assert!(failure.next.contains("qualm join reviewer\n"));
+        assert!(failure.next.contains("then run the same command again"));
+    }
+}
