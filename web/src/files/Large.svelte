@@ -5,7 +5,7 @@
   import { onGround } from './ground';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
-  import { getOwner, lineOf, type Shown } from './shown';
+  import { endingOf, getOwner, lineOf, type Shown } from './shown';
   import Still from './Still.svelte';
   import Taking from './Taking.svelte';
 
@@ -24,6 +24,7 @@
   let { shown, motion, step, at, author, readAgain, onclose }: Props = $props();
 
   const owner = getOwner();
+  const ending = $derived(endingOf(shown.file.name));
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   /** Whole, nobody could read them. So they stand at their own size, and one goes along them. */
   const isTall = $derived(size !== null && size.height > 3 * size.width);
@@ -143,7 +144,9 @@
   <header>
     {#if author}<b>{author}</b>{/if}
     {#if shown.file.state === 'there'}
-      <span>{shown.file.name}</span>
+      <span class="name">
+        <span>{shown.file.name.slice(0, shown.file.name.length - ending.length)}</span>{ending}
+      </span>
       {#if shown.address}
         <a
           href={shown.address}
@@ -245,7 +248,12 @@
     span {
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: pre;
+    }
+
+    /* What it is is said by its ending, so a long name is cut off before it. */
+    .name {
+      display: flex;
     }
   }
 
