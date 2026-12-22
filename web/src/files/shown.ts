@@ -53,6 +53,9 @@ export function comesByItself(files: readonly File[], file: File): boolean {
   return pixels <= PIXELS_AT_ONCE;
 }
 
+/** With its dot, or nothing. */
+export const endingOf = (name: string) => /\.[^.]{1,9}$/.exec(name)?.[0] ?? '';
+
 /** As people say it: 812 B, 240 KB, 3.1 MB. */
 export function sizeOf(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

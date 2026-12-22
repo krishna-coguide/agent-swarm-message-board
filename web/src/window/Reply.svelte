@@ -430,6 +430,7 @@
     --picture-height: 180px;
     --file-above: 0px;
     --file-below: 8px;
+    --remarks-below: 18px;
     --file-facts: flex-start;
 
     position: relative;

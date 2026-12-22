@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
-  import { sizeOf } from './shown';
+  import { endingOf, sizeOf } from './shown';
 
   type Props = {
     name: string;
@@ -14,7 +14,7 @@
   let { name, size, isTooLarge, address, opens }: Props = $props();
 
   // What it is is said by its ending, so a long name is cut off before it.
-  const ending = $derived(/\.[^.]{1,9}$/.exec(name)?.[0] ?? '');
+  const ending = $derived(endingOf(name));
 </script>
 
 {#snippet words()}
