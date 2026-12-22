@@ -22,6 +22,8 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    boards: readonly Board[];
     choice: Choice;
     reading: Reading;
     view: View;
@@ -36,6 +38,7 @@
   };
   let {
     board,
+    boards,
     choice,
     reading,
     view,
@@ -111,7 +114,7 @@
 />
 
 {#snippet beside()}{/snippet}
-{#snippet late()}<Late {board} {open} />{/snippet}
+{#snippet late()}<Late {boards} open={open === null ? null : { board, item: open }} />{/snippet}
 
 {#snippet group(some: readonly RowOf[])}
   {#each some as row (row.listed.item)}

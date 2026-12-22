@@ -373,6 +373,7 @@
             {#key view.source.name}
               <Place
                 board={shown}
+                boards={isStill ? [shown] : together.boards}
                 {choice}
                 feed={view.source.name}
                 {view}
@@ -396,6 +397,7 @@
           {:else if view && choice && !isUndecided}
             <Window
               board={shown}
+              boards={isStill ? [shown] : together.boards}
               {choice}
               view={nobody === null && !isNoFeed ? view : elsewhere(view)}
               {go}

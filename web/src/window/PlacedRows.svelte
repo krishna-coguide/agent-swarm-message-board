@@ -1,0 +1,64 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
+<script lang="ts">
+  import type { Board, PlacedRow } from '../board/board';
+  import { begunIn } from '../parts/said';
+  import { isUnread } from './choice.svelte';
+  import { isSame, type Placed, placedOf, postOf } from './gathered.svelte';
+  import Row from './Row.svelte';
+  import type { Texts } from './texts.svelte';
+
+  type Props = {
+    rows: readonly PlacedRow[];
+    hrefOf: (swarm: string, item: number) => string;
+    /** Marked where they stand. Empty if nothing is searched. */
+    words?: string;
+    open: Placed | null;
+    /** The one row of the whole list that is. */
+    lit: Placed | null;
+    /** The reply to what is open is being written: there the text stands in its field. */
+    isTouched: boolean;
+    round: number;
+    isLead?: boolean;
+    textsOf: (board: Board) => Texts | undefined;
+  };
+  let {
+    rows,
+    hrefOf,
+    words = '',
+    open,
+    lit,
+    isTouched,
+    round,
+    isLead = false,
+    textsOf,
+  }: Props = $props();
+
+  const openPost = $derived(postOf(open));
+</script>
+
+<!-- Of several swarms, each with its own. -->
+{#each rows as one (`${one.board.swarm} ${one.row.listed.item}`)}
+  {const { board, row } = $derived(one)}
+  {const { item } = $derived(row.listed)}
+  {const place = $derived(placedOf(one))}
+  <!-- While she writes, her words stand in the field. -->
+  {const isInField = $derived(isTouched && (isSame(place, open) || isSame(place, openPost)))}
+  <Row
+    {row}
+    href={hrefOf(board.swarm, item)}
+    me={board.me}
+    swarm={board.swarm}
+    {words}
+    draft={isInField ? '' : begunIn(board.draft(item))}
+    isOpen={isSame(place, lit)}
+    isUnread={isUnread(board, row)}
+    {round}
+    {isLead}
+    isAgreed={false}
+    hasTopic
+    texts={textsOf(board)?.of(item)}
+    onneed={() => textsOf(board)?.want(item) ?? (() => {})}
+  />
+{/each}

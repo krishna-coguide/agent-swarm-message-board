@@ -46,10 +46,7 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { clockOf } from '../parts/age';
-  import { waitIn } from '../parts/busy';
   import { addressOf, newPostIn, topicIn } from '../router';
-  import { isPost, placeOf, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
@@ -66,9 +63,12 @@
   import Follow from './Follow.svelte';
   import type { Full } from './full';
   import FullNote from './FullNote.svelte';
+  import { postOf } from './gathered.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import Orders from './Orders.svelte';
+  import Queued, { queuedIn } from './Queued.svelte';
   import { leading, ratingOf } from './members';
   import Row from './Row.svelte';
   import SearchHead from './SearchHead.svelte';
@@ -79,6 +79,8 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    boards: readonly Board[];
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
@@ -95,6 +97,7 @@
   };
   let {
     board,
+    boards,
     choice,
     view,
     open,
@@ -141,7 +144,8 @@
   const morePx = $derived(isPhone ? 8 : 0);
   const arrowPx = $derived(56 + morePx);
   const newPx = $derived(80 + morePx);
-  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
+  const manyPx = $derived(92 + morePx);
+  const freshPx = $derived(list.waiting === 'many' ? manyPx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
@@ -164,6 +168,9 @@
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - bellPx < signPx + arrowPx;
   });
+  /** The line below the head keeps 8 free above the rows. Not only once so many are new, or the rows would
+   * move then. */
+  const isLow = $derived(left < newPostPx + manyPx);
   /** Wider than what is new, and in the same place. */
   const OFFLINE_PX = 188;
   const isOfflineBelow = $derived(isFeed && (isFreshBelow || left < newPostPx + OFFLINE_PX));
@@ -238,32 +245,8 @@
   const lone = $derived(apart ? word : '');
   const topics = $derived(board.topics?.topics ?? []);
 
-  /** They stand at the head of the long list, in the order she pressed. */
-  const waiting = $derived(
-    board.unsettled.filter(isPost).flatMap((sent) => {
-      const wait = waitIn(sent.state);
-      return wait ? [{ sent, until: clockOf(wait.until) }] : [];
-    }),
-  );
-  const asRow = ({ call, by }: PostSent): RowOf => ({
-    listed: {
-      item: 0,
-      author: by,
-      posted_at: 0,
-      kind: { type: 'post', title: call.title },
-      topics: [...call.topics, ...call.new_topics],
-      opening: null,
-      body: null,
-      files: 0,
-      rating: null,
-      votes: { up: 0, down: 0, mine: 'none' },
-    },
-    on_author: null,
-    to_author: null,
-    comments: 0,
-    last_item: 0,
-    last: 0,
-  });
+  /** They stand at the head of the long list. */
+  const queued = $derived(queuedIn([board]));
 
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
@@ -286,7 +269,7 @@
       { name: 'For you', rows: known(leads.forYou) },
       { name: 'Most agreed', rows: known(agreed) },
       { name: ALL, rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
-    ].filter(({ name, rows }) => rows.length || (name === ALL && waiting.length));
+    ].filter(({ name, rows }) => rows.length || (name === ALL && queued.length));
   });
 
   /** A row that has been read meanwhile stays where it is. */
@@ -303,14 +286,8 @@
     }));
   }
 
-  /** The post that lies open, also where she came for a comment on it. Null until that is known. */
-  const openPost = $derived.by(() => {
-    if (open === null) return null;
-    const kind = board.row(open)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? kind.on : open;
-    const { post } = board.thread(open);
-    return post && post !== 'gone' ? post.item : null;
-  });
+  const placedOpen = $derived(open === null ? null : { board, item: open });
+  const openPost = $derived(postOf(placedOpen)?.item ?? null);
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
@@ -424,7 +401,9 @@
   foot={late}
 />
 
-{#snippet late()}<Late {board} {open} />{/snippet}
+{#snippet late()}
+  <Late {boards} open={placedOpen} />
+{/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
   {#each topics as { name } (name)}
@@ -434,22 +413,23 @@
 
 {#snippet orders()}
   {#if !hasOrders && isFreshBelow && groups?.length}
-    <div class="order alone">{@render fresh()}</div>
+    <Orders chosen={null}>{@render fresh()}</Orders>
   {:else if best && hasOrders}
-    <div class="order" role="group" aria-label="Order">
-      <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
-      <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
-        Best
-      </button>
+    <Orders
+      chosen={isBest ? 'best' : 'newest'}
+      canBest={best.items !== null}
+      isLow={isLow && !isFeed}
+      onchoose={choose}
+    >
       {#if isFreshBelow && !isFeed}{@render fresh()}{/if}
-    </div>
+    </Orders>
   {/if}
 {/snippet}
 
 <!-- What has no room in the head of a swarm, at the end of the first line below it. -->
 {#snippet corner()}
   {#if isOfflineBelow}
-    <div class={{ corner: true, low: isFreshBelow }}>
+    <div class={{ corner: true, low: isLow }}>
       {#if isFreshBelow}{@render fresh()}{/if}
       <Offline {board} />
     </div>
@@ -492,30 +472,13 @@
         {:else if groups.length > 1}
           <h2>Newest</h2>
         {:else if isFreshBelow}
-          <div class="order alone"></div>
+          <Orders chosen={null} />
         {/if}
       {:else if name}
         <h2>{name}</h2>
       {/if}
       {#if isFeed && name === ALL}
-        {#each waiting as { sent, until } (sent.id)}
-          <Row
-            row={asRow(sent)}
-            href={placeOf(board.swarm, sent)}
-            me={board.me}
-            words=""
-            draft=""
-            isOpen={false}
-            isUnread={false}
-            round={choice.round}
-            isLead={false}
-            isAgreed={false}
-            hasTopic
-            waits={until}
-            texts={undefined}
-            onneed={() => () => {}}
-          />
-        {/each}
+        <Queued {queued} round={choice.round} />
       {/if}
       {#each rows as row (row.listed.item)}
         {const { item } = $derived(row.listed)}
@@ -671,69 +634,6 @@
     b {
       font-size: 24px;
       letter-spacing: -0.02em;
-    }
-  }
-
-  /* Its right edge stands under that of New post. The line keeps its height. */
-  .order > :global(.fresh) {
-    margin-block: -5px;
-    margin-left: auto;
-  }
-
-  .order {
-    display: flex;
-    gap: 16px;
-    padding: 2px 18px 5px 14px;
-    color: var(--text-3);
-    font-size: 12.5px;
-    font-weight: 500;
-    line-height: 16px;
-
-    /* As the heading whose place it takes. */
-    &:not(:first-child, .corner + *) {
-      padding-top: 16px;
-    }
-
-    /* What is new stands alone, 8 above the first row, and the line is there before it is. */
-    &.alone {
-      min-height: 31px;
-      padding-bottom: 13px;
-
-      > :global(.fresh) {
-        margin-left: 0;
-      }
-    }
-
-    button {
-      position: relative;
-
-      &:enabled:hover,
-      &[aria-pressed='true'] {
-        color: var(--text-1);
-      }
-
-      /* Larger to the finger than the word. */
-      &::after {
-        position: absolute;
-        inset: -9px -8px;
-        content: '';
-      }
-    }
-  }
-
-  :global([data-width='middle']) .order {
-    padding-inline: 12px 14px;
-  }
-
-  :global([data-width='narrow']) .order {
-    padding-inline: 10px 14px;
-  }
-
-  :global([data-width='phone']) .order {
-    padding-inline: 18px;
-
-    > :global(.fresh) {
-      margin-block: -9px;
     }
   }
 </style>

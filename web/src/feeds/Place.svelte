@@ -20,6 +20,8 @@
   /** One of her feeds, with what is open beside it. Another feed makes another one. */
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    boards: readonly Board[];
     choice: Choice;
     /** Its name. `following` is one of them. */
     feed: string;
@@ -28,7 +30,7 @@
     /** Which file of the open item is read in its place, from 1. */
     file?: number;
   };
-  let { board, choice, feed, view, room, file }: Props = $props();
+  let { board, boards, choice, feed, view, room, file }: Props = $props();
   const isPhone = $derived(room.width === 'phone');
   let columns = $state<Columns>();
   let listed = $state<PlaceList>();
@@ -167,6 +169,7 @@
     <PlaceList
       bind:this={listed}
       {board}
+      {boards}
       {choice}
       {reading}
       {view}

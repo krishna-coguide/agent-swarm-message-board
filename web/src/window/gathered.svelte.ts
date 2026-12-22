@@ -19,6 +19,25 @@ export type Placed = { readonly board: Board; readonly item: number };
 export const isSame = (one: Placed | null, other: Placed | null): boolean =>
   one !== null && other !== null && one.board === other.board && one.item === other.item;
 
+/** The post that lies open, also where she came for a comment on it. Null until that is known. */
+export function postOf(open: Placed | null): Placed | null {
+  if (!open) return null;
+  const { board, item } = open;
+  const kind = board.row(item)?.listed.kind;
+  if (kind) return kind.type === 'comment' ? { board, item: kind.on } : open;
+  const { post } = board.thread(item);
+  return post && post !== 'gone' ? { board, item: post.item } : null;
+}
+
+export const placedOf = ({ board, row }: PlacedRow): Placed => ({
+  board,
+  item: row.listed.item,
+});
+
+/** One row at most: that of the comment, or else that of its post. */
+export const litAmong = (rows: readonly PlacedRow[], open: Placed | null): Placed | null =>
+  [open, postOf(open)].find((one) => rows.some((row) => isSame(placedOf(row), one))) ?? null;
+
 /** What a swarm could show, the first one first. */
 type Offer = {
   readonly items: readonly number[];
@@ -132,17 +151,16 @@ export class Gathered {
   }
 
   #chooseCalls(): Placed[] {
-    const placed = ({ board, row }: PlacedRow): Placed => ({ board, item: row.listed.item });
     const isOnlyFollowed = ({ board, row }: PlacedRow) =>
       Number(board.list(INBOX, '').isOnlyFollowed(row));
     const inbox = this.#together.list(INBOX, '');
     return (
       (inbox.rows ?? [])
-        .filter((one) => inbox.isNew(one) || isSame(placed(one), this.#open()))
+        .filter((one) => inbox.isNew(one) || isSame(placedOf(one), this.#open()))
         // What is said to her comes first.
         .toSorted((a, b) => isOnlyFollowed(a) - isOnlyFollowed(b))
         .slice(0, MOST_CALLS)
-        .map(placed)
+        .map(placedOf)
     );
   }
 }

@@ -358,6 +358,7 @@ test('a post that waits goes out while she is in another swarm, and the page can
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await page.getByRole('button', { name: 'Post to support' }).click();
   await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
+  await expect(page.getByText('dana has posted 240 times in support this hour.')).toBeVisible();
   await leaveItToWait(page, support);
   await expect(page.getByRole('region', { name: 'support' }).getByText('It waits')).toHaveCount(1);
   await expect(page.getByText(/not posted yet/i)).toHaveCount(0);

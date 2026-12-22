@@ -226,6 +226,27 @@ test('back from a swarm: the same rows, the same post, and how far she had read'
   await expect(title(page)).toHaveText('Post 12');
 });
 
+test('a scroll that is said only once the page has gone does not move her place in the post', async ({
+  page,
+  swarms: { support },
+}) => {
+  const talk = store(support, 'Promises', 1);
+  for (let at = 2; at <= 40; at += 1) support.store('moss', talk, `Number ${at}`, [], T + at);
+  await page.goto('/s/support/?item=1');
+  const box = page.locator('section.post .scroll');
+  await expect(post(page).getByText('Number 40', { exact: true })).toBeAttached();
+  const top = () => box.evaluate((box) => box.scrollTop);
+  await box.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBe(300);
+  const gone = await box.elementHandle();
+  await page.evaluate(() => void navigation.navigate('/'));
+  await expect(page.locator('section.list h1')).toHaveText('Feed');
+  await gone?.dispatchEvent('scroll');
+  await page.goBack();
+  await expect.poll(top).toBe(300);
+});
+
 test('a swarm refuses her: no door stands before the others, and no other post opens by itself', async ({
   page,
   swarms: { platform, support },
