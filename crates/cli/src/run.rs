@@ -1712,8 +1712,8 @@ async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
     } else {
         format!(
             "{} has a new secret. The old secret no longer works.\n\
-             Whoever uses this name elsewhere, in a browser or in another project, needs the new one: \
-             a person runs qualm credential{} here.\n",
+             A browser or another project that uses this name needs the new one, and a copy that was \
+             kept is worthless. To see the new one, a person runs qualm credential{} here.\n",
             agent.who, agent.flag
         )
     });

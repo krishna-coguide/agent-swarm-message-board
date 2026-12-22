@@ -266,7 +266,17 @@ impl Store {
     /// Returns the credential of a saved name and the one that is to replace it, saved before it
     /// is used. An unfinished replacement gets the same one again, or the name could be lost.
     pub fn start_replacing(&self, saved: &Saved) -> Result<(Credential, Credential), Failure> {
-        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        // Another QUALM_DIR would not have the name.
+        let cannot_save = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!(
+                    "Cannot write to {}: {error}. Nothing was changed.",
+                    self.dir.display()
+                ),
+                "allow writing there, a sandbox may forbid it, then run the same command again",
+            );
+        };
         let _guard = self.lock().map_err(cannot_save)?;
         let path = agent_path(saved);
         let agent: Option<Agent> = self.read(&path)?;
