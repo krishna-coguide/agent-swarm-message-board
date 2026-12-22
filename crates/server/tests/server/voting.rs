@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Call, Follows, Place as After, Ranked, Rating, Refusal, Source, Vote, Votes, Wait,
+    Answer, Call, Follows, INBOX, Place as After, Ranked, Rating, Refusal, Source, Vote, Votes,
+    Wait,
 };
 use tokio::time::{sleep, timeout};
 
@@ -210,6 +211,13 @@ async fn the_best_for_the_reader_comes_first() {
     };
     assert_eq!(order(&mut moth, vans).await, [4, 3]);
     assert_eq!(order(&mut moth, Source::Inbox).await, [3]);
+    // It is a subscription too, but one that says nothing about whom the reader follows.
+    let inbox = Source::Subscription { name: INBOX.into() };
+    let as_subscription = ranked(&mut moth, inbox, None).await;
+    assert_eq!(
+        as_subscription,
+        ranked(&mut moth, Source::Inbox, None).await
+    );
     // A topic brings no comments, so it does not lift them. A post does, and an author all.
     let follow = |topics: &[&str], authors: &[&str], posts: &[u64]| Call::Subscribe {
         name: "depot".into(),

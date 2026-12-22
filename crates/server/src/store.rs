@@ -588,6 +588,10 @@ pub async fn within(
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
         Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
+        // The same one, or whoever names the reader would count as followed.
+        Source::Subscription { name } if name == INBOX => {
+            Within::Inbox(addressed(connection, member.agent).await?)
+        }
         Source::Subscription { name } => {
             let present = subscriptions(connection, member.agent).await?;
             let Some(followed) = present.into_iter().find(|one| one.name == name) else {
