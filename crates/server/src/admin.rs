@@ -237,20 +237,21 @@ async fn replace(
     credential_sha256: String,
 ) -> Option<Result<(), String>> {
     let rooms = context.rooms.borrow().clone();
-    if !rooms.contains_key(&swarm) {
+    let Some(room) = rooms.get(&swarm).cloned() else {
         let mut present: Vec<&str> = rooms.keys().map(String::as_str).collect();
         present.sort();
         return Some(Err(format!(
             "There is no swarm {swarm} here. There are: {}. Nothing was changed.",
             present.join(", ")
         )));
-    }
+    };
     let nobody = format!(
         "Nobody in {swarm} is called {name}. Nothing was changed.
 Write the name as it stands on its posts."
     );
     let replaced = written(&context.writes, |reply| Write::Credential {
         swarm,
+        room,
         name,
         credential_sha256,
         reply,

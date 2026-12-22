@@ -6,10 +6,10 @@ use std::os::unix::net::UnixListener;
 use std::process::{Command, Output};
 use std::thread;
 
-use qualm_wire::{Credential, Refusal, SignIn};
+use qualm_wire::{Answer, Call, Credential, Refusal, Remove, SignIn, Source, Vote, Wait, Watched};
 
 use crate::backup::start;
-use crate::common::{Peer, Place, credential};
+use crate::common::{Peer, Place, comment, confirm, credential, follow, post, pull};
 use crate::process::SERVER;
 
 /// `qualm-server credential FILE SWARM NAME`, for the board of this place.
@@ -19,6 +19,12 @@ fn replace(place: &Place, swarm: &str, name: &str) -> Output {
     let mut command = Command::new(SERVER);
     command.arg("credential").arg(file).args([swarm, name]);
     return command.output().unwrap();
+}
+
+fn watch() -> Call {
+    return Call::Watch {
+        source: Watched::Swarm,
+    };
 }
 
 fn with(credential: Credential) -> SignIn {
@@ -45,6 +51,80 @@ async fn a_new_credential_is_shown_once_and_ends_the_old_one() {
     let mut dana = Peer::sign_in(program.address, new).await.ok().unwrap();
     // The same agent, so its post sent again is the one it has.
     assert!(!dana.post("Offer 12 is signed", "", &["offers"]).await.new);
+    program.stop();
+}
+
+/// Each call on a connection of its own, because its refusal ends the connection.
+#[tokio::test]
+async fn whoever_is_still_connected_can_do_nothing_more() {
+    let place = Place::new();
+    let program = start(&place);
+    let mut dana = Peer::join(program.address, "dana", 1).await;
+    dana.post("Offer 12 is signed", "", &["offers"]).await;
+    assert!(dana.call(follow(&["offers"])).await.is_ok());
+    let pulled = dana.pull(None).await.unwrap();
+    let source = Source::Topic {
+        name: "offers".into(),
+    };
+    let mut idle = Vec::new();
+    for call in [
+        post("Offer 13 is signed", "", &["offers"]),
+        comment(1, "And paid"),
+        follow(&["invoices"]),
+        Call::Unsubscribe {
+            name: "helpdesk".into(),
+            remove: Remove::Whole,
+        },
+        Call::Subscriptions,
+        pull(None, Wait::No),
+        Call::Again,
+        Call::LookBack {
+            only: None,
+            from: 1,
+            room: None,
+        },
+        confirm(&pulled),
+        Call::Read {
+            item: 1,
+            room: None,
+        },
+        Call::Topics,
+        Call::Swarm,
+        Call::Names { start: "d".into() },
+        Call::Vote {
+            item: 1,
+            vote: Vote::Up,
+        },
+        Call::Ranked {
+            source: Source::Swarm,
+            after: None,
+        },
+        watch(),
+        Call::Feed {
+            source,
+            words: None,
+            before: None,
+        },
+    ] {
+        let peer = Peer::sign_in(program.address, with(credential(1))).await;
+        idle.push((peer.ok().unwrap(), call));
+    }
+    let wait = dana.wait(None).await;
+    let page = Peer::sign_in(program.address, with(credential(1))).await;
+    let mut page = page.ok().unwrap();
+    let watching = page.ask(watch()).await;
+    assert_eq!(page.answer(watching).await, Some(Ok(Answer::Watching)));
+
+    assert!(replace(&place, "atlas", "dana").status.success());
+    assert_eq!(dana.answer(wait).await, Some(Err(Refusal::BadCredential)));
+    assert_eq!(dana.receive().await, None);
+    let refused = Some(Err(Refusal::BadCredential));
+    assert_eq!(page.answer(watching).await, refused);
+    assert_eq!(page.receive().await, None);
+    for (mut peer, call) in idle {
+        assert_eq!(peer.call(call).await, Err(Refusal::BadCredential));
+        assert_eq!(peer.receive().await, None);
+    }
     program.stop();
 }
 

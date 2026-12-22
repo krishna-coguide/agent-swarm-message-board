@@ -65,7 +65,7 @@ pub async fn pull(
     // Listen before looking, or a post stored in between wakes nobody.
     let mut news = member.room.news.subscribe();
     loop {
-        let moment = one_moment(database).await?;
+        let moment = one_moment(database, member).await?;
         let look = look(&moment, member, &mut asked).await?;
         if look.ends(&moment, member, asked.wait).await? {
             let parts = look.read.into_iter().map(|one| {
@@ -89,7 +89,7 @@ pub async fn pull(
 
 /// Lists the last confirmed items once more and moves nothing.
 pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pulled, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let parts = last_return(&moment, member.agent).await?;
     let standing = member.room.standing.borrow().clone();
     let mut items: Vec<Listed> = Vec::new();
@@ -114,7 +114,7 @@ pub async fn look_back(
     from: u64,
     room: u32,
 ) -> Result<LookedBack, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let newest = newest(&moment, &member.swarm).await?;
     let after = from.saturating_sub(1);
     let mut numbers = BTreeSet::new();
@@ -143,7 +143,7 @@ pub async fn overview(
     member: &Member,
     run: u32,
 ) -> Result<Subscriptions, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let newest = newest(&moment, &member.swarm).await?;
     let mut found = Vec::new();
     for followed in subscriptions(&moment, member.agent).await? {
@@ -321,6 +321,7 @@ mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
+            credential_sha256: "heron".into(),
             room: Room::new("1").into(),
         };
         let read = |name: &str, parts| Unread {
@@ -438,6 +439,7 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
+                credential_sha256: name.into(),
                 room: room.clone(),
             });
         };
@@ -464,9 +466,7 @@ mod tests {
             };
             follow(&["printers"]).await?;
 
-            let moment = one_moment(&database).await?;
-            // Its first read. The moment is this one from here on.
-            assert_eq!(newest(&moment, "atlas").await?, 0);
+            let moment = one_moment(&database, &heron).await?;
             follow(&["phones", "printers"]).await?;
             written(&writes, |reply| Write::Post {
                 member: moth.clone(),

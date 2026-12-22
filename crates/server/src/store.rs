@@ -364,12 +364,23 @@ pub fn connect(database: &Database) -> Result<Connection, Fault> {
     return database.connect().map_err(unanswered);
 }
 
-/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
-/// could read the topics, miss one that is added, and then pass a post on it.
-pub async fn one_moment(database: &Database) -> Result<Connection, Fault> {
+/// All that a member reads, it reads through one of these. It sees nothing that is stored later.
+/// Otherwise a look could read the topics, miss one that is added, and then pass a post on it.
+pub async fn one_moment(database: &Database, member: &Member) -> Result<Connection, Fault> {
     let connection = connect(database)?;
     connection.execute("BEGIN", ()).await.map_err(unanswered)?;
+    if !still_counts(&connection, member).await? {
+        return Err(Fault::Refused(Refusal::BadCredential));
+    }
     return Ok(connection);
+}
+
+/// Whether the credential that a member signed in with is still the one of its name. Asked at every
+/// use: closing its connections would miss a call that waits in the queue, and a sign-in that is
+/// being answered at that moment.
+pub async fn still_counts(connection: &Connection, member: &Member) -> Result<bool, Fault> {
+    let known = agent(connection, &member.credential_sha256).await?;
+    return Ok(known.is_some_and(|known| known.id == member.agent));
 }
 
 /// Only for errors from reading, or from a write before it knows of an earlier try.
@@ -1067,6 +1078,7 @@ pub mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
+            credential_sha256: "heron".into(),
             room: Room::new("key").into(),
         };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
