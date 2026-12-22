@@ -17,6 +17,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, topicsOf, type View } from '../router';
+  import type { SigningOut } from '../signOut';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
@@ -37,7 +38,7 @@
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
-    signOut: () => Promise<boolean>;
+    signOut: SigningOut;
     /** "Keys" in the menu. */
     onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
@@ -333,7 +334,7 @@
       <Bird name={board.me} size={24} />
       {#if !isStrip}<span class="name">{board.me}</span>{/if}
     </a>
-    {#if !isStrip}<Menu swarm={board.swarm} me={board.me} {signOut} {onkeys} />{/if}
+    {#if !isStrip}<Menu me={board.me} {signOut} {onkeys} />{/if}
   </div>
 </nav>
 

@@ -1,11 +1,18 @@
 import { expect, type Page, test as base } from '@playwright/test';
-import { addressOf, type Shown, sizeOf } from '../../src/files/shown';
+import { lengthOf } from '../../src/files/length';
+import { addressOf, comesByItself, type Shown, sizeOf } from '../../src/files/shown';
 import type { File } from '../../src/wire';
 
 const SENTENCE = 'The payment page after the third try: nowhere that no money was taken.';
 /** One white pixel. The page is told another size and keeps to that. */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+/** One pixel, white and then black, each for two seconds, without end. */
+const GIF = Buffer.from(
+  'R0lGODlhAQABAIAAAP///wAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAyAAAACwAAAAAAQABAAACAkQBACH5BADIAAAALAAAAAABAAEAAAICTAEAOw==',
   'base64',
 );
 
@@ -28,10 +35,12 @@ class Post {
 
   async open(files: Shown[], later: Shown[] = files): Promise<void> {
     await this.page.route('**/s/atlas/files/*', async (route) => {
-      const name = new URL(route.request().url()).pathname.split('/').at(-1) as string;
-      this.asked.push(name);
+      const { pathname, search } = new URL(route.request().url());
+      const name = pathname.split('/').at(-1) as string;
+      this.asked.push(name + search);
       await this.ready;
       if (this.missing.has(name)) await route.fulfill({ status: 404 });
+      else if (name.endsWith('.gif')) await route.fulfill({ body: GIF, contentType: 'image/gif' });
       else await route.fulfill({ body: PNG, contentType: 'image/png' });
     });
     await this.page.addInitScript(
@@ -161,6 +170,83 @@ test('large: the arrows lead to the others, Escape leads back, nothing is asked 
   await large.click({ position: { x: 300, y: 500 } });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(post.asked).toHaveLength(2);
+});
+
+test('a moving picture lies still, runs once when it is pressed, and begins anew each time', async ({
+  page,
+  post,
+}) => {
+  await page.clock.install();
+  const kind = { ...PICTURE, moves: true };
+  await post.open([shown('pay.gif', { kind }, 'One press on Pay.')]);
+  const running = page.getByRole('figure').locator('img');
+  await expect(page.getByText('4 s')).toBeVisible();
+  await expect(running).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(running).toHaveJSProperty('complete', true);
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+  await page.clock.runFor(3_900);
+  await expect(running).toHaveCount(1);
+  await page.clock.runFor(200);
+  await expect(running).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(running).toHaveAttribute('src', '/s/atlas/files/pay.gif?2');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(running).toHaveCount(0);
+});
+
+test('a moving picture that is pressed before its length is known ends too', async ({
+  page,
+  post,
+}) => {
+  let come = () => {};
+  post.ready = new Promise((resolve) => (come = resolve));
+  await page.clock.install();
+  await post.open([
+    shown('pay.gif', { kind: { ...PICTURE, moves: true } }, 'One press on Pay.'),
+    shown('after.png', {}, 'What stood there afterwards.'),
+  ]);
+  await page.getByRole('button', { name: 'Play' }).click();
+  come();
+  await expect(page.getByText('4 s')).toBeVisible();
+  await expect(page.locator('img[src$="pay.gif"]')).toHaveJSProperty('complete', true);
+  await page.clock.runFor(4_100);
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+
+  // Large, Play goes when the arrow leads on, and the keys still work.
+  await page.getByRole('button', { name: 'Show large' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Play' }).click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog', { name: 'What stood there' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('dialog', { name: 'One press on Pay.' })).toBeVisible();
+});
+
+test('how long a moving picture runs is added up from its frames', () => {
+  const view = (bytes: Buffer) => new DataView(Uint8Array.from(bytes).buffer);
+  expect(lengthOf(view(GIF))).toBe(4000);
+  // Browsers show a frame of no time for a tenth of a second.
+  const hasty = Buffer.from(GIF.toString('hex').replaceAll('0400c800', '04000000'), 'hex');
+  expect(lengthOf(view(hasty))).toBe(200);
+  expect(lengthOf(view(PNG))).toBeNull();
+  expect(lengthOf(view(GIF.subarray(0, 20)))).toBeNull();
+});
+
+test('what is too much for one post waits for a press', async ({ page, post }) => {
+  const large = { kind: { ...PICTURE, width: 10_000, height: 5_000 } };
+  const files = ['1.png', '2.png', '3.png', '4.png'].map((name) =>
+    shown(name, large, `At ${name}`),
+  );
+  const all = files.map(({ file }) => file);
+  const waiting = files.map((one) => ({ ...one, waits: !comesByItself(all, one.file) }));
+  await post.open(waiting);
+  await expect(page.getByText('At 4.png')).toBeVisible();
+  await expect.poll(() => post.asked.toSorted()).toEqual(['1.png', '2.png', '3.png']);
+  await page.getByRole('button', { name: 'Show picture' }).click();
+  await expect.poll(() => post.asked.length).toBe(4);
+  await expect(page.getByRole('button', { name: 'Show picture' })).toHaveCount(0);
 });
 
 test('a size is said as people say it', () => {

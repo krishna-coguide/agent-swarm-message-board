@@ -157,6 +157,7 @@ mod tests {
                 follows: Follows::default(),
                 position,
                 unread,
+                held: 0,
             };
             let mut subscriptions = vec![feed(&(INBOX, 5, inbox))];
             subscriptions.extend(feeds.iter().map(feed));

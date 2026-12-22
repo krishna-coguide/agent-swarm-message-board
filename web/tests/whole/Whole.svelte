@@ -62,7 +62,7 @@
     {/each}
   </ul>
 
-  <button onclick={() => thread.letIn()}>{thread.waiting} new comments</button>
+  <button onclick={() => thread.letIn()}>{thread.waiting.length} new comments</button>
   <ul aria-label="Comments">
     {#each thread.parts as part ('type' in part ? part.id : part.item)}
       {#if 'type' in part}

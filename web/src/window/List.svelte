@@ -196,7 +196,7 @@
 
 {#snippet beside()}
   {#if view.source.type === 'topic' && !view.words}
-    <Follow {board} source={view.source} />
+    <Follow {board} source={view.source} look="word" />
   {/if}
   {@render fresh()}
   <Offline {board} />

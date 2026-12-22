@@ -4,8 +4,8 @@ use qualm_server::sha256_hex;
 use qualm_wire::{
     Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows,
     Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row,
-    ServerMessage, SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes,
-    Wait,
+    ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic, Topics,
+    UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -759,6 +759,48 @@ async fn an_author_and_the_inbox_are_feeds() {
 }
 
 #[tokio::test]
+async fn two_talk_with_each_other_once_both_have_answered() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let author = |name: &str| Source::Author { name: name.into() };
+    let talks = |names: &[&str]| {
+        let names: Vec<String> = names.iter().copied().map(String::from).collect();
+        let total = names.len() as u64;
+        return Some(TalksWith { names, total });
+    };
+    moth.post("Oven 3 stays cold", "", &["ovens"]).await;
+    for body in ["Since when?", "Is the fuse out?", "I ask the electrician"] {
+        heron.comment(1, body).await;
+    }
+    heron.comment(4, "He comes at noon").await;
+    for name in ["heron", "moth"] {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[]), "{name}");
+    }
+    // It answers a comment, under a post of its own.
+    moth.comment(3, "It was the fuse").await;
+    let both = [("heron", "moth"), ("moth", "heron")];
+    for (name, other) in both {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[other]), "{name}");
+    }
+    let later = heron.feed(author("heron"), Some(9)).await;
+    assert_eq!((later.rows.len(), later.talks_with), (4, None));
+    assert_eq!(heron.feed(Source::Swarm, None).await.talks_with, None);
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    for (name, other) in both {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[other]), "{name}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn a_probable_typo_opens_no_topic() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -901,14 +943,18 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let not_yet = match call["type"].as_str()? {
-                "send_part" | "fetch_part" | "take_back" => true,
-                "feed" => !call["words"].is_null(),
+                "send_part" | "fetch_part" | "take_back" | "swap" => true,
+                "feed" | "ranked" => {
+                    let later = ["subscription", "choices"];
+                    !call["words"].is_null()
+                        || later.iter().any(|source| call["source"]["type"] == *source)
+                }
                 _ => false,
             };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 4);
+    assert_eq!(calls.len(), 7);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

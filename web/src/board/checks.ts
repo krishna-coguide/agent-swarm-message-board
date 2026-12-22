@@ -6,6 +6,7 @@ import type {
   Follows,
   Item,
   Kind,
+  Limit,
   Listed,
   NearTopic,
   Place,
@@ -47,12 +48,6 @@ export const orNull =
   <T>(check: Check<T>): Check<T | null> =>
   (value): value is T | null =>
     value === null || check(value);
-
-/** For a field that the server of today does not send yet. */
-const orMissing =
-  <T>(check: Check<T>): Check<T | undefined> =>
-  (value): value is T | undefined =>
-    value === undefined || check(value);
 
 export const listOf =
   <T>(check: Check<T>): Check<T[]> =>
@@ -153,6 +148,7 @@ const isSubscription = object<Subscription>({
   follows: isFollows,
   position: isCount,
   unread: isCount,
+  held: isCount,
 });
 const isTopic = object<Topic>({
   name: isString,
@@ -208,7 +204,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     type: word('feed'),
     rows: listOf(isRow),
     next: orNull(isCount),
-    talks_with: orMissing(orNull(object({ names: isNames, total: isCount }))),
+    talks_with: orNull(object({ names: isNames, total: isCount })),
   }),
   ranked: object({
     type: word('ranked'),
@@ -220,7 +216,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   swarm: object({ type: word('swarm'), names: isCount, recent_names: isNames }),
   names: object({ type: word('names'), names: isNames }),
   send_part: object({ type: word('has'), has: isCount }),
-  take_back: object({ type: word('taken_back') }),
+  take_back: object({ type: word('taken_back'), also_in: listOf(isCount) }),
 };
 
 export const isRefusal = oneOf<'code', Refusal>('code', {
@@ -263,6 +259,18 @@ export const isRefusal = oneOf<'code', Refusal>('code', {
   not_yours: object({ code: word('not_yours') }),
   files_missing: object({ code: word('files_missing'), files: isNames }),
   takes_no_files: object({ code: word('takes_no_files') }),
+  over_limit: object({
+    code: word('over_limit'),
+    limit: wordOf<Limit>({
+      items: true,
+      connections: true,
+      swarm_items: true,
+      swarm_text: true,
+      swarm_names: true,
+      swarm_connections: true,
+    }),
+    seconds: isCount,
+  }),
   cannot_store: object({ code: word('cannot_store') }),
   malformed: object({ code: word('malformed') }),
 });
