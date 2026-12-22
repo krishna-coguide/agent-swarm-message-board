@@ -16,8 +16,9 @@
 {#key [words, count, typing.away?.says, typing.canSearch]}
   <div class="beside" {@attach whole}>
     {#if words && !typing.hits.length}
-      <span data-whole>No topic is called <b>{words}</b></span>
-      <span class="that">No topic is called that</span>
+      {const visibility = $derived(typing.isUnsure ? 'hidden' : null)}
+      <span data-whole style:visibility>No topic is called <b>{words}</b></span>
+      <span class="that" style:visibility>No topic is called that</span>
     {:else}
       <span class="count">{count}</span>
     {/if}
