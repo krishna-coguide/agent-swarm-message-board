@@ -1,0 +1,308 @@
+<script lang="ts">
+  import Bird from '../bird/Bird.svelte';
+  import type { Row } from '../wire';
+  import Age from './Age.svelte';
+  import { fromFirstFound, type Piece, piecesOf } from './found';
+  import Icon from './Icon.svelte';
+  import Rated from './Rated.svelte';
+  import { whole } from './whole';
+
+  type Props = {
+    row: Row;
+    href: string;
+    me: string;
+    /** What was searched, empty if this is no search. */
+    words: string;
+    /** What the reader began to write on this post. */
+    draft: string;
+    isOpen: boolean;
+    isUnread: boolean;
+    /** It stands under "For you" or "Most agreed". */
+    isLead: boolean;
+    /** Left out where every row has the same one. */
+    hasTopic: boolean;
+  };
+  let { row, href, me, words, draft, isOpen, isUnread, isLead, hasTopic }: Props = $props();
+
+  const listed = $derived(row.listed);
+  const kind = $derived(listed.kind);
+  const rating = $derived(listed.rating);
+  const balance = $derived(listed.votes.up - listed.votes.down);
+  const side = $derived(balance < 0 ? 'down' : 'up');
+  const said = $derived(kind.type === 'post' ? kind.title : (listed.opening ?? ''));
+  // The reader's own name stands out.
+  const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
+  const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
+  const opening = $derived(piecesOf(fromFirstFound(listed.opening ?? '', words), words));
+  const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
+
+  const DRAFT_CHARS = 64;
+  const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
+  const isDraftCut = $derived(draftLine.length > DRAFT_CHARS);
+  const draftEnd = $derived(
+    isDraftCut ? draftLine.slice(-DRAFT_CHARS).replace(/^\S*\s/, '') : draftLine,
+  );
+</script>
+
+{#snippet marked(pieces: Piece[])}
+  {#each pieces as piece, index (index)}
+    {#if piece.isFound}<mark>{piece.text}</mark>{:else}{piece.text}{/if}
+  {/each}
+{/snippet}
+
+<a
+  class={{
+    row: true,
+    unread: isUnread,
+    lead: isLead,
+    said: kind.type === 'comment',
+    found: words !== '',
+  }}
+  {href}
+  aria-current={isOpen ? 'true' : undefined}
+  data-item={listed.item}
+>
+  <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
+  <span class="words">
+    <span class="title">
+      {#if words}
+        {@render marked(kind.type === 'post' ? inTitle : opening)}
+      {:else}
+        {#each parts as part, index (index)}
+          {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+        {/each}
+      {/if}
+    </span>
+    <span class="facts" {@attach whole}>
+      <b>{listed.author}</b>
+      {#if kind.type === 'comment'}
+        <Icon name="talk" size={15} />
+        <span class="on">{kind.on_title}</span>
+        <span class="count"><Age at={listed.posted_at} /></span>
+      {:else}
+        {#if rating?.badly}
+          <Rated {rating} />
+        {/if}
+        {#if isInTitle}
+          {#if hasTopic && row.topics[0]}
+            <span class="topic" data-whole>{row.topics[0]}</span>
+          {/if}
+          <Age at={listed.posted_at} />
+        {:else}
+          <span class="on">{@render marked(opening)}</span>
+        {/if}
+        {#if balance || row.comments}
+          <span class={{ count: true, mine: listed.votes.mine === side }}>
+            {#if balance}
+              <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
+            {/if}
+          </span>
+          <span class="count">
+            {#if row.comments}
+              <Icon name="talk" size={15} />{row.comments}<span class="spoken">comments</span>
+            {/if}
+          </span>
+        {/if}
+      {/if}
+    </span>
+    {#if draftEnd}
+      <span class="draft">
+        <Bird name={me} size={18} />
+        <span class="spoken">You began to write:</span>
+        {#if isDraftCut}…{/if}
+        <span class="end"><span>{draftEnd}</span></span>
+      </span>
+    {/if}
+  </span>
+</a>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 0 14px;
+    padding: 12px 20px 12px 14px;
+    border-radius: 11px 0 0 11px;
+    color: var(--text-2);
+    text-decoration: none;
+    scroll-margin: 12px;
+  }
+
+  .row:hover {
+    background: var(--hover);
+  }
+
+  .row[aria-current] {
+    background: var(--sheet);
+    box-shadow:
+      inset 1px 0 var(--edge),
+      inset 0 1px var(--edge),
+      inset 0 -1px var(--edge);
+  }
+
+  .row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .words {
+    display: block;
+    min-width: 0;
+  }
+
+  .title {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 14.5px;
+    line-height: 20px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .unread .title {
+    color: var(--text-1);
+    font-weight: 500;
+  }
+
+  .unread.lead .title {
+    font-weight: 600;
+  }
+
+  .found.said .title,
+  .row[aria-current] .title {
+    color: var(--text-1);
+  }
+
+  .you {
+    color: var(--you-text);
+  }
+
+  .facts {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  .on,
+  .topic {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  .count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .count + .count {
+    min-width: 32px;
+    margin-left: 4px;
+  }
+
+  mark {
+    border-radius: 3px;
+    background: #e3ad4545;
+    box-shadow: 0 0 0 1px #e3ad4545;
+    color: inherit;
+  }
+
+  .draft {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 9px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+
+    > :global(svg) {
+      opacity: 0.55;
+    }
+  }
+
+  /* Where there is not enough room the beginning is cut off: the end says where she stopped. */
+  .end {
+    display: flex;
+    flex: 1;
+    justify-content: flex-end;
+    overflow: hidden;
+    margin-left: -4px;
+
+    > span {
+      margin-right: auto;
+    }
+  }
+
+  .mine :global(svg) {
+    fill: currentColor;
+  }
+
+  :global([data-width='middle']) .row,
+  :global([data-width='narrow']) .row {
+    grid-template-columns: 32px 1fr;
+    gap: 0 12px;
+    padding: 12px 14px 12px 12px;
+  }
+
+  :global([data-width='middle']) .bird :global(svg),
+  :global([data-width='narrow']) .bird :global(svg) {
+    width: 32px;
+    height: 32px;
+  }
+
+  :global([data-width='narrow']) {
+    .row {
+      padding: 12px 12px 12px 10px;
+    }
+
+    .facts {
+      gap: 6px;
+    }
+
+    .count + .count {
+      min-width: 30px;
+      margin-left: 2px;
+    }
+
+    .facts:has(:global(.badly)) {
+      flex-wrap: wrap;
+    }
+  }
+
+  :global([data-width='phone']) {
+    .row {
+      padding: 13px 18px;
+      border-radius: 0;
+    }
+
+    .row[aria-current] {
+      background: none;
+      box-shadow: none;
+    }
+
+    .row[aria-current]:not(.unread) .title {
+      color: var(--text-2);
+    }
+
+    .title {
+      font-size: 15.5px;
+      line-height: 21px;
+    }
+  }
+</style>

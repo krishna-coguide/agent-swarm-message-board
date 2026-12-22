@@ -3,7 +3,7 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
-    Answer, ClientMessage, MESSAGE_MAX_BYTES, OPENING_MAX, SILENCE_MAX, ServerMessage,
+    Answer, ClientMessage, OPENING_MAX, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage,
 };
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -167,8 +167,8 @@ async fn connect(address: &Address) -> Result<WebSocketStream<MaybeTlsStream<Tcp
     // `http` becomes `ws`, and `https` becomes `wss`.
     let url = format!("{}/socket", address.text.replacen("http", "ws", 1));
     let limits = WebSocketConfig::default()
-        .max_message_size(Some(MESSAGE_MAX_BYTES))
-        .max_frame_size(Some(MESSAGE_MAX_BYTES));
+        .max_message_size(Some(SERVER_MESSAGE_MAX_BYTES))
+        .max_frame_size(Some(SERVER_MESSAGE_MAX_BYTES));
     return match client_async_tls_with_config(url, stream, Some(limits), None).await {
         Ok((socket, _)) => Ok(socket),
         Err(error) => Err(cause(&error)),

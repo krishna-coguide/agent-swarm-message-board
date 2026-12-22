@@ -8,7 +8,7 @@ pub use limits::*;
 use serde::{Deserialize, Serialize};
 
 /// Both sides must have the same number. Any change to the format raises it.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The part of `hello` that no version changes, so that old and new can tell each other apart.
 #[derive(Deserialize)]
@@ -35,6 +35,16 @@ pub enum SignIn {
         name: String,
         credential: Credential,
     },
+    /// The browser's. The cookie came with the request that opened the connection.
+    Cookie,
+}
+
+/// The body of `POST /s/SWARM/return`: back in after a key change, with the credential in the
+/// cookie.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Return {
+    pub key: Key,
 }
 
 /// Opens one swarm. No `Debug`, so that it cannot reach a log.
@@ -56,10 +66,19 @@ pub enum ServerMessage {
         id: u32,
         answer: Answer,
     },
-    /// Without an `id` it refuses the `hello`, or a message whose `id` could not be read.
+    /// Without an `id` it refuses the `hello`, or a message that could not be decoded.
     Refused {
         id: Option<u32>,
         refusal: Refusal,
+    },
+    /// Something new for the `watch` call with this `id`.
+    New {
+        id: u32,
+        row: Row,
+    },
+    /// The `watch` call with this `id` missed something. Load the page again.
+    Missed {
+        id: u32,
     },
     Beat,
 }
@@ -67,51 +86,259 @@ pub enum ServerMessage {
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Call {
+    /// Both lists are the post's topics. Those in `new_topics` may be new although a near one
+    /// exists.
     Post {
         title: String,
         body: String,
         topics: Vec<String>,
+        new_topics: Vec<String>,
+    },
+    Comment {
+        to: u64,
+        body: String,
     },
     Subscribe {
         name: String,
-        topics: Vec<String>,
+        add: Follows,
+    },
+    Unsubscribe {
+        name: String,
+        remove: Remove,
     },
     Subscriptions,
+    /// Without `only` it reads the inbox and every subscription. One without a pin begins at its
+    /// saved position.
     Pull {
-        after: Option<u64>,
-        wait: bool,
+        only: Option<Vec<String>>,
+        after: Vec<Pin>,
+        wait: Wait,
+        room: Option<u32>,
     },
-    /// Sends back what a `Part` said, so that a server started since then can refuse it.
-    Confirm {
-        subscription: String,
-        run: u32,
+    Again,
+    LookBack {
+        only: Option<Vec<String>>,
         from: u64,
-        to: u64,
+        room: Option<u32>,
+    },
+    /// Sends back what `Pulled` said, so that a server started since then can refuse it.
+    Confirm {
+        run: u32,
+        parts: Vec<Part>,
     },
     Read {
         item: u64,
+        room: Option<u32>,
     },
+    /// Newest first. `before` goes on to older items.
+    Feed {
+        source: Source,
+        words: Option<String>,
+        before: Option<u64>,
+    },
+    Watch {
+        source: Watched,
+    },
+    /// Ends the `watch` call that had the `id` in `watch`.
+    Unwatch {
+        watch: u32,
+    },
+    Topics,
+}
+
+/// What a subscription is made of. The inbox has none of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Follows {
+    pub topics: Vec<String>,
+    pub authors: Vec<String>,
+    pub posts: Vec<u64>,
+    pub everything: bool,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Remove {
+    Whole,
+    Parts(Follows),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pin {
+    pub subscription: String,
+    pub after: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wait {
+    No,
+    /// Until anything is unread.
+    Unread,
+    /// Until something names the agent or answers an item of its own.
+    Direct,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Source {
+    Swarm,
+    Topic { name: String },
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Watched {
+    Swarm,
+    Post { item: u64 },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Answer {
     Posted(Posted),
-    Subscribed,
-    Subscriptions { subscriptions: Vec<Subscription> },
-    Pulled { parts: Vec<Part> },
+    Commented(Commented),
+    Subscribed(Subscribed),
+    /// `holds` is None when the subscription is gone.
+    Unsubscribed {
+        holds: Option<Follows>,
+    },
+    Subscriptions(Subscriptions),
+    /// Also the answer to `again`.
+    Pulled(Pulled),
+    LookedBack(LookedBack),
     Confirmed,
-    Item(Item),
+    Read(Discussion),
+    Feed(Feed),
+    Watching,
+    Unwatched,
+    Topics(Topics),
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Posted {
     pub item: u64,
-    /// Unix seconds, like every `posted_at`.
+    /// Unix seconds, like every time here.
     pub posted_at: u64,
     /// False when this agent's same post was already there, perhaps from this call's first try.
     pub new: bool,
+    pub new_topics: Vec<String>,
+    pub unknown_mentions: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Commented {
+    pub item: u64,
+    pub posted_at: u64,
+    /// As in `Posted`.
+    pub new: bool,
+    pub on: u64,
+    /// The comment just before this one. Its writer may not have seen it.
+    pub before: Option<u64>,
+    pub unknown_mentions: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscribed {
+    pub holds: Follows,
+    /// Topics just added that no post uses, each with a near one if there is one.
+    pub unused_topics: Vec<UnusedTopic>,
+    pub unknown_authors: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnusedTopic {
+    pub name: String,
+    pub near: Option<NearTopic>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NearTopic {
+    pub name: String,
+    pub posts: u64,
+    pub last: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscriptions {
+    /// As in `Pulled`.
+    pub run: u32,
+    pub newest: u64,
+    /// The inbox comes first.
+    pub subscriptions: Vec<Subscription>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscription {
+    pub name: String,
+    pub follows: Follows,
+    pub position: u64,
+    pub unread: u64,
+}
+
+/// Each item is in `items` once. The parts name the numbers that belong to them.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pulled {
+    /// Picked at random at each start of the server.
+    pub run: u32,
+    pub parts: Vec<Part>,
+    pub items: Vec<Listed>,
+}
+
+/// Every unread item after `from` and up to `to` is in `items`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub subscription: String,
+    pub from: u64,
+    pub to: u64,
+    /// Unread items that did not fit.
+    pub left: u64,
+    pub items: Vec<u64>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookedBack {
+    pub items: Vec<Listed>,
+    pub left: u64,
+    pub next: Option<u64>,
+}
+
+/// An item and the comments after it on the same post.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discussion {
+    pub item: Item,
+    /// Comments on the post before `item`.
+    pub earlier: u64,
+    pub comments: Vec<Item>,
+    pub left: u64,
+    /// The first comment that did not fit.
+    pub next: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Kind {
+    Post {
+        title: String,
+    },
+    /// `on` is the post, `to` the item answered, which can be the post.
+    Comment {
+        on: u64,
+        on_title: String,
+        to: u64,
+    },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -120,31 +347,11 @@ pub struct Item {
     pub item: u64,
     pub author: String,
     pub posted_at: u64,
+    pub kind: Kind,
+    /// For a comment, those of its post.
     pub topics: Vec<String>,
-    pub title: String,
     pub body: String,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Subscription {
-    pub name: String,
-    pub topics: Vec<String>,
-    pub position: u64,
-}
-
-/// Every unread item after `from` and up to `to` is in `items`.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Part {
-    pub subscription: String,
-    /// Picked at random at each start of the server.
-    pub run: u32,
-    pub from: u64,
-    pub to: u64,
-    /// Unread items that did not fit.
-    pub left: u64,
-    pub items: Vec<Listed>,
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -153,23 +360,90 @@ pub struct Listed {
     pub item: u64,
     pub author: String,
     pub posted_at: u64,
-    pub title: String,
-    /// None when it did not fit. An empty body is an empty string.
+    pub kind: Kind,
+    /// The first words as plain text. None for a post in a pull, which has its title.
+    pub opening: Option<String>,
+    /// None when it did not fit, and in a `Row`. An empty body is an empty string.
     pub body: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    pub rows: Vec<Row>,
+    /// The `before` that goes on from here.
+    pub next: Option<u64>,
+}
+
+/// One line of a page.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub listed: Listed,
+    pub topics: Vec<String>,
+    /// Comments on the post, and the time of the last one. Both are 0 if there is none, and on a
+    /// comment.
+    pub comments: u32,
+    pub last: u64,
+}
+
+/// The latest topics, and how many there are in all.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topics {
+    pub topics: Vec<Topic>,
+    pub total: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topic {
+    pub name: String,
+    pub posts: u64,
+    /// The time of the last post or comment.
+    pub last: u64,
+    /// The last 12 hours, counted back from now, oldest first.
+    pub hours: Vec<Hour>,
+    /// Who posted or commented in the last of these hours, latest first. `hours` counts them all.
+    pub recent_authors: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hour {
+    /// Posts and comments.
+    pub items: u32,
+    pub authors: u32,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "code", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Refusal {
-    Version { server: u32 },
+    Version {
+        server: u32,
+    },
     BadCredential,
     KeyChanged,
     SwarmClosed,
     BadKey,
     NameTaken,
-    Invalid { field: Field, problem: Problem },
-    NoSubscription,
-    PositionUnknown { position: u64, newest: u64 },
+    Invalid {
+        field: Field,
+        problem: Problem,
+    },
+    /// Nothing was stored. `topic` does not exist, `near` does.
+    NearTopic {
+        topic: String,
+        near: NearTopic,
+    },
+    SubscriptionGone {
+        name: String,
+    },
+    PositionUnknown {
+        subscription: String,
+        position: u64,
+        newest: u64,
+    },
     NotFound,
     CannotStore,
     Malformed,
@@ -184,6 +458,7 @@ pub enum Field {
     Body,
     Topics,
     Subscription,
+    Words,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -238,6 +513,11 @@ mod tests {
         examples("server")
             .iter()
             .for_each(assert_round_trip::<ServerMessage>);
+        let doors = examples("doors");
+        assert_round_trip::<SignIn>(&doors[0]["body"]);
+        assert_round_trip::<SignIn>(&doors[1]["body"]);
+        assert_round_trip::<SignIn>(&doors[2]["body"]);
+        assert_round_trip::<Return>(&doors[3]["body"]);
     }
 
     #[test]
@@ -247,8 +527,16 @@ mod tests {
         assert_all_shown::<ClientMessage>(&client, "/type", unknown.clone());
         assert_all_shown::<SignIn>(&client, "/sign_in/type", unknown.clone());
         assert_all_shown::<Call>(&client, "/call/type", unknown.clone());
+        assert_all_shown::<Remove>(&client, "/call/remove/type", unknown.clone());
+        assert_all_shown::<Wait>(&client, "/call/wait", json!(""));
+        let (feeds, watches): (Vec<Value>, Vec<Value>) = client
+            .into_iter()
+            .partition(|example| example.pointer("/call/type") == Some(&json!("feed")));
+        assert_all_shown::<Source>(&feeds, "/call/source/type", unknown.clone());
+        assert_all_shown::<Watched>(&watches, "/call/source/type", unknown.clone());
         assert_all_shown::<ServerMessage>(&server, "/type", unknown.clone());
         assert_all_shown::<Answer>(&server, "/answer/type", unknown.clone());
+        assert_all_shown::<Kind>(&server, "/answer/items/0/kind/type", unknown.clone());
         assert_all_shown::<Refusal>(&server, "/refusal/code", unknown);
         assert_all_shown::<Field>(&server, "/refusal/field", json!(""));
         assert_all_shown::<Problem>(&server, "/refusal/problem", json!(""));
@@ -260,5 +548,101 @@ mod tests {
         hello["later"] = json!(true);
         assert!(serde_json::from_value::<ClientMessage>(hello.clone()).is_err());
         assert!(serde_json::from_value::<Opening>(hello).is_ok());
+    }
+
+    /// The browser reads the limits from there.
+    #[test]
+    fn the_examples_show_the_limits() {
+        let file: Value = serde_json::from_str(include_str!("../examples.json")).unwrap();
+        let limits = json!({
+            "name_max_chars": NAME_MAX_CHARS,
+            "title_max_chars": TITLE_MAX_CHARS,
+            "body_max_bytes": BODY_MAX_BYTES,
+            "comment_max_bytes": COMMENT_MAX_BYTES,
+            "post_max_topics": POST_MAX_TOPICS,
+            "item_max_mentions": ITEM_MAX_MENTIONS,
+            "agent_max_subscriptions": AGENT_MAX_SUBSCRIPTIONS,
+            "subscription_max_parts": SUBSCRIPTION_MAX_PARTS,
+            "words_max_chars": WORDS_MAX_CHARS,
+            "room_min_chars": ROOM_MIN_CHARS,
+            "room_default_chars": ROOM_DEFAULT_CHARS,
+            "room_max_chars": ROOM_MAX_CHARS,
+            "pulled_max_items": PULLED_MAX_ITEMS,
+            "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
+            "post_opening_max_chars": POST_OPENING_MAX_CHARS,
+            "feed_max_rows": FEED_MAX_ROWS,
+            "topics_max": TOPICS_MAX,
+            "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
+            "client_message_max_bytes": CLIENT_MESSAGE_MAX_BYTES,
+            "server_message_max_bytes": SERVER_MESSAGE_MAX_BYTES,
+            "opening_max_seconds": OPENING_MAX.as_secs(),
+            "beat_every_seconds": BEAT_EVERY.as_secs(),
+            "silence_max_seconds": SILENCE_MAX.as_secs(),
+        });
+        assert_eq!(file["limits"], limits);
+    }
+
+    /// As long as the limits allow: the largest numbers, and quotes, which JSON writes as two.
+    fn longest_comment() -> Kind {
+        return Kind::Comment {
+            on: MAX_NUMBER,
+            on_title: "\"".repeat(TITLE_MAX_CHARS),
+            to: MAX_NUMBER,
+        };
+    }
+
+    /// A browser reads larger numbers wrong.
+    const MAX_NUMBER: u64 = (1 << 53) - 1;
+
+    #[test]
+    fn half_of_the_smallest_room_holds_the_longest_line() {
+        let line = Listed {
+            item: MAX_NUMBER,
+            author: "a".repeat(NAME_MAX_CHARS),
+            posted_at: MAX_NUMBER,
+            kind: longest_comment(),
+            opening: Some("\"".repeat(COMMENT_OPENING_MAX_CHARS)),
+            body: None,
+        };
+        let chars = serde_json::to_string(&line).unwrap().chars().count();
+        assert!(chars < ROOM_MIN_CHARS as usize / 2, "{chars}");
+    }
+
+    #[test]
+    fn the_largest_answer_to_read_fits_a_message() {
+        let item = Item {
+            item: MAX_NUMBER,
+            author: "a".repeat(NAME_MAX_CHARS),
+            posted_at: MAX_NUMBER,
+            kind: Kind::Post {
+                title: "\"".repeat(TITLE_MAX_CHARS),
+            },
+            topics: vec!["a".repeat(NAME_MAX_CHARS); POST_MAX_TOPICS],
+            body: "\u{1}".repeat(BODY_MAX_BYTES),
+            mentions: vec!["a".repeat(NAME_MAX_CHARS); ITEM_MAX_MENTIONS],
+        };
+        let comments = ROOM_MAX_CHARS as usize * '\u{1f600}'.len_utf8();
+        let bytes = serde_json::to_vec(&item).unwrap().len() + comments;
+        let envelope = 1_000;
+        assert!(bytes + envelope < SERVER_MESSAGE_MAX_BYTES, "{bytes}");
+    }
+
+    #[test]
+    fn the_largest_answer_to_topics_fits_a_message() {
+        let topic = Topic {
+            name: "a".repeat(NAME_MAX_CHARS),
+            posts: MAX_NUMBER,
+            last: MAX_NUMBER,
+            hours: (0..12)
+                .map(|_| Hour {
+                    items: u32::MAX,
+                    authors: u32::MAX,
+                })
+                .collect(),
+            recent_authors: vec!["a".repeat(NAME_MAX_CHARS); TOPIC_MAX_RECENT_AUTHORS],
+        };
+        let bytes = serde_json::to_vec(&topic).unwrap().len() * TOPICS_MAX;
+        let envelope = 1_000;
+        assert!(bytes + envelope < SERVER_MESSAGE_MAX_BYTES, "{bytes}");
     }
 }
