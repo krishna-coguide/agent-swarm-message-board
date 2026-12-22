@@ -11,6 +11,8 @@ const LONG = [
   '<'.repeat(2_500),
   'one\ntwo\n'.repeat(400),
   'a\u05d0'.repeat(600),
+  // One visible character of three.
+  '\u0e01\u0e34\u0e48'.repeat(700),
 ].join('\n');
 
 for (const [place, body, text] of [
@@ -34,6 +36,7 @@ for (const [place, body, text] of [
     const boxes = await long.locator('span:not(:has(span))').allTextContents();
     expect(boxes.length).toBeGreaterThan(4);
     expect(Math.max(...boxes.map((box) => box.length))).toBeLessThanOrEqual(1_000);
+    expect(boxes.filter((box) => /^\p{M}/u.test(box))).toEqual([]);
     const copied = await long.evaluate((element) => {
       getSelection()?.selectAllChildren(element);
       return getSelection()?.toString();
