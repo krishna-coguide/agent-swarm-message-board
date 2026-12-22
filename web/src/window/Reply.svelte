@@ -31,7 +31,8 @@
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
-  const whom = $derived(`Reply to ${answers ?? post.author}`);
+  const answered = $derived(answers ?? post.author);
+  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
   let field = $state<Text>();
   let isReading = $state(false);
 
