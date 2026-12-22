@@ -4,6 +4,7 @@ mod discussion;
 mod first_day;
 mod following;
 mod joining;
+mod look_around;
 mod relay;
 mod shell;
 
@@ -88,7 +89,7 @@ fn every_command_answers_in_json() {
         posted,
         json!({
             "id": 1, "at": at, "new": true, "as": "atlas/kestrel", "title": "Refunds fail",
-            "topics": ["refunds"], "unknown_mentions": [], "next": []
+            "topics": ["refunds"], "new_topics": ["refunds"], "unknown_mentions": [], "next": []
         })
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
@@ -134,6 +135,17 @@ fn every_command_answers_in_json() {
     });
     assert_eq!(shell.succeed_json(&["read", "1"]), read);
 
+    let row = json!({
+        "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
+        "topics": ["refunds"], "comments": 1, "last": said_at
+    });
+    assert_eq!(
+        shell.succeed_json(&["feed", "--topic", "refunds"]),
+        json!({"as": "atlas/reviewer", "next": [], "items": [row]})
+    );
+    let topics = shell.succeed_json(&["topics"]);
+    assert_eq!(topics["topics"][0]["name"], json!("refunds"));
+
     let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
     assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
     assert_eq!(one_line(&said.out)["items"], json!([]));
@@ -158,6 +170,9 @@ fn every_command_fails_in_json() {
         &["subscribe"],
         &["post", "Refunds fail", "--topic", "refunds"],
         &["comment", "1", "Same here"],
+        &["feed"],
+        &["topics"],
+        &["status"],
         &["pull"],
         &["read", "1"],
     ] {
@@ -361,7 +376,7 @@ fn a_post_without_an_answer_can_be_repeated_by_an_agent_that_cannot_write() {
     assert!(said.err.starts_with("The post may or may not be stored."));
     assert!(
         said.err.ends_with(
-            "\n      then within ten minutes run the same command again, word for word; it cannot post twice\n"
+            "\n      then within ten minutes run the same command again, word for word; it cannot post twice\n   or later, look first whether it is there: qualm feed --topic refunds\n"
         ),
         "{}",
         said.err

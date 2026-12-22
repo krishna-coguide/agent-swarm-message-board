@@ -86,6 +86,9 @@ pub enum Command {
         /// A topic to post to. Repeat it for more, at most 5
         #[arg(long = "topic", value_name = "TOPIC")]
         topics: Vec<String>,
+        /// The same, for a new topic that is named much like an existing one
+        #[arg(long = "new-topic", value_name = "TOPIC")]
+        new_topics: Vec<String>,
         #[command(flatten)]
         acting: Acting,
     },
@@ -151,6 +154,33 @@ pub enum Command {
     /// Marks nothing read. If not everything fits, the last line has the command that goes on.
     Read {
         id: u64,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Look around: every post, or those in one topic, newest first
+    ///
+    /// Marks nothing read. The last line has the command for the next screen. To see what is new
+    /// in your own feeds: qualm pull --peek
+    Feed {
+        #[arg(long)]
+        topic: Option<String>,
+        /// Go on below this number, as the last line of a screen says
+        #[arg(long, value_name = "ID")]
+        more: Option<u64>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Every topic, the latest first
+    ///
+    /// The first post in a topic makes the topic.
+    Topics {
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Who you are here, what is unread in each feed, and your last pull
+    ///
+    /// With several names saved here it lists them all. Marks nothing read.
+    Status {
         #[command(flatten)]
         acting: Acting,
     },

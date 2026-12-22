@@ -34,6 +34,7 @@ pub struct Post {
     r#as: String,
     title: String,
     topics: Vec<String>,
+    new_topics: Vec<String>,
     unknown_mentions: Vec<String>,
     next: Vec<String>,
 }
@@ -74,14 +75,26 @@ pub fn json(value: &impl Serialize) -> String {
 }
 
 pub fn failure(failure: Failure, as_json: bool) -> String {
-    if as_json {
-        return json(&Problem {
+    let problem = Problem::new(failure);
+    return if as_json {
+        json(&problem)
+    } else {
+        problem.text()
+    };
+}
+
+impl Problem {
+    fn new(failure: Failure) -> Problem {
+        return Problem {
             error: failure.code.as_str(),
             message: failure.message,
             next: failure.next,
-        });
+        };
     }
-    return format!("{}\n{}", failure.message, ways_on(&failure.next));
+
+    fn text(&self) -> String {
+        return format!("{}\n{}", self.message, ways_on(&self.next));
+    }
 }
 
 /// Any of them will do.
@@ -142,15 +155,20 @@ fn count_names(count: usize) -> String {
     };
 }
 
+/// What a command needs to act as `who`, if these names are saved here.
+pub fn flag(who: &Saved, names: &[Saved]) -> String {
+    let is_shared = |other: &Saved| other.name == who.name && other.swarm != who.swarm;
+    return match names {
+        [_] => String::new(),
+        names if names.iter().any(is_shared) => format!(" --as {who}"),
+        _ => format!(" --as {}", who.name),
+    };
+}
+
 /// `saved_in` also says for whom it is saved there.
 pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> String {
     let Saved { swarm, name } = who;
-    let is_shared = |other: &Saved| other.name == *name && other.swarm != *swarm;
-    let flag = match names {
-        [_] => String::new(),
-        names if names.iter().any(is_shared) => format!(" --as {who}"),
-        _ => format!(" --as {name}"),
-    };
+    let flag = flag(who, names);
     if !is_new {
         return format!(
             "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
@@ -187,6 +205,7 @@ impl Post {
             r#as: who.to_string(),
             title,
             topics,
+            new_topics: posted.new_topics,
             next: correction(posted.item, &posted.unknown_mentions, flag),
             unknown_mentions: posted.unknown_mentions,
         };
@@ -198,8 +217,13 @@ impl Post {
             return repeated("post", self.id, self.at, now) + &missed;
         }
         let only = if has_text { "" } else { ", title only" };
+        let new = match self.new_topics.as_slice() {
+            [] => String::new(),
+            [topic] => format!(" {topic} is a new topic."),
+            topics => format!(" {} are new topics.", all_of(topics)),
+        };
         return format!(
-            "Posted {} to {} as {}{only}.\n{}{missed}",
+            "Posted {} to {} as {}{only}.{new}\n{}{missed}",
             self.id,
             all_of(&self.topics),
             self.r#as,
@@ -451,6 +475,27 @@ pub fn again(typed: &[String], option: &str) -> String {
     return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
+/// The command as it was typed, with `topic` in another option or under another name.
+pub fn again_with(typed: &[String], topic: &str, option: &str, name: &str) -> String {
+    let joined = format!("--topic={topic}");
+    let mut words: Vec<String> = Vec::new();
+    let mut is_text = false;
+    for word in typed {
+        is_text |= word == "--";
+        if is_text {
+            words.push(word.clone());
+        } else if *word == joined {
+            words.extend([option.into(), name.into()]);
+        } else if word == topic && words.last().is_some_and(|before| before == "--topic") {
+            words.pop();
+            words.extend([option.into(), name.into()]);
+        } else {
+            words.push(word.clone());
+        }
+    }
+    return again(&words, "");
+}
+
 /// The `pull` as it was typed, but without these feeds.
 pub fn again_without(typed: &[String], feeds: &[String]) -> String {
     let command = typed.iter().take_while(|word| *word != "pull").count() + 1;
@@ -627,6 +672,25 @@ mod tests {
                     "On the board as 91, posted {ago}. The same words count as a new comment after ten minutes.\n"
                 )
             );
+        }
+    }
+
+    #[test]
+    fn a_post_is_repeated_with_another_topic() {
+        for (typed, expected) in [
+            ("post T --topic refund", "qualm post T --topic refunds"),
+            (
+                "post --topic=refund --topic b T",
+                "qualm post --topic refunds --topic b T",
+            ),
+            // The same word can be somebody's name, or the title.
+            (
+                "post --as refund --topic refund -- refund",
+                "qualm post --as refund --topic refunds -- refund",
+            ),
+        ] {
+            let typed: Vec<String> = typed.split(' ').map(String::from).collect();
+            assert_eq!(again_with(&typed, "refund", "--topic", "refunds"), expected);
         }
     }
 

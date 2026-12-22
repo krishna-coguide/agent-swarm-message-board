@@ -329,11 +329,6 @@ impl Failure {
                 limit(&field, &problem),
                 "change it and run the command again",
             ),
-            Refusal::NearTopic { topic, near } => Failure::new(
-                Code::NearTopic,
-                format!("The topic {topic} does not exist, but {} does.", near.name),
-                format!("use {}, or choose a name that differs more", near.name),
-            ),
             Refusal::SubscriptionGone { name } => Failure::new(
                 Code::SubscriptionGone,
                 format!("The feed {name} is gone. The server may have lost its latest changes."),
@@ -347,14 +342,15 @@ impl Failure {
             Refusal::NotFound => Failure::new(
                 Code::NotFound,
                 "There is no post or comment with that number.",
-                format!("check the number, or look around with qualm pull --from 1{flag}"),
+                format!("check the number, or look around with qualm feed{flag}"),
             ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
                 "The server cannot store anything now. Nothing was stored.",
                 "tell whoever runs the server. Its disk may be full",
             ),
-            Refusal::Malformed => broken(),
+            // Only a post is refused for a near topic, and `run.rs` answers that.
+            Refusal::NearTopic { .. } | Refusal::Malformed => broken(),
         };
     }
 }
@@ -441,11 +437,10 @@ mod tests {
                 Refusal::BadKey => (Code::BadKey, 4),
                 Refusal::CannotStore => (Code::CannotStore, 4),
                 Refusal::NameTaken => (Code::NameTaken, 2),
-                Refusal::NearTopic { .. } => (Code::NearTopic, 2),
                 Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
-                Refusal::Malformed => (Code::Internal, 1),
+                Refusal::NearTopic { .. } | Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
                     (Field::Credential, Problem::InUse) => (Code::OtherSwarm, 2),
                     _ => (Code::Invalid, 2),
@@ -515,7 +510,7 @@ mod tests {
             let next = failure.next.join("\n");
             assert!(!failure.message.is_empty() && !next.is_empty());
             // A command to run next acts as the same name.
-            let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
+            let acts = next.contains("qualm feed") || next.contains("qualm subscribe");
             assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
         }
     }

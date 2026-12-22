@@ -95,8 +95,7 @@ impl Pull {
             _ => vec![format!("qualm pull{feeds}{flag}")],
         };
         if pull.follows_nothing(asked) {
-            pull.next
-                .insert(0, format!("qualm subscribe --topic TOPIC{flag}"));
+            pull.next.insert(0, format!("qualm topics{flag}"));
         }
         return pull;
     }
@@ -616,7 +615,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 None,
                 vec![inbox()],
                 format!(
-                    "{nothing} {newest}\nYou follow no topics, only your inbox.\nNext: qualm subscribe --topic TOPIC --as reviewer\n"
+                    "{nothing} {newest}\nYou follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n"
                 ),
             ),
             (
@@ -632,7 +631,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Wait,
                 limit,
                 vec![inbox()],
-                "Nothing new in 10 minutes. You follow no topics, only your inbox.\nNext: qualm subscribe --topic TOPIC --as reviewer\n   or qualm pull --typed\n".into(),
+                "Nothing new in 10 minutes. You follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n   or qualm pull --typed\n".into(),
             ),
             (
                 How::Again(Kept::Last),
