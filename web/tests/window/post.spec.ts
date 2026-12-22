@@ -287,6 +287,29 @@ test('in a tight head the answered name goes as a whole, and is still read aloud
   await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
 });
 
+test('"Read the rest" stands 12 below the numbers where it has no room beside them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 214, down: 38, mine: 'none' };
+  }, CHECKOUT);
+  const rest = dana.post.locator('.acts > .unfold button');
+  for (const width of [761, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const air = () =>
+      rest.evaluate((button) => {
+        const line = parseFloat(getComputedStyle(button).lineHeight);
+        const { top, height } = button.getBoundingClientRect();
+        const numbers = button.closest('.acts')?.querySelector('.numbers');
+        return top + (height - line) / 2 - (numbers?.getBoundingClientRect().bottom ?? 0);
+      });
+    await expect.poll(air).toBeCloseTo(12, 0);
+  }
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();

@@ -885,6 +885,30 @@ test('on the phone a longer name takes two lines, and nothing moves because some
   await expect(head.getByRole('button', { name: '1 new' })).toHaveCount(0);
 });
 
+test('in the small line of a row the topic goes as a whole before the author is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ }).locator('.facts');
+  const vote = async (up: number) => {
+    await page.evaluate(
+      ([item, up]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down: 0, mine: 'none' };
+      },
+      [CHECKOUT, up] as const,
+    );
+    await expect(row).toContainText(String(up));
+  };
+  await vote(1);
+  await expect(row.locator('.topic')).toBeVisible();
+  await vote(1176);
+  await expect(row.locator('.topic')).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');
