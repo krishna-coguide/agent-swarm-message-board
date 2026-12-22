@@ -9,7 +9,7 @@ export class LiveSession implements Session {
   refusal = $state.raw<Session['refusal']>(null);
   private connection: Connection | undefined;
 
-  constructor(private readonly swarm: string) {
+  constructor(readonly swarm: string) {
     this.connect();
   }
 
