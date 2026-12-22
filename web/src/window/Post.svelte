@@ -21,6 +21,7 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
+  import ShowHidden from './ShowHidden.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
@@ -141,7 +142,9 @@
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
-  const isLine = $derived(isComment && !answersPost && !isPostShown);
+  /** Not even its beginning has room above a comment that answers it. */
+  let isHeadOnly = $state(false);
+  const isLine = $derived(isComment && (!answersPost || isHeadOnly) && !isPostShown);
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -399,11 +402,28 @@
 
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
-    const settle = () => {
-      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      while (tried < TRIES.length && scroll.scrollHeight > scroll.clientHeight) {
+    const fold = (box: HTMLElement) => {
+      while (tried < TRIES.length && box.scrollHeight > box.clientHeight) {
         tried += 1;
         flushSync();
+      }
+    };
+    /** From the top of the page, with the margin that it has when it is scrolled into sight. */
+    const isInSight = (box: HTMLElement) => {
+      const hers = element.querySelector(`[data-comment="${item}"]`);
+      box.scrollTo({ top: 0, behavior: 'instant' });
+      return (
+        !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
+      );
+    };
+    const settle = () => {
+      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
+      fold(scroll);
+      if (answersPost && tried === TRIES.length && !isInSight(scroll)) {
+        isHeadOnly = true;
+        tried = 1;
+        flushSync();
+        fold(scroll);
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
@@ -598,11 +618,7 @@
 {#snippet word()}
   {#if hidden}
     <span class="hidden" data-key="w">
-      <Unfold onclick={turnOver}>
-        {isOpened
-          ? 'Show less'
-          : `Show ${hidden} invisible ${hidden === 1 ? 'character' : 'characters'}`}
-      </Unfold>
+      <ShowHidden count={hidden} {isOpened} onclick={turnOver} />
     </span>
   {/if}
 {/snippet}
@@ -945,7 +961,8 @@
 
     .acts {
       flex-wrap: wrap;
-      gap: 0 14px;
+      /* At 360 px its three parts have room with a smaller gap. */
+      gap: 0 clamp(8px, 100vw - 350px, 14px);
     }
 
     .hidden {

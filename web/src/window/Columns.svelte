@@ -184,7 +184,7 @@
       case 'd':
         return repeat || opened ? undefined : () => post?.press('down');
       case 'w':
-        return repeat || opened ? undefined : () => void post?.look();
+        return repeat ? undefined : () => void (page ?? post)?.look();
       case 'r':
         return opened ? undefined : () => post?.write();
       case 'c':
@@ -245,7 +245,7 @@
         </div>
       {/key}
       {#if opened}
-        {#key opened.file.name}
+        {#key `${open.item} ${opened.file.name}`}
           <Opened bind:this={page} swarm={open.board.swarm} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}

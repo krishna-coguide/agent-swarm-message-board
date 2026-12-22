@@ -113,7 +113,7 @@ export const TROUBLES: Record<Trouble, Told> = {
   },
   our_fault: {
     field: null,
-    says: () => ['That was me, not you.'],
+    says: () => ['That was me, not you.', 'That was me,\nnot you.'],
     text: () => 'Something went wrong here. Nothing was stored. Try again.',
   },
   not_kept: {
@@ -142,7 +142,7 @@ export const SAYS = {
     'Hello. Have a seat.',
   ],
   isThatYou: (name: string) => [`Is that you, ${name}?`, 'Is that you?'],
-  noAnswer: () => ['I have no answer yet.'],
+  noAnswer: () => ['I have no answer yet.', 'I have\nno answer yet.'],
   madeForYou: (name: string) => [
     `I made this for you alone, ${name}.`,
     'I made this for you alone.',
@@ -151,6 +151,7 @@ export const SAYS = {
   isItSaved: () => [
     'Is it saved? I can show it only now.',
     'Is it saved?\nI can show it only now.',
+    'Is it saved?\nI show it only once.',
   ],
   thereYouAre: (name: string) => [`There you are, ${name}.`, 'There you are.'],
   keptSeat: (name: string) =>
@@ -165,6 +166,8 @@ export const SAYS = {
   needsPassword: (names: string, many: boolean) => [
     `${names} ${many ? 'need' : 'needs'} a password to return.`,
     `${names} ${many ? 'need' : 'needs'} a password\nto return.`,
+    `${names} ${many ? 'need' : 'needs'} a\npassword to return.`,
+    'Returning needs\na password.',
   ],
   dark: () => ['No connection. I keep trying.', 'No connection.\nI keep trying.'],
   light: (name: string) => [
