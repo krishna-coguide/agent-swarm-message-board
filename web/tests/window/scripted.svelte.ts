@@ -247,7 +247,7 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null };
+        return { type: 'feed', rows, next: null, talks_with: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);

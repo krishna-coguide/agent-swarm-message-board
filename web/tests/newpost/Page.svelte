@@ -29,7 +29,7 @@
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={SWARMS}
-  signOut={async () => true}
+  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
   isBare={page.type === 'new'}
 >
   {#snippet children(room)}

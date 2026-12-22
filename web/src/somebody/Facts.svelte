@@ -55,6 +55,6 @@
 
   /* Its sign makes the line before it higher. */
   .badly + p {
-    margin-bottom: -2px;
+    margin-bottom: -3px;
   }
 </style>

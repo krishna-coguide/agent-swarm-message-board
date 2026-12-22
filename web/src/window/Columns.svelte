@@ -12,6 +12,7 @@
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goTo } from '../router';
+  import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
 
   type Props = {
@@ -22,6 +23,8 @@
     /** What the list is called. */
     name: string;
     open: { board: Board; item: number } | null;
+    /** An address that leads nowhere, as it was typed. Then nothing is open. */
+    lost?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
     /** Where Escape leads. Null where there is nothing behind. */
@@ -32,10 +35,12 @@
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, closed, back, isSearch, isInbox, newPost, letIn }: Props = $props();
+  let { room, list, name, open, lost, closed, back, isSearch, isInbox, newPost, letIn }: Props =
+    $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
+  const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
     void key;
@@ -62,7 +67,7 @@
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
-    if (width === 'phone' && open) goTo(closed, 'push');
+    if (width === 'phone' && (open || lost)) goTo(closed, 'push');
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (back !== null) goTo(back, 'push');
   }
@@ -127,7 +132,7 @@
   class={{
     window: true,
     stepping: isStepping,
-    reading: open,
+    reading: open ?? lost,
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
@@ -143,7 +148,11 @@
         <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
       {/if}
     {/if}
-    {#if open && key !== null}
+    {#if lost}
+      <Nowhere address={lost} />
+    {:else if isGone}
+      <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
+    {:else if open && key !== null}
       {#key key}
         <Post
           bind:this={post}

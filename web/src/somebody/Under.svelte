@@ -1,0 +1,86 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
+  import Age from '../parts/Age.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import type { Row } from '../wire';
+
+  type Props = {
+    row: Row;
+    /** Under the sentence that stands large. */
+    isLarge?: boolean;
+    /** Its votes, at the right end. */
+    children: Snippet;
+  };
+  let { row, isLarge = false, children }: Props = $props();
+
+  const { kind, posted_at, votes } = $derived(row.listed);
+</script>
+
+<!-- The small line under a sentence: to whom he says it, and where. -->
+<div class={{ small: !isLarge }}>
+  {#if votes.down > votes.up && votes.down > 1}<span class="most">Most disagree</span>{/if}
+  {#if kind.type === 'comment'}
+    {#if row.to_author}
+      <span class="to">
+        <Icon name="reply" size={14} /><span class="spoken">answers</span>
+        <Bird name={row.to_author} size={18} />{row.to_author}
+      </span>
+    {/if}
+    {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
+    <span class="on">{kind.on_title}</span>
+  {:else if row.topics[0]}
+    <span># {row.topics[0]}</span>
+  {/if}
+  <Age at={posted_at} />
+  {@render children()}
+</div>
+
+<style>
+  div {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    height: 18px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+
+    > :global(*) {
+      flex: none;
+    }
+
+    > :global(svg) {
+      margin-right: -2px;
+    }
+  }
+
+  /* The title gives way, never what most say. */
+  div > .on {
+    flex: 0 1 auto;
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  .most {
+    color: var(--text-1);
+    font-weight: 500;
+  }
+
+  .small .to > :global(svg:not([data-name])) {
+    margin-right: -3px;
+  }
+
+  .to {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--text-2);
+
+    :global(svg[data-name]) {
+      margin-right: -2px;
+    }
+  }
+</style>

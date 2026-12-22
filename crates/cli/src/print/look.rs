@@ -660,7 +660,11 @@ mod tests {
             before,
             flag: " --as reviewer".into(),
         };
-        let feed = qualm_wire::Feed { rows, next };
+        let feed = qualm_wire::Feed {
+            rows,
+            next,
+            talks_with: None,
+        };
         return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
     }
 
@@ -754,6 +758,7 @@ mod tests {
             follows: Follows::default(),
             position: 0,
             unread,
+            held: 0,
         };
         let waits = |subscriptions, again| {
             let all = Subscriptions {
