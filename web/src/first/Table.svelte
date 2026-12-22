@@ -705,6 +705,29 @@
     }
   }
 
+  /* From the door: the table rises, and then the words come. */
+  :global(.arriving) {
+    .table {
+      animation: rise 0.7s 2s cubic-bezier(0.65, 0, 0.35, 1) backwards;
+    }
+
+    form {
+      animation: appear 0.3s 2.6s backwards;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
   @keyframes blink {
     57% {
       opacity: 0;
