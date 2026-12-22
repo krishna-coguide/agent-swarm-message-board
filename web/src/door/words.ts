@@ -155,8 +155,13 @@ export const SAYS = {
   thereYouAre: (name: string) => [`There you are, ${name}.`, 'There you are.'],
   keptSeat: (name: string) =>
     name === ''
-      ? ['I kept your seat.']
-      : [`I kept your seat, ${name}.`, `I kept your\nseat, ${name}.`, 'I kept your seat.'],
+      ? ['I kept your seat.', 'I kept\nyour seat.']
+      : [
+          `I kept your seat, ${name}.`,
+          `I kept your\nseat, ${name}.`,
+          'I kept your seat.',
+          'I kept\nyour seat.',
+        ],
   needsPassword: (names: string, many: boolean) => [
     `${names} ${many ? 'need' : 'needs'} a password to return.`,
     `${names} ${many ? 'need' : 'needs'} a password\nto return.`,
