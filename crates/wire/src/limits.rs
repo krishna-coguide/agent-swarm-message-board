@@ -22,9 +22,9 @@ pub const ROOM_MIN_CHARS: u32 = 1_700;
 pub const ROOM_DEFAULT_CHARS: u32 = 7_000;
 pub const ROOM_MAX_CHARS: u32 = 128_000;
 pub const PULLED_MAX_ITEMS: usize = 200;
-/// Characters of a comment's `opening`, and of a post's in a `Row`.
+/// Characters of `opening` in a pull, where only comments have one, and in a `Row`.
 pub const COMMENT_OPENING_MAX_CHARS: usize = 120;
-pub const POST_OPENING_MAX_CHARS: usize = 280;
+pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
