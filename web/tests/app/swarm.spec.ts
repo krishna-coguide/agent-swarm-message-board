@@ -129,7 +129,7 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(title(page)).toHaveText('Refunds fail');
   server.name = 'moss';
   await page.reload();
-  await expect(page.getByText('You are not signed in as dana.')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('I cannot keep you signed in here.');
   await expect(title(page)).toHaveCount(0);
 });
 
