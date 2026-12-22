@@ -14,7 +14,17 @@
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
-  import { addressOf, type Go, goTo, newPostIn, type Page, pageAt, signInAt } from './router';
+  import {
+    addressOf,
+    type Go,
+    goTo,
+    newPostIn,
+    type Page,
+    pageAt,
+    signInAt,
+    topicIn,
+    type View,
+  } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
@@ -85,6 +95,17 @@
     stoodAt = view;
     return entered;
   });
+  let before: View | null | undefined;
+  /** Beside a new post the list she came from, or the one the address leads to. */
+  const cameBy = $derived.by((): View | null => {
+    if (page.type !== 'new') {
+      before = view?.words ? null : view;
+      return null;
+    }
+    const { topic } = page;
+    const source: View['source'] = topic ? { type: 'topic', name: topic } : { type: 'swarm' };
+    return before === undefined ? { source, words: '', item: null } : before;
+  });
   /** In place of the window, without its list and its sheet. */
   const isBeginning = $derived(isNeverCalled || emptyTopic !== null);
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
@@ -130,7 +151,8 @@
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
-  const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about, emptyTopic), 'push');
+  const openNewPost = (about: number | null, topic: string | null = null) =>
+    goTo(newPostIn(swarm, about, topic), 'push');
 
   /** The room has said what it had to say. */
   let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
@@ -170,7 +192,8 @@
     }
     if (event.key !== 'c' || isTyping(event)) return;
     event.preventDefault();
-    openNewPost(page.type === 'new' ? page.about : null);
+    if (page.type === 'new') openNewPost(page.about, page.topic);
+    else openNewPost(null, topicIn(view));
   }
 
   const signOut = $derived<SigningOut>({
@@ -212,6 +235,7 @@
       <Frame
         board={shown}
         {view}
+        {cameBy}
         {go}
         onenter={enter}
         swarms={known}

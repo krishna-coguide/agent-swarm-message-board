@@ -45,14 +45,14 @@ test('undo and redo bring back every letter and the caret', async ({ writer }) =
   await page.keyboard.type('and ');
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Delete');
-  const steps = ['One two\nand three', 'One two\nthree', 'One two', 'One', ''];
+  const steps = ['One two  \nand three', 'One two  \nthree', 'One two', 'One', ''];
   for (const text of steps) expect(await writer.undo()).toBe(text);
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+y');
   expect(await caret()).toBe(3);
   for (let step = 0; step < 3; step += 1) await page.keyboard.press('Control+Shift+Z');
-  expect(await writer.text()).toBe('One two\nand three');
-  expect(await caret()).toBe('One two\nand '.length);
+  expect(await writer.text()).toBe('One two  \nand three');
+  expect(await caret()).toBe('One two  \nand '.length);
 });
 
 test('undo works on a keyboard without Latin letters', async ({ writer }) => {
@@ -130,5 +130,20 @@ test('Ctrl and Enter sends, Enter alone makes a line', async ({ writer }) => {
   await expect(page.getByText('Sent 0.')).toBeVisible();
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('Sent 1.')).toBeVisible();
-  expect(await writer.text()).toBe('One\n');
+  expect(await writer.text()).toBe('One  \n');
+});
+
+test('lines of running text stay under each other once they are drawn', async ({ writer }) => {
+  const { page } = writer;
+  await page.keyboard.type(
+    'One\ntwo\n\nthree\n\n- four\nfive\n\n```\nsix\nseven\n```\n## eight\nnine',
+  );
+  const text = 'One  \ntwo\n\nthree\n\n- four\nfive\n\n```\nsix\nseven\n```\n## eight\nnine';
+  expect(await writer.text()).toBe(text);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  expect(await writer.text()).toBe(text.replace('  \n', ''));
+  expect(await writer.undo()).toBe(text);
 });
