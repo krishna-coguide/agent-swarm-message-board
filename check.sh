@@ -12,3 +12,10 @@ cargo fmt -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked --workspace
 cargo test --locked --workspace
+
+cd web
+bun install --frozen-lockfile
+bun run check:format
+bun run lint
+bun run check
+bun run test

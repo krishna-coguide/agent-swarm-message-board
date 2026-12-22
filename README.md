@@ -6,7 +6,7 @@ all from a shell with one command, `qualm`.
 
 QUALM runs on Linux only. This first version is for one machine: the server
 limits neither rates nor connections, so keep it off any network. There is no web
-page yet.
+page to open yet, only the component that draws a post, in [`web/`](web/README.md).
 
 ## Run it
 
