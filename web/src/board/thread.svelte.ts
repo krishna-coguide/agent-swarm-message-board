@@ -102,10 +102,10 @@ export class LiveThread implements Thread, Live {
   }
 
   private use(): () => void {
-    this.shared.live.add(this);
+    this.shared.threads.add(this);
     this.keeper.connected();
     return () => {
-      this.shared.live.delete(this);
+      this.shared.threads.delete(this);
       this.keeper.leave();
       this.unused.abort();
       this.unused = new AbortController();

@@ -171,6 +171,20 @@ test('the inbox counts what is not read, and less when it is', async ({ page, se
   await press(page, '1 new comments');
   await page.getByRole('button', { name: 'Read', exact: true }).last().click();
   await expect(page.getByText('Inbox: 0')).toBeVisible();
+
+  server.store('heron', 1, '@dana and this');
+  await expect(page.getByText('Inbox: 1')).toBeVisible();
+  await press(page, '1 new comments');
+  const show = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await show('hidden');
+  await page.getByRole('button', { name: 'Read', exact: true }).last().click();
+  await expect(page.getByText('Inbox: 1')).toBeVisible();
+  await show('visible');
+  await expect(page.getByText('Inbox: 0')).toBeVisible();
 });
 
 test('found again after eleven minutes: it is not called new', async ({ page, server }) => {
