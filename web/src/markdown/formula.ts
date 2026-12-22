@@ -220,6 +220,7 @@ class Signs {
           });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
+    if (isEmpty && type === 'mi') return [];
     if (isEmpty && isCounted && type !== 'mroot') return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });

@@ -57,12 +57,13 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     '\\quad{}'.repeat(90),
     '{}_{}^{}'.repeat(90),
     '\\frac{}{}'.repeat(90),
+    '\\operatorname{}'.repeat(60),
   ];
   await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {
-    id: '6',
+    id: '7',
     body: `$$\\begin{matrix}x${'&'.repeat(60)}7\\end{matrix}$$`,
   });
-  for (const id of ['0', '1', '2', '3', '4', '5', '6']) {
+  for (const id of ['0', '1', '2', '3', '4', '5', '6', '7']) {
     const [from, to] = await Promise.all(
       ['x', '7'].map((sign) => board.post(id).getByText(sign, { exact: true }).boundingBox()),
     );
