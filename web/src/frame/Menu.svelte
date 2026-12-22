@@ -81,10 +81,10 @@
 
   .menu {
     position: fixed;
-    inset: auto auto 58px 12px;
+    inset: auto auto 54px 12px;
     width: 228px;
     /* A low window scrolls it. */
-    max-height: calc(100vh - 66px);
+    max-height: calc(100vh - 62px);
     padding: 5px;
     border: 0;
     border-radius: 11px;
