@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use qualm_wire::{Listed, PULLED_MAX_ITEMS, Part};
+use qualm_wire::{INBOX, Listed, PULLED_MAX_ITEMS, Part};
+use serde::Serialize;
 
 /// Works out what fits into an answer. It asks for one line at a time, so that the caller reads
 /// hardly more than it sends.
@@ -38,7 +39,7 @@ impl Filling {
         let room = room - 2; // The brackets around the items.
         let parts = parts.into_iter().map(|(part, unread)| {
             let turn = match part.subscription.as_str() {
-                "inbox" => Turn::First,
+                INBOX => Turn::First,
                 _ => Turn::Round(0),
             };
             return Filled { part, unread, turn };
@@ -116,7 +117,13 @@ pub fn add_body(line: &mut Listed, whole: Listed, room: u32) -> u32 {
     return free - size;
 }
 
-fn chars(value: &Listed) -> u32 {
+/// The room for bodies behind lines that are all listed, whether they fit or not.
+pub fn room_left(lines: &[Listed], room: u32) -> u32 {
+    let used: u32 = lines.iter().map(|line| chars(line) + 1).sum();
+    return room.saturating_sub(2 + used);
+}
+
+pub fn chars(value: &impl Serialize) -> u32 {
     let json = serde_json::to_string(value).expect("wire types are always JSON");
     return u32::try_from(json.chars().count()).expect("an item is shorter");
 }
@@ -127,7 +134,6 @@ mod tests {
         COMMENT_OPENING_MAX_CHARS, Kind, NAME_MAX_CHARS, ROOM_DEFAULT_CHARS, ROOM_MAX_CHARS,
         ROOM_MIN_CHARS, TITLE_MAX_CHARS,
     };
-    use serde::Serialize;
 
     use super::*;
 

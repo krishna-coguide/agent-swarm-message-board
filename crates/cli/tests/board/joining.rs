@@ -136,7 +136,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
 
     for args in [&["join", "writer"], &["join", "atlas/writer"]] {
         let said = shell.with_key(&sales, args);
-        assert_eq!(said.code, Some(4));
+        assert_eq!(said.code, Some(4), "{}", said.err);
         assert!(said.err.contains("no longer opens atlas"), "{}", said.err);
     }
     // A name that is saved for atlas does not get into sales either.
@@ -158,7 +158,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     assert!(said.err.contains("--as atlas/reviewer"), "{}", said.err);
     let said = shell.run(&["pull", "--as", "sales/reviewer"]);
     assert!(
-        said.err.starts_with("You follow nothing yet"),
+        said.out.starts_with("Nothing unread for sales/reviewer."),
         "{}",
         said.err
     );
@@ -188,7 +188,7 @@ fn a_private_authority_is_trusted_once_it_is_named() {
     let url = format!("https://{}", relay(lines));
     let args = ["join", "reviewer", "--server", &url];
     let said = shell.run(&args);
-    assert_eq!(said.code, Some(5));
+    assert_eq!(said.code, Some(4));
     assert!(said.err.contains("set SSL_CERT_FILE"), "{}", said.err);
 
     let mut command = shell.qualm(&args);
@@ -226,14 +226,18 @@ fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     );
 
     // Nobody listens on port 1.
-    let nobody = [("HTTPS_PROXY", "http://clerk:horse@127.0.0.1:1")];
-    let said = run("https://board.example", &nobody);
-    assert_eq!(said.code, Some(5));
-    assert_eq!(
-        said.err,
-        "The proxy 127.0.0.1:1 did not answer. If it asks a person first, allow it there.\n\
-         Next: run the same command again\n"
-    );
+    for name in ["HTTPS_PROXY", "https_proxy"] {
+        let nobody = [(name, "http://clerk:horse@127.0.0.1:1")];
+        let said = run("https://board.example", &nobody);
+        assert_eq!(said.code, Some(5));
+        assert_eq!(
+            said.err,
+            format!(
+                "The proxy 127.0.0.1:1 did not connect this command to board.example.\n\
+                 Next: check the address in {name}. If the proxy asks a person first, allow it there. Then run the same command again\n"
+            )
+        );
+    }
 
     // The small one wins.
     let broken = [
@@ -245,7 +249,7 @@ fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     assert_eq!(
         said.err,
         "https_proxy is not a proxy that qualm can use.\n\
-         Next: set it to http://HOST:PORT, or name the server's host in NO_PROXY\n"
+         Next: set it to http://HOST:PORT or http://USER:PASSWORD@HOST:PORT, with special characters in the password as %XX, such as %40 for @. Or name the server's host in NO_PROXY\n"
     );
     // It does not matter where no proxy is needed.
     assert_eq!(run(&board.url(), &broken).code, Some(0));
@@ -445,13 +449,16 @@ fn a_directory_is_found_as_the_environment_means_it() {
     .unwrap();
     let slash = format!("{}/", board.shell("links").dir.join("qualm").display());
     for (name, value, error) in [
-        ("QUALM_DIR", "", "no_subscription"),
-        ("QUALM_DIR", qualm.to_str().unwrap(), "no_subscription"),
+        ("QUALM_DIR", "", "not_found"),
+        ("QUALM_DIR", qualm.to_str().unwrap(), "not_found"),
         ("QUALM_DIR", &slash, "not_trusted"),
         // Nothing in a home directory is looked at.
         ("HOME", link.to_str().unwrap(), "not_joined"),
     ] {
-        let output = shell.qualm(&["pull", "--json"]).env(name, value).output();
+        let output = shell
+            .qualm(&["read", "1", "--json"])
+            .env(name, value)
+            .output();
         let said = Said::new(output.unwrap());
         assert_eq!(one_line(&said.err)["error"], json!(error), "{name}={value}");
     }
