@@ -42,6 +42,8 @@
       .flat(),
   );
   const [first] = $derived(late);
+  /** Then the reason of the first one is not that of all. */
+  const isInSeveral = $derived(late.some(({ board }) => board !== first?.board));
   const several = $derived.by(() => {
     const { length } = late;
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
@@ -74,7 +76,9 @@
         {/if}
         not posted yet.
       </b>
-      <span>{lateOf(limit, { swarm: board.swarm, by: sent.by })}</span>
+      <span>
+        {isInSeveral ? 'The first: ' : ''}{lateOf(limit, { swarm: board.swarm, by: sent.by })}
+      </span>
     </p>
     <a href={whereIs(board.swarm, sent)}>Show it</a>
   </div>

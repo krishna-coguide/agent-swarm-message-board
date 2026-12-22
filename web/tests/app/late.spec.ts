@@ -67,12 +67,13 @@ test('those of two swarms are counted together, and the oldest leads', async ({
   await expect(openPost(page).getByText(/^Waits until/)).toBeVisible();
   await page.goto('/?in=platform&item=2');
   await expect(strip(page)).toContainText('Two of your answers are not posted yet.');
-  await expect(strip(page)).toContainText('support was very busy.');
+  await expect(strip(page)).toContainText('The first: support was very busy.');
   await expect(showIt(page)).toHaveAttribute('href', '/?in=support&item=1#yours');
   // Nothing of a swarm that lets her in no more stays there.
   support.turnOut({ code: 'key_changed' });
   await expect(strip(page)).toContainText('Your answer to heron is not posted yet.');
   await expect(strip(page)).toContainText('platform was very busy.');
+  await expect(strip(page)).not.toContainText('The first');
   // Then only loading the page anew helps, and that stands in its place.
   platform.refusal = { code: 'version', server: 99 };
   await platform.cut();
