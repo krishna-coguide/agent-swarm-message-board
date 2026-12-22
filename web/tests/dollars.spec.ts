@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { MAX_FORMULAS } from '../src/markdown/bounds';
-import { signsOf, wordsOf } from '../src/markdown/formula';
+import { readFormula, signsOf, wordsOf } from '../src/markdown/formula';
 import { Post } from '../src/markdown/post';
 import type { Block, Inline } from '../src/markdown/tree';
 
@@ -79,6 +79,15 @@ test('what would not be seen stands as it was written', () => {
       drawn: ['$x$'],
       written: [`$${tex}$`],
     });
+});
+
+test('no mark turns the numbers of a formula round', () => {
+  for (const mark of ['\u2067', '\u2069', '\u202b', '\u200f']) {
+    const tex = `a\\text{\u05d0${mark} 1 - 100}\\label{\u05d0${mark}}`;
+    const formula = readFormula(`$${tex}$`, tex, false);
+    expect(formula?.text, tex).toContain(mark);
+    expect(JSON.stringify([formula?.rows, formula?.label]), tex).not.toContain(mark);
+  }
 });
 
 test('what is not drawn has no mark that turns it round', () => {

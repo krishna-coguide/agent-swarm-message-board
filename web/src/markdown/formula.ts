@@ -1,6 +1,6 @@
 import temml from 'temml';
 import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
-import { countIn } from './hidden';
+import { countIn, unturnedIn } from './hidden';
 import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
 
 // What Temml makes. It calls the function that gives it unstable: a test holds its shape.
@@ -32,11 +32,14 @@ const COPYING = new Set('mathllap llap equilibriumRight equilibriumLeft cancelto
 export function readFormula(raw: string, tex: string, isOwn: boolean): Formula | null {
   if (countIn(raw, true)) return null;
   const labels: string[] = [];
-  const unnamed = tex.replace(/\\label\s*\{[^{}]*\}|\\[^]/g, (found) => {
-    if (!found.startsWith('\\label')) return found;
-    labels.push(found);
-    return '';
-  });
+  // In formulas nothing is written from right to left but words, and those turn by themselves.
+  const unnamed = unturnedIn([tex], false)
+    .join('')
+    .replace(/\\label\s*\{[^{}]*\}|\\[^]/g, (found) => {
+      if (!found.startsWith('\\label')) return found;
+      labels.push(found);
+      return '';
+    });
   // Temml has lines only in a table: a `\\\\` without one would run two of them into each other.
   const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
   const signs =
