@@ -218,8 +218,14 @@
     color: var(--text-1);
   }
 
+  /* Behind it, or it would tint the pictures. */
+  .found {
+    isolation: isolate;
+  }
+
   .found::after {
     position: absolute;
+    z-index: -1;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);
