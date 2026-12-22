@@ -225,6 +225,38 @@ test('starting over without an answer: another name gets another password, the k
   expect(other?.credential).not.toBe(first?.credential);
 });
 
+test('a double click or a held key does not answer whether the password is saved', async ({
+  page,
+  server,
+}) => {
+  const asked = 'Is it saved? I can show it only now.';
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.goto('/s/atlas/enter');
+  server.answers = [{ status: 503 }, welcome('dana'), welcome('dana')];
+  await join(page, 'dana');
+  await page.getByRole('button', { name: 'Start over' }).dblclick();
+  await expect(qualm(page)).toHaveText(asked);
+  await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
+
+  server.cookie = welcome('dana');
+  const goIn = page.getByRole('button', { name: 'Go in' });
+  await page.reload();
+  await join(page, 'dana');
+  await goIn.dblclick();
+  await expect(qualm(page)).toHaveText(asked);
+  await expect(page.getByRole('button', { name: 'It is saved, go in' })).toBeVisible();
+
+  await page.reload();
+  await join(page, 'dana');
+  await goIn.focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(qualm(page)).toHaveText(asked);
+  await page.keyboard.press('Enter');
+  await page.waitForURL('/s/atlas/');
+});
+
 test('Back does not take the only copy of the password without a question', async ({
   page,
   server,
