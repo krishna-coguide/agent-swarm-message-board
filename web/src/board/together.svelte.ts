@@ -60,10 +60,10 @@ export class LiveTogether implements Together {
   readonly silent = $derived.by(() => {
     // Whoever comes in at the door is remembered from then on.
     void this.boards;
-    return swarms().flatMap(({ swarm, name }) => {
-      const session = this.sessions.get(swarm);
-      const silence = session?.silence;
-      if (!silence) return [];
+    return swarms().flatMap(({ swarm }) => {
+      const silence = this.sessions.get(swarm)?.silence;
+      const name = this.whoIn(swarm)?.name;
+      if (!silence || name === undefined) return [];
       return [{ swarm, name, silence, hasWords: this.wordsIn(swarm).length > 0 }];
     });
   });
@@ -234,9 +234,7 @@ export class LiveTogether implements Together {
     });
   }
 
-  /** Whoever is in here signs out, also if another tab has signed somebody else in since, or if the
-   * browser remembers nobody. */
-  private whoIn(swarm: string): Remembered | undefined {
+  whoIn(swarm: string): Remembered | undefined {
     const name = this.sessions.get(swarm)?.mine?.me;
     return name === undefined ? swarms().find((who) => who.swarm === swarm) : { swarm, name };
   }

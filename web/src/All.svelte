@@ -95,10 +95,9 @@
   });
   async function out(swarm: string): Promise<boolean> {
     // Another tab may have signed in another name by the time of the answer.
-    const who = remembered.find((other) => other.swarm === swarm);
-    const name = boardOf(swarm)?.me ?? who?.name ?? '';
+    const who = together.whoIn(swarm);
     const isOut = await signOutOf(swarm);
-    if (isOut) together.forget({ swarm, name });
+    if (isOut && who) together.forget(who);
     return isOut;
   }
 

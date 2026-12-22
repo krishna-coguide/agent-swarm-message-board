@@ -54,6 +54,7 @@ export type Together = {
   /** Those that nobody hears now. One of which something is loaded is in `boards` too. */
   readonly silent: readonly {
     readonly swarm: string;
+    /** As `whoIn` says it. */
     readonly name: string;
     readonly silence: Silence;
     /** `wordsIn` has something. */
@@ -88,6 +89,9 @@ export type Together = {
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
   readonly isOnItsWay: boolean;
+  /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
+   * if the browser remembers nobody. */
+  whoIn(swarm: string): { swarm: string; name: string } | undefined;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };
