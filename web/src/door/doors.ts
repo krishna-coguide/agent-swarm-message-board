@@ -25,12 +25,20 @@ export async function knock<Door extends keyof Bodies>(
   body: Bodies[Door],
   cut: AbortSignal,
 ): Promise<Reply> {
+  // One of our own: WebKit forgets the signal that `AbortSignal.any` gives back, and a request that
+  // gets no answer would be waited for without end.
+  const over = new AbortController();
+  const end = () => over.abort();
+  const timer = setTimeout(end, PATIENCE_MS);
+  cut.addEventListener('abort', end);
   try {
+    // She may have left while it was looked up who is signed in here.
+    cut.throwIfAborted();
     const response = await fetch(`${swarm === null ? '' : `/s/${swarm}`}/${door}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.any([cut, AbortSignal.timeout(PATIENCE_MS)]),
+      signal: over.signal,
     });
     const reply = replyIn(await response.text());
     if (reply) return reply;
@@ -40,6 +48,9 @@ export async function knock<Door extends keyof Bodies>(
     return isRefusal ? { type: 'refused', refusal: { code: 'malformed' } } : LOST;
   } catch {
     return LOST;
+  } finally {
+    clearTimeout(timer);
+    cut.removeEventListener('abort', end);
   }
 }
 
