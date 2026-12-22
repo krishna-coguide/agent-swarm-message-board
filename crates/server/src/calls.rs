@@ -5,7 +5,7 @@ use qualm_wire::{
 use tokio::task::yield_now;
 use turso::Connection;
 
-use crate::board::{OnPage, Within};
+use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
@@ -180,7 +180,6 @@ async fn feed(
 ) -> Result<Feed, Fault> {
     let connection = connect(&context.database)?;
     let within = within(&connection, member, source).await?;
-    let author = author(&within);
     let page = written(&context.writes, |reply| Write::Page {
         swarm: member.swarm.clone(),
         within,
@@ -198,7 +197,6 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
-        mine: author.map(|author| standing.opinion(member.agent, author)),
     });
 }
 
@@ -211,7 +209,6 @@ async fn ranked(
 ) -> Result<Ranked, Fault> {
     let connection = connect(&context.database)?;
     let within = within(&connection, member, source).await?;
-    let author = author(&within);
     let reader = reader(&connection, member.agent).await?;
     let page = written(&context.writes, |reply| Write::Ranked {
         swarm: member.swarm.clone(),
@@ -231,15 +228,7 @@ async fn ranked(
     return Ok(Ranked {
         rows,
         next: page.next,
-        mine: author.map(|author| standing.opinion(member.agent, author)),
     });
-}
-
-fn author(within: &Within) -> Option<i64> {
-    return match within {
-        Within::Author(author) => Some(*author),
-        Within::Swarm | Within::Topic(_) | Within::Inbox(_) => None,
-    };
 }
 
 /// The row of an item that is stored.

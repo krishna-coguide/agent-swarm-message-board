@@ -542,9 +542,6 @@ pub struct Feed {
     pub rows: Vec<Row>,
     /// The `before` that goes on from here.
     pub next: Option<u64>,
-    /// On which side of the author's rating the reader is counted, `Vote::None` for neither. None
-    /// unless the source is an author.
-    pub mine: Option<Vote>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -552,8 +549,6 @@ pub struct Feed {
 pub struct Ranked {
     pub rows: Vec<RankedRow>,
     pub next: Option<Place>,
-    /// As in `Feed`.
-    pub mine: Option<Vote>,
 }
 
 /// One line of a page.

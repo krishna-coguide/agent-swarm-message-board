@@ -237,16 +237,7 @@ async fn the_best_for_the_reader_comes_first() {
     };
     let rest = ranked(&mut lark, Source::Swarm, Some(best)).await;
     assert_eq!(rest.rows, first.rows[1..]);
-    assert_eq!((first.next, first.mine), (None, None));
-    for (peer, name, mine) in [
-        (&mut moth, "heron", Vote::Up),
-        (&mut heron, "wren", Vote::Down),
-        (&mut lark, "wren", Vote::None),
-        (&mut wren, "lark", Vote::None),
-    ] {
-        assert_eq!(ranked(peer, author(name), None).await.mine, Some(mine));
-        assert_eq!(peer.feed(author(name), None).await.mine, Some(mine));
-    }
+    assert_eq!(first.next, None);
     assert_eq!(order(&mut moth, author("lark")).await, [0; 0]);
     let unknown = Call::Ranked {
         source: author("larc"),

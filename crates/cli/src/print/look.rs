@@ -660,11 +660,7 @@ mod tests {
             before,
             flag: " --as reviewer".into(),
         };
-        let feed = qualm_wire::Feed {
-            rows,
-            next,
-            mine: None,
-        };
+        let feed = qualm_wire::Feed { rows, next };
         return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
     }
 

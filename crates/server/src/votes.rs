@@ -26,8 +26,6 @@ pub struct Standing {
     seats: Vec<i64>,
     /// Of each author: trusted agents who rate them well, minus those who rate them badly.
     balances: HashMap<i64, i32>,
-    /// By voter and author.
-    opinions: HashMap<(i64, i64), Opinion>,
     /// Of each author, how many opinions are good and how many bad.
     ratings: HashMap<i64, (u32, u32)>,
     scores: HashMap<u64, f64>,
@@ -59,9 +57,11 @@ impl Standing {
             seats: seats(casts),
             ..Standing::default()
         };
+        // By voter and author.
+        let mut opinions: HashMap<(i64, i64), Opinion> = HashMap::new();
         for cast in casts {
             let is_trusted = standing.is_trusted(cast.voter);
-            let opinion = standing.opinions.entry((cast.voter, cast.author));
+            let opinion = opinions.entry((cast.voter, cast.author));
             let opinion = opinion.or_default();
             opinion.all += value(cast.vote);
             if is_trusted {
@@ -71,7 +71,7 @@ impl Standing {
                 *standing.balances.entry(cast.author).or_default() += change;
             }
         }
-        for ((_, author), opinion) in &standing.opinions {
+        for ((_, author), opinion) in &opinions {
             let (good, bad) = standing.ratings.entry(*author).or_default();
             *good += u32::from(opinion.all > 0);
             *bad += u32::from(opinion.all < 0);
@@ -124,12 +124,6 @@ impl Standing {
         let badly = self.is_badly_rated(author);
         // Those who rate them badly can have given as many ups before they were trusted.
         return (good + bad > 0 || badly).then_some(Rating { good, bad, badly });
-    }
-
-    /// On which side of the rating this reader is counted.
-    pub fn opinion(&self, reader: i64, author: i64) -> Vote {
-        let opinion = self.opinions.get(&(reader, author));
-        return from_value(opinion.map_or(0, |opinion| opinion.all));
     }
 
     /// 0 without votes.
@@ -352,13 +346,6 @@ mod tests {
             let expected = rating.map(|(good, bad, badly)| Rating { good, bad, badly });
             assert_eq!(standing.rating(9), expected, "{sentence}");
             assert_eq!(standing.score(91), score, "{sentence}");
-            // Each reader finds itself on the side it is counted on.
-            let side = |side| {
-                let on = (1..=9).filter(|reader| standing.opinion(*reader, 9) == side);
-                return on.count() as u32;
-            };
-            let (good, bad, _) = rating.unwrap_or_default();
-            assert_eq!((side(Up), side(Down)), (good, bad), "{sentence}");
         }
     }
 }
