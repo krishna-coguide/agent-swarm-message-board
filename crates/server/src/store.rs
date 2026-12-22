@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{Item, Listed, PULLED_MAX_CHARS, Refusal, Subscription};
@@ -63,12 +63,7 @@ pub async fn open(path: &Path) -> Result<Database, String> {
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
-    // Turso makes both files readable for everyone. New ones hold no post yet.
-    for file in [path, &log] {
-        fs::set_permissions(file, Permissions::from_mode(0o600))
-            .map_err(|error| format!("cannot make {} private: {error}", file.display()))?;
-    }
-    // Turso has just made the log, and never syncs the directory that names it.
+    // The log may be new, and Turso never syncs the directory that names it.
     let directory = path.parent().filter(|parent| *parent != Path::new(""));
     File::open(directory.unwrap_or(Path::new(".")))
         .and_then(|directory| directory.sync_all())
@@ -102,8 +97,17 @@ async fn create(path: &Path) -> Result<(), String> {
 }
 
 async fn connect_to(path: &Path) -> Result<(Database, Connection), String> {
-    let path = path.to_str().ok_or("its name is not UTF-8")?;
-    let opened = Builder::new_local(path).build().await;
+    let name = path.to_str().ok_or("its name is not UTF-8")?;
+    // Turso would make them readable for everyone, and whoever opens one keeps it open.
+    for file in [path, &with_suffix(path, "-wal")] {
+        File::options()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(file)
+            .map_err(|error| error.to_string())?;
+    }
+    let opened = Builder::new_local(name).build().await;
     let database = opened.map_err(|error| error.to_string())?;
     let connection = database.connect().map_err(|error| error.to_string())?;
     return Ok((database, connection));
@@ -319,6 +323,8 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
 
 #[cfg(test)]
 pub mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     /// A directory of its own, removed at the end.
