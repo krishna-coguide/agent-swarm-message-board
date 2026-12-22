@@ -68,7 +68,7 @@ export class LiveBoard implements Board {
     this.kept = kept;
     this.shared = new Shared(calls, items, kept, me, (item) => {
       this.watchMarks();
-      return !this.held.has(`${item.item} ${item.posted_at}`) && kept.isRead(item);
+      return !this.held.has(keyOf(item)) && kept.isRead(item);
     });
     this.post = {
       calls,
@@ -128,7 +128,7 @@ export class LiveBoard implements Board {
   holdRead({ item, posted_at }: Mark): () => void {
     const mark = { item, posted_at };
     if (this.kept.isRead(mark)) return () => {};
-    const name = `${item} ${posted_at}`;
+    const name = keyOf(mark);
     this.held.add(name);
     const kept = new AbortController();
     const keep = (): void => {
