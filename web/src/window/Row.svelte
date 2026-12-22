@@ -6,6 +6,7 @@
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
   import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
   import { whole } from './whole';
@@ -131,7 +132,7 @@
           {@render marked(kind.type === 'post' ? inTitle : opening)}
         {:else}
           {#each parts as part, index (index)}
-            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+            {#if index % 2}<span class="you">{part}</span>{:else}<WholeNames text={part} />{/if}
           {/each}
         {/if}
       </span>
@@ -272,6 +273,7 @@
 
   .you {
     color: var(--you-text);
+    white-space: nowrap;
   }
 
   .facts {

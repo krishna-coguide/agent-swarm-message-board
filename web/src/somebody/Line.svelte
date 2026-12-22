@@ -2,6 +2,7 @@
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import { balanceOf } from '../parts/Votes.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
   import { wordsIn } from './sentence';
   import Under from './Under.svelte';
@@ -22,7 +23,7 @@
 <!-- One sentence of a name, beside the one that is open. -->
 <a {href} aria-current={isOpen ? 'true' : undefined} data-item={listed.item}>
   <span class="said">
-    {kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words}
+    <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
   </span>
   <Under {row}>
     {#if balance.count}
