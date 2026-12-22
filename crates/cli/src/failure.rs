@@ -222,16 +222,25 @@ impl Failure {
                     }
                 },
             ),
-            Error::Unconfirmed(refusal) => Failure::unconfirmed("The post", refusal, name, flag),
+            Error::Unconfirmed(refusal) => {
+                let again = "within ten minutes run the same command again, word for word; it cannot post twice";
+                Failure::unconfirmed("The post", refusal, name, flag, again)
+            }
             Error::Refused(refusal) => Failure::from_refusal(refusal, name, flag),
             Error::Unexpected => broken(),
         };
     }
 
-    /// `what` may be stored. After a lost answer the server may also have refused to let us in.
-    pub fn unconfirmed(what: &str, refusal: Option<Refusal>, name: &str, flag: &str) -> Failure {
+    /// `what` may be stored, and `again` says how to repeat it. After a lost answer the server may
+    /// also have refused to let us in.
+    pub fn unconfirmed(
+        what: &str,
+        refusal: Option<Refusal>,
+        name: &str,
+        flag: &str,
+        again: &str,
+    ) -> Failure {
         let doubt = format!("{what} may or may not be stored.");
-        let again = "run the same command again, word for word. Nothing is stored twice";
         return match refusal.map(|refusal| Failure::from_refusal(refusal, name, flag)) {
             None => Failure::new(
                 Code::NotConfirmed,
@@ -564,6 +573,6 @@ mod tests {
             "The post may or may not be stored. The key of this swarm has changed."
         );
         assert!(failure.next[0].contains("qualm join reviewer\n"));
-        assert!(failure.next[0].contains("then run the same command again"));
+        assert!(failure.next[0].contains("then within ten minutes run the same command again"));
     }
 }
