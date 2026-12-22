@@ -6,7 +6,7 @@ const MOST_BIRDS = 10;
 const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
- * text. Whoever is there sits around a table on which the last sentence stands. */
+ * text, and no file. Whoever is there sits around a table on which the last sentence stands. */
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
@@ -74,6 +74,9 @@ export class Morning {
     return this.#rows?.[0]?.listed ?? null;
   });
 
+  /** That post, if it is another than the one on the table. It stands there last. */
+  readonly news = $derived.by(() => (this.end?.item === this.on ? null : this.end));
+
   /** The post that the line answers, or null if the line is a post itself. A line stays what it
    * was when it was begun: a hello must not become a comment because somebody else was faster. */
   readonly on = $derived.by((): number | null => {
@@ -140,7 +143,7 @@ export class Morning {
 
   /** Who has had the word here, one after the other. The last one has it. */
   readonly speakers = $derived.by((): string[] => {
-    const now = this.end ?? (this.on === null ? undefined : this.said.at(-1));
+    const now = this.news ?? (this.on === null ? undefined : this.said.at(-1));
     if (!now) return [];
     const { item, author } = now;
     if (this.#turns.at(-1)?.item !== item) this.#turns = [...this.#turns, { item, author }];
@@ -202,7 +205,10 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    return post?.body === '' && !hasGap && speakers.length <= MOST_BIRDS;
+    // The table shows none, nor does the line of a reply that was begun or sent in the window.
+    const written = this.sent?.call ?? this.draft;
+    const hasFile = [...this.said, ...this.waiting, written].some(({ files }) => files.length > 0);
+    return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
   }
 
   #isWritten(on: number | null): boolean {

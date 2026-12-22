@@ -76,6 +76,7 @@
   let isTouched = $state(false);
   $effect(() => {
     isTouched = false;
+    fresh = null;
     if (start?.key !== key) start = null;
   });
 
@@ -84,6 +85,8 @@
   let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
+  // Not state: only the next step looks at it.
+  let fresh: number | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -96,13 +99,22 @@
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
+  /** It has just come in, and the next `j` leads to it. */
+  export function showFresh(item: number): void {
+    fresh = item;
+  }
+
   /** From the row with the focus, or else from the open one. A member among what was found is only
    * reached: his page would take the place of the list. */
   function step(by: 1 | -1, isFromField = false) {
     const rows = [...(root?.querySelectorAll<HTMLAnchorElement>(ROWS) ?? [])];
     const focused = rows.findIndex((row) => row === document.activeElement);
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
-    const next = rows[at < 0 || isFromField ? 0 : at + by];
+    let next = rows[at < 0 || isFromField ? 0 : at + by];
+    if (by === 1 && !isFromField) {
+      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      fresh = null;
+    }
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
@@ -246,7 +258,7 @@
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
-          <Opened bind:this={page} swarm={open.board.swarm} {opened} back={placeOf(open.item)} />
+          <Opened bind:this={page} board={open.board} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}
     {/if}

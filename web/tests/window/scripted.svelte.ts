@@ -18,6 +18,8 @@ import type {
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
 import data from './data.json';
+import { Kept } from '../../src/board/kept';
+import { Takings } from '../../src/board/takings.svelte';
 import { filesOf, Uplink, Uploads } from '../../src/board/uploads.svelte';
 
 export type Data = {
@@ -85,6 +87,7 @@ export class ScriptedBoard implements Board {
   readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
   readonly uplink: Uplink;
+  readonly takings: Takings;
   #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
@@ -103,6 +106,7 @@ export class ScriptedBoard implements Board {
     this.swarm = data.swarm;
     this.me = data.me;
     this.uplink = new Uplink(data.swarm, data.me);
+    this.takings = new Takings(new Kept(data.swarm, data.me), this.ask.bind(this));
     this.items = data.items;
     this.talksWith = data.talksWith;
     this.#waiting = new SvelteSet(data.waiting);
@@ -292,6 +296,14 @@ export class ScriptedBoard implements Board {
           .filter((comment) => comment.item > item.item)
           .sort((a, b) => a.item - b.item);
         return { type: 'read', item, earlier: 0, comments, left: 0, next: null };
+      }
+      case 'take_back': {
+        const mine = this.items.find((one) => one.item === call.item);
+        if (!mine) return { type: 'refused', refusal: { code: 'not_found' } };
+        mine.files = mine.files.map((one) =>
+          one.file === call.file ? { ...one, state: 'taken_back' } : one,
+        );
+        return { type: 'taken_back', also_in: [] };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));

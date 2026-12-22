@@ -170,15 +170,6 @@
     select(caret, caret);
   }
 
-  /** The picture beside whose words the caret stands. */
-  let beside = $state.raw<number | null>(null);
-
-  /** Takes that picture out: on a phone the button for it stands at the thumb. */
-  export function takesOut(): (() => void) | null {
-    const index = beside;
-    return index === null || isLocked ? null : () => takeOut(index);
-  }
-
   // The fields stand in the page in the order of the parts.
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
@@ -484,7 +475,6 @@
   /** In the field with the caret the browser goes on marking, and may say so late. */
   function followSelection(): void {
     const [part, area] = [parts[current()], areas()[current()]];
-    beside = part?.isWords && area === document.activeElement ? part.index : null;
     if (!across || !part || !area || area !== document.activeElement) return;
     const head = placeOf(parts, { ...part, offset: headOf(area) });
     // The caret has gone somewhere without marking anything, by whatever key: nothing is marked any
@@ -612,6 +602,18 @@
     selectTo(pressed, { ...over, offset });
   }
 
+  /** The empty line she was in when the mouse went down, so that nothing moves away under a press. A
+   * finger brings the mouse too, and only with that the focus goes. */
+  let held = $state<number | null>(null);
+
+  function hold(): void {
+    const part = parts[areas().findIndex((area) => area === document.activeElement)];
+    held = part && !part.isWords ? part.index : null;
+  }
+
+  // The click comes after it.
+  const release = () => setTimeout(() => (held = null));
+
   const listen: Attachment<HTMLElement> = (box) => {
     const leaving = new AbortController();
     const { signal } = leaving;
@@ -685,7 +687,12 @@
 </script>
 
 <svelte:document onselectionchange={followSelection} />
-<svelte:window {onpointermove} onpointerup={() => (pressed = null)} />
+<svelte:window
+  {onpointermove}
+  onpointerup={() => (pressed = null)}
+  onmousedowncapture={hold}
+  onmouseupcapture={release}
+/>
 
 <div class={{ text: true, reading }} data-part="text">
   <div class={{ parts: true, across }} bind:this={box} {@attach listen}>
@@ -733,6 +740,7 @@
           class={{
             // The note needs the whole of the line it stands in.
             empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
+            held: held === index,
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
@@ -810,7 +818,7 @@
   }
 
   /* Nothing is written there yet, so it takes no line of its own until she goes there. */
-  .empty:not(:focus-within) {
+  .empty:not(:focus-within, .held) {
     height: 14px;
     margin-block: -14px 0;
     overflow: hidden;
@@ -821,7 +829,7 @@
   }
 
   /* Rows one below the other. */
-  .empty.between:not(:focus-within) {
+  .empty.between:not(:focus-within, .held) {
     height: 6px;
     margin-block: -14px -12px;
   }

@@ -62,7 +62,7 @@
   function syllablesOf(name: string): number {
     const own = morning.said.filter(({ author }) => author === name).map(wordsOf);
     if (name === board.me) own.push(morning.line);
-    if (isNews && name === morning.end?.author) own.push(wordsOf(morning.end));
+    if (name === morning.news?.author) own.push(wordsOf(morning.news));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
   }
 
@@ -98,8 +98,6 @@
     if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
 
-  /** The post that ends the room does not stand on the table yet. */
-  const isNews = $derived(morning.end !== null && morning.end.item !== morning.on);
   // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
   // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
   // meanwhile keeps the room.
@@ -159,7 +157,7 @@
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
   $effect(() => {
-    if (!morning.waiting.length || morning.line || !latest) return;
+    if (!morning.waiting.length || morning.line || morning.end || !latest) return;
     const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
     const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
     return () => clearTimeout(timer);

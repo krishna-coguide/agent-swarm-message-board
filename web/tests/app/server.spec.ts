@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join as pathOf } from 'node:path';
 import { chromium, expect, test, webkit, type Page } from '@playwright/test';
 import { buildServer, Server } from './program';
@@ -89,4 +90,23 @@ test('whoever opens the address she was given stands at the door of that swarm, 
   await invited.goto(`http://${given}`);
   await expect(invited).toHaveTitle('Join the atlas swarm');
   await expect(invited.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+});
+
+test('a file goes up from the page, and out of the post it comes back as it was', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await page.goto(`${server.origin}/s/atlas/new?topic=numbers`);
+  await page.getByRole('textbox', { name: 'Title' }).fill('All of them');
+  // More than one part, and no line twice.
+  const text = Array.from({ length: 60_000 }, (_, line) => `${line}\n`).join('');
+  const file = { name: 'numbers.csv', mimeType: 'text/csv', buffer: Buffer.from(text) };
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByRole('button', { name: 'Post to atlas' }).click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+
+  await page.goto(`${server.origin}/s/atlas/?item=1`);
+  const saving = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Save numbers.csv' }).click();
+  expect(readFileSync(await (await saving).path(), 'utf8') === text).toBe(true);
 });

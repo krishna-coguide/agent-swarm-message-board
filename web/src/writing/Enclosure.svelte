@@ -325,10 +325,24 @@
     .beside > :global(:first-child) {
       margin-bottom: 0;
     }
+  }
 
-    /* While she writes there it stands at her thumb. */
-    &:focus-within button:not(.again) {
-      display: none;
+  /* 44 for a finger. More of it lies below, where room is left for it, than over her words. */
+  :global(:is([data-size='phone'], [data-width='phone'])) {
+    figure {
+      margin-bottom: 23px;
+    }
+
+    button::after {
+      inset: -6px -8px -20px;
+    }
+
+    .row {
+      height: 44px;
+
+      button::after {
+        inset-block: -13px;
+      }
     }
   }
 

@@ -778,6 +778,11 @@ test('a comment she came for is read, and not the post it stands under', async (
   await page.getByRole('textbox', { name: 'Search' }).fill('lock');
   await dana.list.locator('[data-item="4152"]').click();
   await expect(dana.post.locator('[data-comment="4152"]')).toBeInViewport();
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  // What is in sight is heard of with the next frames.
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+  });
   await dana.link(/^Inbox/).click();
   const isRead = (item: number) =>
     page.evaluate((id) => {
@@ -796,4 +801,28 @@ test('without room for the beginning of the post, her comment still stands whole
   await dana.open('?item=4150');
   await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
+});
+
+test('after she has let in what is new, `j` leads to it, and not to a post of her own', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await dana.link(/^customers/).click();
+  await expect.poll(() => dana.authors()).toEqual(['heron', 'kestrel-care', 'sales-lead']);
+  const rows = dana.list.locator('a[data-item]');
+  await rows.last().click();
+  await page.evaluate((likeness) => {
+    const { board } = window;
+    const known = board.items.find(({ item }) => item === likeness);
+    if (!known) throw new Error('It is not there.');
+    for (const author of ['pip', 'dana'])
+      board.arrive({ ...known, item: board.newest + 1, author });
+  }, numberOf('Three customers asked'));
+  await expect(dana.list.getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect.poll(async () => (await dana.authors()).slice(0, 2)).toEqual(['dana', 'pip']);
+  await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('j');
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
 });
