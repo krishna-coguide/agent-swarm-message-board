@@ -32,6 +32,8 @@
     name: string;
     /** `file` is read in the place of the post. */
     open: { board: Board; item: number; file: number | undefined } | null;
+    /** What stands in the place of a post, and turns its own pages. Then nothing is open. */
+    instead?: { view: Snippet; turn: (pages: 1 | -1) => void } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
     /** A name that nobody has. Then nothing is open either. */
@@ -64,6 +66,7 @@
     list,
     name,
     open,
+    instead = null,
     lost,
     nobody,
     closed,
@@ -145,7 +148,7 @@
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    if (next.dataset.item) goTo(next.href, 'replace');
+    if (next.dataset.item || next.dataset.swarm) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -153,7 +156,7 @@
     if (document.querySelector(':popover-open')) return;
     if (!opened && !isTyping(event) && post?.lookAway()) return;
     if (open && opened) goBackTo(placeOf(open.item));
-    else if (width === 'phone' && (open || lost)) goBackTo(closed);
+    else if (width === 'phone' && (open || lost || instead)) goBackTo(closed);
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (isSearch || room.search.isAtHead) room.search.leave();
     else if (back !== null) goBackTo(back);
@@ -224,11 +227,11 @@
       case ' ':
         return pressed?.matches('button')
           ? undefined
-          : () => (page ?? post)?.turn(shiftKey ? -1 : 1);
+          : () => (page ?? post ?? instead)?.turn(shiftKey ? -1 : 1);
       case 'PageDown':
-        return () => (page ?? post)?.turn(1);
+        return () => (page ?? post ?? instead)?.turn(1);
       case 'PageUp':
-        return () => (page ?? post)?.turn(-1);
+        return () => (page ?? post ?? instead)?.turn(-1);
       case 'Enter':
         if (opened) return;
         return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
@@ -260,7 +263,7 @@
   class={{
     window: true,
     stepping: isStepping,
-    reading: open ?? lost,
+    reading: open ?? lost ?? instead,
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
@@ -320,6 +323,8 @@
           <Opened bind:this={page} board={open.board} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}
+    {:else if instead}
+      {@render instead.view()}
     {/if}
   </section>
 </div>

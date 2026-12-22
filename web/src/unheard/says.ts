@@ -7,6 +7,8 @@ import { wordFor } from '../parts/silence';
 
 export type Silent = Together['silent'][number];
 
+export const isClosed = ({ silence }: Pick<Silent, 'silence'>) => wordFor(silence) === 'closed';
+
 /** What stands in the place of a swarm that nobody hears. */
 type Says = {
   first: string;

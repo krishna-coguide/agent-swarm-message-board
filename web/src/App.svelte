@@ -10,6 +10,7 @@
   import { Common } from './window/common.svelte';
   import { openedLast, swarms } from './remembered';
   import { followLinks, lostIn, newPostIn, type Page, pageAt, wayInto, wholeOf } from './router';
+  import { Saving } from './unheard/saving.svelte';
   import { takeNext } from './writing/returning';
 
   // Not state: only the next address looks at it. Another tab may have opened another one since.
@@ -51,6 +52,7 @@
 
   // For as long as the page is open, whichever swarm she looks at.
   const together = new LiveTogether();
+  const saving = new Saving(together);
   // Not state: made when she first comes there, and it stays for when she comes back. In a root of its
   // own, or it would stand still once the page goes in which it was made.
   let made: Common | undefined;
@@ -96,7 +98,7 @@
 <svelte:window ondragover={keepPage} ondrop={keepPage} />
 
 {#if isAmong(page)}
-  <All {page} {together} common={common()} last={lastOf()} />
+  <All {page} {together} common={common()} {saving} last={lastOf()} />
 {:else}
   {#key visit}
     <Entry

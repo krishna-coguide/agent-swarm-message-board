@@ -52,7 +52,9 @@
 {/snippet}
 
 {#if found.isOffline}
-  {#if !found.isTooOld}<p>The search starts when the connection is back</p>{/if}
+  {#if !found.isTooOld}
+    <p>{found.isDropped ? 'The search starts when the connection is back' : missing}</p>
+  {/if}
 {:else if groups}
   {#if isAtHead && apart && apart.head !== words}<h2>{apart.head}</h2>{/if}
   {#if apart && !lone}{@render nowhere()}{/if}

@@ -9,7 +9,12 @@
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { swarms } from '../remembered';
   import { besideAll } from '../router';
+  import type { SigningOut } from '../signOut';
+  import { Standing } from '../unheard/standing.svelte';
+  import Unheard from '../unheard/Unheard.svelte';
+  import { woven } from '../unheard/woven';
   import { type Common, placeOf } from './common.svelte';
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
@@ -28,13 +33,27 @@
     /** Empty if nothing is searched. */
     words: string;
     open: Placed | null;
+    /** The swarm in which her own words are open. */
+    kept: string | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
     newPost: string;
     search: Search;
     letIn: () => void;
+    signOutFrom: (swarm: string) => SigningOut;
   };
-  let { together, common, words, open, isTouched, newPost, search, letIn }: Props = $props();
+  let {
+    together,
+    common,
+    words,
+    open,
+    kept,
+    isTouched,
+    newPost,
+    search,
+    letIn,
+    signOutFrom,
+  }: Props = $props();
 
   const list = $derived(together.list({ type: 'swarm' }, words));
   const found = new FoundInAll(
@@ -61,6 +80,23 @@
       silence.type === 'unreached' ? silence.since : [],
     );
     return since.length ? Math.max(...since) : null;
+  });
+
+  /** No list comes, and more is to be said than that there is no connection. */
+  const isUnheard = $derived.by(() => {
+    const { silent } = together;
+    const isMore = silent.some(({ silence }) => silence.type !== 'unreached');
+    return isMore && silent.length === swarms().length;
+  });
+  const standing = new Standing(
+    untrack(() => together),
+    () => (groups || isUnheard ? common.round : null),
+  );
+  const each = $derived.by(() => {
+    // Where the head says since when nothing can be reached, no row says it once more.
+    const isSaid = offlineSince !== null || together.isTooOld;
+    const unheard = standing.rows.filter(({ silence }) => !isSaid || silence.type !== 'unreached');
+    return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
   });
 
   const isShown = $derived(words ? found.groups !== null : groups !== null);
@@ -94,7 +130,7 @@
   foot={late}
   end={isShown && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
-  children={isShown || (words && found.isOffline) ? rows : null}
+  children={isShown || (words ? found.isOffline : isUnheard) ? rows : null}
 />
 
 {#snippet late()}<Late boards={together.boards} {open} isCommon />{/snippet}
@@ -124,25 +160,36 @@
 {#snippet rows()}
   {#if words}
     <Found {found} {words} isAtHead={search.isAtHead} rows={results} />
-  {:else if groups}
-    {#if groups.calls.length}
+  {:else}
+    {#if groups?.calls.length}
       <h2>For you</h2>
       {@render group(groups.calls, '', true)}
     {/if}
-    {#if groups.each.length}
+    {#if each.length}
       <h2>From each swarm</h2>
-      {@render group(groups.each, '', false)}
-      {#if groups.further}
+      {#each each as one (one.key)}
+        {#if one.unheard}
+          <Unheard
+            one={one.unheard}
+            href={besideAll('', one.unheard.swarm)}
+            isOpen={one.unheard.swarm === kept}
+            signOut={signOutFrom(one.unheard.swarm)}
+          />
+        {:else}
+          {@render group([one.row], '', false)}
+        {/if}
+      {/each}
+      {#if groups?.further}
         <button class="further" onclick={() => (gathered.isWhole = true)}>
           {groups.further} more
         </button>
       {/if}
     {/if}
-    {#if groups.rest.length || queued.length}
-      {#if groups.calls.length || groups.each.length}<h2>Newest</h2>{/if}
+    {#if groups?.rest.length || queued.length}
+      {#if groups?.calls.length || each.length}<h2>Newest</h2>{/if}
       <Queued {queued} round={common.round} isPlaced />
-      {@render group(groups.rest, '', false)}
-    {:else if !groups.calls.length && !groups.each.length && !together.silent.length}
+      {@render group(groups?.rest ?? [], '', false)}
+    {:else if !groups?.calls.length && !each.length && !together.silent.length}
       <p>Nobody has posted here yet</p>
     {/if}
   {/if}
