@@ -108,13 +108,9 @@ export const TROUBLES: Record<Trouble, Told> = {
   },
   in_the_way: {
     field: null,
-    says: (name, narrow) => [
-      `You are not signed in as ${name}.`,
-      ...(narrow ? [`You are not\nsigned in as ${name}.`] : []),
-      'You are not signed in.',
-    ],
+    says: () => ['I cannot keep you signed in here.', 'I cannot keep you\nsigned in here.'],
     text: () =>
-      'Another program at this address gets in the way. Whoever runs this server can help. Your password is good, keep it.',
+      'Another program at this address gets in the way. Whoever runs this server can help.',
   },
 };
 

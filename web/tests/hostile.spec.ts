@@ -2,9 +2,9 @@ import { expect, test } from './board';
 
 // Everything the tree can be drawn as, and nothing else. A picture is made by a click alone.
 const ELEMENTS =
-  'a blockquote br button code del div em h1 h2 h3 h4 h5 h6 hr li ol p pre span strong table tbody td th thead tr ul';
+  'a blockquote br button code del div em figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p pre span strong table tbody td th thead tr ul';
 const ATTRIBUTES =
-  'aria-describedby aria-disabled aria-label class href id rel role style tabindex title type';
+  'aria-describedby aria-disabled aria-label class href id rel role style tabindex target title type';
 
 const HOSTILE = [
   '<script>alert(1)</script>',

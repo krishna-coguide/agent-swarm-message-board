@@ -8,7 +8,7 @@
   import Word from '../parts/Word.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
-  import { NOT_IN, together, type Turned, Visit } from './visit.svelte';
+  import { together, type Turned, Visit } from './visit.svelte';
   import { TROUBLES } from './words';
 
   type Props = {
@@ -31,12 +31,15 @@
       step.at === 'joined' ||
       (visit.as === 'new' && isWaiting && step.at === 'sending' && step.sent),
   );
+  const scene = $derived(visit.scene(narrow.current));
   const trouble = $derived(visit.trouble);
   const told = $derived(trouble && TROUBLES[trouble]);
-  const aboutTrouble = $derived(told?.text(visit.name, visit.hasNewKey) ?? '');
-  const isShape = $derived(isBack && step.at !== 'returned');
+  const isOutside = $derived(scene.guest.is === 'outside');
+  const aboutTrouble = $derived(
+    `${isOutside ? 'Your password is good. ' : ''}${told?.text(visit.name, visit.hasNewKey) ?? ''}`,
+  );
+  const isShape = $derived(isBack && step.at !== 'returned' && !isOutside);
   const size = $derived(narrow.current ? 32 : 30);
-  const scene = $derived(visit.scene(narrow.current));
 
   const title = $derived.by(() => {
     if (step.at === 'closed') return 'This swarm is closed';
@@ -276,7 +279,7 @@
           }}
         >
           {#if step.at === 'joined'}
-            {@render sign('You are in the', step.swarm)}
+            {@render sign(isOutside ? 'You have joined the' : 'You are in the', step.swarm)}
           {:else}
             {@render sign('You are joining the', swarm)}
           {/if}
@@ -321,8 +324,12 @@
           <p class="keep" id="about-own">
             {#if step.at === 'unanswered'}
               Not confirmed. Retrying is safe.
-            {:else if step.at === 'joined' && (step.kept === 'no' || step.kept === 'foreign')}
-              {TROUBLES[NOT_IN[step.kept]].text(visit.name, false)}
+            {:else if step.at === 'joined' && step.kept === 'foreign'}
+              <span class="strong">
+                Your password is good. {TROUBLES.in_the_way.text(visit.name, false)}
+              </span>
+            {:else if step.at === 'joined' && step.kept === 'no'}
+              {TROUBLES.not_kept.text(visit.name, false)}
             {:else if step.at === 'joined' && step.kept === 'old page'}
               This page is older than the server. Load it again.
               {#if visit.saved}Nothing you wrote is lost.{/if}
@@ -414,10 +421,7 @@
             </h1>
             <div class="label"><label for="name">Name</label></div>
             <div class={['field', { refused: told?.field === 'name' }]}>
-              <span
-                class={['small', { seen: scene.open && trouble !== 'too_long' }]}
-                aria-hidden="true"
-              >
+              <span class={['small', { seen: scene.open && !scene.isAlone }]} aria-hidden="true">
                 {#if scene.awake && scene.bird && isShape}
                   <svg class="shape" viewBox="0 0 40 40" width={size} height={size}>
                     <rect width="40" height="40" fill={birdOf(scene.bird).colours.ground} />

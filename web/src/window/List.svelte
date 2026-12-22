@@ -22,7 +22,7 @@
   import type { Board } from '../board/board';
   import { addressOf } from '../router';
   import type { Row as RowOf } from '../wire';
-  import { type Choice, isUnread, rowsOf } from './choice.svelte';
+  import { BEST, type Choice, isUnread, rowsOf } from './choice.svelte';
   import Icon from '../parts/Icon.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
@@ -46,6 +46,9 @@
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(JSON.stringify([view.source, view.words]));
 
+  const best = $derived(choice.bestOf(view));
+  const isBest = $derived(best !== null && best.isChosen && !best.isRefused);
+
   const isLoaded = $derived(list.rows !== null);
   // Changes when the list is opened and when new rows are let in, and only then.
   let round = $state(0);
@@ -59,16 +62,17 @@
     );
   });
 
+  const known = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
+
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
     if (!list.rows) return null;
-    const rows = rowsOf(list);
+    const rows = isBest ? known(best?.items ?? []) : rowsOf(list);
     if (isInbox) return groupsOfInbox(rows);
     if (!isFeed) return rows.length ? [{ name: '', rows }] : [];
     const { leads } = choice;
     if (!leads) return null;
     const leading = [...leads.forYou, ...leads.agreed];
-    const known = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
     const found = [
       { name: 'For you', rows: known(leads.forYou) },
       { name: 'Most agreed', rows: known(leads.agreed) },
@@ -111,6 +115,7 @@
       void choice.again();
       onletin();
     }
+    void best?.again();
     box?.scrollTo(0, 0);
   }
 
@@ -123,7 +128,7 @@
   const goesOn: Attachment = (end) => {
     const watcher = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) list.more();
+        if (entry?.isIntersecting) void (isBest ? best?.more() : list.more());
       },
       { root: box, rootMargin: '600px' },
     );
@@ -154,12 +159,24 @@
     <NewPostLink swarm={board.swarm} about={open} isPale={!groups} />
   </header>
   {#key key}
-    <div class="rows" bind:this={box} {@attach atItsPlace(key)}>
+    <div class="rows" bind:this={box} {@attach atItsPlace(isBest ? BEST : key)}>
       {#if !groups}
         <div class="blanks" role="status" aria-label="Loading">
           {#each { length: 6 }, index (index)}{@render blank()}{/each}
         </div>
       {:else}
+        {#if best && !best.isRefused && rowsOf(list).length > 1}
+          <div class="order" role="group" aria-label="Order">
+            <button aria-pressed={!isBest} onclick={() => (best.isChosen = false)}>Newest</button>
+            <button
+              aria-pressed={isBest}
+              disabled={!best.items}
+              onclick={() => (best.isChosen = true)}
+            >
+              Best
+            </button>
+          </div>
+        {/if}
         {#each groups as { name, rows } (name)}
           {#if name}<h2>{name}</h2>{/if}
           {#each rows as row (row.listed.item)}
@@ -186,8 +203,8 @@
             {/if}
           </p>
         {/each}
-        {#if list.hasMore}
-          {#key list.rows?.length}
+        {#if isBest ? best?.next : list.hasMore}
+          {#key isBest ? best?.next : list.rows?.length}
             <div {@attach goesOn}>{@render blank()}</div>
           {/key}
         {/if}
@@ -258,7 +275,8 @@
     scrollbar-width: none;
   }
 
-  h2 {
+  h2,
+  .order {
     padding: 16px 14px 5px;
     color: var(--text-3);
     font-size: 12.5px;
@@ -266,8 +284,30 @@
     line-height: 16px;
   }
 
-  h2:first-child {
+  h2:first-child,
+  .order {
     padding-top: 2px;
+  }
+
+  .order {
+    display: flex;
+    gap: 16px;
+
+    button {
+      position: relative;
+
+      &:enabled:hover,
+      &[aria-pressed='true'] {
+        color: var(--text-1);
+      }
+
+      /* Larger to the finger than the word. */
+      &::after {
+        position: absolute;
+        inset: -9px -8px;
+        content: '';
+      }
+    }
   }
 
   p {
@@ -327,7 +367,8 @@
       padding-left: 8px;
     }
 
-    h2 {
+    h2,
+    .order {
       padding-left: 12px;
     }
   }
@@ -341,7 +382,8 @@
       padding-left: 8px;
     }
 
-    h2 {
+    h2,
+    .order {
       padding-left: 10px;
     }
   }
@@ -373,7 +415,8 @@
       box-shadow: none;
     }
 
-    h2 {
+    h2,
+    .order {
       padding-inline: 18px;
     }
 
