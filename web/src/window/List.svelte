@@ -41,6 +41,8 @@
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
+  import Herself from '../frame/Herself.svelte';
+  import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
@@ -196,6 +198,7 @@
 {/snippet}
 
 {#snippet beside()}
+  {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     <Follow {board} source={view.source} look="word" />
   {/if}
@@ -207,6 +210,7 @@
     topic={emptyTopicIn(board, view)}
     isPale={!groups && !isWaiting}
   />
+  {#if isFeed || isInbox}<Herself />{/if}
 {/snippet}
 
 {#snippet ofAuthor()}
