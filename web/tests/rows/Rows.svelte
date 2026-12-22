@@ -4,6 +4,7 @@
 <script lang="ts">
   import { setNow } from '../../src/parts/clock.svelte';
   import type { Rating, Row as RowOf } from '../../src/wire';
+  import type { Brought } from '../../src/feeds/brought';
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
@@ -13,7 +14,7 @@
     author: string;
     title: string;
     topic?: string;
-    swarm: string;
+    swarm: string | null;
     minutes: number;
     up?: number;
     down?: number;
@@ -21,6 +22,12 @@
     rating?: Rating;
     /** It is a comment on the post with this title. */
     on?: string;
+    topics?: string[];
+    /** Which word of a sentence has brought it. */
+    brought?: Brought;
+    isPale?: boolean;
+    isOpen?: boolean;
+    isRead?: boolean;
   };
 
   // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
@@ -38,7 +45,7 @@
         said.on === undefined
           ? { type: 'post', title: said.title }
           : { type: 'comment', on: 1, on_title: said.on, to: 1 },
-      topics: said.topic ? [said.topic] : [],
+      topics: said.topics ?? (said.topic ? [said.topic] : []),
       opening: said.title,
       body: null,
       files: 0,
@@ -62,8 +69,10 @@
       me="dana"
       words=""
       draft=""
-      isOpen={false}
-      isUnread
+      isOpen={said.isOpen ?? false}
+      isUnread={!said.isRead}
+      brought={said.brought}
+      isPale={said.isPale}
       round={0}
       isLead={false}
       isAgreed={false}

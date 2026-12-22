@@ -12,6 +12,7 @@
   import Rated from '../parts/Rated.svelte';
   import { isDisputed } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
+  import type { Brought } from '../feeds/brought';
   import type { Row } from '../wire';
   import Begun from './Begun.svelte';
   import { firstIn, fromFirstFound, type Piece, piecesOf, wordsOf } from './found';
@@ -39,6 +40,10 @@
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
+    /** Which word of a sentence has brought it, in a feed of hers. It stands there strong. */
+    brought?: Brought | null;
+    /** It would leave with the word under her hand, or its feed has ended. */
+    isPale?: boolean;
     /** A post of hers that is not stored yet, and until when it waits. */
     waits?: string | null;
     /** All of the text, once it was asked for: its words, its files' names, and as it was written. */
@@ -61,13 +66,22 @@
     isAgreed,
     hasTopic,
     lift = null,
+    brought = null,
+    isPale = false,
     waits = null,
     texts,
     onneed,
   }: Props = $props();
 
   const listed = $derived(row.listed);
+  const topic = $derived(brought?.topic ?? listed.topics[0]);
+  /** Nothing else says why the row is there. */
+  const isTopicKept = $derived(brought !== null && brought.topic !== null && !brought.isByAuthor);
+  /** Then a topic without room beside the record of its author has a line of its own. */
+  const isUnderRecord = $derived(isTopicKept && !swarm && row.listed.rating?.badly === true);
   const kind = $derived(listed.kind);
+  /** Never cut then. */
+  const isShort = $derived(kind.type === 'comment' && kind.on_title.length < 15);
   const rating = $derived(listed.rating);
   const balance = $derived(listed.votes.up - listed.votes.down);
   const side = $derived(balance < 0 ? 'down' : 'up');
@@ -153,7 +167,12 @@
 {/snippet}
 
 {#snippet most()}
-  {#if wasMost}<span class={{ most: true, past: !isMost }} data-stays>Most disagree</span>{/if}
+  {#if wasMost}<span
+      class={{ most: true, past: !isMost }}
+      data-stays={isUnderRecord ? undefined : ''}
+    >
+      Most disagree
+    </span>{/if}
 {/snippet}
 
 <a
@@ -165,6 +184,7 @@
     found: words !== '',
     further: isFurtherDown,
     waits,
+    pale: isPale,
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
@@ -186,18 +206,22 @@
     </span>
     <span class={{ facts: true, placed: swarm }} {@attach facts}>
       {#if kind.type === 'comment' && swarm}
-        <b data-breaks>{listed.author}</b>
+        <b class={{ strong: brought?.isByAuthor }} data-breaks>{listed.author}</b>
         {@render place()}
         <Age at={listed.posted_at} />
         {@render most()}
       {:else if kind.type === 'comment'}
-        <b data-breaks={wasMost ? '' : undefined}>{listed.author}</b>
+        <b class={{ strong: brought?.isByAuthor }} data-breaks>
+          {listed.author}
+        </b>
         <span class="about">
           <Icon name="talk" size={15} />
-          <span class="on">{kind.on_title}</span>
+          <span class={{ on: true, strong: brought?.isByPost, short: isShort }} data-above>
+            {kind.on_title}
+          </span>
         </span>
         {@render most()}
-        <span class="count"><Age at={listed.posted_at} /></span>
+        <span class="count" data-stays><Age at={listed.posted_at} /></span>
       {:else}
         {#if sought}
           <span class="hit">
@@ -206,14 +230,26 @@
             <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
           </span>
         {:else}
-          <b data-breaks={rating?.badly || wasMost || swarm ? '' : undefined}>{listed.author}</b>
+          <b class={{ strong: brought?.isByAuthor }} data-breaks>
+            {listed.author}
+          </b>
           <span class="about">
-            {#if rating?.badly}<Rated {rating} />{/if}
+            {#if isUnderRecord}
+              <span class="record" data-above><Rated {rating} /></span>
+            {:else if rating?.badly}
+              <Rated {rating} />
+            {/if}
             {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
               <span class="topic" data-whole>you follow {lift.topic}</span>
-            {:else if hasTopic && listed.topics[0]}
-              <span class="topic" data-whole>{listed.topics[0]}</span>
+            {:else if hasTopic && topic}
+              <span
+                class={{ topic: true, strong: brought?.topic, kept: isTopicKept }}
+                data-whole={isTopicKept ? undefined : ''}
+                data-stays={isUnderRecord ? '' : undefined}
+              >
+                {topic}
+              </span>
             {/if}
           </span>
           {@render place()}
@@ -228,13 +264,13 @@
             {@render most()}
             <span
               class={{ count: true, mine: listed.votes.mine === side }}
-              data-stays={wasMost ? undefined : ''}
+              data-stays={wasMost || isUnderRecord ? undefined : ''}
             >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
               {/if}
             </span>
-            <span class="count" data-stays={wasMost ? undefined : ''}>
+            <span class="count" data-stays={wasMost || isUnderRecord ? undefined : ''}>
               {#if row.comments}
                 <Icon name="talk" size={15} />{row.comments}<span class="spoken">
                   {row.comments === 1 ? 'comment' : 'comments'}
@@ -351,6 +387,16 @@
     height: 2lh;
   }
 
+  .bird,
+  .words {
+    transition: opacity 0.2s;
+  }
+
+  /* The ground of the open one stays. */
+  .pale > :is(.bird, .words) {
+    opacity: 0.4;
+  }
+
   .waits .title {
     color: var(--text-3);
   }
@@ -388,8 +434,8 @@
     flex-wrap: wrap;
     align-content: flex-start;
     gap: 0 var(--gap);
-    height: 36px;
-    padding-bottom: 18px;
+    height: calc(36px + 20px * var(--more, 0));
+    padding-bottom: calc(18px + 20px * var(--more, 0));
 
     > b {
       flex: 9999 1 0;
@@ -442,8 +488,101 @@
       flex: none;
     }
 
-    .topic {
+    > .about:has(.kept) {
+      flex: 9999 1 0;
+      max-width: max-content;
+    }
+
+    .topic:not(.kept) {
       display: none;
+    }
+  }
+
+  .record {
+    flex: none;
+  }
+
+  .facts:global([data-broken]) > .about:has(.record) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  /* Where two of them have no room side by side, what stands behind takes a third line: the topic below
+   * the record, the words below the post. */
+  .facts:not(.placed):global([data-broken~='low']) {
+    --more: 1;
+
+    &::before {
+      order: 2;
+      width: 100%;
+      height: 2px;
+      content: '';
+    }
+
+    > .about:has(.record) {
+      display: contents;
+    }
+
+    .record {
+      order: 1;
+    }
+
+    .topic,
+    > .most,
+    > .counts {
+      order: 3;
+    }
+  }
+
+  /* In the narrowest list the longest name stands alone, and its age goes down with the numbers. What is
+   * said about the author and the topic that brought it have a line each. */
+  .facts:not(.placed):global([data-broken~='name']) {
+    > b {
+      flex: 0 0 100%;
+      max-width: none;
+    }
+
+    > .about:not(:has(.on)) {
+      display: contents;
+    }
+
+    > .about > :global(.badly),
+    .record {
+      order: 1;
+    }
+
+    .topic {
+      order: 3;
+    }
+
+    > :global(:is(time, .count, .most, .counts)) {
+      order: 5;
+    }
+
+    &::after {
+      display: none;
+    }
+
+    &:has(:global(.badly)),
+    &:has(.kept.topic) {
+      --more: 1;
+    }
+
+    &:has(:global(.badly))::before {
+      order: 2;
+      width: 100%;
+      height: 2px;
+      content: '';
+    }
+
+    &:has(.kept.topic)::after {
+      display: block;
+      order: 4;
+      height: 2px;
+    }
+
+    &:has(.record):has(.kept.topic) {
+      --more: 2;
     }
   }
 
@@ -628,6 +767,11 @@
     font-weight: 500;
   }
 
+  .strong {
+    color: var(--text-1);
+    font-weight: 500;
+  }
+
   /* It gets only the room that the name leaves. */
   .on {
     flex: 1;
@@ -638,6 +782,20 @@
     overflow: hidden;
     min-width: 0;
     text-overflow: ellipsis;
+  }
+
+  /* With less of the post it would say nothing, and the line breaks. */
+  .about > .on {
+    min-width: 96px;
+  }
+
+  .facts:global([data-broken]) > .about:has(.on) {
+    min-width: 119px;
+  }
+
+  .about > .short,
+  .facts:global([data-broken]) > .about:has(.short) {
+    min-width: max-content;
   }
 
   .count {
@@ -732,6 +890,13 @@
     .title {
       font-size: 15.5px;
       line-height: 21px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bird,
+    .words {
+      transition: none;
     }
   }
 </style>

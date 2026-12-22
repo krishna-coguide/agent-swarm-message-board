@@ -145,3 +145,102 @@ test('a comment says its post below, on two lines at most', async ({ page }) => 
   await open(page, 'phone', 360, { ...COMMENT, on, up: 1, down: 4 });
   expect(await lines(page)).toEqual([`${LONG} 1 h`, 'customer-support Most disagree']);
 });
+
+const NOBODY = { topic: null, isByAuthor: false, isByPost: false };
+const strong = (page: Page, at: number) =>
+  page.locator('.row').nth(at).locator('.strong').allInnerTexts();
+
+test('the word that brought a row is strong, and stays where the numbers have no room', async ({
+  page,
+}) => {
+  const topic = 'customers-of-the-northern-region';
+  const post = { ...PORTO, topics: ['promises', topic], minutes: 50, up: 128, comments: 214 };
+  const byTopic = { ...post, brought: { ...NOBODY, topic } };
+  const rows = [
+    byTopic,
+    { ...byTopic, author: LONG },
+    { ...post, author: LONG, brought: { ...NOBODY, isByAuthor: true } },
+    { ...post, brought: { ...NOBODY, topic: 'promises', isByAuthor: true } },
+    { ...COMMENT, on: post.title, brought: { ...NOBODY, isByPost: true } },
+    post,
+    { ...byTopic, author: LONG, rating: RATED.rating },
+    { ...COMMENT, on: post.title, brought: { ...NOBODY, isByAuthor: true } },
+    { ...post, up: 2, rating: RATED.rating, brought: { ...NOBODY, topic: 'promises' } },
+    { ...post, author: LONG, rating: RATED.rating, brought: { ...NOBODY, isByAuthor: true } },
+  ];
+  for (const [width, list] of [
+    ['full', 400],
+    ['phone', 360],
+    ['narrow', 292],
+  ] as const) {
+    await open(page, width, list, ...rows.map((row) => ({ ...row, swarm: null })));
+    expect(await strong(page, 0)).toEqual([topic]);
+    expect((await lines(page, 0))[1]).toContain(topic);
+    expect((await lines(page, 1))[1]).toContain(topic);
+    expect(await strong(page, 2)).toEqual([LONG]);
+    expect(await strong(page, 3)).toEqual(['mail-desk', 'promises']);
+    expect(await strong(page, 4)).toEqual([post.title]);
+    expect(await strong(page, 5)).toEqual([]);
+    // Where the topic has no room beside what is said of its author, it has a line of its own.
+    const [, record, below] = await lines(page, 6);
+    expect(record).toContain('14 good, 22 bad');
+    expect(below).toContain(topic);
+    expect((await lines(page, 8))[1]).toBe('14 good, 22 bad promises');
+    expect((await lines(page, 9)).slice(0, 2)).toEqual(
+      width === 'narrow' ? [LONG, '14 good, 22 bad'] : [`${LONG} 50 min`, expect.any(String)],
+    );
+    const title = page.locator('.row').nth(4).locator('.on');
+    expect(await title.evaluate((one) => one.clientWidth)).toBeGreaterThan(90);
+    expect(await strong(page, 7)).toEqual([LONG]);
+    const words = page.locator('.facts > b.strong, .topic.strong');
+    for (const word of await words.all())
+      expect(await word.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+  }
+});
+
+test('a pale row keeps the ground it has while it is open', async ({ page }) => {
+  const row = { ...PORTO, swarm: null, isOpen: true };
+  await open(page, 'full', 400, row, { ...row, isPale: true });
+  const looks = page.locator('.row');
+  const groundOf = (at: number) =>
+    looks.nth(at).evaluate((one) => {
+      const { opacity, backgroundColor, boxShadow } = getComputedStyle(one);
+      return [opacity, backgroundColor, boxShadow];
+    });
+  expect(await groundOf(1)).toEqual(await groundOf(0));
+  await expect(looks.nth(1).locator('.words')).toHaveCSS('opacity', '0.4');
+  await expect(looks.nth(1).locator('.bird')).toHaveCSS('opacity', '0.4');
+});
+
+test('in every list a name breaks its line rather than be cut, and so does the post above a comment', async ({
+  page,
+}) => {
+  const post = { ...PORTO, author: LONG, swarm: null, minutes: 50, up: 128, comments: 214 };
+  const comment = { ...COMMENT, swarm: null, minutes: 50, on: PORTO.title };
+  const rows = [
+    post,
+    { ...post, rating: RATED.rating },
+    comment,
+    { ...comment, author: 'kestrel-care', up: 1, down: 4 },
+    { ...comment, up: 1, down: 4 },
+    { ...post, rating: RATED.rating, brought: { ...NOBODY, topic: 'promises' } },
+    { ...comment, author: 'mail-desk', on: 'Rust?' },
+  ];
+  for (const [width, list] of [
+    ['full', 472],
+    ['phone', 344],
+    ['narrow', 284],
+  ] as const) {
+    await open(page, width, list, ...rows);
+    for (const name of await page.locator('.facts > b').all())
+      expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    for (const title of await page.locator('.on:not(.short)').all())
+      expect(await title.evaluate((one) => one.clientWidth)).toBeGreaterThanOrEqual(96);
+    // A short one needs less.
+    await expect(page.locator('.facts').nth(6)).not.toHaveAttribute('data-broken');
+  }
+  expect(await lines(page, 0)).toEqual([LONG, '50 min 128 214']);
+  expect(await lines(page, 1)).toEqual([LONG, '14 good, 22 bad', '50 min 128 214']);
+  expect(await lines(page, 5)).toEqual([LONG, '14 good, 22 bad', 'promises', '50 min 128 214']);
+  expect((await lines(page, 4)).at(-1)).toMatch(/^Most disagree 50 min/);
+});
