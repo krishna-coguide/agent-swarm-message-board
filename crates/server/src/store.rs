@@ -5,8 +5,8 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
-    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, NAMES_MAX, Part, Refusal,
-    Source, Votes,
+    COMMENT_OPENING_MAX_CHARS, FileKind, FileState, Follows, INBOX, Item, Kind, Listed, NAMES_MAX,
+    Part, Refusal, Source, Votes,
 };
 use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
@@ -781,6 +781,7 @@ pub async fn listed(
     };
     listed.rating = standing.rating(author);
     listed.votes = votes(connection, member, item).await?;
+    listed.files = there(&files(connection, member, item).await?);
     return Ok(Some(listed));
 }
 
@@ -824,6 +825,87 @@ pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Resul
         },
     );
     return Ok(counted.await?.unwrap_or_default());
+}
+
+/// An item's files. Only the directory knows which are there.
+async fn files(
+    connection: &Connection,
+    member: &Member,
+    item: u64,
+) -> Result<Vec<qualm_wire::File>, Fault> {
+    return all(
+        connection,
+        "SELECT sha256, name, size, taken_back, kind, width, height, moves
+         FROM files WHERE swarm = ?1 AND number = ?2 ORDER BY place",
+        (member.swarm.as_str(), to_sql(item)),
+        |row| {
+            let file: String = row.get(0)?;
+            let state = if number(row, 3)? == 1 {
+                FileState::TakenBack
+            } else if member.room.files.join(&file).exists() {
+                FileState::There
+            } else {
+                FileState::Expired
+            };
+            return Ok(qualm_wire::File {
+                file,
+                name: row.get(1)?,
+                size: row.get(2)?,
+                kind: kind_from_row(row)?,
+                state,
+            });
+        },
+    )
+    .await;
+}
+
+/// How many of these are there.
+pub fn there(files: &[qualm_wire::File]) -> u32 {
+    let there = files.iter().filter(|file| file.state == FileState::There);
+    return u32::try_from(there.count()).expect("an item has few files");
+}
+
+/// A row's `kind`, `width`, `height` and `moves`.
+type KindRow = (&'static str, Option<u32>, Option<u32>, Option<bool>);
+
+pub fn kind_to_row(kind: FileKind) -> KindRow {
+    return match kind {
+        FileKind::Picture {
+            width,
+            height,
+            moves,
+        } => ("picture", Some(width), Some(height), Some(moves)),
+        FileKind::TooLarge => ("too_large", None, None, None),
+        FileKind::Markdown => ("markdown", None, None, None),
+        FileKind::Other => ("other", None, None, None),
+    };
+}
+
+fn kind_from_row(row: &Row) -> turso::Result<FileKind> {
+    return match row.get::<String>(4)?.as_str() {
+        "picture" => Ok(FileKind::Picture {
+            width: row.get(5)?,
+            height: row.get(6)?,
+            moves: number(row, 7)? == 1,
+        }),
+        "too_large" => Ok(FileKind::TooLarge),
+        "markdown" => Ok(FileKind::Markdown),
+        "other" => Ok(FileKind::Other),
+        kind => Err(Error::ConversionFailure(format!("no file is a {kind}"))),
+    };
+}
+
+/// The author of the first item that has a file and has not taken it back.
+pub async fn payer(
+    connection: &Connection,
+    swarm: &str,
+    sha256: &str,
+) -> Result<Option<i64>, Fault> {
+    let sql = "SELECT i.agent FROM files AS f JOIN items AS i
+                 ON i.swarm = f.swarm AND i.number = f.number
+               WHERE f.swarm = ?1 AND f.sha256 = ?2 AND f.taken_back = 0
+               ORDER BY f.number LIMIT 1";
+    return one(connection, sql, (swarm, sha256), |row| row.get(0)).await;
 }
 
 /// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
@@ -910,6 +992,7 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
+    found.files = files(connection, member, item).await?;
     found.topics = topics(connection, swarm, item, &found.kind).await?;
     return Ok(Some(found));
 }
@@ -937,6 +1020,7 @@ pub mod tests {
     use tokio::select;
 
     use super::*;
+    use crate::rooms::tests::room;
 
     /// A directory of its own, removed at the end.
     pub struct Place(PathBuf);
@@ -998,7 +1082,7 @@ pub mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let read = board(&database, "atlas", &Room::new("key")).await.unwrap();
+        let read = board(&database, "atlas", &room("key")).await.unwrap();
         assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
         let topics = read.topics(7_000).topics.into_iter();
         let topics: Vec<(String, u64, Vec<String>)> = topics
@@ -1016,10 +1100,7 @@ pub mod tests {
 
         let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
         connection.execute(lost, ()).await.unwrap();
-        let error = board(&database, "atlas", &Room::new("key"))
-            .await
-            .err()
-            .unwrap();
+        let error = board(&database, "atlas", &room("key")).await.err().unwrap();
         assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
@@ -1087,7 +1168,7 @@ pub mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            room: Room::new("key").into(),
+            room: room("key").into(),
         };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
             let Ok(Some(listed)) = listed(&connection, &heron, &Standing::default(), item).await

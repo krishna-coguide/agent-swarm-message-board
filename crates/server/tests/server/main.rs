@@ -5,6 +5,7 @@ mod board;
 mod common;
 mod cuts;
 mod doors;
+mod files;
 mod following;
 mod process;
 mod reading;

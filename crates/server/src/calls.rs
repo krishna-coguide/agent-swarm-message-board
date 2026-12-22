@@ -6,26 +6,26 @@ use tokio::task::yield_now;
 use turso::Connection;
 
 use crate::board::OnPage;
+use crate::files::{FilePart, Has, sync};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::search::search;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
+use crate::store::{
+    Fault, author_of, connect, item, names, place_and_author, reader, there, within,
+};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
-use crate::writer::{Confirm, NewPost, Write, written};
+use crate::writer::{Confirm, NewComment, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
-        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
-            Err(Fault::Refused(Refusal::TakesNoFiles))
-        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
-            files: _,
+            files,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -38,6 +38,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 topics,
                 new_topics,
                 names,
+                files,
             };
             written(&context.writes, |reply| Write::Post {
                 member: member.clone(),
@@ -47,13 +48,17 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body, files: _ } => {
+        Call::Comment { to, body, files } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
-            written(&context.writes, |reply| Write::Comment {
-                member: member.clone(),
+            let comment = NewComment {
                 to,
                 body,
                 names,
+                files,
+            };
+            written(&context.writes, |reply| Write::Comment {
+                member: member.clone(),
+                comment,
                 reply,
             })
             .await
@@ -157,6 +162,21 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
+        Call::SendPart {
+            file,
+            size,
+            from,
+            bytes,
+        } => {
+            let part = FilePart {
+                sha256: file,
+                size,
+                from,
+                bytes,
+            };
+            let has = send_part(context, member, part).await?;
+            Ok(Answer::Has { has })
+        }
         Call::Ranked { source, after } => ranked(context, member, source, after)
             .await
             .map(Answer::Ranked),
@@ -165,11 +185,35 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::SendPart { .. }
-        | Call::FetchPart { .. }
-        | Call::TakeBack { .. }
-        | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::FetchPart { .. } | Call::TakeBack { .. } | Call::Swap { .. } => {
+            Err(Fault::Refused(Refusal::Malformed))
+        }
     };
+}
+
+/// How much of the file is there now. The sync is done here, because it can take as long as many
+/// writes. Whoever asks again after it was cut off does the same again.
+async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result<u32, Fault> {
+    let sha256 = part.sha256.clone();
+    let has = written(&context.writes, |reply| Write::FilePart {
+        member: member.clone(),
+        part,
+        reply,
+    })
+    .await?;
+    let (path, turn) = match has {
+        Has::Bytes(has) => return Ok(has),
+        Has::Unsynced { path, turn } => (path, turn),
+    };
+    let synced = sync(&path).await;
+    return written(&context.writes, |reply| Write::KeepFile {
+        member: member.clone(),
+        sha256,
+        turn,
+        synced,
+        reply,
+    })
+    .await;
 }
 
 /// The board, or a search, says which items. Texts are read here, where they hold up no write.
@@ -278,7 +322,7 @@ pub async fn row(
             opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
             body: None,
             topics: found.topics,
-            files: 0,
+            files: there(&found.files),
             rating: found.rating,
             votes: found.votes,
         },
