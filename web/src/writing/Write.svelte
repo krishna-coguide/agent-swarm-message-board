@@ -154,8 +154,6 @@
     if (!isPhone || isLocked) return null;
     const name = field?.offered();
     if (name) return { bird: name, words: name, take: () => field?.takeOffer() };
-    const takeOut = field?.takesOut();
-    if (takeOut) return { bird: null, words: 'Take out', take: takeOut, isPlain: true };
     const isAtRest = left === null && thrownAway === null;
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
@@ -163,7 +161,7 @@
   });
   const reason = $derived.by(() => {
     const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
-    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
+    return sent && refusal && reasonOf(refusal, board.swarm, sent);
   });
   const foot = $derived(
     footOf({

@@ -11,7 +11,7 @@
     /** Of a refusal, in words. */
     reason: string | null;
     /** What a thumb can take: a name, with its bird, or something to do. */
-    offer: { bird: string | null; words: string; take: () => void; isPlain?: boolean } | null;
+    offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
     topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
     swarm: string;
@@ -128,7 +128,7 @@
       <button
         onmousedown={keepFocus}
         type="button"
-        class={{ tell: true, name: offer.bird, plain: offer.isPlain }}
+        class={{ tell: true, name: offer.bird }}
         onclick={offer.take}
       >
         {#if offer.bird}<Bird name={offer.bird} size={28} />{/if}{offer.words}
@@ -399,13 +399,6 @@
     .tell {
       margin-right: auto;
       padding: 0 13px;
-    }
-
-    /* So that no thumb takes it for the button that posts. */
-    .plain {
-      margin-left: -13px;
-      box-shadow: none;
-      color: var(--text-2);
     }
 
     .name {

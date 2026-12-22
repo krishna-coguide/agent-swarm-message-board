@@ -102,15 +102,19 @@
   let form = $state<HTMLFormElement>();
   /** The caret is in it. */
   let isHere = $state(false);
+  let width = $state(Infinity);
+  // Below it less than 240 is left beside a picture, and what stands there would lie under the arrow.
+  const NARROW_PX = 578;
+  const isNarrow = $derived(isPhone || (uploads.list.length > 0 && width < NARROW_PX));
   /** On a phone her words have the whole width, and what she needs stands below them from the first
    * moment on, so that nothing moves while she writes. */
-  const isOpen = $derived(isPhone && (isHere || draft.body !== '' || thrownAway !== null));
+  const isOpen = $derived(isNarrow && (isHere || draft.body !== '' || thrownAway !== null));
   let isScrolled = $state(false);
 
   /** A button takes the caret away before its press counts, and what stands there without words
    * would be gone. */
   function keepCaret(event: MouseEvent): void {
-    if (isPhone) event.preventDefault();
+    if (isNarrow) event.preventDefault();
   }
 
   function addFiles(chosen: File[], at?: number): void {
@@ -174,6 +178,7 @@
 
 <form
   bind:this={form}
+  bind:clientWidth={width}
   data-key="r"
   data-drop
   class={{
@@ -206,7 +211,7 @@
     if (left) touch();
   })}
 >
-  <span class="me"><Bird name={board.me} size={isPhone ? 28 : 26} /></span>
+  <span class="me"><Bird name={board.me} size={isNarrow ? 28 : 26} /></span>
   <div
     class={{ box: true, reading: isReading, scrolled: isScrolled }}
     onscroll={({ currentTarget }) => (isScrolled = currentTarget.scrollTop > 0)}
@@ -220,7 +225,6 @@
       onfiles={addFiles}
       {isOffline}
       isSaidBeside
-      asksWords="{whom}: what does it show?"
       label={whom}
       placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
       note={left}
@@ -431,6 +435,7 @@
     --picture-height: 180px;
     --file-above: 0px;
     --file-below: 8px;
+    --remarks-below: 18px;
     --file-facts: flex-start;
 
     position: relative;
@@ -440,7 +445,7 @@
       max-height: 372px;
     }
 
-    .box :global(.empty:not(:focus-within)) {
+    .box :global(.empty:not(:focus-within, .held)) {
       height: 0;
       margin: 0;
     }

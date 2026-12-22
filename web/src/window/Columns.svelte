@@ -76,7 +76,7 @@
   let isTouched = $state(false);
   $effect(() => {
     isTouched = false;
-    hasFresh = false;
+    fresh = null;
     if (start?.key !== key) start = null;
   });
 
@@ -86,7 +86,7 @@
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   // Not state: only the next step looks at it.
-  let hasFresh = false;
+  let fresh: number | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -99,9 +99,9 @@
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
-  /** Something has just come in, and the next `j` leads to the newest. */
-  export function showFresh(): void {
-    hasFresh = true;
+  /** It has just come in, and the next `j` leads to it. */
+  export function showFresh(item: number): void {
+    fresh = item;
   }
 
   /** From the row with the focus, or else from the open one. A member among what was found is only
@@ -111,10 +111,9 @@
     const focused = rows.findIndex((row) => row === document.activeElement);
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
     let next = rows[at < 0 || isFromField ? 0 : at + by];
-    if (hasFresh && by === 1 && !isFromField) {
-      const age = (row: HTMLElement) => Number(row.dataset.item ?? 0);
-      [next] = rows.toSorted((a, b) => age(b) - age(a));
-      hasFresh = false;
+    if (by === 1 && !isFromField) {
+      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      fresh = null;
     }
     if (!next) return;
     isStepping = true;

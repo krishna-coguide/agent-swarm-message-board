@@ -84,7 +84,9 @@
     const count = choice.letIn(view);
     if (count === 0) return;
     listed?.toTop();
-    columns?.showFresh();
+    const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
+    // After too many the list only begins to load.
+    if (newest && count !== 'many') columns?.showFresh(newest.listed.item);
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;

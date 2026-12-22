@@ -21,6 +21,8 @@
     isBack?: boolean;
     /** She was in the middle of it when the server turned her away. */
     wasIn?: boolean;
+    /** The server was asked who is signed in here, and has not answered. */
+    isLate?: boolean;
     /** `seat` is there for the very first one, who sees everybody leave. Then it is called within the
      * press, and this goes on until it is taken away. */
     enter: (swarm: string, seat: Seat | null) => void;
@@ -34,6 +36,7 @@
     refusal,
     isBack: comesBack = false,
     wasIn = false,
+    isLate = false,
     enter,
     joined = () => {},
     isFirst = false,
@@ -93,6 +96,7 @@
   // The field that had the focus is gone. From here on it is read out, and Tab goes on.
   const takeFocus = (heading: HTMLElement) => heading.focus();
   onMount(() => {
+    if (isLate) void visit.lookForServer();
     if ('navigation' in window) navigation.addEventListener('navigate', askBeforeBack);
     void Promise.allSettled([document.fonts.load('500 16px "Hanken Grotesk"')]).then(async () => {
       measure();

@@ -14,8 +14,11 @@
 
 <!-- As a link names its site: words alone could call a program a report. A picture shows itself. -->
 {#snippet words()}
-  <Inlines inlines={word.children} />
-  {#if !word.isNamed && !isPicture}<bdi class="site">({word.name})</bdi>{/if}
+  {#if word.isNamed || isPicture}
+    <Inlines inlines={word.children} />
+  {:else}
+    <Inlines inlines={word.children} /> <bdi class="site">({word.name})</bdi>
+  {/if}
 {/snippet}
 
 <!-- A file that has gone leaves its words. The router would take any other link for a page. -->

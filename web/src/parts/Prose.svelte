@@ -23,6 +23,11 @@
       margin-top: 12px;
     }
 
+    /* A small line for the words above it. */
+    :is(.markdown, .step) > * + .among {
+      margin-top: 8px;
+    }
+
     p {
       text-wrap: pretty;
     }

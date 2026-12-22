@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getOwner } from '../files/shown';
+  import AmongWords from './AmongWords.svelte';
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import Code from './Code.svelte';
@@ -10,6 +12,8 @@
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
+
+  const owner = getOwner();
 
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   const isShort = ({ children: [first, ...others] }: Cell) =>
@@ -89,6 +93,9 @@
     </ScrollBox>
   {:else}
     <hr />
+  {/if}
+  {#if owner?.takeBack && block.kind !== 'list' && block.kind !== 'numbered' && block.kind !== 'quote'}
+    <AmongWords words={block} />
   {/if}
 {/each}
 

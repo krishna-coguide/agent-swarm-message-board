@@ -3,8 +3,9 @@
   import { lay } from '../parts/over';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
-  import { lineOf, type Shown } from './shown';
+  import { getOwner, lineOf, type Shown } from './shown';
   import Still from './Still.svelte';
+  import Taking from './Taking.svelte';
 
   type Props = {
     shown: Shown;
@@ -18,6 +19,7 @@
   };
   let { shown, motion, step, author, readAgain, onclose }: Props = $props();
 
+  const owner = getOwner();
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   let lost = $state<string | null>(null);
   const isLost = $derived(lost === shown.address || motion?.isLost);
@@ -31,7 +33,12 @@
     measure();
     element.showModal();
     close.focus();
-    return lay(() => element.close());
+    const lift = lay(() => element.close());
+    return () => {
+      lift();
+      // Whoever drew it can take it away too.
+      onclose();
+    };
   }
 
   // What had the focus may have gone with the picture before.
@@ -102,10 +109,13 @@
     {:else}
       <img src={shown.address} alt="" onerror={lose} />
     {/if}
-    {#if shown.sentence || (motion && !isLost)}
-      <figcaption>
+    {#if shown.sentence || (motion && !isLost) || owner?.takeBack}
+      <figcaption class={{ roomy: owner?.takeBack }}>
         {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
         {shown.sentence}
+        {#key shown.file.name}
+          <div class="taking"><Taking file={shown.file} hasSentence={shown.sentence !== ''} /></div>
+        {/key}
       </figcaption>
     {/if}
   </figure>
@@ -211,6 +221,13 @@
     max-width: 760px;
     padding-top: 16px;
     overflow-wrap: anywhere;
+
+    --offer: var(--text-1);
+  }
+
+  /* The question takes no room from the picture, so nothing jumps. */
+  .roomy {
+    min-height: 110px;
   }
 
   .small {
@@ -259,6 +276,16 @@
 
     figcaption {
       padding: 18px 18px 40px;
+    }
+
+    .roomy {
+      min-height: 0;
+    }
+
+    .roomy .taking {
+      --above: 8px;
+
+      min-height: 78px;
     }
   }
 </style>

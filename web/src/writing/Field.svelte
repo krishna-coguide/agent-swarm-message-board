@@ -240,6 +240,8 @@
     },
   ]}
 >
+  <!-- No browser ends that of a textarea with a "…". -->
+  {#if !text}<span class="asks" aria-hidden="true">{placeholder}</span>{/if}
   <div class="copy" aria-hidden="true" bind:this={copy} {@attach compare}>
     {#each lines as { key, pieces } (key)}
       <div class={{ hangs: pieces[0]?.look === 'edge' }}>
@@ -316,6 +318,17 @@
     min-height: 1lh;
   }
 
+  .asks {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-3);
+    font-kerning: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .copy {
     align-self: start;
     /* What is pale or stands in a list lies above the field, and would take its presses. */
@@ -338,8 +351,7 @@
     }
 
     &::placeholder {
-      color: var(--text-3);
-      text-overflow: ellipsis;
+      color: transparent;
       white-space: nowrap;
     }
 
@@ -388,13 +400,18 @@
   }
 
   .plain {
-    .copy {
+    .copy,
+    .asks {
       visibility: hidden;
     }
 
     textarea {
       overflow-y: auto;
       color: var(--text-body);
+
+      &::placeholder {
+        color: var(--text-3);
+      }
 
       &::selection {
         color: var(--text-1);
@@ -466,7 +483,8 @@
 
   /* Forced colours paint the letters of the field too. */
   @media (forced-colors: active) {
-    .copy {
+    .copy,
+    .asks {
       visibility: hidden;
     }
   }
