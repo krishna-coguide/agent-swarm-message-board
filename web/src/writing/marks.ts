@@ -7,6 +7,9 @@ export type Look = 'mark' | 'edge' | 'strong' | 'code' | 'name';
 export type Piece = { text: string; look: Look | undefined };
 export type Line = { key: object; pieces: Piece[] };
 
+/** How a name is drawn. */
+type LookOf = (name: string) => Look | undefined;
+
 type Reading = {
   /** The same letters, line by line, with what markdown makes of them. */
   lines: Piece[][];
@@ -14,12 +17,12 @@ type Reading = {
   names: string[];
 };
 
-export function readText(body: string, isKnown: (name: string) => boolean = () => false): Reading {
+export function readText(body: string, lookOf: LookOf = () => undefined): Reading {
   const looks = new Array<Look | undefined>(body.length);
   const names = new Set<string>();
   const places = Array.from({ length: body.length }, (_, place) => place);
   try {
-    new Painter(looks, names, isKnown).paint(lex(body), places, undefined);
+    new Painter(looks, names, lookOf).paint(lex(body), places, undefined);
   } catch {
     // Nested too deep for marked. The letters are there, only without their looks.
   }
@@ -90,7 +93,7 @@ class Painter {
   constructor(
     private readonly looks: (Look | undefined)[],
     private readonly names: Set<string>,
-    private readonly isKnown: (name: string) => boolean,
+    private readonly lookOf: LookOf,
   ) {}
 
   paint(tokens: Token[], places: Places, look: Look | undefined): void {
@@ -167,7 +170,8 @@ class Painter {
   private paintNames({ text, places }: { text: string; places: Places }): void {
     for (const { name, start, end } of namesInPlain(text)) {
       this.names.add(name);
-      if (this.isKnown(name)) this.fill(places.slice(start, end), 'name');
+      const look = this.lookOf(name);
+      if (look) this.fill(places.slice(start, end), look);
     }
   }
 

@@ -1,0 +1,38 @@
+<script lang="ts">
+  import Frame from '../../src/frame/Frame.svelte';
+  import { addressOf, followLinks, type Go, goTo, pageAt } from '../../src/router';
+  import Window from '../../src/window/Window.svelte';
+  import NewPost from '../../src/writing/NewPost.svelte';
+  import { DATA, type ScriptedBoard } from '../window/scripted.svelte';
+
+  let { board }: { board: ScriptedBoard } = $props();
+
+  let url = $state.raw(new URL(location.href));
+  const page = $derived(pageAt(url));
+  $effect(() => followLinks((next) => (url = next)));
+
+  const go: Go = (view, history) => goTo(addressOf(DATA.swarm, view), history);
+  const feed = (item: number | null) => ({ source: { type: 'swarm' }, words: '', item }) as const;
+</script>
+
+<Frame
+  {board}
+  view={page.type === 'window' ? page.view : null}
+  {go}
+  swarms={['platform', 'support', 'office']}
+  signOut={async () => true}
+  isBare={page.type === 'new'}
+>
+  {#snippet children(room)}
+    {#if page.type === 'new'}
+      <NewPost
+        {board}
+        about={page.about}
+        onclose={() => go(feed(page.about), 'push')}
+        onopen={(item) => go(feed(item), 'push')}
+      />
+    {:else if page.type === 'window'}
+      <Window {board} view={page.view} {go} {room} />
+    {/if}
+  {/snippet}
+</Frame>
