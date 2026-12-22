@@ -33,6 +33,17 @@ function fitOf(name: string, letters: string): Fit | null {
   return small.includes(`-${letters}`) || small.includes(` ${letters}`) ? 'later' : 'contains';
 }
 
+/** Cut round the letters that were typed, at the place by which the name was found. */
+export function lettersIn(name: string, typed: string): [string, string, string] {
+  const letters = lettersOf(typed);
+  const small = name.toLowerCase();
+  const later = Math.max(small.indexOf(`-${letters}`), small.indexOf(` ${letters}`));
+  const start = small.startsWith(letters) ? 0 : later >= 0 ? later + 1 : small.indexOf(letters);
+  if (!letters || start < 0) return [name, '', ''];
+  const end = start + letters.length;
+  return [name.slice(0, start), name.slice(start, end), name.slice(end)];
+}
+
 export const isSame = (a: Place, b: Place) =>
   a.kind === b.kind && a.name === b.name && a.swarm === b.swarm;
 

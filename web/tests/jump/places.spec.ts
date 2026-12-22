@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { elsewhere, type Known, members, type Place, places } from '../../src/jump/places';
+import {
+  elsewhere,
+  type Known,
+  lettersIn,
+  members,
+  type Place,
+  places,
+} from '../../src/jump/places';
 
 const place = (kind: Place['kind'], name: string, swarm = 'platform'): Place => ({
   kind,
@@ -113,4 +120,12 @@ test('below the places stand three members at most, whom she follows among them'
   const exact = members('kestrel', ME, ['kestrel', ...names], found, found.slice(0, 1));
   expect(exact[0]?.name).toBe('kestrel');
   expect(members('d', ME, ['dana', 'dora'], [ME], []).map(({ name }) => name)).toEqual(['dora']);
+});
+
+test('the letters are marked where they were found', () => {
+  expect(lettersIn('Inbox', ' IN')).toEqual(['', 'In', 'box']);
+  expect(lettersIn('All topics', 'to')).toEqual(['All ', 'to', 'pics']);
+  expect(lettersIn('uploads-load', 'load')).toEqual(['uploads-', 'load', '']);
+  expect(lettersIn('refunds', 'unds')).toEqual(['ref', 'unds', '']);
+  expect(lettersIn('refunds', 'load')).toEqual(['refunds', '', '']);
 });

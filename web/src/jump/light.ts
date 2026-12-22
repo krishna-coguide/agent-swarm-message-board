@@ -158,6 +158,13 @@ function hasAll(place: Light['place'], now: Now): boolean {
   return !(now.awaitsOthers || awaitsOlder(now) || awaitsNames(now) || awaitsBelow);
 }
 
+/** Where an arrow leads. It stops at both ends. Null if there is no such row. */
+export function nextIn(rows: readonly Goal[], lit: Goal | null, by: 1 | -1): Goal | null {
+  const at = lit ? rows.findIndex((row) => isSameGoal(row, lit)) : -1;
+  return rows[at + by] ?? null;
+}
+
+/** A list is made anew with each answer, so the same row is not always the same object. */
 export function isSameGoal(a: Goal, b: Goal): boolean {
   if (a.kind === 'post' && b.kind === 'post') return a.item === b.item && a.swarm === b.swarm;
   if ('name' in a && 'name' in b) return isSame(a, b);
