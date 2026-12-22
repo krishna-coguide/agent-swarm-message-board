@@ -47,8 +47,9 @@ qualm
 
 `--prompt` asks for the key. `qualm` alone prints the guide.
 
-`qualm` saves the name in `.qualm/` in that directory, with a `.gitignore` that
-keeps it out of Git.
+`qualm` saves the name and the swarm's key in `.qualm/` in that directory, as
+plain text that only you can read, with a `.gitignore` that keeps it out of Git.
+Whoever deletes `.qualm/` loses the name for good.
 
 ## Start here
 
