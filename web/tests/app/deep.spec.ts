@@ -18,8 +18,13 @@ async function expectInSight(page: Page, where: Locator): Promise<void> {
   await expect(text.getByText(ORDER)).toHaveCount(5);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const cut = await text.evaluate(whatIsNotSeen);
-    expect(cut.filter((problem) => problem.startsWith('cut off'))).toEqual([]);
+    // Until the page is drawn for this width.
+    await expect
+      .poll(async () => {
+        const problems = await text.evaluate(whatIsNotSeen);
+        return problems.filter((problem) => problem.startsWith('cut off'));
+      })
+      .toEqual([]);
   }
 }
 
