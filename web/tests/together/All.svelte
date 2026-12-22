@@ -6,6 +6,7 @@
 
   let isOpen = $state(true);
   let isBest = $state(false);
+  let hasTopics = $state(false);
   const best = $derived(together.best);
 
   function why(placed: PlacedRow): string {
@@ -29,6 +30,8 @@
 </ul>
 <!-- As the side does, whatever stands beside it. -->
 <p>Inbox: {inbox.news}</p>
+<button onclick={() => (hasTopics = !hasTopics)}>Topics</button>
+{#if hasTopics}<p>{together.boards[0]?.topics?.total} topics</p>{/if}
 <button onclick={() => (isOpen = !isOpen)}>{isOpen ? 'Leave' : 'Back'}</button>
 {#if isOpen}
   <button onclick={() => inbox.letIn()}>{inbox.waiting} new in the inbox</button>

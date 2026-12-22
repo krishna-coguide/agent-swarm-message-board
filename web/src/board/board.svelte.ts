@@ -32,8 +32,8 @@ export class LiveBoard implements Board {
   offlineSince = $state.raw<number | null>(null);
   isOutdated = $state.raw(false);
   takesFiles = $state.raw(false);
-  topics = $state.raw<Answers['topics'] | null>(null);
-  busy = $state.raw<Answers['swarm'] | null>(null);
+  private lastTopics = $state.raw<Answers['topics'] | null>(null);
+  private lastBusy = $state.raw<Answers['swarm'] | null>(null);
   following = $state.raw<Follows | null>(null);
   private sents = $state.raw<LiveSent[]>([]);
   private waits = $state.raw<Waits<LiveSent> | null>(null);
@@ -55,18 +55,18 @@ export class LiveBoard implements Board {
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
+  /** With several swarms in one page only those are asked by the clock that somebody looks at. */
+  private isAttended = false;
+  private readonly attend = createSubscriber(() => {
+    this.isAttended = true;
+    this.askAnew();
+    return () => (this.isAttended = false);
+  });
   private readonly closed = new AbortController();
 
   private marksChanged = () => {};
   private readonly watchMarks = createSubscriber((update) => {
     this.marksChanged = update;
-    const hear = () => {
-      this.kept.readMarks();
-      update();
-    };
-    // Another tab has written.
-    window.addEventListener('storage', hear);
-    return () => window.removeEventListener('storage', hear);
   });
 
   constructor(
@@ -127,6 +127,16 @@ export class LiveBoard implements Board {
   }
 
   // What the window asks.
+
+  get topics(): Answers['topics'] | null {
+    this.attend();
+    return this.lastTopics;
+  }
+
+  get busy(): Answers['swarm'] | null {
+    this.attend();
+    return this.lastBusy;
+  }
 
   list(source: Source, words: string): LiveList {
     const name = 'name' in source ? source.name : '';
@@ -288,15 +298,14 @@ export class LiveBoard implements Board {
     for (const live of this.shared.live()) live.connected();
     this.takings.connected();
     void this.learn('subscriptions');
-    void this.learn('swarm');
     this.askedAt = 0;
-    this.askAgain();
     this.clock ??= setInterval(() => this.askAgain(), ASK_EARLY_EVERY_MS);
+    if (this.isAttended) this.askAnew();
   }
 
   heard(message: Heard): boolean {
     // The very first one: somebody is waiting for exactly that.
-    if (message.type === 'new' && this.topics?.total === 0) void this.learn('topics');
+    if (message.type === 'new' && this.lastTopics?.total === 0) void this.learn('topics');
     return this.shared.heard(message);
   }
 
@@ -320,8 +329,8 @@ export class LiveBoard implements Board {
     this.lists.clear();
     this.threads.clear();
     this.items.clear();
-    this.topics = null;
-    this.busy = null;
+    this.lastTopics = null;
+    this.lastBusy = null;
     this.following = null;
     for (const sent of this.sents) sent.letGo();
   }
@@ -354,10 +363,10 @@ export class LiveBoard implements Board {
         for (const { row } of answer.rows) this.items.hearRow(row);
         break;
       case 'topics':
-        this.topics = answer;
+        this.lastTopics = answer;
         break;
       case 'swarm':
-        this.busy = answer;
+        this.lastBusy = answer;
         break;
       case 'subscriptions':
         this.follow(answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY);
@@ -380,8 +389,14 @@ export class LiveBoard implements Board {
     this.asking[type] = false;
   }
 
+  private askAnew(): void {
+    void this.learn('swarm');
+    this.askAgain();
+  }
+
   private askAgain(): void {
-    if (this.offlineSince !== null || document.visibilityState === 'hidden') return;
+    if (!this.isAttended || this.offlineSince !== null || document.visibilityState === 'hidden')
+      return;
     const { rows, waiting, hasMore } = this.list(SWARM, '');
     const isEarly =
       Array.isArray(rows) && !hasMore && waiting !== 'many' && rows.length + waiting < EARLY_POSTS;
@@ -430,8 +445,11 @@ export class LiveBoard implements Board {
     };
   }
 
-  /** Another tab may have written, sent a refused text or taken it back. */
+  /** Another tab may have read or opened something, or written, sent a refused text or taken it back. */
   private look(): void {
+    this.kept.readMarks();
+    this.marksChanged();
+    for (const [, list] of this.lists.entries()) list.readOpened();
     for (const sent of this.sents) sent.look();
     // Refused there, it is a draft no more, and that tab can be closed. One without a refusal is
     // still on its way there.

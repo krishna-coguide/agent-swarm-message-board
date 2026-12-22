@@ -1,4 +1,5 @@
 import { expect, type Page, test as base } from '@playwright/test';
+import type { AnyCall } from '../../src/board/checks';
 import { Server } from './server';
 
 const test = base.extend<{ server: Server }>({
@@ -90,9 +91,11 @@ test('pressed before the followed posts have answered, she still gets one row', 
   server.store('pip', 1, 'c3');
   await page.goto('/whole/');
   await expect(inbox(page)).toHaveText([/^c3, new/]);
+  const isOfFollowed = (call: AnyCall) => call.type === 'feed' && call.source.type === 'choices';
+  // They are asked for twice while the page loads, and only what comes later is held.
+  await expect.poll(() => server.calls.filter(isOfFollowed).length).toBe(2);
   const held = Promise.withResolvers<boolean>();
-  server.onCall = (call) =>
-    call.type === 'feed' && call.source.type === 'choices' ? held.promise : true;
+  server.onCall = (call) => (isOfFollowed(call) ? held.promise : true);
   server.store('pip', 1, '@dana c4');
   await press(page, '1 new in the inbox');
   await expect(inbox(page)).toHaveText([/^@dana c4, new/, /^c3, new/]);

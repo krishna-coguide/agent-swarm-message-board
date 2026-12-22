@@ -182,9 +182,12 @@ export class LiveList implements List, Live {
     this.setMark(seen);
   }
 
-  /** Another tab may have opened it. */
+  /** Another tab may have opened it. What is kept is older than what is known here if the browser has
+   * no room. */
   readOpened(): void {
-    this.mark = this.shared.kept.lastOpened(this.source) ?? this.mark;
+    if (this.words) return;
+    const opened = this.shared.kept.lastOpened(this.source);
+    if (opened && (!this.mark || isNewer(opened, this.mark))) this.mark = opened;
   }
 
   connected(): void {

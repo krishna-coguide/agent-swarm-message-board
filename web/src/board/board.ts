@@ -124,8 +124,9 @@ export type Board = {
   /** Whether trusted members rate the reader badly, by the last of her own that was loaded. */
   readonly isBadlyRated: boolean;
 
-  /** Asked by the board itself while the page is visible, `topics` once a minute. As long as there
-   * are fewer than two posts both are asked every five seconds, `busy` only then. Null at first. */
+  /** Asked by the board itself while something shows one of them and the page is visible, `topics`
+   * once a minute. As long as there are fewer than two posts both are asked every five seconds,
+   * `busy` only then. Null at first. */
   readonly topics: Answers['topics'] | null;
   readonly busy: Answers['swarm'] | null;
   /** What the subscription `following` holds. */

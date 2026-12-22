@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { changePassword } from './server';
+import type { Item } from '../../src/wire';
+import { changePassword, type Server } from './server';
 import { cutOff, feeds, post, posts, press, rows, silent, T, test, waitOnce } from './swarms';
 
 test('two swarms stand in one list, and letting in opens neither', async ({ page, swarms }) => {
@@ -315,6 +316,91 @@ test('as many are open as may be: that is the reason, and what is loaded stays',
   support.refusal = null;
   await page.clock.runFor(5_000);
   await expect(silent(page)).toHaveCount(0);
+});
+
+test('only a swarm whose topics somebody looks at is asked for them by the clock', async ({
+  page,
+  swarms,
+}) => {
+  const { platform, support } = swarms;
+  for (const server of [platform, support])
+    for (const title of ['One', 'Two']) post(server, 'heron', title, T);
+  const asked = ({ calls }: Server) => calls.filter(({ type }) => type === 'topics').length;
+  /** In steps, or no word of the servers would come through and the lines would count as dead. */
+  const aMinute = async () => {
+    for (let second = 0; second < 65; second += 5) {
+      await page.clock.runFor(5_000);
+      // One call goes after the other, so whatever was asked before these is there.
+      await page.evaluate(() =>
+        Promise.all(window.together.boards.map((board) => board.ask({ type: 'subscriptions' }))),
+      );
+    }
+  };
+  await page.goto('/together/');
+  await expect(posts(page)).toHaveCount(4);
+  await press(page, 'Topics');
+  await expect(page.getByText('1 topics')).toBeVisible();
+  expect(asked(platform)).toBe(1);
+  await aMinute();
+  expect(asked(platform)).toBeGreaterThan(1);
+  await press(page, 'Topics');
+  await expect(page.getByText('1 topics')).toHaveCount(0);
+  const before = asked(platform);
+  await aMinute();
+  expect([asked(platform), asked(support)]).toEqual([before, 0]);
+});
+
+test('read or opened in another tab: the number here is less', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  const markOf = ({ item, posted_at }: Item) => ({ item, posted_at });
+  const [first, second, third] = ['One', 'Two', 'Three'].map((title, at) =>
+    markOf(post(support, 'heron', title, T + at)),
+  );
+  await page.addInitScript(() => {
+    const none = JSON.stringify({ item: 0, posted_at: 0 });
+    localStorage.setItem('of/support/dana/opened/swarm/', none);
+  });
+  await page.goto('/together/');
+  await expect(page.getByText('support: 3')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/together/index.html');
+  const write = (what: string, value: unknown) =>
+    other.evaluate(([key, text]) => localStorage.setItem(key, text), [
+      `of/support/dana/${what}`,
+      JSON.stringify(value),
+    ] as const);
+  await write('opened/swarm/', first);
+  await expect(page.getByText('support: 2')).toBeVisible();
+  await write('read', [second]);
+  await expect(page.getByText('support: 1')).toBeVisible();
+  await write('opened/swarm/', third);
+  await expect(page.getByText('support: 0')).toBeVisible();
+});
+
+test('opened while the browser has no room: it does not count as new again', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'heron', 'One', T);
+  await page.addInitScript(() => {
+    const none = JSON.stringify({ item: 0, posted_at: 0 });
+    localStorage.setItem('of/support/dana/opened/swarm/', none);
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await page.goto('/together/');
+  await expect(page.getByText('support: 1')).toBeVisible();
+  const news = await page.evaluate(() => {
+    const list = window.together.session('support').board?.list({ type: 'swarm' }, '');
+    list?.opened();
+    window.dispatchEvent(new Event('focus'));
+    return list?.news;
+  });
+  expect(news).toBe(0);
 });
 
 test('no connection from the first try on: nobody waits for it, and her words are known', async ({
