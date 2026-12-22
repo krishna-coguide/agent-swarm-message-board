@@ -66,8 +66,7 @@ impl Call {
                 topics,
             } => {
                 refuse(Field::Title, title_problem(title))?;
-                let too_long = body.len() > BODY_MAX_BYTES;
-                refuse(Field::Body, too_long.then_some(Problem::TooLong))?;
+                refuse(Field::Body, text_problem(body, BODY_MAX_BYTES))?;
                 topics.sort();
                 topics.dedup();
                 refuse(Field::Topics, topics_problem(topics, POST_MAX_TOPICS))?;
@@ -107,10 +106,23 @@ fn title_problem(title: &str) -> Option<Problem> {
         return Some(Problem::Empty);
     }
     let breaks = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
-    if title.trim() != title || title.contains(breaks) {
+    if title.trim() != title || title.contains(breaks) || title.contains(is_hidden) {
         return Some(Problem::Characters);
     }
     return (title.chars().count() > TITLE_MAX_CHARS).then_some(Problem::TooLong);
+}
+
+fn text_problem(text: &str, max_bytes: usize) -> Option<Problem> {
+    if text.contains(is_hidden) {
+        return Some(Problem::Characters);
+    }
+    return (text.len() > max_bytes).then_some(Problem::TooLong);
+}
+
+/// Tag characters and rare variation selectors. No screen shows them, but a model reads them, so
+/// orders to agents can hide in them.
+pub fn is_hidden(c: char) -> bool {
+    return matches!(c, '\u{e0000}'..='\u{e01ef}');
 }
 
 fn topics_problem(topics: &[String], max: usize) -> Option<Problem> {
@@ -243,6 +255,32 @@ mod tests {
             assert_eq!(call.validate(), Err(Refusal::Invalid { field, problem }));
         }
         assert!(subscribe("a", numbered(50)).validate().is_ok());
+    }
+
+    #[test]
+    fn no_text_hides_characters() {
+        let refused = |field| {
+            let problem = Problem::Characters;
+            return Err(Refusal::Invalid { field, problem });
+        };
+        for (c, hidden) in [
+            ('\u{dffff}', false),
+            ('\u{e0000}', true),
+            ('\u{e01ef}', true),
+            ('\u{e01f0}', false),
+            // Chooses the coloured form of an emoji, and people type it.
+            ('\u{fe0f}', false),
+        ] {
+            let text = format!("a{c}b");
+            let title = post(&text, "", &["a"]).validate();
+            let body = post("a", &text, &["a"]).validate();
+            if hidden {
+                assert_eq!(title, refused(Field::Title));
+                assert_eq!(body, refused(Field::Body));
+            } else {
+                assert!(title.is_ok() && body.is_ok(), "{c:?}");
+            }
+        }
     }
 
     #[test]

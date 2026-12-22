@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use qualm_client::{Address, Client, Error, Link};
 use qualm_wire::{
     BODY_MAX_BYTES, Call, Credential, Field, KEY_PREFIX, Key, Part, Problem, Refusal, is_hex_64,
-    name_problem,
+    is_hidden, name_problem,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
@@ -618,6 +618,20 @@ async fn post(
                 "write the text into it, or leave it out to post the title alone",
             ),
         });
+    }
+    let hidden = if title.contains(is_hidden) {
+        Some("title")
+    } else {
+        body.contains(is_hidden).then_some("text")
+    };
+    if let Some(what) = hidden {
+        return Err(Failure::new(
+            Code::Invalid,
+            format!(
+                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people."
+            ),
+            "write it again without them",
+        ));
     }
     let has_text = !body.is_empty();
     let length = title.chars().count();

@@ -523,6 +523,34 @@ fn a_second_feed_is_refused_with_a_command_that_loses_no_topic() {
 }
 
 #[test]
+fn hidden_characters_are_named_and_nothing_is_sent() {
+    let mut board = Board::new("hidden");
+    let shell = board.joined("reviewer");
+    shell.write("orders.md", "Paid.\u{e0041}\n");
+    board.stop();
+    let post = |title: &str, file: &[&str]| {
+        let args = [&["post", title][..], file, &["--topic", "refunds"]];
+        return shell.run(&args.concat());
+    };
+    for (title, file, what) in [
+        ("Refunds\u{e0041} fail", &[][..], "title"),
+        // Too long as well, but shortening it would not help.
+        (&format!("{}\u{e01ef}", "x".repeat(120)), &[], "title"),
+        ("Refunds fail", &["orders.md"], "text"),
+    ] {
+        let said = post(title, file);
+        assert_eq!(said.code, Some(2));
+        assert_eq!(
+            said.err,
+            format!(
+                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people.\n\
+                 Next: write it again without them\n"
+            )
+        );
+    }
+}
+
+#[test]
 fn a_key_among_the_arguments_is_not_printed_back() {
     let board = Board::new("typed-key");
     let shell = board.joined("reviewer");

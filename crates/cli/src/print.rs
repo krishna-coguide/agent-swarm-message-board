@@ -1,4 +1,4 @@
-use qualm_wire::{Item, Listed, Part, Posted, Subscription};
+use qualm_wire::{Item, Listed, Part, Posted, Subscription, is_hidden};
 use serde::Serialize;
 
 use crate::args::Limit;
@@ -578,9 +578,8 @@ fn cleaned(text: &str) -> String {
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}'
             | '\u{fe00}'..='\u{fe0e}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e01ef}' => false,
-            c => !c.is_control(),
+            | '\u{feff}' => false,
+            c => !c.is_control() && !is_hidden(c),
         })
         .collect();
 }
