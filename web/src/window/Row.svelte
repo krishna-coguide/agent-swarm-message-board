@@ -151,23 +151,23 @@
         <span class="on">{kind.on_title}</span>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
-        <span class={{ who: true, hit: sought }}>
-          <b>{listed.author}</b>
-          {#if rating?.badly}
-            <Rated {rating} />
-          {/if}
-          {#if sought}
+        {#if sought}
+          <span class="hit">
+            <b>{listed.author}</b>
             <span>{@render marked(opening.slice(0, upTo))}</span>
             <span class="on">{@render marked(opening.slice(upTo))}</span>
-          {/if}
-        </span>
-        {#if !sought}
-          {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
-          {#if typeof lift === 'object' && lift}
-            <span class="topic" data-whole>you follow {lift.topic}</span>
-          {:else if hasTopic && listed.topics[0]}
-            <span class="topic" data-whole>{listed.topics[0]}</span>
-          {/if}
+          </span>
+        {:else}
+          <b data-breaks={rating?.badly ? '' : undefined}>{listed.author}</b>
+          <span class="about">
+            {#if rating?.badly}<Rated {rating} />{/if}
+            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if typeof lift === 'object' && lift}
+              <span class="topic" data-whole>you follow {lift.topic}</span>
+            {:else if hasTopic && listed.topics[0]}
+              <span class="topic" data-whole>{listed.topics[0]}</span>
+            {/if}
+          </span>
           <Age at={listed.posted_at} />
         {/if}
         {#if balance || row.comments}
@@ -188,6 +188,9 @@
         {/if}
       {/if}
     </span>
+    {#if rating?.badly && kind.type === 'post' && sought}
+      <span class="facts"><Rated {rating} /></span>
+    {/if}
     <Begun {draft} {me} />
   </span>
 </a>
@@ -303,25 +306,38 @@
     white-space: nowrap;
   }
 
-  /* Beside a rating every name stands whole, and what has no room goes to the next line. */
-  .facts:has(:global(.badly)) {
-    flex-wrap: wrap;
-
-    > .counts {
-      display: flex;
-      gap: var(--gap);
-      margin-left: auto;
-    }
-  }
-
-  .who,
+  .about,
   .counts {
     display: contents;
   }
 
+  /* Where a name has no room beside its rating, that stands below: the first line is that of every
+   * row. */
+  .facts:global([data-broken]) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    gap: 0 var(--gap);
+
+    > .about,
+    > .counts {
+      display: flex;
+      gap: var(--gap);
+    }
+
+    > .about {
+      grid-area: 2 / 1 / auto / -1;
+      min-width: 0;
+    }
+
+    > .counts {
+      grid-area: 1 / 3;
+      justify-self: end;
+    }
+  }
+
   /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
    * name. */
-  .facts:has(.hit):not(:has(:global(.badly))) {
+  .facts:has(.hit) {
     flex-wrap: wrap;
     overflow: hidden;
     height: 18px;
