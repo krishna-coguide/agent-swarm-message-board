@@ -47,3 +47,35 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
   await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
 });
+
+test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+  const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+  await expect(faces).toHaveCount(20);
+  await faces.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(faces.nth(1)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Follow' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('wren-2');
+});
+
+test('on the phone the way back leads to where she came from', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, '?name=heron-ops');
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Feed' })).toBeVisible();
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.evaluate(() => navigation.navigate('/s/platform/by/heron-ops'));
+  await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
+  await page.getByRole('button', { name: 'heron-ops' }).click();
+  // Over the post, which was hers too.
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+});

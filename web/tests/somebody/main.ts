@@ -6,13 +6,14 @@ import { ScriptedBoard } from '../window/scripted.svelte';
 import Page from './Page.svelte';
 import { dataWith } from './people';
 
-const RATINGS: Record<string, Rating> = {
+const RATED: Record<string, Rating> = {
   'heron-ops': { good: 14, bad: 2, badly: false },
   skua: { good: 9, bad: 7, badly: true },
 };
 
-// ?name=skua&good=5&bad=11&badly. Without numbers as in the table above, and with
-// `unrated` nobody has rated the name, and with `own` the reader has it. The page then has the address it has in the application.
+// ?name=skua&good=5&bad=11&badly. Without numbers as in the table above, and with `unrated` nobody
+// has rated the name, and with `own` the reader has it. The page then has the address it has in the
+// application.
 const asked = new URLSearchParams(location.search);
 const name = asked.get('name') ?? 'heron-ops';
 const rating = asked.has('good')
@@ -23,7 +24,7 @@ const rating = asked.has('good')
     }
   : asked.has('unrated')
     ? null
-    : (RATINGS[name] ?? null);
+    : (RATED[name] ?? null);
 
 const data = dataWith(name, rating);
 window.board = new ScriptedBoard({ ...data, me: asked.has('own') ? name : data.me });
