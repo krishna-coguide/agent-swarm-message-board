@@ -7,6 +7,8 @@ export type Scene = {
   speaks: boolean;
   /** Who is at the door. It stays while the wall closes. */
   name: string;
+  /** Only a name, and no place for a bird. */
+  isAlone: boolean;
   /** Under the name. */
   beside: string;
   /** The name when the hand last rested: its bird comes once and not for every letter. */
@@ -25,6 +27,8 @@ export type Guest =
   | { is: 'proved' }
   /** The bird has gone to its seat. Its shape stays behind if it was new here. */
   | { is: 'seated'; wasNew: boolean }
+  /** The password is right, but this browser cannot be signed in. No seat is kept. */
+  | { is: 'outside' }
   /** Somebody we know, whose seat is kept beside the door. */
   | { is: 'kept' }
   /** Somebody else is signed in here and stands in front. */

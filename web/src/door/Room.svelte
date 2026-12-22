@@ -32,6 +32,10 @@
     return { x: narrow ? 46 : 20, y: hall.door.y + (hall.door.size - size) / 2, size };
   });
   const called = $derived.by(() => {
+    if (hall && scene.isAlone) {
+      const { letters } = hall.called;
+      return narrow ? { x: 50, width: hall.width - 100, letters } : { x: 24, width: 318, letters };
+    }
     if (!hall || !door || scene.guest.is !== 'behind') return hall?.called;
     const x = door.x + door.size + (narrow ? 14 : 18);
     return narrow
@@ -211,7 +215,7 @@
                 </svg>
               </div>
             {/each}
-            {#if !kept}{@render seat(hall.seat)}{/if}
+            {#if !kept && scene.guest.is !== 'outside'}{@render seat(hall.seat)}{/if}
           </div>
         {/if}
         {#if kept && scene.bird}{@render seat(hall.kept)}{/if}
@@ -266,7 +270,7 @@
         </div>
         {#if !empty}
           <p
-            class="called"
+            class={['called', { alone: scene.isAlone }]}
             style:left="{called.x}px"
             style:top="{hall.door.y + hall.door.size / 2 - 46}px"
           >
@@ -535,6 +539,10 @@
     color: var(--quiet);
     font-size: 15px;
     line-height: 20px;
+  }
+
+  .alone {
+    text-align: center;
   }
 
   .called b {

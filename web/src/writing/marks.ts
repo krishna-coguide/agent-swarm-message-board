@@ -2,12 +2,10 @@ import type { MarkedToken, Token } from 'marked';
 import { lex, namesInPlain } from '../markdown/lex';
 
 /** `edge` is the mark of a quote or of an item of a list. */
-export type Look = 'mark' | 'edge' | 'strong' | 'code' | 'name';
-export type Piece = { text: string; look: Look | undefined };
+export type Look = 'mark' | 'edge' | 'strong' | 'code';
+/** `name` is whom it names. The sign before it belongs to the piece. */
+export type Piece = { text: string; look: Look | undefined; name: string | undefined };
 export type Line = { key: object; pieces: Piece[] };
-
-/** How a name is drawn. */
-type LookOf = (name: string) => Look | undefined;
 
 type Reading = {
   /** The same letters, line by line, with what markdown makes of them. */
@@ -16,22 +14,27 @@ type Reading = {
   names: string[];
 };
 
-export function readText(body: string, lookOf: LookOf = () => undefined): Reading {
+export function readText(body: string): Reading {
   const looks = new Array<Look | undefined>(body.length);
-  const names = new Set<string>();
+  const mentions: Mention[] = [];
   const places = Array.from({ length: body.length }, (_, place) => place);
   try {
-    new Painter(looks, names, lookOf).paint(lex(body), places, undefined);
+    new Painter(looks, mentions).paint(lex(body), places, undefined);
   } catch {
     // Nested too deep for marked. The letters are there, only without their looks.
   }
+  const mentionAt = new Array<Mention | undefined>(body.length);
+  for (const mention of mentions) {
+    for (const place of mention.places) if (place >= 0) mentionAt[place] = mention;
+  }
   let start = 0;
   const lines = body.split('\n').map((text) => {
-    const pieces = cut(text, looks.slice(start, start + text.length));
+    const end = start + text.length;
+    const pieces = cut(text, looks.slice(start, end), mentionAt.slice(start, end));
     start += text.length + 1;
     return pieces;
   });
-  return { lines, names: [...names] };
+  return { lines, names: [...new Set(mentions.map(({ name }) => name))] };
 }
 
 /** The lines as they are drawn next. A line that is changed keeps its key, and those before and
@@ -55,9 +58,9 @@ export function linesOf(old: Line[], next: Piece[][]): Line[] {
 
 const isSame = (line: Line | undefined, pieces: Piece[] = []) =>
   line?.pieces.length === pieces.length &&
-  line.pieces.every(({ text, look }, index) => {
+  line.pieces.every(({ text, look, name }, index) => {
     const piece = pieces[index];
-    return text === piece?.text && look === piece.look;
+    return text === piece?.text && look === piece.look && name === piece.name;
   });
 
 /** How the letter before this place looks. */
@@ -73,12 +76,21 @@ export function lookBefore(lines: Line[], place: number): Look | undefined {
   return undefined;
 }
 
-function cut(text: string, looks: (Look | undefined)[]): Piece[] {
+function cut(
+  text: string,
+  looks: (Look | undefined)[],
+  mentions: (Mention | undefined)[],
+): Piece[] {
   const pieces: Piece[] = [];
   let start = 0;
   for (let end = 1; end <= text.length; end += 1) {
-    if (end < text.length && looks[end] === looks[start]) continue;
-    pieces.push({ text: text.slice(start, end), look: looks[start] });
+    const goesOn = looks[end] === looks[start] && mentions[end] === mentions[start];
+    if (end < text.length && goesOn) continue;
+    pieces.push({
+      text: text.slice(start, end),
+      look: looks[start],
+      name: mentions[start]?.name,
+    });
     start = end;
   }
   return pieces;
@@ -87,12 +99,13 @@ function cut(text: string, looks: (Look | undefined)[]): Piece[] {
 /** For each letter of a part its place in the body, or -1 or nothing where it was not found. */
 type Places = number[];
 
+type Mention = { name: string; places: Places };
+
 /** What a token has in `raw` and not in the tokens inside it are its marks. */
 class Painter {
   constructor(
     private readonly looks: (Look | undefined)[],
-    private readonly names: Set<string>,
-    private readonly lookOf: LookOf,
+    private readonly mentions: Mention[],
   ) {}
 
   paint(tokens: Token[], places: Places, look: Look | undefined): void {
@@ -168,9 +181,7 @@ class Painter {
 
   private paintNames({ text, places }: { text: string; places: Places }): void {
     for (const { name, start, end } of namesInPlain(text)) {
-      this.names.add(name);
-      const look = this.lookOf(name);
-      if (look) this.fill(places.slice(start, end), look);
+      this.mentions.push({ name, places: places.slice(start, end) });
     }
   }
 
