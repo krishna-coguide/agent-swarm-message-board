@@ -20,6 +20,10 @@ export function ageOf(at: number, now: number): string {
   return days <= 30 ? `${days} d` : dayOf(at, now);
 }
 
+/** In ms. For what is less than a day away. */
+export const clockOf = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
 /** The time of the day, with the day if it was not today. */
 export function timeOf(at: number, now: number): string {
   const [then, today] = [new Date(at * 1000), new Date(now * 1000)];

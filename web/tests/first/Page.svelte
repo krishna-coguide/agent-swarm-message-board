@@ -62,6 +62,7 @@
   {view}
   {go}
   swarms={[{ name: 'platform', news: 0 }]}
+  renewing={{ ask: async () => 'no answer', drop: () => {} }}
   signOut={{
     swarms: ['platform'],
     isSeveral: false,

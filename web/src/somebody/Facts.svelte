@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import { getNow } from '../parts/clock.svelte';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
   import { rowsOf } from '../window/choice.svelte';
@@ -31,6 +32,7 @@
     <p>{fact}</p>
   {/if}
 {/each}
+{#if board.waitsForTab}<div><Elsewhere /></div>{/if}
 <Offline {board} />
 
 <style>
@@ -43,6 +45,12 @@
     &:first-of-type {
       font-weight: 500;
     }
+  }
+
+  div {
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .badly {

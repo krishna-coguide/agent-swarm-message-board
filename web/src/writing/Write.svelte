@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
-  import type { Board, Draft } from '../board/board';
+  import type { Board, Draft, Sent } from '../board/board';
   import { LIMITS } from '../board/contract';
   import { unturned } from '../markdown/hidden';
   import { stoppedAt } from '../parts/age';
@@ -18,7 +18,7 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { isPost, type PostSent } from './sent';
+  import { firstIn, isPost, type PostSent, sendWith } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
@@ -29,6 +29,8 @@
     about: number | null;
     /** The topic she stood in. */
     topic: string | null;
+    /** A post of hers that she has opened, by its `id`. */
+    opened: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
@@ -39,7 +41,7 @@
     /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
+  let { board, about, topic, opened, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -50,8 +52,9 @@
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
+  let own = $state.raw(untrack(() => firstIn(board, opened)));
   /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
-  const sent = $derived(board.unsettled.find(isPost));
+  const sent = $derived(own && board.unsettled.includes(own) ? own : undefined);
   /** The empty topic in which this stands. */
   const here = $derived(onclose === null ? topic : null);
   /** The post begins with it. It becomes part of the draft with the first change: she may leave
@@ -80,7 +83,7 @@
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
-  let left = $state.raw(
+  let stopped = $state.raw(
     untrack(() =>
       !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
@@ -89,11 +92,12 @@
   );
   type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
   const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
-  let thrownAway = $state.raw<Words | null>(null);
-  /** What the post on its way was written about. A refused one gets it back. */
-  let sentAbout = $state.raw<number | null>(null);
-
-  const aboutNow = $derived(sent ? sentAbout : draft.about);
+  let thrown = $state.raw<Words | null>(null);
+  // Another tab may have emptied it since, or written something new.
+  const isBlank = $derived(!draft.title && !draft.body);
+  const left = $derived(isBlank ? null : stopped);
+  const thrownAway = $derived(isBlank ? thrown : null);
+  const aboutNow = $derived(sent ? sent.about : draft.about);
   const open = $derived(itemOf(aboutNow ?? about));
   let scrolled = $state(0);
   /** The height of the words of whoever has asked. */
@@ -178,9 +182,7 @@
         namesProblem(who.named.length) ??
         topicProblem ??
         // Those of a draft she comes back to are only asked for, which is no way worth a word.
-        (left && isComing
-          ? null
-          : filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)),
+        (left && isComing && !uploads.isCrowdedOut ? null : filesProblem(uploads, board)),
       isFileRefused,
       unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
@@ -213,22 +215,20 @@
     const { body } = changed;
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
-    left = null;
-    thrownAway = null;
+    stopped = null;
+    thrown = null;
     isFileRefused = false;
     if (sent) {
-      const { length } = sent.call.body;
-      takeBack(sent);
+      const hers = sent.call;
+      sent.takeBack();
+      draft.look();
+      // Another tab has posted it or thrown it away. What stands there now is another text.
+      if (draft.title !== hers.title || !draft.body.startsWith(hers.body)) return;
       // What was written in the draft meanwhile stands below it now.
-      if (body !== undefined) changed = { ...changed, body: body + draft.body.slice(length) };
+      if (body !== undefined)
+        changed = { ...changed, body: body + draft.body.slice(hers.body.length) };
     }
     Object.assign(draft, changed);
-  }
-
-  function takeBack(refused: PostSent): void {
-    const { about } = draft;
-    refused.takeBack();
-    draft.about = sentAbout ?? about;
   }
 
   function addFiles(chosen: File[], at?: number): void {
@@ -260,20 +260,27 @@
     title?.focus();
   }
 
+  // There the keyboard would stand over what the foot says now.
+  $effect(() => {
+    if (!isPhone || sent?.state.type !== 'queued') return;
+    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+  });
+
   onMount(() => {
     // A phone would put its keyboard over a place that she has only opened.
-    if (isPhone && !onclose) return;
-    if (text.title === '') title?.focus();
+    if (isPhone && (!onclose || isLocked)) return;
+    // What has come from the first room is only a title, and there she was writing it.
+    if (text.title === '' || (sent && text.body === '')) title?.focus();
     else field?.focus();
   });
 
   function wake(): void {
-    left = null;
+    stopped = null;
     field?.focus();
   }
 
   async function read(): Promise<void> {
-    left = null;
+    stopped = null;
     if (reading) await write();
     else {
       topicRow?.rest();
@@ -295,6 +302,9 @@
 
   function send(): void {
     if (left !== null) wake();
+    else if (foot.says === 'late') {
+      if (foot.canRetry) sent?.retry();
+    }
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
     else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
@@ -308,42 +318,29 @@
   const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
     key === 'Enter' && (ctrlKey || metaKey);
 
-  function sendOut(call: PostSent['call']): void {
-    const sent = board.send(call, null);
-    if (isPost(sent)) onsent(sent, asked?.author ?? null);
+  function follow(sent: Sent | null): void {
+    if (!sent || !isPost(sent)) return;
+    own = sent;
+    onsent(sent, asked?.author ?? null);
   }
 
   function sendDraft(): void {
+    if (draft.look()) return;
     // What is carried goes too, though she has changed nothing.
     change({});
     const { title, body, topics, new_topics } = draft;
-    sentAbout = draft.about;
     reading = false;
-    sendOut({
+    const call: PostSent['call'] = {
       type: 'post',
       title: title.trim(),
       body,
       topics: [...topics],
       new_topics: [...new_topics],
       files: board.uploads(null).attached,
-    });
+    };
+    follow(board.send(call, null, draft.about));
     Object.assign(draft, NOTHING);
     board.uploads(null).startAnew();
-  }
-
-  /** The refused text goes out by itself, whatever has been written in the draft meanwhile. It is
-   * dropped last, so that it is never nowhere. */
-  function sendAgain(
-    refused: PostSent,
-    changed: { topics?: string[]; new_topics?: string[] },
-  ): void {
-    sendOut({ ...refused.call, ...changed });
-    refused.throwAway();
-  }
-
-  function retry(): void {
-    if (sent?.state.type === 'refused') sendAgain(sent, {});
-    else sent?.retry();
   }
 
   function postIn(name: string, isNew: boolean): void {
@@ -351,10 +348,10 @@
     const { topic } = sent.state.refusal;
     const topics = sent.call.topics.filter((other) => other !== topic && other !== name);
     const { new_topics } = sent.call;
-    sendAgain(
-      sent,
-      isNew ? { topics, new_topics: [...new_topics, name] } : { topics: [...topics, name] },
-    );
+    const chosen = isNew
+      ? { topics, new_topics: [...new_topics, name] }
+      : { topics: [...topics, name] };
+    follow(sendWith(board, sent, chosen));
   }
 
   async function throwAway(): Promise<void> {
@@ -362,7 +359,7 @@
     const { topics } = text;
     change(NOTHING);
     carried = here;
-    thrownAway = { title: head, body, topics, new_topics, about };
+    thrown = { title: head, body, topics, new_topics, about };
     await tick();
     title?.focus();
   }
@@ -398,7 +395,7 @@
 />
 
 <div
-  class={{ write: true, answers: asked }}
+  class={{ write: true, answers: asked, quiet: sent?.state.type === 'queued' }}
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
@@ -425,7 +422,7 @@
     class="card"
     data-part="card"
     {@attach !reading && intoWords(() => field?.focus())}
-    {@attach hearPress(() => (left = null))}
+    {@attach hearPress(() => (stopped = null))}
   >
     <div class="top"></div>
     {#if !asked}
@@ -468,7 +465,7 @@
           {uploads}
           swarm={board.swarm}
           onfiles={addFiles}
-          isOffline={board.offlineSince !== null}
+          isStuck={board.offlineSince !== null || uploads.isCrowdedOut}
           label="Text"
           placeholder={text.title.trim() && !isLocked && left === null ? 'Write the rest' : ''}
           note={left}
@@ -480,7 +477,7 @@
           {reading}
           {isLocked}
           isOfferOutside={isPhone}
-          ontouch={() => (left = null)}
+          ontouch={() => (stopped = null)}
           onsend={send}
         />
       </div>
@@ -509,6 +506,7 @@
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         swarm={board.swarm}
+        me={sent?.by ?? board.me}
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
@@ -520,7 +518,8 @@
         onread={read}
         ontell={tell}
         onpost={send}
-        onretry={retry}
+        onretry={() => sent?.retry()}
+        ontakeback={() => change({})}
         onpostin={postIn}
         onthrowaway={throwAway}
         onbringback={bringBack}
@@ -609,6 +608,27 @@
     justify-self: start;
     height: var(--bird);
     margin: 6px 0 0 calc(-14px - var(--bird));
+  }
+
+  /* It is out of her hands for now. */
+  .quiet {
+    --faded: light-dark(
+      color-mix(in srgb, var(--text-1) 62%, var(--sheet)),
+      color-mix(in srgb, var(--text-1) 55%, var(--sheet))
+    );
+
+    .title {
+      --text-1: var(--text-3);
+    }
+
+    .text {
+      --text-1: var(--faded);
+      --text-2: var(--faded);
+      --text-body: var(--faded);
+      --text-3: color-mix(in srgb, currentColor 55%, var(--sheet));
+
+      color: var(--faded);
+    }
   }
 
   .me {
@@ -717,6 +737,13 @@
   }
 
   :global([data-size='phone']) {
+    .quiet {
+      --faded: light-dark(
+        color-mix(in srgb, var(--text-1) 68%, var(--sheet)),
+        color-mix(in srgb, var(--text-1) 55%, var(--sheet))
+      );
+    }
+
     .write {
       position: static;
       flex: 1;

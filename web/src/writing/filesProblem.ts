@@ -1,12 +1,17 @@
 import { LIMITS } from '../board/contract';
-import type { UploadState } from '../board/uploads.svelte';
+import type { SentUploads, UploadState } from '../board/uploads.svelte';
 import { sizeOf } from '../files/shown';
 
 type Listed = { upload: { name: string }; state: UploadState };
+type Swarm = { swarm: string; me: string; offlineSince: number | null };
 
 /** Why a text with these files cannot go yet, or null. First what she has to do something about: a
  * file on its way needs only time. */
-export function filesProblem(list: readonly Listed[], isOffline: boolean): string | null {
+export function filesProblem(
+  { list: shown, adding, isCrowdedOut }: Pick<SentUploads, 'list' | 'adding' | 'isCrowdedOut'>,
+  { swarm, me, offlineSince }: Swarm,
+): string | null {
+  const list: Listed[] = [...shown, ...adding];
   const named = (wanted: UploadState) => list.find(({ state }) => state === wanted)?.upload.name;
   const large = named('too_large');
   if (large) return `${large} is too large. At most ${sizeOf(LIMITS.file_max_bytes)}.`;
@@ -23,7 +28,9 @@ export function filesProblem(list: readonly Listed[], isOffline: boolean): strin
   const [first] = coming;
   if (!first) return null;
   const isOne = coming.length === 1;
-  if (isOffline)
+  if (offlineSince !== null)
     return `No connection. ${isOne ? 'The file goes on by itself.' : 'The files go on by themselves.'}`;
+  if (isCrowdedOut)
+    return `${swarm} is open ten times as ${me}. ${isOne ? 'The file goes on' : 'The files go on'} as soon as one is closed.`;
   return isOne ? `${first.upload.name} is on its way.` : `${coming.length} files are on their way.`;
 }

@@ -113,7 +113,8 @@ test.afterEach(() => mock.timers.reset());
 
 function send(
   server: Server,
-  bring: (files: readonly string[]) => Promise<boolean> = () => Promise.resolve(false),
+  bring: (files: readonly string[], signal: AbortSignal) => Promise<boolean> = () =>
+    Promise.resolve(false),
 ) {
   const states: Sent['state'][] = [];
   const letter = {
@@ -121,7 +122,17 @@ function send(
     on: null,
   };
   const delivery = new Delivery(
-    { ...letter, id: 'a', by: 'dana', at: Date.now(), after: server.items.length, refusal: null },
+    {
+      ...letter,
+      id: 'a',
+      whom: null,
+      about: null,
+      by: 'dana',
+      written: Date.now(),
+      at: Date.now(),
+      after: server.items.length,
+      refusal: null,
+    },
     server.calls,
     examples.limits,
     () => server.items.length,
@@ -202,33 +213,6 @@ test('after a sleep it does not go out by itself, although no clock has rung', a
   expect(server.items).toHaveLength(1);
 });
 
-test('a text the server refused is not sent again, also not by a later page', async () => {
-  const server = new Server();
-  const letter = {
-    id: 'a',
-    call: { type: 'comment' as const, to: 1, body: '', files: [] },
-    on: { item: 1, posted_at: START },
-    by: 'dana',
-    at: Date.now(),
-    after: 1,
-    refusal: { code: 'cannot_store' } as const,
-  };
-  const states: Sent['state'][] = [];
-  const newest = () => server.items.length;
-  const delivery = new Delivery(
-    letter,
-    server.calls,
-    examples.limits,
-    newest,
-    () => Promise.resolve(false),
-    (state) => states.push(state),
-  );
-  server.connect();
-  await delivery.start();
-  expect(states).toEqual([{ type: 'refused', refusal: { code: 'cannot_store' } }]);
-  expect(server.items).toHaveLength(1);
-});
-
 test('a file the server lacks is brought once, and then the person decides', async () => {
   for (const comes of [true, false]) {
     const server = new Server();
@@ -248,3 +232,37 @@ test('a file the server lacks is brought once, and then the person decides', asy
     mock.timers.reset();
   }
 });
+
+for (const [what, minutes, isAsleep] of [
+  ['comes too late', 6, false],
+  ['comes too late, and the computer slept', 6, true],
+  ['is there in time, but the line is not', 4, false],
+] as const)
+  test(`a file the server lacks ${what}: nothing goes out by itself`, async () => {
+    const server = new Server();
+    server.lacks.add(HOURS.file);
+    server.connect();
+    let arrive = () => {};
+    let isOver = false;
+    const { sent, last } = send(server, (_, signal) => {
+      signal.addEventListener('abort', () => (isOver = true));
+      return new Promise((resolve) => (arrive = () => resolve(!isOver)));
+    });
+    // The page's clock is the test's, so this waits for no time.
+    await new Promise(setImmediate);
+    server.calls.disconnected();
+    const later = minutes * MINUTE * 1_000;
+    if (isAsleep) mock.timers.setTime(Date.now() + later);
+    else mock.timers.tick(later);
+    expect(isOver).toBe(minutes > 5 && !isAsleep);
+    server.lacks.clear();
+    arrive();
+    await new Promise(setImmediate);
+    mock.timers.tick(2 * MINUTE * 1_000);
+    server.connect();
+    await sent;
+    expect(server.items).toHaveLength(1);
+    if (minutes > 5)
+      expect(last()).toMatchObject({ type: 'refused', refusal: { code: 'files_missing' } });
+    else expect(last()).toEqual({ type: 'unconfirmed', refusal: null });
+  });

@@ -25,9 +25,13 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** It is new to her, and so are perhaps those directly above and below it. All of them lie in one
+     * light, as wide as at a comment that answers nobody. */
+    light?: { above: boolean; below: boolean } | null;
     /** Only what its row knows is here, not its text. */
     isAwaited?: boolean;
-    /** She has just written it, and nothing of it is folded away under her eyes. */
+    /** She has just written it: nothing of it is folded away under her eyes, and her words stand there
+     * from the start. */
     isJustSent?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
@@ -47,6 +51,7 @@
     step,
     lines,
     isFound,
+    light = null,
     isAwaited = false,
     isJustSent = false,
     opening = '',
@@ -80,7 +85,12 @@
 </script>
 
 <article
-  class={{ found: isFound }}
+  class={{
+    found: isFound,
+    wide: light,
+    'goes-up': light?.above,
+    'goes-down': light?.below,
+  }}
   style:--step={step}
   aria-label="Comment by {comment.author}"
   data-comment={comment.item}
@@ -141,7 +151,7 @@
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
-      {opening}
+      opening={isJustSent ? comment.body : opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
@@ -240,11 +250,13 @@
   }
 
   /* Behind it, or it would tint the pictures. */
-  .found {
+  .found,
+  .wide {
     isolation: isolate;
   }
 
-  .found::after {
+  .found::after,
+  .wide::after {
     position: absolute;
     z-index: -1;
     inset: -10px -14px 10px;
@@ -252,6 +264,20 @@
     background: var(--hover);
     content: '';
     pointer-events: none;
+  }
+
+  .wide::after {
+    left: calc(-14px - var(--step) * var(--step-width));
+  }
+
+  .goes-up::after {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .goes-down::after {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
   }
 
   .acts {

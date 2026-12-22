@@ -14,6 +14,8 @@ class FileServer {
   onPart: (part: Part) => boolean = () => true;
   /** False: it is written, and the answer gets lost. */
   onAnswer: (part: Part) => boolean = () => true;
+  /** It lets nobody in, and says nothing. */
+  isSilent = false;
   readonly lines = new Set<WebSocketRoute>();
 
   constructor(readonly page: Page) {}
@@ -33,6 +35,7 @@ class FileServer {
   private hear(route: WebSocketRoute, message: { type: string; id: number; call: Part }): void {
     const say = (answer: object) => route.send(JSON.stringify(answer));
     if (message.type === 'hello') {
+      if (this.isSilent) return;
       say({ type: 'welcome', swarm: 'files', name: 'dana', takes_files: true });
       return;
     }
@@ -243,7 +246,10 @@ test('what the server has lost meanwhile comes once more for a text on its way',
   server,
 }) => {
   const bring = (hashes: string[]) =>
-    server.page.evaluate((hashes) => window.uplink.bring(hashes), hashes);
+    server.page.evaluate(
+      (hashes) => window.uplink.bring(hashes, new AbortController().signal),
+      hashes,
+    );
   await server.add({ 'one.txt': 40, 'two.txt': 50 });
   await expect.poll(() => server.states()).toBe('one.txt there, two.txt there');
   const hashes = await server.page.evaluate(() => window.uploads.attached.map(({ file }) => file));
@@ -254,6 +260,31 @@ test('what the server has lost meanwhile comes once more for a text on its way',
   expect([...server.files.keys()].sort()).toEqual(hashes.sort());
   expect(await bring(['b'.repeat(64)])).toBe(false);
   expect(await server.add({ 'one.txt': 60 })).toEqual(['one.txt']);
+});
+
+test('what comes no more in time is broken off, and the next file goes up', async ({ server }) => {
+  await server.add({ 'one.txt': 40 });
+  await expect.poll(() => server.states()).toBe('one.txt there');
+  await server.page.evaluate(() => {
+    window.uploads.startAnew();
+  });
+  const [hash = ''] = server.files.keys();
+  server.files.clear();
+  await expect.poll(() => server.lines.size).toBe(0);
+  server.isSilent = true;
+  const isThere = server.page.evaluate((hash) => {
+    const over = new AbortController();
+    Object.assign(window, { over });
+    return window.uplink.bring([hash], over.signal);
+  }, hash);
+  await expect.poll(() => server.lines.size).toBe(1);
+  await server.page.evaluate(() => (window as unknown as { over: AbortController }).over.abort());
+  expect(await isThere).toBe(false);
+
+  server.isSilent = false;
+  await server.add({ 'two.txt': 50 });
+  await expect.poll(() => server.states()).toBe('two.txt there');
+  expect(server.files.has(hash)).toBe(false);
 });
 
 test('a refused text comes back with its files, and none of the next one is lost', async ({

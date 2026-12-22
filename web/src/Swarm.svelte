@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import type { Renewing } from './door/renewal';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
   import { stakeIn } from './board/stake';
@@ -14,6 +15,7 @@
   import Frame from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
+  import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
   import { forget, swarms } from './remembered';
   import {
@@ -46,12 +48,15 @@
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
     session: LiveSession;
     morning: Morning | null;
+    renewing: Renewing;
+    /** Another tab holds a new password. */
+    waitsForTab: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, seat, uncover }: Props = $props();
+  let { page, session, morning, renewing, waitsForTab, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -60,11 +65,12 @@
   const { board, refusal } = $derived(session);
   let isSlow = $state(false);
   const shown = $derived(
-    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
+    board ??
+      (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
-  const choice = $derived(shown && untrack(() => new Choice(shown)));
+  const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
   const topics = $derived(shown && untrack(() => new Topics(shown)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
@@ -274,6 +280,10 @@
 
 <svelte:window onkeydown={press} />
 
+<!-- Nobody hears what stands in the window while it is still. -->
+<p class="spoken" role="status">
+  {#if waitsForTab}<Elsewhere />{/if}
+</p>
 {#if shown}
   {#key shown}
     <div inert={isStill}>
@@ -285,6 +295,7 @@
         onenter={enter}
         swarms={known}
         {signOut}
+        {renewing}
         isBehind={isStill}
         {finding}
         isBare={isRoom || isBeginning || page.type === 'new'}
@@ -293,7 +304,9 @@
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
       >
         {#snippet children(room)}
-          {#if page.type === 'new' && isStill}
+          {#if page.type === 'new' && isStill && waitsForTab}
+            <div class="held"><p><Elsewhere /></p></div>
+          {:else if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
             <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
           {:else if page.type === 'new'}
@@ -303,6 +316,7 @@
                 board={shown}
                 about={page.about}
                 topic={page.topic}
+                opened={page.sent}
                 width={room.width}
                 goesOn={takeGoesOn}
                 onclose={() => wayBack(swarm, null, page.about).go()}
@@ -366,5 +380,39 @@
     align-items: center;
     height: 60px;
     padding: 0 24px;
+  }
+
+  .held {
+    container-type: size;
+    height: 100%;
+    color: var(--text-3);
+
+    /* Where the title of the new post will stand: see Write.svelte. */
+    p {
+      --bird: 148px;
+      --pad: 50px;
+      --card: min(690px, 100cqw - var(--bird) - 54px);
+
+      margin: calc(max(8px, 50cqh - 164px) + 46px) 0 0
+        calc((100cqw + 22px + var(--bird) - var(--card)) / 2 + var(--pad));
+      line-height: 33px;
+    }
+
+    @container (width < 1020px) {
+      p {
+        --bird: 92px;
+      }
+    }
+
+    @container (width < 836px) {
+      p {
+        --pad: 32px;
+      }
+    }
+
+    :global([data-width='phone']) & p {
+      margin: 0 24px;
+      line-height: 60px;
+    }
   }
 </style>

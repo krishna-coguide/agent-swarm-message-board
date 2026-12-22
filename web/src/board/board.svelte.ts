@@ -8,7 +8,9 @@ import { Items } from './held.svelte';
 import { Kept } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
+import { Queue, type Waits } from './queue';
 import { keyOf, Registry, Shared } from './shared';
+import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
@@ -21,6 +23,7 @@ const EARLY_POSTS = 2;
 /** The subscription behind Follow. */
 const FOLLOWING = 'following';
 const SWARM: Source = { type: 'swarm' };
+const INBOX: Source = { type: 'inbox' };
 const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false };
 
 /** One swarm as one name sees it, for as long as the page is open. */
@@ -32,22 +35,26 @@ export class LiveBoard implements Board {
   busy = $state.raw<Answers['swarm'] | null>(null);
   following = $state.raw<Follows | null>(null);
   private sents = $state.raw<LiveSent[]>([]);
+  private waits = $state.raw<Waits<LiveSent> | null>(null);
 
   private readonly calls = new Calls();
   private readonly items = new Items();
   private readonly kept: Kept;
   private readonly shared: Shared;
   private readonly post: Post;
+  private readonly queue: Queue<LiveSent>;
   private readonly lists = new Registry<LiveList>();
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
   private readonly files = new Registry<Uploads>();
   private readonly uplink: Uplink;
   readonly takings: Takings;
+  stood = nowhere();
 
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
+  private readonly closed = new AbortController();
 
   private marksChanged = () => {};
   private readonly watchMarks = createSubscriber((update) => {
@@ -70,16 +77,30 @@ export class LiveBoard implements Board {
     this.kept = kept;
     const uplink = new Uplink(swarm, me);
     this.uplink = uplink;
-    this.shared = new Shared(calls, items, kept, me, (item) => {
-      this.watchMarks();
-      return kept.isRead(item);
-    });
+    this.shared = new Shared(
+      calls,
+      items,
+      kept,
+      me,
+      (item) => {
+        this.watchMarks();
+        return kept.isRead(item);
+      },
+      () => this.following?.posts ?? null,
+    );
+    const queue = new Queue<LiveSent>(
+      () => this.offlineSince === null,
+      (waits) => (this.waits = waits),
+    );
+    this.queue = queue;
     this.post = {
       calls,
       kept,
+      queue,
+      waits: () => this.waits,
       isOffline: () => this.offlineSince !== null,
       newest: () => items.newest,
-      arrived: (answer, on, then) => this.arrived(answer, on, then),
+      arrived: (answer, on, hasRow, then) => this.arrived(answer, on, hasRow, then),
       drop: (sent) => {
         this.sents = this.sents.filter((other) => other !== sent);
       },
@@ -98,15 +119,21 @@ export class LiveBoard implements Board {
     };
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
+    const { signal } = this.closed;
+    window.addEventListener('storage', () => this.look(), { signal });
+    // One that slept may not have heard of it.
+    window.addEventListener('focus', () => this.look(), { signal });
+    document.addEventListener('visibilitychange', () => this.look(), { signal });
   }
 
   // What the window asks.
 
   list(source: Source, words: string): List {
-    const name = 'name' in source ? source.name : '';
-    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
-      apart(() => new LiveList(source, words, this.shared)),
-    );
+    return this.listOf(source, words);
+  }
+
+  newsAround(item: number): readonly number[] | null {
+    return this.listOf(INBOX, '').newsAround(item);
   }
 
   thread(item: number): Thread {
@@ -158,7 +185,12 @@ export class LiveBoard implements Board {
     };
   }
 
-  async ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  /** Makes a second password good, by its hash. At once, or it is `lost`. */
+  swap(credential_sha256: string): Promise<Answers['swap'] | Refused | 'lost'> {
+    return this.calls.ask({ type: 'swap', credential_sha256 });
+  }
+
+  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {
@@ -169,7 +201,7 @@ export class LiveBoard implements Board {
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
     if ('name' in asked && asked.name === FOLLOWING && 'holds' in answer) {
-      this.following = answer.holds ?? NOBODY;
+      this.follow(answer.holds ?? NOBODY);
     }
     return answer;
   }
@@ -182,20 +214,27 @@ export class LiveBoard implements Board {
     return this.uploadsAt(on === null ? null : this.markOf(on));
   }
 
-  send(call: Sent['call'], on: number | null): Sent {
-    const sent = new LiveSent(
-      {
-        id: crypto.randomUUID(),
-        call,
-        on: on === null ? null : this.markOf(on),
-        by: this.me,
-        at: Date.now(),
-        after: this.items.newest,
-        refusal: null,
-      },
-      this.post,
-    );
+  send(call: Sent['call'], on: number | null, about: number | null = null): Sent {
+    // Whatever waits goes first. Kept as refused too, or a page loaded anew would send it.
+    const { refusal } = this.queue;
+    const now = Date.now();
+    const whom = call.type === 'comment' ? this.items.get(call.to)?.author : undefined;
+    const letter = {
+      id: crypto.randomUUID(),
+      call,
+      on: on === null ? null : this.markOf(on),
+      whom: whom && whom !== this.me ? whom : null,
+      about,
+      by: this.me,
+      written: now,
+      at: now,
+      after: this.items.newest,
+      refusal,
+    };
+    this.kept.keepLetter(letter);
+    const sent = new LiveSent(letter, this.post);
     this.sents = [...this.sents, sent];
+    this.queue.join(sent);
     return sent;
   }
 
@@ -243,7 +282,10 @@ export class LiveBoard implements Board {
   }
 
   shutOut(refusal: Refusal | 'unexpected'): void {
-    if (refusal === 'unexpected' || refusal.code === 'version') this.isOutdated = true;
+    if (refusal === 'unexpected' || refusal.code === 'version') {
+      this.isOutdated = true;
+      this.queue.end();
+    }
     if (refusal === 'unexpected') return;
     for (const sent of this.sents) sent.shutOut(refusal);
   }
@@ -260,7 +302,14 @@ export class LiveBoard implements Board {
     for (const sent of this.sents) sent.letGo();
   }
 
+  /** Somebody else has signed in, and nothing of hers goes out by itself any more. */
+  giveWay(): void {
+    this.queue.end();
+  }
+
   close(): void {
+    this.queue.end();
+    this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
     this.uplink.close();
@@ -287,10 +336,24 @@ export class LiveBoard implements Board {
         this.busy = answer;
         break;
       case 'subscriptions':
-        this.following =
-          answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY;
+        this.follow(answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY);
         break;
     }
+  }
+
+  private follow(follows: Follows): void {
+    const before = this.following?.posts;
+    this.following = follows;
+    const inbox = this.listOf(INBOX, '');
+    // Nobody may look at it now, and then it is asked for later.
+    if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
+  }
+
+  private listOf(source: Source, words: string): LiveList {
+    const name = 'name' in source ? source.name : '';
+    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
+      apart(() => new LiveList(source, words, this.shared)),
+    );
   }
 
   private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {
@@ -311,7 +374,7 @@ export class LiveBoard implements Board {
     void this.learn('topics');
   }
 
-  private arrived(answer: Mark, on: number | null, then: () => void): void {
+  private arrived(answer: Mark, on: number | null, hasRow: boolean, then: () => void): void {
     this.shared.wrote(answer);
     void this.learn('topics');
     const shown = this.threads
@@ -319,7 +382,9 @@ export class LiveBoard implements Board {
       .map(([, thread]) => thread)
       .filter((thread) => this.shared.threads.has(thread) && thread.isOn(on));
     for (const thread of shown) thread.wrote(answer, then);
-    if (shown.length === 0) then();
+    const feed = this.listOf(SWARM, '');
+    if (on === null && hasRow && this.shared.lists.has(feed)) feed.wrote(answer, then);
+    else if (shown.length === 0) then();
     // It may stand there as new already, if its answer was lost and it was only found now.
     for (const live of this.shared.live()) live.connected();
   }
@@ -336,6 +401,21 @@ export class LiveBoard implements Board {
   }
 
   private draftAt(on: Mark | null): LiveDraft {
-    return this.drafts.get(on ? keyOf(on) : 'new', () => apart(() => new LiveDraft(on, this.kept)));
+    const key = on ? keyOf(on) : 'new';
+    const arrived = () => this.files.known(key)?.follow();
+    return this.drafts.get(key, () => apart(() => new LiveDraft(on, this.kept, arrived)));
+  }
+
+  /** Another tab may have written, sent a refused text or taken it back. */
+  private look(): void {
+    for (const sent of this.sents) sent.look();
+    // Refused there, it is a draft no more, and that tab can be closed. One without a refusal is
+    // still on its way there.
+    const refused = this.kept
+      .letters()
+      .filter(({ id, refusal }) => refusal && this.sents.every((sent) => sent.id !== id));
+    if (refused.length > 0)
+      this.sents = [...this.sents, ...refused.map((letter) => new LiveSent(letter, this.post))];
+    for (const [, draft] of this.drafts.entries()) draft.look();
   }
 }

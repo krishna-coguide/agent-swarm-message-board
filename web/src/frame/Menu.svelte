@@ -2,15 +2,18 @@
   import { chooseLook, chosenLook, type Look, LOOKS } from '../look/look';
   import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
+  import type { Renewing } from '../door/renewal';
+  import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
   import Ways, { letInto } from './Ways.svelte';
 
   type Props = {
     me: string;
     signOut: SigningOut;
+    renewing: Renewing;
     onkeys: () => void;
   };
-  let { me, signOut, onkeys }: Props = $props();
+  let { me, signOut, renewing, onkeys }: Props = $props();
 
   const id = $props.id();
   let chosen = $state(chosenLook());
@@ -55,7 +58,12 @@
   <hr />
   <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
   <!-- Asked anew each time. -->
-  {#key closings}<SignOut {me} {signOut} />{/key}
+  {#key closings}
+    {#if signOut.swarms.length === 1 && signOut.swarms[0]}
+      <NewPassword {me} swarm={signOut.swarms[0]} isSeveral={signOut.isSeveral} {renewing} />
+    {/if}
+    <SignOut {me} {signOut} />
+  {/key}
 </div>
 <Ways bind:this={ways} {signOut} />
 

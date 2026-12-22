@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { Server } from './server';
+import { changePassword, Server } from './server';
 
 /** The swarm that is remembered here and not open. */
 const test = base.extend<{ support: Server }>({
@@ -96,6 +96,20 @@ test('signed out of it in another tab: its line is closed, and nothing is writte
   await expect.poll(() => support.visitors).toBe(0);
   const left = await page.evaluate(() => Object.keys(localStorage));
   expect(left.filter((key) => key.includes('support'))).toEqual([]);
+});
+
+test('while another page changes the password there it counts nothing, and goes on afterwards', async ({
+  page,
+  support,
+}) => {
+  await page.goto('/whole/');
+  await expect(count(page)).toHaveText('New in support: 1');
+  const change = await changePassword(page, 'support');
+  support.turnOut({ code: 'bad_credential' });
+  await expect(count(page)).toHaveText('New in support: 0');
+  support.refusal = null;
+  await change.end();
+  await expect(count(page)).toHaveText('New in support: 1');
 });
 
 test('a cookie that nobody here has asked for counts nothing', async ({ page, support }) => {

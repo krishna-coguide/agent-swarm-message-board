@@ -1,5 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity';
-import { keyOf } from '../remembered';
+import { keyOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
@@ -47,7 +47,16 @@ export const NOTHING: Text = {
   about: null,
   changedAt: 0,
 };
-const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'at'> = { on: null, after: 0, refusal: null };
+export const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
+  title === '' && body === '' && topics.length + new_topics.length + files.length === 0;
+
+const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'written' | 'at'> = {
+  on: null,
+  whom: null,
+  about: null,
+  after: 0,
+  refusal: null,
+};
 const POST: Omit<Extract<Sent['call'], { type: 'post' }>, 'type' | 'title' | 'body'> = {
   topics: [],
   new_topics: [],
@@ -108,7 +117,10 @@ const isLetter = object<Letter>({
     comment: object({ type: word('comment'), to: isCount, body: isString, files: isFiles }),
   }),
   on: orNull(isMark),
+  whom: orNull(isString),
+  about: orNull(isCount),
   by: isString,
+  written: isCount,
   at: isCount,
   after: isCount,
   refusal: orNull(isRefusal),
@@ -158,7 +170,7 @@ export class Kept {
       .filter((key) => key.startsWith(start))
       .map((key) => read(key, isLetter, wholeLetter))
       .filter((letter) => letter !== null)
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => a.written - b.written);
   }
 
   /** Before the text goes out, or a crash in between would lose it. */
@@ -170,8 +182,39 @@ export class Kept {
     this.dropText(this.key(`sent/${id}`));
   }
 
+  /** False once another tab has sent the text, taken it back or thrown it away, or she has signed out
+   * there. One that this browser has no room for stands only on this page. */
+  holds(letter: Letter): boolean {
+    const key = this.key(`sent/${letter.id}`);
+    return this.unkept.has(key) || read(key, isLetter, wholeLetter)?.at === letter.at;
+  }
+
+  /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over
+   * the old one, so it is never nowhere, and after a crash nothing says that it was not sent. */
+  renew(letter: Letter, after: number): Letter | null {
+    if (!this.holds(letter)) return null;
+    const next = { ...letter, at: Date.now(), after, refusal: null };
+    this.keepLetter(next);
+    return next;
+  }
+
   draft(on: Mark | null): Text | null {
     return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+  }
+
+  /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
+   * if there is nothing newer, and for words that the browser has no room for. */
+  newer(on: Mark | null, than: Text): Text | null {
+    const key = this.draftKey(on);
+    if (this.isClosed || this.unkept.has(key)) return null;
+    if (localStorage.getItem(key) === null) {
+      // Signing out drops the name too, as clearing the storage does, and that empties no text.
+      const isHere = swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
+      return isHere && !isEmpty(than) ? NOTHING : null;
+    }
+    const text = this.draft(on);
+    if (!text || text.changedAt < than.changedAt) return null;
+    return JSON.stringify(text) === JSON.stringify(than) ? null : text;
   }
 
   keepDraft(on: Mark | null, text: Text | null): void {
@@ -193,8 +236,8 @@ export class Kept {
       new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
       files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
-      about: now?.about ?? null,
-      changedAt: Date.now(),
+      about: letter.about ?? now?.about ?? null,
+      changedAt: laterThan(now?.changedAt ?? 0),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
     this.keepDraft(on, text);
@@ -291,6 +334,9 @@ export class Kept {
   }
 }
 
+/** Rises also if the clock is set back, or the tabs would not know which text is the last. */
+export const laterThan = (before: number) => Math.max(Date.now(), before + 1);
+
 const isNotIn =
   (files: readonly DraftFile[]) =>
   ({ file, name }: DraftFile): boolean =>
@@ -318,7 +364,7 @@ function wholeLetter(letter: Fields): Fields {
   const { call } = letter;
   if (!isObject(call)) return letter;
   const whole = { ...(call.type === 'post' ? POST : COMMENT), ...call };
-  return { ...LETTER, ...letter, call: wholeFiles(whole) };
+  return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
 function read<T>(
