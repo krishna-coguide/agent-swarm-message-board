@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
@@ -70,6 +71,20 @@
     silent !== null &&
       said.some(({ author, mentions }) => author === board.me && mentions.includes(silent)),
   );
+  /** Who has just come. */
+  let came = $state<string | null>(null);
+  const CAME_MS = 4000;
+  // Whoever is there when it is first known has not come just now.
+  const count = $derived(board.busy ? morning.birds.length : 0);
+  let known = untrack(() => count);
+  $effect(() => {
+    came = known > 0 && count > known && count > 2 ? untrack(() => others[0] ?? null) : null;
+    known = count;
+    const timer = setTimeout(() => (came = null), CAME_MS);
+    return () => clearTimeout(timer);
+  });
+  /** Something stands at the right, where the phone has "Let others in". */
+  const isNoted = $derived(silent ?? morning.coming ?? came ?? morning.waiting.length > 0);
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
     if (answered && now !== undefined && now.author !== board.me) {
@@ -265,15 +280,18 @@
             {now}
             {before}
             {addressee}
-            joined={silent}
-            isBegun={line !== '' || isGreeted}
+            waiting={morning.waiting.at(-1)?.author ?? null}
+            onhear={() => morning.hear()}
+            joined={silent ?? morning.coming ?? came}
+            isUngreeted={silent !== null && line === '' && !isGreeted}
+            isSeated={morning.birds.length > 2}
             {width}
             {isPhone}
           />
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost ? shown && faster : silent)}
+    {#if isPhone && !(isPost ? shown && faster : isNoted)}
       <div class="invite"><Invite swarm={board.swarm} /></div>
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
@@ -422,7 +440,7 @@
     bottom: 0;
     left: var(--table-side, calc(50% - 320px));
     border-radius: 36px 36px 0 0;
-    transition: 0.34s ease-in-out;
+    transition: 0.25s ease-in-out;
     transition-property: right, left;
     background: var(--ground);
     /* The room's edge ends where the table begins: there it is the page itself. */
