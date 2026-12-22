@@ -51,6 +51,9 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
+    // Neither does a list that comes while she answers: her next letters would vote on another post.
+    if (choice.lastOpen !== null && document.activeElement?.closest('.post form'))
+      return choice.lastOpen;
     // What is open stays until it is known. Beside the Inbox it would count as read.
     if (!isListed) return isInbox ? null : choice.lastOpen;
     return untrack(() => {
@@ -122,6 +125,7 @@
       {view}
       {open}
       {isTouched}
+      isPhone={width === 'phone'}
       search={room.search}
       {letIn}
     />

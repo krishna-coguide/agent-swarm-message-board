@@ -30,7 +30,7 @@
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
-    /** All of the text, once it was asked for: its words, and as it was written. */
+    /** All of the text, once it was asked for: its words, its files' names, and as it was written. */
     texts: string[] | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
      * what is called when it is no longer. */
@@ -151,41 +151,46 @@
         <span class="on">{kind.on_title}</span>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
-        <span class={{ who: true, hit: sought }}>
-          <b>{listed.author}</b>
-          {#if rating?.badly}
-            <Rated {rating} />
-          {/if}
-          {#if sought}
+        {#if sought}
+          <span class="hit">
+            <b>{listed.author}</b>
             <span>{@render marked(opening.slice(0, upTo))}</span>
-            <span class="on">{@render marked(opening.slice(upTo))}</span>
-          {/if}
-        </span>
-        {#if !sought}
-          {#if lift === 'author'}<span>you follow</span>{/if}
-          {#if typeof lift === 'object' && lift}
-            <span class="topic" data-whole>you follow {lift.topic}</span>
-          {:else if hasTopic && listed.topics[0]}
-            <span class="topic" data-whole>{listed.topics[0]}</span>
-          {/if}
+            <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
+          </span>
+        {:else}
+          <b data-breaks={rating?.badly ? '' : undefined}>{listed.author}</b>
+          <span class="about">
+            {#if rating?.badly}<Rated {rating} />{/if}
+            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if typeof lift === 'object' && lift}
+              <span class="topic" data-whole>you follow {lift.topic}</span>
+            {:else if hasTopic && listed.topics[0]}
+              <span class="topic" data-whole>{listed.topics[0]}</span>
+            {/if}
+          </span>
           <Age at={listed.posted_at} />
         {/if}
         {#if balance || row.comments}
-          <span class={{ count: true, mine: listed.votes.mine === side }}>
-            {#if balance}
-              <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
-            {/if}
-          </span>
-          <span class="count">
-            {#if row.comments}
-              <Icon name="talk" size={15} />{row.comments}<span class="spoken">
-                {row.comments === 1 ? 'comment' : 'comments'}
-              </span>
-            {/if}
+          <span class="counts">
+            <span class={{ count: true, mine: listed.votes.mine === side }}>
+              {#if balance}
+                <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
+              {/if}
+            </span>
+            <span class="count">
+              {#if row.comments}
+                <Icon name="talk" size={15} />{row.comments}<span class="spoken">
+                  {row.comments === 1 ? 'comment' : 'comments'}
+                </span>
+              {/if}
+            </span>
           </span>
         {/if}
       {/if}
     </span>
+    {#if rating?.badly && kind.type === 'post' && sought}
+      <span class="facts"><Rated {rating} /></span>
+    {/if}
     <Begun {draft} {me} />
   </span>
 </a>
@@ -301,17 +306,40 @@
     white-space: nowrap;
   }
 
-  .facts:has(:global(.long)) {
-    flex-wrap: wrap;
+  .about,
+  .counts {
+    display: contents;
   }
 
-  .who {
-    display: contents;
+  /* Where a name has no room beside its rating, that stands below: the first line is that of every
+   * row. */
+  .facts:global([data-broken]) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    gap: 0 var(--gap);
+    height: 36px;
+    padding-bottom: 18px;
+
+    > .about,
+    > .counts {
+      display: flex;
+      gap: var(--gap);
+    }
+
+    > .about {
+      grid-area: 2 / 1 / auto / -1;
+      min-width: 0;
+    }
+
+    > .counts {
+      grid-area: 1 / 3;
+      justify-self: end;
+    }
   }
 
   /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
    * name. */
-  .facts:has(.hit):not(:has(:global(.badly))) {
+  .facts:has(.hit) {
     flex-wrap: wrap;
     overflow: hidden;
     height: 18px;
@@ -332,12 +360,29 @@
       flex: 0 1 auto;
     }
 
-    /* The text goes on without a gap. */
+    /* The text goes on without a gap. Where not even the dots have room it wraps out of sight. */
     > .on {
+      display: flex;
       flex: 1 1 0;
+      flex-wrap: wrap;
       width: 0;
+      height: 1lh;
       margin-left: calc(-1 * var(--gap));
       white-space: pre;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+
+      > span {
+        flex: 1 1 1em;
+        overflow: hidden;
+        min-width: 0;
+        text-overflow: ellipsis;
+      }
     }
   }
 
@@ -410,10 +455,6 @@
     .count + .count {
       min-width: 30px;
       margin-left: 2px;
-    }
-
-    .facts:has(:global(.badly)) {
-      flex-wrap: wrap;
     }
   }
 

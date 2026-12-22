@@ -9,6 +9,7 @@
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
   import Unfold from './Unfold.svelte';
+  import { whole } from './whole';
 
   type Props = {
     board: Board;
@@ -23,6 +24,8 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** Until its text is drawn. */
+    opening?: string | null;
     /** What nobody sees in it is said where it stands. */
     isOpened?: boolean;
     onhidden?: (count: number) => void;
@@ -38,6 +41,7 @@
     step,
     lines,
     isFound,
+    opening = '',
     isOpened = false,
     onhidden,
     note = null,
@@ -53,6 +57,7 @@
   const LONG_CHARS = 400;
 
   let isUnfolded = $state(false);
+  let foldedFiles = $state(0);
   const isOpen = $derived(isUnfolded || isOpened);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
@@ -78,19 +83,22 @@
     <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
   </Somebody>
   <div class="said">
-    <header>
+    <header {@attach whole}>
       <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
       {#if isAnswer}
         <span class="to">
-          <Icon name="reply" size={14} />
-          {#if answers}
-            <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
-          {:else}
-            an earlier comment
-          {/if}
+          <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
+          <span class="whom" data-whole>
+            {#if answers}
+              <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
+            {:else}
+              an earlier comment
+            {/if}
+          </span>
+          <span class="spoken">{answers ?? 'an earlier comment'}</span>
         </span>
       {/if}
-      {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
+      {#if note}<span class="note">{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
         {#if balance.count && (balance.side === 'down' || comment.author === board.me)}
           <span class={{ tally: true, mine: balance.isMine }}>
@@ -121,13 +129,15 @@
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
+      {opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
+      onfolded={(files) => (foldedFiles = files)}
       onfound={() => (isUnfolded = true)}
     />
     {#if isLong && !isOpen && !isFound}
-      <div class="rest"><Unfold onclick={() => (isUnfolded = true)} /></div>
+      <div class="rest"><Unfold files={foldedFiles} onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
 </article>
@@ -142,7 +152,8 @@
     gap: 0 14px;
     margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
-    scroll-margin-bottom: 24px;
+    /* Above it the colour behind the one she came for. */
+    scroll-margin: 10px 0 24px;
   }
 
   .said {
@@ -171,6 +182,7 @@
     white-space: nowrap;
   }
 
+  /* Cut only if he has no room even alone. */
   b {
     overflow: hidden;
     color: var(--text-1);
@@ -179,12 +191,36 @@
     text-overflow: ellipsis;
   }
 
+  /* Whom he answers gives way first, and then the arrow. */
   .to {
     display: flex;
+    flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
     min-width: 0;
     color: var(--text-2);
+
+    /* Nor does the gap beside it stay. */
+    &:has(> .arrow:global([hidden])) {
+      display: contents;
+    }
+  }
+
+  .arrow,
+  .whom {
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .whom {
+    &:not([hidden]) + .spoken {
+      display: none;
+    }
+  }
+
+  .note,
+  header > :global(time) {
+    flex: none;
   }
 
   /* A line runs from under a bird, past other comments, to each answer. */
@@ -216,8 +252,14 @@
     color: var(--text-1);
   }
 
+  /* Behind it, or it would tint the pictures. */
+  .found {
+    isolation: isolate;
+  }
+
   .found::after {
     position: absolute;
+    z-index: -1;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);
@@ -227,6 +269,7 @@
 
   .acts {
     display: flex;
+    flex: none;
     gap: 2px;
     margin: 0 -7px 0 auto;
     opacity: 0.9;

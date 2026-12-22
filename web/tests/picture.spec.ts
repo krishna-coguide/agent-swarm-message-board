@@ -54,6 +54,25 @@ test('nobody is asked before the click, and one site once after it', async ({ pa
   await expect(page.locator('img')).toHaveCount(0);
 });
 
+test('a press on the last line of a long site opens it and shows no picture', async ({
+  page,
+  context,
+  asked,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const address = `https://bank.example.${'a'.repeat(200)}.evil.example/chart.png`;
+  await page.evaluate((posts) => window.showPosts(posts), post(`![the chart](${address})`));
+  const link = page.getByRole('link', { name: 'evil.example' });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const place = await link.boundingBox();
+  // The button stands right below.
+  await page.mouse.click(20, (place?.y ?? 0) + (place?.height ?? 0) - 3);
+  await expect.poll(() => context.pages().length).toBe(2);
+  await expect(page.getByRole('button', { name: 'Show picture' })).toBeVisible();
+  await expect.poll(() => urls(asked)).toEqual([address]);
+});
+
 test('a click counts for its own picture, not for the next one there', async ({ page, asked }) => {
   await page.evaluate((posts) => window.showPosts(posts), post(`![the chart](${CHART})`));
   await page.getByRole('button', { name: 'Show picture' }).click();

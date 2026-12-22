@@ -1,8 +1,11 @@
 /** The server cuts an opening here, in the middle of a word and without a sign, and then takes a space
  * off its end. */
 const OPENING_CHARS = 280;
-/** Of a sentence, or of a paragraph, where the server puts the sign. */
-const ENDS = /[.?!](?=\s)| (?=· )/g;
+/** Of a sentence, or of a paragraph, where the server puts the sign. A colon announces a list or a
+ * table, but the server does not say so. */
+const ENDS = /[.?!:](?=\s)| (?=· )/g;
+/** Fewer before a colon say nothing alone: "Update:". */
+const LEAST_WORDS = 3;
 const LEAST = 12;
 const MOST = 90;
 
@@ -18,7 +21,10 @@ export function wordsIn(opening: string): { words: string; isCut: boolean } {
 /** A comment too long to stand large as a whole: what of it does, and the rest. Null if it has no
  * first sentence of a fitting length. */
 export function firstSentenceOf(words: string): [first: string, rest: string] | null {
-  for (const { index } of words.matchAll(ENDS)) {
+  let start = 0;
+  for (const { 0: end, index } of words.matchAll(ENDS)) {
+    if (end !== ':') start = index + 1;
+    else if ((words.slice(start, index).match(/[^\s·]+/g)?.length ?? 0) < LEAST_WORDS) continue;
     const first = words.slice(0, index + 1).trimEnd();
     const { length } = [...first];
     if (length > MOST) return null;

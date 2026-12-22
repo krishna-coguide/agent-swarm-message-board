@@ -1,19 +1,42 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { cubicInOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, fly, type TransitionConfig } from 'svelte/transition';
+  import type { Board } from '../board/board';
   import Body from '../parts/Body.svelte';
+  import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
   import type { Item, Listed } from '../wire';
-  import { isOneLine, lettersFor } from './letters';
-  import { wordsOf } from './words';
+  import { cutOff } from './cutOff';
+  import { type Laid, linkedIn } from './laid';
+  import { edgeOf, isOneLine, lettersFor } from './letters';
+  import Hidden from './Hidden.svelte';
+  import Lies from './Lies.svelte';
+  import { spokenIn } from './words';
 
   type Props = {
-    swarm: string;
+    board: Board;
     now: Item | Listed;
+    /** What he says, and what he lays there. */
+    laid: Laid;
+    /** Where his part of the table ends, if what he lays there lies beside it. */
+    side: number | null;
+    /** Something lies there besides the sentence. */
+    isLying: boolean;
+    /** Hers has its place. One press opens it. */
+    isHidden: boolean;
+    /** Hers lies beside it. */
+    isShared: boolean;
+    /** The birds make room for what lies below the sentence. */
+    isGiving: boolean;
+    /** Around what everybody looks at. */
+    lie: Attachment<HTMLElement>;
     before: Item | undefined;
+    /** Of the title of another post, if it is another one than here. */
+    topic: string | null;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
     /** Who has answered since. It waits until her line is empty, or she asks for it. */
@@ -25,51 +48,79 @@
     isUngreeted: boolean;
     /** Somebody else stands up with each sentence. */
     isSeated: boolean;
+    /** Only the sentence, because a picture of hers has the room below it. */
+    isBrief: boolean;
     /** Of the room. */
     width: number;
     isPhone: boolean;
   };
   let {
-    swarm,
+    board,
     now,
+    laid,
+    side,
+    isLying,
+    isHidden,
+    isShared,
+    isGiving,
+    lie,
     before,
+    topic,
     addressee,
     waiting,
     onhear,
     joined,
     isUngreeted,
     isSeated,
+    isBrief,
     width,
     isPhone,
   }: Props = $props();
 
   const REST_HEIGHT = 28;
-  // Longer than this it is no sentence any more.
-  const SENTENCE_CHARS = 120;
 
-  const words = $derived(wordsOf(now));
-  const isLong = $derived([...words].length > SENTENCE_CHARS || words.includes('\n'));
-  // Its first paragraph, without the marks nobody sees: they would make it look longer.
-  const first = $derived(
-    words.split(/\n\s*(?:\n|[-+*>#`|]|\d+[.)])/, 1)[0]?.replaceAll(/[*_`]/g, '') ?? '',
-  );
+  /** The sentence before gives way to it. */
+  const isAlone = $derived(isBrief || isLying || side !== null);
+  /** From three on the table keeps its height without the one before, and the sentence its place. */
+  const isLone = $derived(isSeated && !isPhone && !before && !isAlone);
+  const edge = $derived(edgeOf(width));
+  const GAP = 24;
+  const SHARED = 240;
   const roomFor = ({ kind }: Item | Listed) => ({
     width,
     isPhone,
     isAnswer: kind.type === 'comment',
+    line: side === null ? undefined : side - edge,
   });
-  const letters = $derived(lettersFor(first, roomFor(now)));
-  // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
-  const most = $derived(isPhone ? 3 * letters.line : 174);
-  const mostCut = $derived(isPhone ? most : most - REST_HEIGHT);
-  const rest = $derived(addressOf(swarm, { source: { type: 'swarm' }, words: '', item: now.item }));
+  // Without the marks nobody sees: they would make it look longer.
+  const letters = $derived(lettersFor(laid.sentence.replaceAll(/[*_`]/g, ''), roomFor(now)));
+  // With more the table would cut off the beaks. On the phone whoever speaks makes room for it.
+  const most = $derived.by(() => {
+    if (isBrief || side !== null) return 2 * letters.line;
+    return isPhone || isLying ? 3 * letters.line : 174;
+  });
+  const mostCut = $derived(
+    isBrief || side !== null || isPhone || isLying ? most : most - REST_HEIGHT,
+  );
+  let isCut = $state(false);
+  const rest = $derived(
+    addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: now.item }),
+  );
+  /** Of the sentence. */
+  let high = $state(0);
+  const ONE_LINE = 54;
+
+  ownFiles(
+    () => board,
+    () => ('mentions' in now ? now : null),
+  );
 
   const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
 
   /** From where it stood large to its place in the small line. */
   function shrink(node: HTMLElement, item: Item): TransitionConfig {
     if (isSeated) return appear(node);
-    const said = wordsOf(item);
+    const said = spokenIn(item);
     const { size, line } = lettersFor(said, roomFor(item));
     // On more than one line it cannot become the small one.
     if (!isOneLine(said, roomFor(item))) return fade(node, { delay: 150, duration: lasts(300) });
@@ -96,43 +147,33 @@
     duration: isSeated ? lasts(170) : 0,
     css: (left) => `position: absolute; top: 0; width: ${node.offsetWidth}px; opacity: ${left}`,
   });
-
-  /** Where the last line ends that is shown whole. Null if all of it is. */
-  let cut = $state<number | null>(null);
-
-  // The text is drawn a moment later than it stands here, and anew when the room changes.
-  const measure: Attachment<HTMLElement> = (text) => {
-    const watch = new ResizeObserver(() => {
-      const { top, height } = text.getBoundingClientRect();
-      if (height <= most) {
-        cut = null;
-        return;
-      }
-      const lines = document.createRange();
-      lines.selectNodeContents(text);
-      const ends = [...lines.getClientRects()].map(({ bottom }) => bottom - top);
-      cut = Math.max(0, ...ends.filter((end) => end <= mostCut));
-    });
-    watch.observe(text);
-    return () => watch.disconnect();
-  };
 </script>
 
 <!-- What was said last is large. When somebody answers it goes up and gets small. -->
 <div class="now">
-  {#each before && !isLong ? [before] : [] as item (item.item)}
+  {#each before && !isAlone ? [before] : [] as item (item.item)}
     <!-- It has been spoken before. -->
     <p class="who before" aria-live="off" out:sink>
       <b in:appear>{item.author}</b>
-      <span in:shrink={item}>{wordsOf(item)}</span>
+      <span in:shrink={item}>{spokenIn(item)}</span>
     </p>
   {/each}
 </div>
-<div class="now">
+<div class={{ now: true, lone: isLone, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
+    <!-- It goes with its sentence. -->
+    {const about = untrack(() => topic)}
     <div in:rise out:sink>
       <p class="who">
-        <b>{item.author}</b>
+        <span class="whose">
+          <b>{item.author}</b>{#if about}<span>&nbsp;in <b>#{about}</b></span>{/if}
+        </span>
+        {#if isHidden && 'mentions' in item}
+          <span class="hidden">
+            {#if laid.files.length}<Hidden {item} {laid} swarm={board.swarm} />{/if}
+            {#if laid.text || isCut}<a href={rest}>Read the rest</a>{/if}
+          </span>
+        {/if}
         {#if waiting}
           <button
             type="button"
@@ -151,29 +192,57 @@
           </span>
         {/if}
       </p>
-      <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
-      <div
-        class={{ words: true, alone: !before || isLong }}
-        style:max-height={cut && `${cut}px`}
-        onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
-      >
+      {#if laid.sentence}
+        <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
         <div
+          class={{
+            words: true,
+            alone: (!before || isAlone) && side === null && !isLone,
+            brief: isBrief,
+            lying: isLying,
+          }}
           style:--letter-size="{letters.size}px"
           style:--letter-line="{letters.line}px"
           style:--letter-track="{letters.track}em"
-          {@attach measure}
+          bind:clientHeight={high}
+          onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
+          {@attach cutOff(most, (cut) => (isCut = cut), mostCut)}
         >
-          {#if item.kind.type === 'post'}
-            <p>{words}</p>
-          {:else if 'mentions' in item}
-            <Body body={words} mentions={item.mentions} />
+          {#if 'mentions' in item && item.kind.type === 'comment'}
+            <Body
+              body={[laid.sentence, laid.links].filter(Boolean).join('\n\n')}
+              mentions={item.mentions}
+              files={linkedIn(laid.sentence, item.files)}
+              swarm={linkedIn(laid.sentence, item.files).length ? board.swarm : null}
+            />
+          {:else}
+            <div><p>{laid.sentence}</p></div>
           {/if}
         </div>
-      </div>
+      {/if}
+      {#if isLying && !isHidden && 'mentions' in item}
+        <div class="thing" style:left={side && `${side + GAP - edge}px`}>
+          <Lies
+            {item}
+            {laid}
+            swarm={board.swarm}
+            beside={side && (isShared ? SHARED : width - side - GAP - edge)}
+            {isShared}
+            taken={laid.sentence ? Math.max(0, high - ONE_LINE) : 0}
+            {isGiving}
+            {isPhone}
+            {isCut}
+            {rest}
+            {lie}
+          />
+        </div>
+      {/if}
     </div>
   {/each}
 </div>
-{#if cut !== null}<a href={rest}>Read the rest<Icon name="unfold" /></a>{/if}
+{#if isCut && !isLying}
+  <a class="rest" href={rest}>Read the rest<Icon name="unfold" /></a>
+{/if}
 
 <style>
   .who {
@@ -189,6 +258,31 @@
     font-weight: 650;
   }
 
+  /* Where the topic has no room it goes to a second line, which nobody sees. The name stays whole. */
+  .whose {
+    display: flex;
+    flex-wrap: wrap;
+    height: 1lh;
+    overflow-y: clip;
+  }
+
+  .hidden {
+    display: flex;
+    gap: 12px;
+    margin-left: 12px;
+
+    :global(:is(a, button)) {
+      height: auto;
+      color: var(--text-2);
+      font-weight: 500;
+      text-decoration: none;
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
   .note {
     margin: 0 6px 0 auto;
   }
@@ -198,7 +292,7 @@
     padding-right: 6px;
 
     b {
-      margin-right: 9px;
+      margin-right: 8px;
     }
 
     /* The large sentence itself, only smaller. */
@@ -213,6 +307,29 @@
 
   .now {
     position: relative;
+
+    /* As high as the line of the one before. */
+    &.lone {
+      margin-top: 36px;
+    }
+  }
+
+  /* The sentence stands where it does with the one before above it, and beside it the thing hangs from
+   * the edge of the table. */
+  .aside {
+    height: 112px;
+    margin-top: 36px;
+
+    &.only .who {
+      padding-top: 39px;
+    }
+
+    .thing {
+      position: absolute;
+      top: -61px;
+      /* It may have lain below the sentence, and the table has to get as long as the room first. */
+      animation: appear 0.15s 0.25s backwards;
+    }
   }
 
   .words {
@@ -220,12 +337,13 @@
     min-height: 54px;
     margin-top: 1px;
     overflow-wrap: anywhere;
-    --body-size: 17px;
-    --body-line: 28px;
-    --text-body: var(--text-1);
 
     &.alone {
       margin-top: 4px;
+    }
+
+    &.brief {
+      margin-top: 0;
     }
 
     > div > p,
@@ -240,24 +358,8 @@
     }
 
     /* Here words are only words, whatever becomes of them. */
-    :global(.markdown > .undrawn) {
+    :global(.markdown > :is(.undrawn, .written:not(:first-child))) {
       display: none;
-    }
-
-    :global(.markdown > * + *) {
-      margin-top: 10px;
-    }
-
-    :global(.markdown > p:first-child + *) {
-      margin-top: 8px;
-    }
-
-    :global(.markdown > p.undrawn + *) {
-      margin-top: 0;
-    }
-
-    :global(.markdown li + li) {
-      margin-top: 0;
     }
   }
 
@@ -285,6 +387,11 @@
       padding-right: 130px;
     }
 
+    /* Beside "Let others in". */
+    .whose:only-child {
+      max-width: calc(100% - 130px);
+    }
+
     .note {
       margin-right: 0;
     }
@@ -301,6 +408,22 @@
       &.alone {
         margin-top: 4px;
       }
+
+      &.alone.lying {
+        margin-top: 5px;
+      }
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aside .thing {
+      animation: none;
     }
   }
 </style>

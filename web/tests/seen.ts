@@ -76,7 +76,8 @@ export function whatIsNotSeen(post: Element): string[] {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     const scroller = parent.closest('[role=group]')?.getBoundingClientRect();
-    if (scroller && (x < scroller.left || x > scroller.right)) return;
+    // The last half pixel of the window meets nothing.
+    if (scroller && (x < scroller.left || x > scroller.right - 1)) return;
     const hit = document.elementFromPoint(x, y);
     if (hit?.closest('a') !== link) problems.add(`a click meets something else: ${text(index)}`);
   });

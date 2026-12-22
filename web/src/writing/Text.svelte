@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
+  import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
   import Enclosure from './Enclosure.svelte';
-  import { endOf, placeNear, pointIn } from './copy';
+  import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
-  import { breakAt, type Edit, joinAt, type Piece, readText } from './marks';
+  import { breakAt, type Edit, findUnheard, joinAt, type Piece, readText } from './marks';
   import {
     changed,
     enclosed,
@@ -26,7 +27,7 @@
 
   /** Those of a text that was sent can only be shown. */
   type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
-    Partial<Pick<Uploads, 'keep' | 'add' | 'again'>>;
+    Partial<Pick<Uploads, 'keep' | 'add' | 'again' | 'takeOut'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
@@ -82,6 +83,8 @@
     onsend,
     onfiles,
   }: Props = $props();
+
+  setUnsentOwner(() => uploads);
 
   let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);
@@ -141,6 +144,13 @@
       caret.index === spot.index && !caret.isWords && !spot.isWords && caret.offset >= spot.offset;
     const [next] = replaced(pieces, spot, spot, words, files);
     put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
+  }
+
+  /** So that this one is told. Where the name stands in the text already, only the `@` is missing. */
+  export function tell(name: string): void {
+    const place = findUnheard(text, [name]);
+    if (place && text.startsWith(name, place.start)) insert(place.start, '@');
+    else insert(0, `@${name}, `);
   }
 
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
@@ -258,7 +268,16 @@
   }
 
   function takeOut(index: number): void {
+    const name = pieces.files[index]?.name;
     put(...without(pieces, index));
+    if (name !== undefined) uploads.takeOut?.(name);
+  }
+
+  async function again(name: string, chosen: File): Promise<void> {
+    // A refused text becomes a draft again with this, and has other uploads then.
+    set(text);
+    await tick();
+    await uploads.again?.(name, chosen);
   }
 
   /** A field has changed by itself. */
@@ -604,11 +623,11 @@
 
   /** The empty line she was in when the mouse went down, so that nothing moves away under a press. A
    * finger brings the mouse too, and only with that the focus goes. */
-  let held = $state<number | null>(null);
+  let held = $state.raw<Part | null>(null);
+  const isHeld = (part: Part) => held !== null && isIn(held, part);
 
   function hold(): void {
-    const part = parts[areas().findIndex((area) => area === document.activeElement)];
-    held = part && !part.isWords ? part.index : null;
+    held = parts[areas().findIndex((area) => area === document.activeElement)] ?? null;
   }
 
   // The click comes after it.
@@ -682,6 +701,14 @@
     return from !== undefined && to !== undefined && (index - from + 0.5) * (index - to + 0.5) < 0;
   }
 
+  /** She reads from the beginning, and goes on where she wrote. */
+  const fromTheTop: Attachment<HTMLElement> = (read) => {
+    const box = scrollerOf(read);
+    const place = box?.scrollTop ?? 0;
+    box?.scrollTo(0, 0);
+    return () => box?.scrollTo(0, place);
+  };
+
   const partOf = (index: number, isWords: boolean) =>
     parts.find((part) => part.index === index && part.isWords === isWords);
 </script>
@@ -703,20 +730,23 @@
         {#snippet words()}
           {const part = $derived(partOf(index - 1, true))}
           {#if part}
-            <Field
-              text={part.text}
-              looks={looksOf(part)}
-              label="What {file.name} shows"
-              placeholder="What does it show?"
-              note={null}
-              people={() => []}
-              find={null}
-              known={() => false}
-              {isLocked}
-              onwrite={(words) => typed(part, words)}
-              ontake={() => {}}
-              {onsend}
-            />
+            <div class={{ unsaid: !part.text, held: isHeld(part) }}>
+              <Field
+                text={part.text}
+                looks={looksOf(part)}
+                label="What {file.name} shows"
+                placeholder="What does it show?"
+                isPale={note !== null}
+                note={null}
+                people={() => []}
+                find={null}
+                known={() => false}
+                {isLocked}
+                onwrite={(words) => typed(part, words)}
+                ontake={() => {}}
+                {onsend}
+              />
+            </div>
           {/if}
         {/snippet}
         {const listed = $derived(uploads.list.find(({ upload }) => upload.name === file.name))}
@@ -731,7 +761,7 @@
             {isOffline}
             {words}
             takeOut={() => takeOut(index - 1)}
-            again={(chosen) => uploads.again?.(file.name, chosen)}
+            again={(chosen) => again(file.name, chosen)}
           />
         {/if}
       {/if}
@@ -740,7 +770,7 @@
           class={{
             // The note needs the whole of the line it stands in.
             empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
-            held: held === index,
+            held: isHeld(part),
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
@@ -750,6 +780,7 @@
             looks={looksOf(part)}
             label={file ? `${label} below ${file.name}` : label}
             placeholder={pieces.files.length ? '' : placeholder}
+            isPale={note !== null}
             note={index === pieces.files.length ? note : null}
             bind:isNoteBehind={
               () => isNoteBehind,
@@ -776,7 +807,7 @@
     {#if landing}<span class="landing" style:top="{landing.y}px"></span>{/if}
   </div>
   {#if reading}
-    <div class="read">
+    <div class="read" {@attach fromTheTop}>
       <Body body={text} mentions={read.names.filter(known)} {swarm} files={uploads.shown} />
     </div>
   {/if}
@@ -832,6 +863,12 @@
   .empty.between:not(:focus-within, .held) {
     height: 6px;
     margin-block: -14px -12px;
+  }
+
+  /* Nobody asks what a picture shows that is not there, until she goes there. */
+  :global(figure:not(:has(.picture))) .unsaid:not(:focus-within, .held) {
+    height: var(--unsaid, 0);
+    overflow: hidden;
   }
 
   .across :global {

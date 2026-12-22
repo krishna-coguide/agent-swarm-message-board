@@ -1,6 +1,7 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
+  import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
@@ -15,6 +16,8 @@
     onthrowaway: () => void;
   };
   let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
+
+  setUnsentOwner(() => sent.uploads);
 </script>
 
 <article aria-label="Your comment, not posted yet">

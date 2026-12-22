@@ -6,7 +6,8 @@ const MOST_BIRDS = 10;
 const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
- * text, and no file. Whoever is there sits around a table on which the last sentence stands. */
+ * text and without files. Whoever is there sits around a table on which the last sentence stands, and
+ * what he lays there with it. */
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
@@ -16,6 +17,9 @@ export class Morning {
   #sitting: string[] = [];
   #lastOn: number | null | undefined;
   #stood = false;
+  #opens: number | null = null;
+  #passed = 0;
+  #all: Item[] = [];
 
   // Taken by itself: a derived does not follow what is made inside it.
   readonly #list = $derived.by(() => this.#board.list({ type: 'swarm' }, ''));
@@ -40,11 +44,23 @@ export class Morning {
     // What waited while she wrote is older than what she wrote, and comes after it all the same. The
     // board lets it in together with hers, and here it waits until it is heard.
     const known = this.#order.flatMap((item) => all.find((said) => said.item === item) ?? []);
-    const isHeard = ({ item, author }: Item) =>
-      !known.length || author === this.#board.me || item <= this.#heard;
+    // Under another post there is first its title, whatever has been said there already.
+    const isBegin = !known.length && !this.#hasMoved;
+    const isHeard = ({ item, author, kind }: Item) =>
+      isBegin || kind.type === 'post' || author === this.#board.me || item <= this.#heard;
     const said = [...known, ...all.filter((item) => !known.includes(item) && isHeard(item))];
     this.#order = said.map(({ item }) => item);
     return said;
+  });
+
+  /** All that has come to the table, also under the post before. */
+  readonly heard = $derived.by((): Item[] => {
+    const { said } = this;
+    this.#all = [
+      ...this.#all.filter(({ item }) => !said.some((one) => one.item === item)),
+      ...said,
+    ];
+    return this.#all;
   });
 
   /** What others have answered and is not on the table yet. */
@@ -55,6 +71,9 @@ export class Morning {
 
   /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
   isSeen = $state(false);
+
+  /** Set by the room, while something lies over it that would go with the sentence. */
+  isHeld = $state(false);
 
   /** Whether the room is shown and not the window. Null until the first answers. Once it is seen it
    * stays until it is left. */
@@ -67,33 +86,93 @@ export class Morning {
     return this.#stood;
   });
 
-  /** What ends the room: the newest post. Null while the room fits, and while something is written
-   * or on its way in it. */
+  /** What ends the room: the newest post. Once its title has stood on the table it stays that one,
+   * unless she posts something herself. Null while the room fits, and while something is written or
+   * on its way in it. */
   readonly end = $derived.by((): Listed | null => {
-    if (!this.isSeen || this.#fits !== false || this.sent || this.line) return null;
-    return this.#rows?.[0]?.listed ?? null;
+    if (!this.isSeen || this.#fits !== false || this.isHeld) return null;
+    if (this.sent || this.line || this.#isAdding(this.on)) {
+      // Not while the line is a post itself, which may be the one that has come.
+      if (this.on !== null) this.#passed = this.#own?.item ?? this.#passed;
+      return null;
+    }
+    const stays = this.#hasMoved || this.#opens === this.on;
+    const end =
+      this.#own ??
+      this.#listed(stays ? this.on : (this.#asked?.item ?? null)) ??
+      this.#rows?.[0]?.listed;
+    if (end?.item === this.on) this.#opens = this.on;
+    return end ?? null;
   });
 
-  /** That post, if it is another than the one on the table. It stands there last. */
-  readonly news = $derived.by(() => (this.end?.item === this.on ? null : this.end));
+  /** The post whose title was asked to the table, and after which sentence. */
+  #asked = $state.raw<{ item: number; after: number } | null>(null);
 
-  /** The post that the line answers, or null if the line is a post itself. A line stays what it
-   * was when it was begun: a hello must not become a comment because somebody else was faster. */
+  /** The post whose title has been seen there. */
+  #settled = $state<number | null>(null);
+
+  /** Its title comes to the table. Her own does at once. One that came while she wrote waits until
+   * the sentence before has been read, like any other. */
+  readonly #coming = $derived.by((): Listed | null => {
+    const { end } = this;
+    if (!end || end.item === this.on) return null;
+    const isAtOnce = end.item === this.#own?.item && end.item > this.#passed;
+    const isAsked =
+      this.#asked?.item === end.item && this.#asked.after === (this.said.at(-1)?.item ?? 0);
+    return isAtOnce || isAsked ? end : null;
+  });
+
+  /** Another post stands on the table, and from then on the room is about that one. */
+  readonly #hasMoved = $derived.by(() => this.on !== null && this.on !== this.#first);
+
+  /** Its title, as long as nothing else has been said to it. Its text may still be on its way. */
+  readonly #title = $derived.by((): Listed | null =>
+    this.#hasMoved && this.said.length < 2 ? this.#listed(this.on) : null,
+  );
+
+  /** The title of another post, if that is what stands on the table or comes to it. */
+  readonly news = $derived.by((): Listed | null => this.#coming ?? this.#title);
+
+  /** All under the post that the line answers. */
+  readonly spoken = $derived.by((): readonly (Item | Listed)[] =>
+    this.#title ? [this.#title] : this.said,
+  );
+
+  /** What that post is about, if it is something else than the first one. */
+  readonly topic = $derived.by((): string | null => {
+    const first = this.#listed(this.#first);
+    return this.news?.topics.find((topic) => !first?.topics.includes(topic)) ?? null;
+  });
+
+  /** It is there, and its title is not on the table yet. */
+  readonly isEndWaiting = $derived.by(
+    () => this.end !== null && this.end.item !== this.on && !this.#coming,
+  );
+
+  readonly #first = $derived.by(() => this.#rows?.at(-1)?.listed.item ?? null);
+
+  /** The newest post of her own, if it has come since. */
+  readonly #own = $derived.by((): Listed | null => {
+    const isHers = ({ item, author }: Listed) => author === this.#board.me && item > (this.on ?? 0);
+    return this.#rows?.find(({ listed }) => isHers(listed))?.listed ?? null;
+  });
+
+  /** The post on the table, which the line answers, or null if the line is a post itself. A line
+   * stays what it was when it was begun: a hello must not become a comment because somebody else was
+   * faster, and an answer must not go to somebody else. */
   readonly on = $derived.by((): number | null => {
-    const post = this.#rows?.at(-1)?.listed.item ?? null;
     if (this.sent) this.#lastOn = this.sent.on;
     else if (this.#rows && (this.#lastOn === undefined || !this.#isWritten(this.#lastOn))) {
-      this.#lastOn = post;
+      this.#lastOn = this.#settled ?? this.#first;
     }
     return this.#lastOn ?? null;
   });
 
-  /** What was written here and is not stored for certain. A post with a text is not from here: only
-   * its title would be seen, and sent. */
+  /** What was written here and is not stored for certain. Until it is, the room stays with its post. A
+   * post with a text is not from here: only its title would be seen, and sent. */
   readonly sent = $derived.by((): Sent | null => {
-    const post = this.#rows?.at(-1)?.listed.item;
     const isFromHere = ({ call, on }: Sent) =>
-      call.type === 'post' ? call.body === '' : on === post;
+      call.type === 'post' ? call.body === '' : on === (this.#lastOn ?? this.#first);
     return this.#board.unsettled.find(isFromHere) ?? null;
   });
 
@@ -105,11 +184,14 @@ export class Morning {
     return this.on === null ? this.draft.title : this.draft.body;
   });
 
+  /** Files stand in the line. */
+  readonly holdsFiles = $derived.by(() => (this.sent?.call ?? this.draft).files.length > 0);
+
   /** Whom the line answers once there are words in it, whoever says something meanwhile. */
   readonly addressee = $derived.by((): string | null => {
     if (!this.line) return null;
     const to = this.sent?.call.type === 'comment' ? this.sent.call.to : (this.draft.to ?? this.on);
-    const author = this.said.find(({ item }) => item === to)?.author ?? null;
+    const author = this.spoken.find(({ item }) => item === to)?.author ?? null;
     return author === this.#board.me ? null : author;
   });
 
@@ -123,8 +205,9 @@ export class Morning {
    * of what she says. */
   readonly silent = $derived.by((): string | null => {
     const [name] = this.others;
-    const hasSpoken = this.said.some(({ author }) => author === name);
-    return name && this.others.length === 1 && !hasSpoken ? name : null;
+    const hasSpoken = this.heard.some(({ author }) => author === name);
+    const isAnswered = hasSpoken || this.news?.author === name;
+    return name && this.others.length === 1 && !isAnswered ? name : null;
   });
 
   /** What stands in the line before she has written anything: his name. It is hers only once something
@@ -152,7 +235,8 @@ export class Morning {
 
   /** At most ten. The first seat is hers, also if somebody else was faster. */
   readonly #here = $derived.by((): string[] => {
-    const speakers = [...this.said, ...(this.end ? [this.end] : [])].map(({ author }) => author);
+    const last = this.news ?? this.end;
+    const speakers = [...this.heard, ...(last ? [last] : [])].map(({ author }) => author);
     const { names = 0, recent_names: latest = [] } = this.#board.busy ?? {};
     const joined = latest.toReversed();
     const inOrder = names <= MOST_BIRDS ? [...joined, ...speakers] : [...speakers, ...latest];
@@ -181,13 +265,34 @@ export class Morning {
     this.#list.letIn();
   }
 
+  /** What stands on the table is seen, and whatever she begins now answers it. */
+  settle(): void {
+    if (!this.#coming) return;
+    this.#heard = this.#coming.item;
+    this.#settled = this.#coming.item;
+  }
+
   /** What waits comes to the table. What stands in the line answers it from then on. */
   hear(): void {
+    // What else waits is in the window, and there is only one change.
+    if (this.end && this.isEndWaiting) {
+      this.#asked = { item: this.end.item, after: this.said.at(-1)?.item ?? 0 };
+      return;
+    }
     const next = this.waiting.at(-1);
     if (!next) return;
     this.#heard = next.item;
     this.#thread?.letIn();
     if (this.on !== null && this.draft.body) this.draft.to = next.item;
+  }
+
+  #listed(item: number | null): Listed | null {
+    return this.#rows?.find(({ listed }) => listed.item === item)?.listed ?? null;
+  }
+
+  /** Files are still being read for the line, which has no word of them yet. */
+  #isAdding(on: number | null): boolean {
+    return on !== null && this.#board.uploads(on).adding.length > 0;
   }
 
   get #fits(): boolean | null {
@@ -205,14 +310,12 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    // The table shows none, nor does the line of a reply that was begun or sent in the window.
-    const written = this.sent?.call ?? this.draft;
-    const hasFile = [...this.said, ...this.waiting, written].some(({ files }) => files.length > 0);
-    return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
+    const isPlain = post?.body === '' && !post.files.length;
+    return isPlain && !hasGap && speakers.length <= MOST_BIRDS;
   }
 
   #isWritten(on: number | null): boolean {
-    if (on !== null) return this.#board.draft(on).body !== '';
+    if (on !== null) return this.#board.draft(on).body !== '' || this.#isAdding(on);
     // With a text it has become one for New post, and waits there.
     return this.#newPost.title !== '' && this.#newPost.body === '';
   }

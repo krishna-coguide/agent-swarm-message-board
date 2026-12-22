@@ -1,20 +1,12 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
-  import { addressOf, endingOf, sizeOf } from '../files/shown';
+  import { groundOf, onGround } from '../files/ground';
+  import { addressOf, endingOf, isVeryTall, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
-
-  const REMARKS: Record<Remark, string> = {
-    stands_still: 'This will not move once it is posted.',
-    too_large: 'This is too large to show here, so it can only be saved.',
-    only_saved: "This can't be shown here, only saved.",
-    photo_may_tell: 'This photo may say where it was taken.',
-    film_may_tell: 'This film may say where it was taken.',
-    film_lost: 'Without its film.',
-  };
+  import { remarkOn } from './remarks';
 
   type Props = {
     file: FileLine;
@@ -56,8 +48,9 @@
   });
   /** What it is is said by its ending, so a long name is cut off before it. */
   const ending = $derived(endingOf(file.name));
-  /** Its shape is known before it is drawn. */
-  const shape = $derived(upload.kind?.type === 'picture' ? upload.kind : null);
+  let drawn = $state.raw<{ width: number; height: number } | null>(null);
+  /** Mostly known before it is drawn. */
+  const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
 
   /** Both in the unit of the whole: 7 of 18 MB. */
   function sentOf(sent: number, size: number): string {
@@ -78,14 +71,14 @@
         (picture) => {
           if (!isGone) {
             const { width, height } = picture;
-            canvas.style.setProperty('--wide', String(width));
-            canvas.style.setProperty('--high', String(height));
+            flushSync(() => (drawn = { width, height }));
             const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
             canvas.width = Math.round(width * scale);
             canvas.height = Math.round(height * scale);
             const pen = canvas.getContext('2d');
             if (pen) pen.imageSmoothingQuality = 'high';
             pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+            canvas.style.background = groundOf(picture);
           }
           picture.close();
         },
@@ -125,17 +118,21 @@
 {/snippet}
 
 {#snippet remarks()}
-  {#each upload.remarks as remark (remark)}<p>{REMARKS[remark]}</p>{/each}
+  {#each upload.remarks as remark (remark)}<p>{remarkOn(remark)}</p>{/each}
 {/snippet}
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
     {#if upload.source || (upload.hash && isIn)}
-      <div class="picture" style:--wide={shape?.width} style:--high={shape?.height}>
+      <div
+        class={{ picture: true, begins: shape && isVeryTall(shape) }}
+        style:--wide={shape?.width}
+        style:--high={shape?.height}
+      >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
         {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" />
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}
       </div>
@@ -143,7 +140,9 @@
     <div class="beside">
       {@render words()}
       <p>
-        <span class="facts">{@render facts()}<span class="size">, {size}</span></span>
+        <span class={{ facts: true, sized: status === 'too_large' }}>
+          {@render facts()}<span class="size">, {size}</span>
+        </span>
         {@render actions()}
       </p>
       {@render remarks()}
@@ -172,25 +171,28 @@
     flex: none;
     align-self: start;
     overflow: hidden;
+    width: var(--print);
+    aspect-ratio: var(--wide, 320) / var(--high, 176);
     border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
   /* As once it is posted. Never larger than it is. */
-  canvas {
-    display: block;
-    width: min(
+  .picture:not(.begins) {
+    --print: min(
       var(--wide, 320) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide, 320) / var(--high, 176)
     );
-    aspect-ratio: var(--wide, 320) / var(--high, 176);
+
+    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
+  canvas,
   img {
     display: block;
-    max-width: var(--picture-width, 320px);
-    max-height: var(--picture-height, 220px);
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
   }
 
   .beside {
@@ -206,10 +208,24 @@
       justify-content: var(--file-facts, space-between);
     }
 
+    /* Where both have no room the size goes to a second line, which nobody sees, before the name gets
+       shorter. Not if it is what is wrong. */
     .facts {
       display: flex;
+      flex-wrap: wrap;
       min-width: 0;
+      height: 18px;
+      overflow: hidden;
       white-space: pre;
+    }
+
+    .sized {
+      flex-wrap: nowrap;
+    }
+
+    /* On a narrow phone the question takes two lines. */
+    :global(.asks) {
+      white-space: normal;
     }
 
     /* The words at its upper edge, the small line at its lower one. */
@@ -275,7 +291,6 @@
     }
   }
 
-  /* It gives way, and never the size. */
   .name {
     display: flex;
     min-width: 0;

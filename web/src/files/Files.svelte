@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import Large from './Large.svelte';
   import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
@@ -10,20 +10,35 @@
   import Taking from './Taking.svelte';
 
   /** Files that stand directly after one another. */
-  let { shown }: { shown: Shown[] } = $props();
+  type Props = {
+    shown: Shown[];
+    /** Draws them where there is less room than in a post, each with `one`. */
+    arranged?: Snippet<
+      [
+        openNamed: (name: string) => void,
+        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
+      ]
+    >;
+  };
+  let { shown, arranged }: Props = $props();
 
   const owner = getOwner();
   const takingOf = (file?: File) => (file && owner?.taking?.(file)) ?? null;
   /** It stays, even if it goes while somebody looks at it. But what the server says when she takes it
    * back stands in the post, so then it closes. */
-  let opened = $state.raw<{ name: string; taking: Became | null } | null>(null);
+  let opened = $state.raw<{ name: string; taking: Became | null; at: number } | null>(null);
   const large = $derived.by(() => {
     const found = shown.find(({ file }) => file.name === opened?.name);
     return [null, 'asked', opened?.taking].includes(takingOf(found?.file)) ? found : undefined;
   });
 
-  function open({ file }: Shown): void {
-    opened = { name: file.name, taking: takingOf(file) };
+  function open({ file }: Shown, at = 0): void {
+    opened = { name: file.name, taking: takingOf(file), at };
+  }
+
+  function openNamed(name: string): void {
+    const found = shown.find(({ file }) => file.name === name);
+    if (found) open(found);
   }
 
   function step(by: 1 | -1) {
@@ -35,13 +50,16 @@
 
   const motions: Record<string, Motion> = {};
   function motionOf({ file, address }: Shown): Motion | null {
-    if (file.kind.type !== 'picture' || !file.kind.moves) return null;
-    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
+    if (file.kind.type !== 'picture') return null;
+    // Whatever runs needs its address.
+    const source = file.kind.moves && address ? null : (owner?.sourceOf?.(file.name) ?? null);
+    if (!file.kind.moves && !source) return null;
+    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain(), source));
   }
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
 </script>
 
-{#snippet one(it: Shown, isSmall = false)}
+{#snippet one(it: Shown, isSmall = false, extras?: Snippet)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
       {#if it.sentence}<p>{it.sentence}</p>{/if}
@@ -58,7 +76,8 @@
       {isSmall}
       waits={it.waits}
       motion={motionOf(it)}
-      onlarge={() => open(it)}
+      onlarge={(at) => open(it, at)}
+      {extras}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -75,19 +94,23 @@
 {/snippet}
 
 <div class="files">
-  <!-- No two files of a post have the same name. -->
-  {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
-    {#if small}
-      <div class="few">
-        {#each small as it (it.file.name)}{@render one(it, true)}{/each}
-      </div>
-      {#each small as { file } (file.name)}
-        {#if owner?.taking?.(file)}<div class="below"><Taking {file} isNamed /></div>{/if}
-      {/each}
-    {:else}
-      {@render one(first)}
-    {/if}
-  {/each}
+  {#if arranged}
+    {@render arranged(openNamed, one)}
+  {:else}
+    <!-- No two files of a post have the same name. -->
+    {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
+      {#if small}
+        <div class="few">
+          {#each small as it (it.file.name)}{@render one(it, true)}{/each}
+        </div>
+        {#each small as { file } (file.name)}
+          {#if owner?.taking?.(file)}<div class="below"><Taking {file} isNamed /></div>{/if}
+        {/each}
+      {:else}
+        {@render one(first)}
+      {/if}
+    {/each}
+  {/if}
   <!-- In here, or the text around gives it the distance of a paragraph. -->
   {#if large}
     <Large
@@ -96,6 +119,7 @@
       {step}
       author={owner?.author}
       readAgain={owner?.readAgain}
+      at={opened?.at ?? 0}
       onclose={() => (opened = null)}
     />
   {/if}

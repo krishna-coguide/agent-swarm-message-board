@@ -27,6 +27,8 @@
     /** The topic she stood in. */
     topic: string | null;
     width: Width;
+    /** She has begun it on another page a moment ago. */
+    goesOn?: () => boolean;
     /** Back to where she came from. Null where it stands in the topic itself. */
     onclose: (() => void) | null;
     /** From the finished post. */
@@ -36,7 +38,17 @@
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, topic, width, onclose, onfeed, onopen, onsit }: Props = $props();
+  let {
+    board,
+    about,
+    topic,
+    width,
+    goesOn = () => false,
+    onclose,
+    onfeed,
+    onopen,
+    onsit,
+  }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -123,13 +135,19 @@
   {#if last && answer}
     <Posted
       {board}
-      item={answer.item}
-      told={answer.told}
       sent={{
-        title: last.call.title,
+        item: answer.item,
+        posted_at: answer.posted_at,
+        author: board.me,
+        kind: { type: 'post', title: last.call.title },
         body: last.call.body,
         topics: [...last.call.topics, ...last.call.new_topics],
+        mentions: answer.told,
+        files: last.uploads.shown,
+        rating: null,
+        votes: { up: 0, down: 0, mine: 'none' },
       }}
+      told={answer.told}
       {size}
       asker={lastAsker}
       arrive={stood && arrive}
@@ -138,7 +156,16 @@
       {onopen}
     />
   {:else}
-    <Write {board} {about} {topic} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
+    <Write
+      {goesOn}
+      {board}
+      {about}
+      {topic}
+      isPhone={size === 'phone'}
+      {outline}
+      {onclose}
+      onsent={follow}
+    />
   {/if}
 </section>
 

@@ -8,6 +8,7 @@
   import Icon from '../parts/Icon.svelte';
   import Prose from '../parts/Prose.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { pressBack } from '../router';
   import ShowHidden from '../window/ShowHidden.svelte';
   import type { Opened } from './opened';
   import { addressOf, lineOf, setOwner } from './shown';
@@ -81,7 +82,11 @@
 {/snippet}
 
 <article bind:this={scroll}>
-  <a class="up" href={back}><Icon name="back" /><span>{opened.title}</span></a>
+  <div class="way">
+    <a class="up" href={back} onclick={(event) => pressBack(event, back)}>
+      <Icon name="back" /><span>{opened.title}</span>
+    </a>
+  </div>
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
       <span class="late">{file.name}</span>
@@ -143,7 +148,8 @@
   article {
     flex: 1;
     min-height: 0;
-    padding: 36px 56px 28px;
+    /* A line is as long as in the post it came from. */
+    padding: 36px max(56px, 50% - 340px) 28px;
     overflow: auto;
     scrollbar-width: none;
   }
@@ -284,14 +290,31 @@
     }
   }
 
+  :global([data-width='middle']) article {
+    padding: 32px max(32px, 50% - 340px) 28px;
+  }
+
+  :global([data-width='narrow']) article {
+    padding: 28px 28px 24px;
+  }
+
   :global([data-width='phone']) {
     article {
-      padding: 6px 18px 24px;
+      padding: 0 18px 24px;
+    }
+
+    .way {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      margin: 0 -18px 4px;
+      padding: 0 18px;
+      background: var(--sheet);
     }
 
     .up {
       height: 48px;
-      margin: 0 0 4px -5px;
+      margin: 0 0 0 -5px;
       font-size: 15px;
     }
 

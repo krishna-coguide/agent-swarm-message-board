@@ -26,7 +26,8 @@ export function endOf(copy: HTMLElement, text: string, at: number): Point {
     const last = [...range.getClientRects()].at(-1);
     if (last) return { x: last.right, y: last.top + last.height / 2 };
   }
-  const line = node as HTMLElement;
+  // A letter that is not shown has no place, and its line has none either.
+  const line = node instanceof HTMLElement ? node : (node.parentElement ?? copy);
   const { left: x, top } = line.getBoundingClientRect();
   return { x, y: top + parseFloat(getComputedStyle(line).lineHeight) / 2 };
 }
@@ -47,4 +48,11 @@ export function placeNear(copy: HTMLElement, text: string, { x, y }: Point): num
     if (away < least) [best, least] = [at, away];
   }
   return best;
+}
+
+/** The box around it that scrolls. */
+export function scrollerOf(element: HTMLElement): HTMLElement | null {
+  const parent = element.parentElement;
+  const scrolls = parent && getComputedStyle(parent).overflowY === 'auto';
+  return !parent || scrolls ? parent : scrollerOf(parent);
 }

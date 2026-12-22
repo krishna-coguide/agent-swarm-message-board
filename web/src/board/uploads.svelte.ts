@@ -158,12 +158,15 @@ export class Upload {
     else {
       [this.size, this.hash, this.source] = [from.size, from.file || null, source];
       [this.kind, this.first, this.remarks] = [from.kind, from.remarks, from.remarks];
+      this.stage = stageOf(this.size);
     }
   }
 
   /** Also another time, for one that is gone. */
   take({ source, kind, remarks }: Chosen): void {
-    this.kind = kind;
+    // Only its name says so, and it goes under this one, whatever the chosen file is called.
+    const isMarkdown = kind.type === 'other' && /\.(md|markdown)$/i.test(this.name);
+    this.kind = isMarkdown ? { type: 'markdown' } : kind;
     this.run += 1;
     this.source = source;
     this.first = remarks;
@@ -171,8 +174,7 @@ export class Upload {
     this.size = source.size;
     this.sent = 0;
     this.hash = null;
-    if (this.size === 0) this.stage = 'empty';
-    else this.stage = this.size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+    this.stage = stageOf(this.size);
   }
 
   get isWrong(): boolean {
@@ -244,6 +246,8 @@ export class Uploads {
   /** Every file this text has had since the page was opened. */
   private had = $state.raw<readonly Upload[]>([]);
   private wanted = $state.raw<readonly string[]>([]);
+  /** The names of those that were taken out. */
+  private free: readonly string[] = [];
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
@@ -272,7 +276,7 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
-  /** Those that can be shown as the others will see them. */
+  /** As the others will see them, also what is not there yet. */
   get shown(): Kept[] {
     return shownOf(this.list);
   }
@@ -292,12 +296,19 @@ export class Uploads {
     const chosen = await Promise.all(files.map(asSent));
     this.adding = this.adding.filter((file) => !read.includes(file));
     return chosen.map((file) => {
-      const isTaken = (name: string) => this.names.includes(name);
+      const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
       const upload = new Upload(name, file.kind.type === 'picture', file);
-      this.had = [...this.had, upload];
+      this.free = this.free.filter((other) => other !== name);
+      this.had = [...this.had.filter((other) => other.name !== name), upload];
       return upload;
     });
+  }
+
+  /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One
+   * that was cut keeps its name, or its line would lead to another file once it is pasted. */
+  takeOut(name: string): void {
+    this.free = [...this.free, name];
   }
 
   /** For one that is gone: under the same name, at the same place. */
@@ -315,6 +326,7 @@ export class Uploads {
       .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
     this.had = [...this.had, ...back];
     this.wanted = names;
+    this.free = this.free.filter((name) => !names.includes(name));
     for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
     this.start();
   }
@@ -368,15 +380,35 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
   const list = files.map((file) => {
     const upload = new Upload(file.name, null, file, uplink.source(file.file));
     upload.stage = 'there';
-    return { upload, state: upload.stage };
+    return {
+      upload,
+      get state() {
+        return upload.stage as UploadState;
+      },
+    };
   });
-  return { names: files.map(({ name }) => name), list, adding: [], shown: shownOf(list) };
+  return {
+    names: files.map(({ name }) => name),
+    list,
+    adding: [],
+    get shown() {
+      return shownOf(list);
+    },
+  };
 }
 
 const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[] =>
-  list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
-    hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
-  );
+  list.flatMap(({ upload: { name, size, hash, kind, source }, state }) => {
+    if (!kind) return [];
+    // Only what the server has got leads anywhere. The rest this page draws itself, if it can.
+    const file = state === 'there' && hash ? hash : '';
+    return [{ name, size, file, kind, state: state === 'gone' && !source ? 'expired' : 'there' }];
+  });
+
+function stageOf(size: number): Upload['stage'] {
+  if (size === 0) return 'empty';
+  return size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+}
 
 function stateOf(upload: Upload, at: number): UploadState {
   if (upload.isWrong) return upload.stage as UploadState;
@@ -390,8 +422,8 @@ async function asSent(file: File): Promise<Chosen> {
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
   const sight = await sightOf(source);
   if (sight) {
-    if (sight.type === 'too_large') remarks.push('too_large');
-    return { source, kind: sight, remarks };
+    if (sight.remark) remarks.push(sight.remark);
+    return { source, kind: sight.kind, remarks };
   }
   const head = await source
     .slice(0, 12)
@@ -399,7 +431,7 @@ async function asSent(file: File): Promise<Chosen> {
     .catch(() => new ArrayBuffer());
   if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
     remarks.push('only_saved');
-  return { source, kind: { type: source.name.endsWith('.md') ? 'markdown' : 'other' }, remarks };
+  return { source, kind: { type: 'other' }, remarks };
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {

@@ -19,6 +19,11 @@ test('the first sentence ends at its sign or where its paragraph ends', () => {
       'Good. Tonight with a killed holder. Then I believe it.',
       ['Good. Tonight with a killed holder.', 'Then I believe it.'],
     ],
+    ['Nine shops are left: North 4 · South 5', ['Nine shops are left:', 'North 4 · South 5']],
+    [
+      'Done · Next steps: ask North and South. Then more.',
+      ['Done · Next steps: ask North and South.', 'Then more.'],
+    ],
     [`Good. ${'Tonight '.repeat(12)}. Then I believe it.`, null],
   ] as const) {
     expect(firstSentenceOf(words), words).toEqual(parts);

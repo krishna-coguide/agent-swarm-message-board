@@ -91,6 +91,8 @@ export class ScriptedBoard implements Board {
   #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
+  /** The posts are there, the lists are still on their way. */
+  isListLate = $state(false);
   #lists: Record<string, List> = {};
   #threads: Record<number, ScriptedThread> = {};
 
@@ -184,7 +186,7 @@ export class ScriptedBoard implements Board {
     if (known) return known;
     const all = () => this.#found(source, words);
     const waiting = () => all().filter(({ item }) => this.#waiting.has(item));
-    const isAnswered = () => this.isAnswered;
+    const isAnswered = () => this.isAnswered && !this.isListLate;
     const toRow = (item: Item) => this.#toRow(item);
     const isHeld = ({ item }: Item) => this.#waiting.has(item);
     const letIn = () => waiting().forEach(({ item }) => this.#waiting.delete(item));
@@ -303,7 +305,12 @@ export class ScriptedBoard implements Board {
         mine.files = mine.files.map((one) =>
           one.file === call.file ? { ...one, state: 'taken_back' } : one,
         );
-        return { type: 'taken_back', also_in: [] };
+        const also_in = this.items
+          .filter(({ files }) =>
+            files.some(({ file, state }) => file === call.file && state === 'there'),
+          )
+          .map(({ item }) => item);
+        return { type: 'taken_back', also_in };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
@@ -375,7 +382,7 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+  #store({ call, on, uploads }: ScriptedSent): Answers['post'] | Answers['comment'] {
     const title = call.type === 'post' ? readText(call.title).names : [];
     const named = [...title, ...readText(call.body).names].filter(
       (name, index, all) => all.indexOf(name) === index,
@@ -399,7 +406,8 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
+      const files = uploads.shown;
+      this.items.push({ ...written, mentions, files, kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);

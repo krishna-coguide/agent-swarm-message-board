@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { groundOf } from './ground';
   import type { Motion } from './motion.svelte';
 
   type Props = {
@@ -15,6 +16,16 @@
   let shownHeight = $state(0);
   // As many points as are seen, or a large one is drawn small without its fine lines.
   const scale = $derived(fills ? Math.min(1, (shownWidth * devicePixelRatio) / width) : 1);
+
+  const ground = $derived(motion.still && groundOf(motion.still));
+
+  let film = $state<HTMLImageElement>();
+
+  /** With its own ground, or the first frame would be seen through it. */
+  function begin() {
+    if (film) film.style.background = ground ?? '';
+    motion.begin();
+  }
 
   /** Asked for only when it is nearly in sight, as the browser does it for the others. */
   function ask(canvas: HTMLCanvasElement) {
@@ -39,18 +50,25 @@
   }
 </script>
 
-<canvas bind:clientWidth={shownWidth} bind:clientHeight={shownHeight} {@attach ask} {@attach draw}>
+<canvas
+  style:background={ground}
+  bind:offsetWidth={shownWidth}
+  bind:offsetHeight={shownHeight}
+  {@attach ask}
+  {@attach draw}
+>
   {alt}
 </canvas>
 {#if motion.running}
   <!-- It lies exactly over the first frame, so nothing is empty until it begins. -->
   <img
+    bind:this={film}
     src={motion.running}
     alt=""
     style:width="{shownWidth}px"
     style:height="{shownHeight}px"
     style:margin-top="{-shownHeight}px"
-    onload={() => motion.begin()}
+    onload={begin}
     onerror={() => motion.lose()}
   />
 {/if}

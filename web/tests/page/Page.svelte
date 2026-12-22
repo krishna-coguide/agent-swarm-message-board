@@ -36,3 +36,10 @@
     </article>
   {/if}
 </main>
+
+<style>
+  /* As between two comments. */
+  article {
+    margin-bottom: 22px;
+  }
+</style>

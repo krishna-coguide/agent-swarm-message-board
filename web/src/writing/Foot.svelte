@@ -78,7 +78,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class={{ says: true, one: foot.says === 'left' && foot.hasTopic }}>
+  <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {unkept} />
@@ -98,7 +98,7 @@
         {foot.near.posts === 1 ? 'post' : 'posts'}.
       {:else if foot.says === 'refused'}
         <b>Not posted.</b> {reason}
-      {:else if foot.says === 'left' && foot.hasTopic}
+      {:else if foot.says === 'left' && !foot.missing}
         {#if note}{note}.{/if}
         <b>Nobody has seen this.</b>
         {#if !hasFiles}Only this browser has it.{/if}
@@ -106,15 +106,16 @@
         <b>Thrown away.</b>
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
-      {:else if foot.says === 'problem'}
-        {const [what, ...how] = $derived(foot.problem.split(/(?<=\.) /))}
+      {:else if foot.says === 'problem' || foot.says === 'left'}
+        {const problem = $derived(foot.says === 'left' ? foot.missing : foot.problem)}
+        {const [what, ...how] = $derived(problem?.split(/(?<=\.) /) ?? [])}
         <b>{what}</b>
         {how.join(' ')}
       {:else if foot.says === 'no files'}
         <b>This server takes no files.</b>
       {:else if foot.says === 'unfinished'}
         <b>Finish #{foot.topic}, or take it out</b>
-      {:else if foot.says === 'no topic' || foot.says === 'left'}
+      {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
         <b>Nobody here is called {OR.format(foot.names)}.</b>
@@ -154,7 +155,7 @@
             ? 'Retrying is safe. It will never be there twice.'
             : 'It goes again by itself. It will never be there twice.'}
         {:else if foot.says === 'left'}
-          {#if !foot.hasTopic}
+          {#if foot.missing}
             {#if note}{note}.{/if}
             Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
           {/if}
@@ -251,6 +252,7 @@
     > p:last-child {
       grid-column: 1 / -1;
       min-height: 18px;
+      text-wrap: balance;
     }
   }
 

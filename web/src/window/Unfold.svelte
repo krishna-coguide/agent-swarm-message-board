@@ -2,12 +2,20 @@
   import type { Snippet } from 'svelte';
   import Icon from '../parts/Icon.svelte';
 
-  /** `children`: other words, for something else that opens. */
-  let { onclick, children }: { onclick: () => void; children?: Snippet } = $props();
+  type Props = {
+    onclick: () => void;
+    /** How many of them stand in the rest. */
+    files?: number;
+    /** Other words, for something else that opens. */
+    children?: Snippet;
+  };
+  let { onclick, files = 0, children }: Props = $props();
+
+  const what = $derived(files ? `, ${files} ${files === 1 ? 'file' : 'files'}` : '');
 </script>
 
 <button type="button" {onclick}>
-  {#if children}{@render children()}{:else}Read the rest<Icon name="unfold" />{/if}
+  {#if children}{@render children()}{:else}Read the rest{what}<Icon name="unfold" />{/if}
 </button>
 
 <style>
@@ -19,6 +27,7 @@
     font-size: 14px;
     font-weight: 550;
     line-height: 20px;
+    white-space: nowrap;
 
     &:hover {
       color: var(--text-2);

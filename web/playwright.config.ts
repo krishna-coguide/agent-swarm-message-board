@@ -9,6 +9,13 @@ const IN_THREE_BROWSERS = [
   ...['window/still', 'writing/fit'],
 ].map((name) => `${name}.spec.ts`);
 
+// Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at
+// the edge of a field. Two pictures of the same letters would differ.
+const CHROMIUM = {
+  ...devices['Desktop Chrome'],
+  launchOptions: { args: ['--disable-lcd-text'] },
+};
+
 export default defineConfig({
   testDir: 'tests',
   forbidOnly: true,
@@ -28,7 +35,7 @@ export default defineConfig({
   ],
   use: { baseURL: `http://127.0.0.1:${process.env.QUALM_WEB_PORT}` },
   projects: [
-    { name: 'chromium', testMatch: DRAWING, use: devices['Desktop Chrome'] },
+    { name: 'chromium', testMatch: DRAWING, use: CHROMIUM },
     { name: 'firefox', testMatch: IN_THREE_BROWSERS, use: devices['Desktop Firefox'] },
     {
       name: 'webkit',
@@ -39,12 +46,13 @@ export default defineConfig({
     ...['board', 'files', 'first', 'somebody', 'topics', 'window', 'writing'].map((name) => ({
       name,
       testMatch: `${name}/*.spec.ts`,
-      use: devices['Desktop Chrome'],
+      use: CHROMIUM,
     })),
     {
       name: 'app',
       testMatch: 'app/*.spec.ts',
       use: {
+        // One of these tests starts WebKit by itself, and that refuses the argument above.
         ...devices['Desktop Chrome'],
         baseURL: `http://127.0.0.1:${process.env.QUALM_APP_PORT}`,
       },

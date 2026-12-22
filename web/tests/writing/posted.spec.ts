@@ -66,6 +66,47 @@ test('her words stand there before the board has read them back', async ({ poste
   await expect(page.getByText('one file.')).toBeVisible();
 });
 
+test('her files stand there before the board has read them back, and then nothing moves', async ({
+  page,
+  poster,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // The picture itself never comes, only its room is there.
+  await page.route('**/s/platform/files/*', () => {});
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello')
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      else if (type === 'call')
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+    });
+  });
+  await poster.open();
+  await poster.write('Hours', 'What customers see:', 'payments');
+  await poster.text.evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(400, 240);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+    clipboardData.items.add(new File(['# Hours'], 'report.md'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(page.getByText('report.md')).toBeVisible();
+  await poster.text.last().fill('It is right.');
+  await expect(poster.post).toBeEnabled();
+  await page.evaluate(() => (window.board.isAnswered = false));
+  await poster.post.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Posted.' })).toBeVisible();
+  await expect(page.getByRole('figure')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Save report.md' })).toBeVisible();
+  const last = page.getByText('It is right.');
+  const place = await last.boundingBox();
+  await page.evaluate(() => (window.board.isAnswered = true));
+  expect(await last.boundingBox()).toEqual(place);
+});
+
 test('the way to the finished post ends at once with a key, and leaves nothing behind', async ({
   poster,
 }) => {

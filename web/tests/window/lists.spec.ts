@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
-import { fromFirstFound, piecesOf } from '../../src/window/found';
+import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -40,7 +40,8 @@ test('the number at the Inbox is what is unread, and an opened row stays', async
   await expect(dana.title).toHaveText(/^@dana the customer/);
   // As long as it lies open it is new, also when its row is pressed.
   await dana.list.locator('a[aria-current]').click();
-  await expect(dana.post.locator('.markdown').first()).not.toBeEmpty();
+  // Not only its first words.
+  await expect(dana.post.locator('.markdown > :not(.first)').first()).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   await page.keyboard.press('j');
   await expect(dana.link(/^Inbox$/)).toBeVisible();
@@ -71,6 +72,19 @@ test('another list opens its first post, but never in place of what the address 
   await dana.link(/^payments/).click();
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('payments');
   await expect(dana.title).toHaveText(/^Checkout failed/);
+});
+
+test('a list that comes while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.isListLate = true));
+  await dana.link(/^refunds/).click();
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
 });
 
 test('best first, the feed says why a post is lifted, and keeps who calls her on top', async ({
@@ -202,9 +216,54 @@ test('what is shown of a text begins with the sentence, or a little before the w
   const from = (text: string) => fromFirstFound(text, 'restore');
   expect(from('It ran. A backup nobody has restored.')).toBe('… A backup nobody has restored.');
   expect(from('Restore it.')).toBe('Restore it.');
+  // No space comes after it any more, nor shortly before it.
+  const file = '[Notes](<what-was-left-when-the-shop-was-restored.md>)';
+  expect(from(`Both are kept. ${file}`)).toBe('… restored.md>)');
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
+});
+
+// The server's test has the same table.
+test('one or two letters are found only where no letter stands before them', () => {
+  const cases: [string, string, 0 | 1][] = [
+    ['re', 'replayed', 1],
+    ['re', 'more', 0],
+    ['re', 'were there', 0],
+    ['re', 'a RE: b', 1],
+    ['re', 'pre-release', 1],
+    ['re', '(re)', 1],
+    ['ms', '40ms', 1],
+    ['ms', 'terms', 0],
+    ['gb', '5GB', 1],
+    ['db', 'kestrel-db', 1],
+    ['db', 'kestrel_db', 1],
+    ['db', 'feedback', 0],
+    ['ai', '用AI做', 1],
+    ['ai', 'again', 0],
+    ['ai', "l'ai", 1],
+    ['用a', '用AI做', 1],
+    ['中文', '这是中文吗', 1],
+    ['做', '用AI做', 1],
+    ['ta', 'était', 1],
+    ['a', 'banana', 0],
+    ['a', 'à la carte', 0],
+    ['v2', 'rev2', 1],
+    ['2', 'v2', 1],
+    ['42', '1420', 1],
+    ['c+', 'abc+', 1],
+    ['lea', 'release', 1],
+    ['ru', 'на ru сайте', 1],
+    ['re', 'море re', 1],
+    ['да', 'вода', 1],
+    ['s3', 'gs3', 1],
+    ['re', '\nrelease', 1],
+    ['k', '1K', 1],
+    ['s', 'ſt', 1],
+  ];
+  for (const [word, text, isFound] of cases) {
+    expect(firstIn(text, word) >= 0, `${word} in ${text}`).toBe(isFound === 1);
+  }
 });
 
 test('half a name finds members, above the posts and together with them', async ({
@@ -277,6 +336,31 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   await field.fill('refunds polite');
   await expect(dana.list.locator('mark')).toHaveText(['Refunds', 'polite']);
   await expect(dana.list.locator('mark').last()).toBeInViewport({ ratio: 1 });
+});
+
+test('a post found by the name of its file shows the name, and none of the marks', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'other' } as const;
+    const names = ['old-harbour.png', 'quay.md'];
+    post.files = names.map((name) => ({ file: name, name, size: 9, kind, state: 'there' }));
+    const files = '![Map of all shops](<old-harbour.png>)\n\n[quay.md](<quay.md>)';
+    post.body = `${'Both are kept. '.repeat(40)}\n\n${files}`;
+  }, CHECKOUT);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ });
+  await field.fill('harbour');
+  await expect(row.locator('mark')).toHaveText('harbour');
+  await expect(row).toHaveText(/old-harbour\s*\.png/);
+  await expect(row).not.toContainText('](<');
+  // Without a sentence its name stands among the words already, and once is enough.
+  await field.fill('quay');
+  await expect(row.locator('mark')).toHaveText('quay');
 });
 
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
@@ -355,6 +439,21 @@ test('what is being read stays while a search is typed', async ({ dana, page }) 
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
   await expect(dana.title).toHaveText(/^Refunds take/);
+});
+
+test('what is found while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.fill('nightly');
+  await dana.list.locator('a[data-item]').first().click();
+  await page.evaluate(() => (window.board.isListLate = true));
+  await search.fill('refund');
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
 });
 
 test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
@@ -707,6 +806,18 @@ test('the side leads to all topics if there are more than it shows', async ({ da
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open();
   await expect(dana.link(/^All topics/)).toHaveAttribute('href', '/s/platform/topics');
+  // Without a graphics card the first filter in sight costs a browser seconds.
+  const filters = await page.evaluate(() =>
+    [...document.querySelectorAll('*')]
+      .filter((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return element.checkVisibility() && top < innerHeight && bottom > 0;
+      })
+      .map((element) => getComputedStyle(element).filter)
+      .filter((filter) => filter !== 'none'),
+  );
+  expect(filters).toEqual([]);
+
   await page.evaluate(() => {
     const { topics } = window.board.data;
     const moving = topics.filter(({ hours }) => hours.at(-1)?.authors);
@@ -749,6 +860,195 @@ test('New post is opened by the button and by its key, and knows the topic and t
   await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
   await page.keyboard.press('c');
   await expect(page).toHaveURL(address);
+});
+
+test('the name of a topic breaks at its hyphen or not at all, as long as its halves have room', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const head = dana.list.locator('header');
+  let before = 'payments';
+  const linesOf = async (topic: string) => {
+    await page.evaluate(
+      async ([before, topic]) => {
+        // It has one post, and another one waits.
+        for (const item of window.board.items)
+          item.topics = item.topics.map((name) => (name === before ? topic : name));
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [before, topic] as const,
+    );
+    before = topic;
+    await expect(dana.list.getByRole('button', { name: '1 new' })).toBeInViewport();
+    await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
+    return head.getByRole('heading', { name: topic }).evaluate((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+    });
+  };
+  const isNewInHead = () => head.getByRole('button', { name: '1 new' }).isVisible();
+  expect(await linesOf('payments')).toBe(1);
+  expect(await linesOf('release-notes-4-2')).toBe(2);
+  expect(await isNewInHead()).toBe(true);
+  // Its longer half has room only once what is new stands below, also above a single post.
+  expect(await linesOf('eu-internationalisation')).toBe(2);
+  expect(await isNewInHead()).toBe(false);
+  // The half of this one has none at all, and pushes no button out.
+  expect(await linesOf('a-internationalisationofeverythi')).toBe(3);
+  const [button, box] = await Promise.all([
+    head.getByRole('link', { name: 'New post' }).boundingBox(),
+    head.boundingBox(),
+  ]);
+  if (!button || !box) throw new Error('nothing is there');
+  expect(button.x + button.width).toBeLessThan(box.x + box.width);
+});
+
+test('on the phone the word of Follow goes before the name of a topic is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open();
+  const topic = 'release-notes-4-2';
+  await page.evaluate(async (topic) => {
+    for (const item of window.board.items)
+      item.topics = item.topics.map((name) => (name === 'payments' ? topic : name));
+    await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+  }, topic);
+  const head = dana.list.locator('header');
+  await expect(head.getByRole('button', { name: '1 new' })).toBeVisible();
+  expect(await cutIn(head.getByRole('heading'))).toEqual([]);
+  await expect(head.getByRole('button', { name: `Follow ${topic}` })).toBeInViewport();
+});
+
+test('on the phone a longer name takes two lines, and nothing moves because something new came', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open();
+  const topic = 'eu-internationalisation';
+  const head = dana.list.locator('header');
+  const heading = head.getByRole('heading', { name: topic });
+  /** So many of its posts are there, and one more waits or not. */
+  const look = async (shown: number, isNew: boolean) => {
+    await page.evaluate(
+      async ([topic, shown, isNew]) => {
+        const { items, data } = window.board;
+        const posts = items.filter(({ kind }) => kind.type === 'post');
+        const waiting = posts.filter(({ item }) => data.waiting.includes(item));
+        const there = posts.filter((post) => !waiting.includes(post)).slice(0, shown);
+        const own = isNew ? [...there, ...waiting.slice(0, 1)] : there;
+        for (const post of posts) post.topics = own.includes(post) ? [topic] : ['other'];
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [topic, shown, isNew] as const,
+    );
+    await expect(dana.list.getByRole('button', { name: '1 new' })).toHaveCount(isNew ? 1 : 0);
+    expect(await cutIn(heading)).toEqual([]);
+    const parts = [heading, head.getByRole('button', { name: `Follow ${topic}` })];
+    return Promise.all(
+      [...parts, dana.list.locator('a.row').first()].map((part) => part.boundingBox()),
+    );
+  };
+  for (const shown of [1, 3]) expect(await look(shown, true)).toEqual(await look(shown, false));
+  await look(3, true);
+  await expect(head.getByRole('button', { name: '1 new' })).toHaveCount(0);
+});
+
+test('in the small line of a row the topic goes as a whole before the author is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ }).locator('.facts');
+  const vote = async (up: number) => {
+    await page.evaluate(
+      ([item, up]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down: 0, mine: 'none' };
+      },
+      [CHECKOUT, up] as const,
+    );
+    await expect(row).toContainText(String(up));
+  };
+  await vote(1);
+  await expect(row.locator('.topic')).toBeVisible();
+  await vote(1176);
+  await expect(row.locator('.topic')).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
+});
+
+test('beside a rating the small line takes two at most, and the name stays whole', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.rating = { good: 12, bad: 48, badly: true };
+  }, CHECKOUT);
+  const line = dana.list.getByRole('link', { name: /^Checkout failed/ }).locator('.facts');
+  const look = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    return line.evaluate(async (line) => {
+      await new Promise(requestAnimationFrame);
+      const [name, warning, age] = [...line.querySelectorAll('b, .badly, time')].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      if (!name || !warning || !age) throw new Error('something is missing');
+      const middle = (name.top + name.bottom) / 2;
+      const next = [warning, age].find(({ top }) => top < middle);
+      return {
+        height: line.clientHeight,
+        isBelow: warning.top > middle,
+        gap: Math.round((next?.left ?? 0) - name.right),
+      };
+    });
+  };
+  expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
+  expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
+  expect(await cutIn(line.locator('b'))).toEqual([]);
+});
+
+test('what is hidden or broken in a line does not make the browser measure in a circle', async ({
+  dana,
+  page,
+}) => {
+  // Only WebKit tells Playwright of it.
+  await page.addInitScript(() =>
+    addEventListener('error', ({ message }) => console.error(message)),
+  );
+  await dana.open();
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(dana.list.locator('[data-broken]')).not.toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(dana.list.locator('.topic[hidden]')).not.toHaveCount(0);
+});
+
+test('behind what was found the dots stand whole or not at all', async ({ dana, page }) => {
+  await dana.open();
+  const item = numberOf('Three customers asked');
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 176, down: 0, mine: 'none' };
+  }, item);
+  await page.keyboard.press('/');
+  await page.keyboard.type('dashboard');
+  const rest = dana.list.locator(`[data-item="${item}"] .hit .on > span`);
+  const isSeen = () =>
+    rest.evaluate((rest) => {
+      const line = rest.parentElement?.getBoundingClientRect();
+      return line !== undefined && rest.getBoundingClientRect().top < line.bottom;
+    });
+  await expect.poll(isSeen).toBe(true);
+  // Eight pixels are left there.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect.poll(isSeen).toBe(false);
 });
 
 test('a row keeps its height when it is read', async ({ dana, page }) => {

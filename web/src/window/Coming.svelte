@@ -3,6 +3,7 @@
   import type { Board } from '../board/board';
   import type { Item } from '../wire';
   import Comment from './Comment.svelte';
+  import { onceDrawn } from './drawn';
   import Waiting from './Waiting.svelte';
 
   type Props = {
@@ -20,25 +21,13 @@
 
   /** They are drawn out of sight first. If there is room for all of them they simply come, because
    * nothing moves then. What she has sent herself and is not confirmed stands below them. */
-  const tries: Attachment<HTMLElement> = (trial) => {
-    const measure = () => {
-      if (!box) return;
-      const room = box.getBoundingClientRect().bottom - trial.getBoundingClientRect().top;
+  const tries: Attachment<HTMLElement> = (trial) =>
+    onceDrawn(trial, () => {
+      const { bottom = 0 } = box?.getBoundingClientRect() ?? {};
+      const room = bottom - trial.getBoundingClientRect().top;
       if (room < trial.scrollHeight || trial.nextElementSibling) isWaiting = true;
-      else if (!trial.querySelector('.markdown:empty')) onletin();
-    };
-    let frame = 0;
-    // Not in the middle of laying out, because it changes the page.
-    const watcher = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      else onletin();
     });
-    for (const comment of trial.children) watcher.observe(comment);
-    return () => {
-      watcher.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  };
 </script>
 
 {#if isWaiting}

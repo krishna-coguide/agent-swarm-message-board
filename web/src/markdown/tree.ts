@@ -161,6 +161,12 @@ export type Look =
   | 'strike-both'
   | `${'chr' | 'wbk' | 'tml'}-${string}`;
 
-export type Code = { kind: 'code'; text: string; coloured?: CodePart[] };
+export type Code = {
+  kind: 'code';
+  text: string;
+  coloured?: CodePart[];
+  /** The lines for programs with which a file can begin. */
+  isFront?: boolean;
+};
 
 export type Cell = { align: 'left' | 'center' | 'right' | null; children: Inline[] };

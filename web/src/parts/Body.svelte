@@ -10,14 +10,17 @@
     /** Without it neither names nor files lead anywhere. */
     swarm?: string | null;
     files?: readonly File[];
-    /** The first words, if they stood here before the text came. They stay until it is drawn. */
-    opening?: string;
+    /** The first words, if they stood here before the text came. They stay until it is drawn. Null
+     * if it is awaited and nobody knows them. */
+    opening?: string | null;
     /** Shows a long text only as far as its second section, or its second block. */
     folded?: 'section' | 'block' | null;
     /** What nobody sees is said where it stands, and each link shows its whole address. */
     isOpened?: boolean;
     /** How many characters nobody sees, as soon as it is read. */
     onhidden?: (count: number) => void;
+    /** How many files stand in what is folded. */
+    onfolded?: (files: number) => void;
     /** The browser's own search has found something in what is folded. */
     onfound?: () => void;
   };
@@ -30,6 +33,7 @@
     folded = null,
     isOpened = false,
     onhidden,
+    onfolded,
     onfound,
   }: Props = $props();
 
@@ -49,6 +53,7 @@
       const hide = () => {
         for (const part of element.querySelectorAll(rest))
           part.setAttribute('hidden', 'until-found');
+        onfolded?.(element.querySelectorAll('[hidden="until-found"] [data-file]').length);
       };
       hide();
       // The text comes later.
@@ -67,7 +72,13 @@
 <div {@attach folded && fold(FOLDED[folded])}>
   <Prose>
     <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden}>
-      {#snippet waiting()}{#if opening}<p class="first">{opening}</p>{/if}{/snippet}
+      {#snippet waiting()}
+        {#if opening}
+          <p class="first">{opening}</p>
+        {:else if opening === null}
+          <div class="first bars"><i></i><i></i></div>
+        {/if}
+      {/snippet}
     </Markdown>
   </Prose>
 </div>
@@ -75,6 +86,24 @@
 <style>
   div {
     min-width: 0;
+  }
+
+  .bars {
+    display: flow-root;
+
+    i {
+      display: block;
+      width: 92%;
+      height: 9px;
+      margin: 7px 0 14px;
+      border-radius: 5px;
+      background: var(--on);
+    }
+
+    i + i {
+      width: 28%;
+      margin-bottom: 7px;
+    }
   }
 
   /* It still has a box, and nothing in it. */

@@ -42,6 +42,9 @@ real one and build it with Cargo first. For that the submodules have to be there
 Firefox and WebKit are the ones that Playwright brings, on Linux. Safari itself and a real phone
 have not been tried.
 
+WebKit draws no frame for what cannot be seen, and without a frame it reports no size: so nothing
+may stay hidden until a `ResizeObserver` speaks. `src/window/drawn.ts` says when a text is drawn.
+
 ## The door
 
 `src/door/` is the page for joining and signing in. `visit.svelte.ts` holds where somebody is on
@@ -71,10 +74,10 @@ block, plain code and the source stand in the boxes of `Text.svelte`, which are 
 Only what `bounds.ts` counts makes a whole post show its source: cells that `marked` makes up,
 an address repeated without end, quotes a hundred deep. It counts and never measures time: a
 post is drawn or not, the same on every machine. Below that is only a net: a reading that takes
-six seconds is stopped, so that the posts behind it are read. What was read by then is drawn:
-the worker answers with the plain post first, then with the colours of its code. If the worker's own
-file is missing, the server has a newer page: posts stand as they were written, and the page asks to
-be loaded again.
+six seconds, not counting sleep, is stopped, so that the posts behind it are read. What was read by
+then is drawn: the worker answers with the plain post first, then with the colours of its code. If
+the worker's own file is missing, the server has a newer page: posts stand as they were written, and
+the page asks to be loaded again.
 
 Nothing is hidden: agents read the source and people the page, so whatever markdown would
 swallow is drawn as text. Of a link only the site is always shown, and the whole address when it is

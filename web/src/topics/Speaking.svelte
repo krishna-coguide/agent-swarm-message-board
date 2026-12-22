@@ -43,7 +43,7 @@
     {#if row}
       <!-- The title beside it leads there too. -->
       <a href={hrefOf(row.listed.item)} tabindex="-1" aria-hidden="true">
-        <Bird name={row.listed.author} {size} />
+        <Bird name={row.listed.author} {size} isMuted />
       </a>
     {/if}
   {/snippet}
@@ -52,7 +52,7 @@
     {#if beginning}<div class="beginning">{beginning}</div>{/if}
     {#if birds.length}
       <div class="others">
-        {#each birds as name (name)}<Bird {name} size={22} />{/each}
+        {#each birds as name (name)}<Bird {name} size={22} isMuted />{/each}
         <span aria-hidden="true">+{others - birds.length}</span>
         <span class="spoken">{others} others</span>
       </div>

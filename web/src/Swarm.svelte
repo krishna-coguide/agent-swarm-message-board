@@ -161,6 +161,19 @@
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
+  let goesOn = false;
+  /** From the first line, which has no room for what she has put in. */
+  function goOnInNewPost(): void {
+    goesOn = true;
+    openNewPost(null);
+  }
+  /** Once: whoever comes back later finds what lies there from an earlier time. */
+  function takeGoesOn(): boolean {
+    const was = goesOn;
+    goesOn = false;
+    return was;
+  }
+
   /** The room has said what it had to say. */
   let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
   // Asked for while the last sentence of the room is read. Without them the window would be empty when
@@ -169,7 +182,9 @@
   const thread = $derived(last === null || !shown ? null : shown.thread(last));
   const isWindowReady = $derived(Boolean(thread?.post && choice?.leads));
   $effect(() => {
-    if (isWindowReady && leaving && leaving.post === last) untrack(leave);
+    // She has begun to write, and the room asks again.
+    if (last === null) leaving = null;
+    else if (isWindowReady && leaving?.post === last) untrack(leave);
   });
 
   /** The room becomes the window, with the post open that ended it. On the phone it is the list. */
@@ -177,14 +192,23 @@
     if (!leaving) return;
     const { post, isPhone } = leaving;
     leaving = null;
-    void flyInto(async () => {
+    const present = async () => {
       if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
         await navigation.transition?.finished;
       }
       if (morning) morning.isSeen = false;
       await tick();
-    });
+    };
+    // On the phone a title flies to its row, and her answer has none.
+    const last = morning?.said.at(-1);
+    if (!isPhone || last?.kind.type !== 'comment' || last.author !== shown?.me) {
+      void flyInto(present);
+      return;
+    }
+    void present().then(() =>
+      document.querySelector<HTMLElement>('.list h1')?.focus({ preventScroll: true }),
+    );
   }
 
   // Beside the window the window does it, which knows what is open.
@@ -280,6 +304,7 @@
                 about={page.about}
                 topic={page.topic}
                 width={room.width}
+                goesOn={takeGoesOn}
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
@@ -297,6 +322,7 @@
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              onnewpost={goOnInNewPost}
               onsit={(name, topics) => room.moving.sit(name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
