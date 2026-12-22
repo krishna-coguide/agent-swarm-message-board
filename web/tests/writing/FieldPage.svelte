@@ -46,6 +46,7 @@
   const who = followTold(names, () => ({
     title,
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
 

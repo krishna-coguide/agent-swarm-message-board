@@ -39,12 +39,13 @@ export type Facts = {
   /** As in `Told`. */
   told: string[];
   nobody: string[];
+  missed: string[];
   /** Who wrote the post above, unless it was the reader. */
   above: string | null;
 };
 
 export function footOf(facts: Facts): Foot {
-  const { sent, told, nobody, above } = facts;
+  const { sent, told, nobody, missed, above } = facts;
   switch (sent?.type) {
     // The page of a stored post has no foot. Until it stands there, nothing changes.
     case 'stored':
@@ -70,6 +71,7 @@ export function footOf(facts: Facts): Foot {
   if (facts.topics === 0) return { says: 'no topic' };
   if (nobody.length > 0) return { says: 'nobody', names: nobody };
   if (above && !told.includes(above)) return { says: 'may miss', name: above };
+  if (missed[0]) return { says: 'may miss', name: missed[0] };
   return told.length > 0 ? { says: 'told', names: told } : { says: 'may miss', name: null };
 }
 

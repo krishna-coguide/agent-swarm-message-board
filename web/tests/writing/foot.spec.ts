@@ -12,6 +12,7 @@ const WRITTEN: Facts = {
   topics: 1,
   told: ['sales-lead'],
   nobody: [],
+  missed: [],
   above: 'sales-lead',
 };
 const NEAR = { name: 'export', posts: 41, last: 1 };
@@ -29,6 +30,7 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ topics: 0 }, 'no topic'],
     [{ nobody: ['finch-2'] }, 'nobody'],
     [{ told: ['heron'] }, 'may miss'],
+    [{ missed: ['heron'] }, 'may miss'],
   ];
   let facts = WRITTEN;
   expect(footOf(facts)).toEqual({ says: 'told', names: ['sales-lead'] });

@@ -24,6 +24,8 @@
     people: () => string[];
     /** Somebody else than the author has commented on the post. */
     hasOthers: boolean;
+    /** Who has, as far as it is loaded. */
+    commented: readonly string[];
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */
     came: number | null;
     isPhone: boolean;
@@ -31,7 +33,18 @@
     ontouch: () => void;
     onsent: (sent: Sent) => void;
   };
-  let { board, post, answers, people, hasOthers, came, isPhone, ontouch, onsent }: Props = $props();
+  let {
+    board,
+    post,
+    answers,
+    people,
+    hasOthers,
+    commented,
+    came,
+    isPhone,
+    ontouch,
+    onsent,
+  }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(post.item));
@@ -61,6 +74,7 @@
   const written = followTold(names, () => ({
     title: '',
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
   const told = $derived(
@@ -68,6 +82,9 @@
     [answered, post.author, ...written.told].filter(
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
+  );
+  const missed = $derived(
+    written.missed.find((name) => ![board.me, ...told, ...commented].includes(name)),
   );
   const uploads = $derived(board.uploads(post.item));
   let isFileRefused = $state(false);
@@ -316,6 +333,8 @@
 {#snippet whoIsTold()}
   {#if written.nobody.length}
     <b>Nobody here is called {written.nobody.join(', ')}.</b>
+  {:else if missed}
+    <b>{missed} may miss this.</b>
   {:else if told.length || hasOthers}
     {#each told as name, index (name)}
       {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
