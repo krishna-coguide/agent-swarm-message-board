@@ -65,12 +65,17 @@ test('a long block that comes in pieces is one, and nothing of it is missing', a
   expect(copied.trimEnd()).toBe(LINES.trimEnd());
 });
 
-test('a long word in a long table stays in its cell', async ({ page }) => {
-  const rows = HOURS.slice(0, 80).map((hour) => `| ${hour} | 8 | well |\n`);
-  const text = `| Shift | Hours | How |\n|---|---|---|\n${rows.join('')}| ${'0a1b2c3d'.repeat(12)} | 9 | badly |`;
-  await show(page, text);
+test('what comes late in a long table has a place of its own, however long it is', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 8_000 });
+  const rows = HOURS.slice(0, 80).map((hour, at) => `| ${at} | ${hour} | |\n`);
+  const long = '0a1b2c3d'.repeat(12);
+  await show(page, `| # | Shift | |\n|---|---|---|\n${rows.join('')}| 900 | ${long} | It failed |`);
   await isWhole(page);
   expect(await paper(page).evaluate(whatIsNotSeen)).toEqual([]);
+  const late = await paper(page).getByRole('cell', { name: 'It failed' }).boundingBox();
+  expect(late?.width).toBeGreaterThan(75);
 });
 
 test('the lines for programs at its beginning are no heading', async ({ page }) => {
