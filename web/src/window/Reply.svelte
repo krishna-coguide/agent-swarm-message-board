@@ -133,6 +133,11 @@
     field?.focus();
   }
 
+  async function tell(name: string): Promise<void> {
+    if (isReading) await focus();
+    field?.tell(name);
+  }
+
   /** It is being written now, and no longer lies there pale. */
   export function touch(): void {
     left = null;
@@ -342,14 +347,25 @@
 {#snippet whoIsTold()}
   {#if written.nobody.length}
     <b>Nobody here is called {written.nobody.join(', ')}.</b>
-  {:else if missed}
-    <b>{missed} may miss this.</b>
-  {:else if told.length || hasOthers}
-    {#each told as name, index (name)}
-      {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
-    {/each}
-    {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
-    will be told.
+  {:else}
+    {#if missed}
+      <b>{missed} may miss this.</b>
+      <button
+        type="button"
+        class="tell"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => tell(missed)}
+      >
+        Tell {missed}
+      </button>
+    {/if}
+    {#if told.length || hasOthers}
+      {#each told as name, index (name)}
+        {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
+      {/each}
+      {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
+      will be told.
+    {/if}
   {/if}
 {/snippet}
 
@@ -510,6 +526,10 @@
     font-weight: 600;
   }
 
+  .tell {
+    margin: 0 4px;
+  }
+
   .how {
     flex: none;
     margin-left: auto;
@@ -655,6 +675,11 @@
         inset: -4px;
         content: '';
       }
+    }
+
+    /* The signs stand right above it. */
+    .tell::after {
+      inset: -7px -8px -19px;
     }
 
     /* Everything said here has the same height, so that the signs above it stay where they are. */
