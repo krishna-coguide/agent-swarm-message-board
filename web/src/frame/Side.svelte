@@ -182,6 +182,18 @@
     go({ source: { type: 'swarm' }, words, item: null }, searched ? 'replace' : 'push');
   }
 
+  let isPointedAt = $state(false);
+  let hasKeyboard = $state(false);
+
+  export function isInUse(): boolean {
+    return isUnfolded || isPointedAt || hasKeyboard;
+  }
+
+  /** A pressed link keeps the focus too, long after the pointer has left. */
+  function hearFocus({ target }: FocusEvent) {
+    hasKeyboard = target instanceof Element && target.matches(':focus-visible');
+  }
+
   /** Also what the key `/` does. */
   export function find(): void {
     if (isStrip) isUnfolded = true;
@@ -210,6 +222,10 @@
 <nav
   class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: searched !== '' }}
   aria-label="Lists"
+  onpointerenter={() => (isPointedAt = true)}
+  onpointerleave={() => (isPointedAt = false)}
+  onfocusin={hearFocus}
+  onfocusout={() => (hasKeyboard = false)}
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
