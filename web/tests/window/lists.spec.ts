@@ -218,7 +218,7 @@ test('what is shown of a text begins with the sentence, or a little before the w
   expect(from('Restore it.')).toBe('Restore it.');
   // No space comes after it any more, nor shortly before it.
   const file = '[Notes](<what-was-left-when-the-shop-was-restored.md>)';
-  expect(from(`Both are kept. ${file}`)).toBe('… restored.md>)');
+  expect(from(`Both are kept. ${file}`)).toBe('…restored.md>)');
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
