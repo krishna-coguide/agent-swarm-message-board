@@ -8,7 +8,7 @@
   import Rated from '../parts/Rated.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
-  import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
+  import { firstIn, fromFirstFound, type Piece, piecesOf, wordsOf } from './found';
   import { whole } from './whole';
 
   type Props = {
@@ -60,14 +60,27 @@
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
-  const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
-  const isFurtherDown = $derived(!isInTitle && firstIn(listed.opening ?? '', words) < 0);
+  /** What the title does not have of it. */
+  const sought = $derived.by(() => {
+    if (kind.type !== 'post') return words;
+    const { title } = kind;
+    return wordsOf(words)
+      .filter((word) => firstIn(title, word) < 0)
+      .join(' ');
+  });
+  const isFurtherDown = $derived(sought !== '' && firstIn(listed.opening ?? '', sought) < 0);
   const opening = $derived.by(() => {
     // An address is in none of its words, but the server has found it there.
-    const all = isFurtherDown && texts?.find((text) => firstIn(text, words) >= 0);
+    const all = isFurtherDown && texts?.find((text) => firstIn(text, sought) >= 0);
     // The one line of a post has room for a dozen letters in the narrowest list.
     const before = kind.type === 'post' ? 5 : undefined;
-    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), words, before), words);
+    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), sought, before), words);
+  });
+  /** To the end of the first word that is marked, and of those that follow directly. */
+  const upTo = $derived.by(() => {
+    let end = opening.findIndex(({ isFound }) => isFound) + 1;
+    while (opening[end]?.text.trim() === '' && opening[end + 1]?.isFound) end += 2;
+    return end;
   });
 
   const needsText: Attachment = (element) => {
@@ -138,16 +151,23 @@
       </span>
     </span>
     <span class="facts" {@attach whole}>
-      <b>{listed.author}</b>
       {#if kind.type === 'comment'}
+        <b>{listed.author}</b>
         <Icon name="talk" size={15} />
         <span class="on">{kind.on_title}</span>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
-        {#if rating?.badly}
-          <Rated {rating} />
-        {/if}
-        {#if isInTitle}
+        <span class={{ who: true, hit: sought }}>
+          <b>{listed.author}</b>
+          {#if rating?.badly}
+            <Rated {rating} />
+          {/if}
+          {#if sought}
+            <span>{@render marked(opening.slice(0, upTo))}</span>
+            <span class="on">{@render marked(opening.slice(upTo))}</span>
+          {/if}
+        </span>
+        {#if !sought}
           {#if lift === 'author'}<span>you follow</span>{/if}
           {#if typeof lift === 'object' && lift}
             <span class="topic" data-whole>you follow {lift.topic}</span>
@@ -155,8 +175,6 @@
             <span class="topic" data-whole>{listed.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />
-        {:else}
-          <span class="on">{@render marked(opening)}</span>
         {/if}
         {#if balance || row.comments}
           <span class={{ count: true, mine: listed.votes.mine === side }}>
@@ -285,9 +303,11 @@
   }
 
   .facts {
+    --gap: 8px;
+
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--gap);
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
@@ -296,6 +316,42 @@
 
   .facts:has(:global(.long)) {
     flex-wrap: wrap;
+  }
+
+  .who {
+    display: contents;
+  }
+
+  /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
+   * name. */
+  .facts:has(.hit):not(:has(:global(.badly))) {
+    flex-wrap: wrap;
+    overflow: hidden;
+    height: 18px;
+  }
+
+  .hit {
+    display: flex;
+    flex: 1 1 auto;
+    gap: inherit;
+    min-width: 0;
+    max-width: 100%;
+
+    > * {
+      flex: none;
+    }
+
+    > b {
+      flex: 0 1 auto;
+    }
+
+    /* The text goes on without a gap. */
+    > .on {
+      flex: 1 1 0;
+      width: 0;
+      margin-left: calc(-1 * var(--gap));
+      white-space: pre;
+    }
   }
 
   b {
@@ -389,7 +445,7 @@
     }
 
     .facts {
-      gap: 6px;
+      --gap: 6px;
     }
 
     .count + .count {

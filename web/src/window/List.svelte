@@ -51,6 +51,7 @@
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
   import Row from './Row.svelte';
+  import { ROWS } from './rows';
   import Shelf from './Shelf.svelte';
   import { topicsNear } from './slip';
   import { Texts } from './texts.svelte';
@@ -204,6 +205,30 @@
   }
 
   let shelf = $state<Shelf>();
+
+  /** Enter in the field opens the first of what is found, also if it is still on its way. */
+  let isEntered = $derived.by(() => {
+    void view.words;
+    return false;
+  });
+  export function enter(): void {
+    isEntered = true;
+  }
+  $effect(() => {
+    // Whoever only has such a name comes when typing rests.
+    void rested;
+    if (!isEntered || !groups) return;
+    // By now she does something else.
+    if (!document.activeElement?.matches('search input')) {
+      isEntered = false;
+      return;
+    }
+    const first = document.querySelector<HTMLElement>(`.rows ${ROWS}`);
+    if (!first) return;
+    isEntered = false;
+    first.focus();
+    first.click();
+  });
 
   export function toTop(): void {
     shelf?.toTop();

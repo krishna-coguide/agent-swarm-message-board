@@ -11,12 +11,13 @@
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
+  import { ROWS } from './rows';
 
   type Props = {
     room: Room;
@@ -43,6 +44,8 @@
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
+    /** Opens the first of what is found. */
+    enter?: () => void;
     letIn: () => void;
     /** How the open post was left when another page came in between: what was unfolded, and how far
      * it was scrolled. */
@@ -62,6 +65,7 @@
     isInbox,
     author,
     newPost,
+    enter = () => {},
     letIn,
     kept,
   }: Props = $props();
@@ -92,15 +96,18 @@
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
-  function step(by: 1 | -1) {
-    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>('a[data-item]') ?? [])];
-    const at = rows.findIndex((row) => row.ariaCurrent);
-    const next = rows[at < 0 ? 0 : at + by];
+  /** From the row with the focus, or else from the open one. A member among what was found is only
+   * reached: his page would take the place of the list. */
+  function step(by: 1 | -1, isFromField = false) {
+    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>(ROWS) ?? [])];
+    const focused = rows.findIndex((row) => row === document.activeElement);
+    const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
+    const next = rows[at < 0 || isFromField ? 0 : at + by];
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    goTo(next.href, 'replace');
+    if (next.dataset.item) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -130,6 +137,14 @@
     )
       return;
     if (event.key === 'Escape') return goBack(event);
+    // On the phone Enter closes the keyboard, and the list is in sight.
+    if (isInSearch(event) && width !== 'phone') {
+      if (event.key === 'ArrowDown') step(1, true);
+      else if (event.key === 'Enter' && isSearch) enter();
+      else return;
+      event.preventDefault();
+      return;
+    }
     if (isTyping(event)) return;
     const does = actionOf(event);
     if (!does) return;

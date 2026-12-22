@@ -103,6 +103,7 @@
   isUnasked={view.item === null}
   {isInbox}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
+  enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
   {letIn}
   kept={choice.kept}
