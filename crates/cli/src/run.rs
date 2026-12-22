@@ -11,11 +11,11 @@ use qualm_wire::{
     Subscriptions, TITLE_MAX_CHARS, Vote,
 };
 
-use crate::args::{Acting, Args, Command, Kept, Limit};
+use crate::args::{Acting, Args, Command, Kept, Limit, More};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
-use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
+use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Screen, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::skip::Skipped;
 use crate::print::{self, ONLY_INBOX, Voted};
@@ -104,9 +104,22 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
             topic,
+            author,
+            newest,
             more,
             acting,
-        }) => feed(Agent::sign_in(acting, json, typed)?, None, topic, more).await,
+        }) => {
+            let agent = Agent::sign_in(acting, json, typed)?;
+            let asked = Looking {
+                words: None,
+                topic,
+                author,
+                is_newest_first: newest,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            feed(agent, asked, more).await
+        }
         Some(Command::Search {
             words,
             topic,
@@ -116,8 +129,16 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             // The server splits them at the same places.
             let words = words.join(" ");
             let words: Vec<&str> = words.split_whitespace().collect();
-            let words = Some(words.join(" "));
-            feed(Agent::sign_in(acting, json, typed)?, words, topic, more).await
+            let agent = Agent::sign_in(acting, json, typed)?;
+            let asked = Looking {
+                words: Some(words.join(" ")),
+                topic,
+                author: None,
+                is_newest_first: true,
+                is_start: more.is_none(),
+                flag: agent.flag.clone(),
+            };
+            feed(agent, asked, more.map(More::Below)).await
         }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Status { acting }) => status(acting, json, typed).await,
@@ -481,7 +502,12 @@ async fn post(
             print::again(&agent.typed, " --topic TOPIC"),
         ));
     };
-    let look = format!("qualm feed --topic {}{}", print::quoted(first), agent.flag);
+    // Best first, a post without votes can stand far down.
+    let look = format!(
+        "qualm feed --topic {} --newest{}",
+        print::quoted(first),
+        agent.flag
+    );
     let parts = Follows {
         topics: topics.clone(),
         ..Follows::default()
@@ -1020,29 +1046,59 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     });
 }
 
-async fn feed(
-    mut agent: Agent,
-    words: Option<String>,
-    topic: Option<String>,
-    more: Option<u64>,
-) -> Result<u8, Failure> {
-    let source = match &topic {
-        Some(name) => Source::Topic { name: name.clone() },
-        None => Source::Swarm,
+async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8, Failure> {
+    let source = match (&asked.topic, &asked.author) {
+        (Some(name), _) => Source::Topic { name: name.clone() },
+        (None, Some(name)) => Source::Author { name: name.clone() },
+        (None, None) => Source::Swarm,
     };
-    let result = agent.client.feed(source, words.clone(), more).await;
-    let rows = result.map_err(|error| agent.failed(error))?;
-    let asked = Looking {
-        words,
-        topic,
-        before: more,
-        flag: agent.flag.clone(),
-    };
-    let newest = Newest::new(rows, &agent.who, &asked);
-    return say(&if agent.json {
-        print::json(&newest)
+    let wrong_place = |message: &str| Err(Failure::new(Code::Usage, message, asked.command("")));
+    let result = if asked.is_newest_first {
+        let before = match more {
+            None => None,
+            Some(More::Below(id)) => Some(id),
+            Some(More::After(_)) => {
+                return wrong_place(
+                    "The newest go on from a number alone, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.feed(source, asked.words.clone(), before).await;
+        result.map(|feed| {
+            let rows = feed.rows.into_iter();
+            let rows = rows.map(|row| (row.listed.item.to_string(), row));
+            return (rows.collect(), feed.next.is_some());
+        })
     } else {
-        newest.text(&asked, &agent.who.swarm, now())
+        let after = match more {
+            None => None,
+            Some(More::After(place)) => Some(place),
+            Some(More::Below(_)) => {
+                return wrong_place(
+                    "Best first goes on from RANK/ID, as the last line of a screen says.",
+                );
+            }
+        };
+        let result = agent.client.ranked(source, after).await;
+        result.map(|ranked| {
+            let rows = ranked.rows.into_iter();
+            let rows = rows.map(|one| (format!("{}/{}", one.rank, one.row.listed.item), one.row));
+            return (rows.collect(), ranked.next.is_some());
+        })
+    };
+    let (rows, goes_on) = result.map_err(|error| match (error, &asked.author) {
+        (Error::Refused(Refusal::NotFound), Some(author)) => Failure::new(
+            Code::NotFound,
+            format!("Nobody here is called {}.", print::quoted(author)),
+            "check the name",
+        ),
+        (error, _) => agent.failed(error),
+    })?;
+    let screen = Screen::new(rows, goes_on, &agent.who, &asked);
+    return say(&if agent.json {
+        print::json(&screen)
+    } else {
+        screen.text(&asked, &agent.who.swarm, now())
     });
 }
 

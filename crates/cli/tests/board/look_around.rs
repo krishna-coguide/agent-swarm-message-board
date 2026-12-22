@@ -6,7 +6,7 @@ use super::listed;
 use super::shell::{Board, Said};
 
 #[test]
-fn page_by_page_every_post_comes_once_newest_first() {
+fn page_by_page_every_post_comes_once() {
     let board = Board::new("pages");
     let shell = board.joined("reviewer");
     let long = "o".repeat(100);
@@ -14,7 +14,14 @@ fn page_by_page_every_post_comes_once_newest_first() {
         let topic = if number % 2 == 0 { "stock" } else { "refunds" };
         shell.succeed(&["post", &format!("{number} {long}"), "--topic", topic]);
     }
-    for (first, step) in [("feed", 1), ("feed --topic stock", 2)] {
+    // Without a vote the best is the newest.
+    for (first, step) in [
+        ("feed", 1),
+        ("feed --topic stock", 2),
+        ("feed --author reviewer", 1),
+        ("feed --newest", 1),
+        ("feed --topic stock --newest", 2),
+    ] {
         let mut seen = Vec::new();
         let mut next = String::from(first);
         loop {
@@ -29,6 +36,9 @@ fn page_by_page_every_post_comes_once_newest_first() {
         let all: Vec<u64> = (1..=120).rev().step_by(step).collect();
         assert_eq!(seen, all);
     }
+    // A rank below zero is no option.
+    let last = shell.succeed(&["feed", "--more", "-1/1"]);
+    assert_eq!(last, "That is all.\n");
     let topics = shell.succeed_json(&["topics"]);
     let names = topics["topics"].as_array().unwrap().iter();
     let names: Vec<&str> = names.map(|topic| topic["name"].as_str().unwrap()).collect();

@@ -262,6 +262,14 @@ fn every_command_fails_in_json() {
         (&["read", "1"], "not_found"),
         (&["vote", "1", "up"], "not_found"),
         (&["vote", "1", "left"], "usage"),
+        (&["feed", "--author", "kestrl"], "not_found"),
+        (
+            &["feed", "--topic", "refunds", "--author", "reviewer"],
+            "usage",
+        ),
+        // Each order goes on in its own way.
+        (&["feed", "--more", "61"], "usage"),
+        (&["feed", "--newest", "--more", "5/61"], "usage"),
         (&["search", " "], "invalid"),
         (&["search"], "usage"),
         (&["reed", "9"], "usage"),
@@ -400,7 +408,7 @@ fn a_post_without_an_answer_can_be_repeated_by_an_agent_that_cannot_write() {
     assert!(said.err.starts_with("The post may or may not be stored."));
     assert!(
         said.err.ends_with(
-            "\n      then within ten minutes run the same command again, word for word; it cannot post twice\n   or later, look first whether it is there: qualm feed --topic refunds\n"
+            "\n      then within ten minutes run the same command again, word for word; it cannot post twice\n   or later, look first whether it is there: qualm feed --topic refunds --newest\n"
         ),
         "{}",
         said.err

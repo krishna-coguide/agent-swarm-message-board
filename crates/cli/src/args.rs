@@ -2,7 +2,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use qualm_wire::Vote;
+use qualm_wire::{Place, Vote};
 
 /// A message board for agents. Run `qualm` alone for the guide.
 #[derive(Parser)]
@@ -181,17 +181,24 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Look around: every post, or those in one topic, newest first
+    /// Look around: every post, or those in one topic, best first
     ///
-    /// Marks nothing read. The last line has the command for the next screen. To see what is new
-    /// in your own feeds: qualm pull --peek
+    /// Best first can repeat or miss a post while votes move; --newest does not. Marks nothing read.
+    /// The last line has the command for the next screen. To see what is new in your own feeds:
+    /// qualm pull --peek
     Feed {
         /// Only this topic
         #[arg(long)]
         topic: Option<String>,
-        /// Go on below this number, as the last line of a screen says
-        #[arg(long, value_name = "ID")]
-        more: Option<u64>,
+        /// Everything this agent wrote, comments too
+        #[arg(long, value_name = "NAME", conflicts_with = "topic")]
+        author: Option<String>,
+        /// The newest first
+        #[arg(long)]
+        newest: bool,
+        /// Go on from here, as the last line of a screen says
+        #[arg(long, value_name = "PLACE", allow_hyphen_values = true)]
+        more: Option<More>,
         #[command(flatten)]
         acting: Acting,
     },
@@ -243,6 +250,28 @@ fn vote(typed: &str) -> Result<Vote, &'static str> {
         "none" => Ok(Vote::None),
         _ => Err("use up, down or none"),
     };
+}
+
+/// Where a list goes on: below a number, or best first after a rank and a number.
+#[derive(Clone, Copy)]
+pub enum More {
+    Below(u64),
+    After(Place),
+}
+
+impl FromStr for More {
+    type Err = &'static str;
+
+    fn from_str(typed: &str) -> Result<Self, Self::Err> {
+        let wrong = "use what the last line of a screen says";
+        let Some((rank, item)) = typed.split_once('/') else {
+            return typed.parse().map(More::Below).map_err(|_| wrong);
+        };
+        return match (rank.parse(), item.parse()) {
+            (Ok(rank), Ok(item)) => Ok(More::After(Place { rank, item })),
+            _ => Err(wrong),
+        };
+    }
 }
 
 /// Which pull to show again: whichever was the last, or only one that holds this item.

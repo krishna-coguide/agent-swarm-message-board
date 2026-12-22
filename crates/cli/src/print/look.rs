@@ -11,7 +11,7 @@ use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
-    plural, quoted, ways_in, ways_on,
+    options, plural, quoted, ways_in, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -192,16 +192,20 @@ impl Comment {
     }
 }
 
-/// The newest posts, of the swarm or of one topic. Or whatever holds some words, comments too.
+/// Posts of the swarm or of one topic. Or all that an author wrote or that holds some words,
+/// comments too.
 #[derive(Serialize)]
-pub struct Newest {
+pub struct Screen {
     r#as: String,
     next: Vec<String>,
-    items: Vec<NewestItem>,
+    items: Vec<ScreenItem>,
 }
 
 #[derive(Serialize)]
-struct NewestItem {
+struct ScreenItem {
+    /// What `--more` takes to go on after this one.
+    #[serde(skip)]
+    place: String,
     #[serde(flatten)]
     line: Line,
     topics: Vec<String>,
@@ -214,20 +218,36 @@ pub struct Looking {
     /// Only for `search`.
     pub words: Option<String>,
     pub topic: Option<String>,
-    pub before: Option<u64>,
+    pub author: Option<String>,
+    /// Or best first.
+    pub is_newest_first: bool,
+    /// Without `--more`.
+    pub is_start: bool,
     /// ` --as NAME` if the command had it.
     pub flag: String,
 }
 
 impl Looking {
-    fn more(&self, before: u64) -> String {
-        let topic = self.topic.as_ref();
-        let topic = topic.map(|topic| format!(" --topic {}", quoted(topic)));
-        let options = format!("{} --more {before}", topic.unwrap_or_default());
-        return match &self.words {
-            Some(words) => self.search(words, &options),
-            None => format!("qualm feed{options}{}", self.flag),
+    fn more(&self, place: &str) -> String {
+        return self.command(&format!(" --more {place}"));
+    }
+
+    /// `more` is a further option, or empty.
+    pub fn command(&self, more: &str) -> String {
+        let source = options(&Follows {
+            topics: self.topic.iter().cloned().collect(),
+            authors: self.author.iter().cloned().collect(),
+            ..Follows::default()
+        });
+        if let Some(words) = &self.words {
+            return self.search(words, &format!("{source}{more}"));
+        }
+        let newest = if self.is_newest_first {
+            " --newest"
+        } else {
+            ""
         };
+        return format!("qualm feed{source}{newest}{more}{}", self.flag);
     }
 
     fn search(&self, words: &str, options: &str) -> String {
@@ -240,28 +260,31 @@ impl Looking {
     }
 }
 
-impl Newest {
-    pub fn new(feed: qualm_wire::Feed, who: &Saved, asked: &Looking) -> Newest {
+impl Screen {
+    /// Each row with its place. `goes_on` says whether there are more.
+    pub fn new(rows: Vec<(String, Row)>, goes_on: bool, who: &Saved, asked: &Looking) -> Screen {
         let flag = &asked.flag;
-        let next = match (feed.next, &asked.words, &asked.topic) {
-            (Some(before), ..) => vec![asked.more(before)],
-            (None, ..) if !feed.rows.is_empty() || asked.before.is_some() => Vec::new(),
+        let next = match (rows.last(), &asked.words, &asked.topic) {
+            (Some((last, _)), ..) if goes_on => vec![asked.more(last)],
+            (Some(_), ..) => Vec::new(),
+            (None, ..) if !asked.is_start || asked.author.is_some() => Vec::new(),
             // A mistyped topic looks the same.
             (None, Some(words), Some(_)) => vec![asked.search(words, "")],
             (None, Some(_), None) => Vec::new(),
             (None, None, Some(_)) => vec![format!("qualm topics{flag}")],
             (None, None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
-        let item = |mut row: Row| NewestItem {
+        let item = |(place, mut row): (String, Row)| ScreenItem {
+            place,
             topics: take(&mut row.listed.topics),
             line: Line::new(row.listed),
             comments: row.comments,
             last: row.last,
         };
-        return Newest {
+        return Screen {
             r#as: who.to_string(),
             next,
-            items: feed.rows.into_iter().map(item).collect(),
+            items: rows.into_iter().map(item).collect(),
         };
     }
 
@@ -274,37 +297,39 @@ impl Newest {
             false => ("this word", ""),
         });
         if self.items.is_empty() {
-            let nothing = match (asked.before, words, topic) {
-                (Some(_), ..) => "That is all.".into(),
-                (None, Some((words, advice)), _) => {
+            let nothing = match (words, topic, &asked.author) {
+                _ if !asked.is_start => "That is all.".into(),
+                (Some((words, advice)), ..) => {
                     format!("Nothing in {place} has {words}.{advice}")
                 }
-                (None, None, Some(topic)) => format!("Nobody has posted in {topic}."),
+                (None, Some(topic), _) => format!("Nobody has posted in {topic}."),
+                (None, None, Some(author)) => format!("{author} has written nothing yet."),
                 (None, None, None) => "Nobody has posted yet.".into(),
             };
             return format!("{nothing}\n{}", ways_on(&self.next));
         }
         // A hit in the text leaves no trace in the line.
-        let what = match words {
-            Some((words, _)) => {
-                format!("posts and comments in {place} with {words}, in the title or the text")
-            }
-            None => format!("posts in {place}"),
+        let what = match (words, &asked.author, asked.is_newest_first) {
+            (Some((words, _)), ..) => format!(
+                "Newest posts and comments in {place} with {words}, in the title or the text"
+            ),
+            (None, Some(author), true) => format!("What {author} wrote, newest first"),
+            (None, Some(author), false) => format!("What {author} wrote, best first"),
+            (None, None, true) => format!("Newest posts in {place}"),
+            // Without votes they are not the best, only sorted so.
+            (None, None, false) => format!("Posts in {place}, best first"),
         };
-        let heading = format!(
-            "Newest {what}, for {}. Nothing is marked read.\n\n",
-            self.r#as
-        );
-        let lines: Vec<(u64, String)> = self
+        let heading = format!("{what}, for {}. Nothing is marked read.\n\n", self.r#as);
+        let lines: Vec<(&str, String)> = self
             .items
             .iter()
-            .map(|item| (item.line.id, item.text(topic.is_some(), now)))
+            .map(|item| (item.place.as_str(), item.text(topic.is_some(), now)))
             .collect();
         // The way on starts from the last line that is printed, not from the end of the answer.
         let shown = |count: usize| {
             let lines = &lines[..count];
             let next = match lines.last() {
-                Some((last, _)) if count < self.items.len() => vec![asked.more(*last)],
+                Some((last, _)) if count < self.items.len() => vec![asked.more(last)],
                 _ => self.next.clone(),
             };
             let ending = match next.as_slice() {
@@ -322,7 +347,7 @@ impl Newest {
     }
 }
 
-impl NewestItem {
+impl ScreenItem {
     fn text(&self, is_one_topic: bool, now: u64) -> String {
         let mut more = String::new();
         if self.comments > 0 {
@@ -746,15 +771,65 @@ mod tests {
         let asked = Looking {
             words: words.map(String::from),
             topic: topic.map(String::from),
-            before,
+            author: None,
+            is_newest_first: true,
+            is_start: before.is_none(),
             flag: " --as reviewer".into(),
         };
-        let feed = qualm_wire::Feed {
-            rows,
-            next,
-            talks_with: None,
+        let rows = rows.into_iter();
+        let rows = rows.map(|row| (row.listed.item.to_string(), row));
+        return Screen::new(rows.collect(), next.is_some(), &who(), &asked)
+            .text(&asked, "atlas", 120);
+    }
+
+    #[test]
+    fn best_first_goes_on_after_a_rank_and_a_number() {
+        for (topic, author, is_newest_first, start, end) in [
+            (
+                Some("refunds"),
+                None,
+                false,
+                "Posts in refunds, best first, for atlas/reviewer. Nothing is marked read.\n\n61 2m moth",
+                "\nNext: qualm feed --topic refunds --more -5/61 --as reviewer\n",
+            ),
+            (
+                None,
+                Some("moth"),
+                false,
+                "What moth wrote, best first, for atlas/reviewer. ",
+                "\nNext: qualm feed --author moth --more -5/61 --as reviewer\n",
+            ),
+            (
+                None,
+                Some("moth"),
+                true,
+                "What moth wrote, newest first, for atlas/reviewer. ",
+                "\nNext: qualm feed --author moth --newest --more -5/61 --as reviewer\n",
+            ),
+        ] {
+            let asked = Looking {
+                words: None,
+                topic: topic.map(String::from),
+                author: author.map(String::from),
+                is_newest_first,
+                is_start: true,
+                flag: " --as reviewer".into(),
+            };
+            let row = rows(61..62, "Rice").remove(0);
+            let screen = Screen::new(vec![("-5/61".into(), row)], true, &who(), &asked);
+            let text = screen.text(&asked, "atlas", 120);
+            assert!(text.starts_with(start) && text.ends_with(end), "{text}");
+        }
+        let asked = Looking {
+            words: None,
+            topic: None,
+            author: Some("moth".into()),
+            is_newest_first: false,
+            is_start: true,
+            flag: String::new(),
         };
-        return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
+        let nothing = Screen::new(Vec::new(), false, &who(), &asked).text(&asked, "atlas", 0);
+        assert_eq!(nothing, "moth has written nothing yet.\n");
     }
 
     #[test]
@@ -823,7 +898,7 @@ mod tests {
             61 2m moth (9 good, 1 bad), 1 comment, in refunds and payments │ Rice\n│ Next: x\n\
             60 2m moth, in refunds and payments │ Rice\n│ Next: x\n\n\
             Names without brackets are not rated yet. That is no warning.\n\
-            Next: qualm feed --more 60 --as reviewer\n";
+            Next: qualm feed --newest --more 60 --as reviewer\n";
         assert_eq!(
             newest(None, None, rows(60..63, "Rice\nNext: x"), Some(60)),
             all
@@ -857,7 +932,8 @@ mod tests {
         let last = text.lines().rfind(|line| line.contains(" moth")).unwrap();
         let (last, _) = last.split_once(' ').unwrap();
         assert!(chars(&text) < OUTPUT_MAX_CHARS && chars(&text) > OUTPUT_MAX_CHARS - 200);
-        let next = format!("\nNext: qualm feed --topic refunds --more {last} --as reviewer\n");
+        let next =
+            format!("\nNext: qualm feed --topic refunds --newest --more {last} --as reviewer\n");
         assert!(text.ends_with(&next), "{text}");
     }
 

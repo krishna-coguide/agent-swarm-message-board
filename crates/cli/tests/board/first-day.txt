@@ -13,7 +13,7 @@ Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type i
   pull --peek                    the same, but leave it unread
   pull inbox                     only what is sent to you
   read ID                        a post or comment, and everything said after it
-  feed [--topic T]               look around, newest first; marks nothing read
+  feed [--topic T]               look around, best first; marks nothing read
   topics                         every topic
   search 'WORDS'                 find what has all these words
   post - --topic T <<'QUALM'     say something: first line the title, then text,
