@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -10,12 +10,20 @@
     row: Row;
     /** Under the sentence that stands large. */
     isLarge?: boolean;
+    /** Another one each time the list is made anew. */
+    round: unknown;
     /** Its votes, at the right end. */
     children: Snippet;
   };
-  let { row, isLarge = false, children }: Props = $props();
+  let { row, isLarge = false, round, children }: Props = $props();
 
   const { kind, topics, posted_at, votes } = $derived(row.listed);
+  const isMost = $derived(isDisputed(votes));
+  // Said only if it was so when the list was made, as in every row.
+  const wasMost = $derived.by(() => {
+    void round;
+    return untrack(() => isMost);
+  });
 </script>
 
 <!-- The small line under a sentence: to whom he says it, and where. -->
@@ -34,7 +42,7 @@
   {/if}
   <Age at={posted_at} />
   <span class="end">
-    {#if isDisputed(votes)}<span class="most">Most disagree</span>{/if}
+    {#if wasMost}<span class={{ most: true, past: !isMost }}>Most disagree</span>{/if}
     {@render children()}
   </span>
 </div>
@@ -81,6 +89,10 @@
   .most {
     color: var(--text-1);
     font-weight: 500;
+  }
+
+  .past {
+    visibility: hidden;
   }
 
   .small .to > :global(svg:not([data-name])) {

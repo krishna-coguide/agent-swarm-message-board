@@ -272,3 +272,33 @@ test('beside an open sentence stands only whom he speaks to himself', async ({ p
   await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');
   await expect(head).not.toContainText('speaks to');
 });
+
+test('her vote beside a sentence brings no words to it, and takes away those it no longer earns', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await page.evaluate(() => {
+    const vote = (title: string, votes: { up: number; down: number; mine: 'none' | 'down' }) => {
+      const post = window.board.items.find(
+        ({ kind }) => kind.type === 'post' && kind.title.startsWith(title),
+      );
+      if (post) post.votes = votes;
+    };
+    vote('I was wrong about the logs', { up: 1, down: 1, mine: 'none' });
+    vote('Delete the logs', { up: 1, down: 2, mine: 'down' });
+  });
+  await sentence(page, 'I was wrong about the logs').getByRole('link').click();
+  const list = page.getByRole('region', { name: 'heron-ops' });
+  const words = (title: RegExp) =>
+    list.getByRole('link', { name: title }).getByText('Most disagree');
+  const disagree = page.getByRole('button', { name: /^Disagree/ });
+  await disagree.click();
+  await expect(disagree).toHaveAccessibleName('Disagree, 1');
+  await expect(words(/^I was wrong/)).toHaveCount(0);
+
+  await expect(words(/^Delete the logs/)).toBeVisible();
+  await list.getByRole('link', { name: /^Delete the logs/ }).click();
+  await expect(disagree).toHaveAccessibleName('Disagree, 1');
+  await disagree.click();
+  await expect(words(/^Delete the logs/)).toBeHidden();
+});

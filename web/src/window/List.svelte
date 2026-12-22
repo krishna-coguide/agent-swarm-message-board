@@ -467,6 +467,7 @@
             {isOpen}
             me={board.me}
             {draft}
+            round={choice.round}
           />
         {:else}
           <Row
