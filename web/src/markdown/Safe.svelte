@@ -12,14 +12,15 @@
     const look = (nodes: Iterable<Node>) => {
       const page = element.getBoundingClientRect();
       const rows = Array.from(nodes).flatMap((node) =>
-        node instanceof Element ? [...node.querySelectorAll('.row > math')] : [],
+        node instanceof Element ? [...node.querySelectorAll('.formula-row math')] : [],
       );
       // First all are measured and then all are changed, or each would be laid out anew.
       const areWide = rows.map((row) => {
         const { left, right } = row.getBoundingClientRect();
         return (right > page.right + 1 || left < page.left - 1) && !row.closest('table');
       });
-      rows.forEach(({ parentElement: box }, at) => {
+      rows.forEach((row, at) => {
+        const box = row.closest('.formula-row');
         box?.classList.toggle('fits', !areWide[at]);
         box?.classList.toggle('scroll-box', areWide[at]);
         // As ScrollBox says them.

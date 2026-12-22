@@ -81,6 +81,14 @@ test('empty rows of a table carry nothing out of sight', async ({ board }) => {
   expect((below?.y ?? 0) - (above?.y ?? 0)).toBeLessThan(80);
 });
 
+test('a formula on lines of its own begins at the left', async ({ board, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.show({ body: `$$P${'\\left(\\frac{a}{b}\\right)'.repeat(12)}7$$` });
+  const first = await board.post().getByText('P', { exact: true }).boundingBox();
+  const post = await board.post().locator('.markdown').boundingBox();
+  expect((first?.x ?? 0) - (post?.x ?? 0)).toBeLessThan(12);
+});
+
 test('what is wider than its line can be scrolled to', async ({ board, page }) => {
   const wide = `Pay $${'W'.repeat(35)}7$ coins.`;
   await page.setViewportSize({ width: 390, height: 844 });

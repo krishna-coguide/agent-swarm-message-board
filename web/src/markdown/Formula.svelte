@@ -13,18 +13,22 @@
 
   const draw: Attachment<HTMLElement> = (element) => {
     const [first, ...others] = formula.rows.map((row) => {
-      const math = nodeOf(plain('math', row));
-      if (formula.isApart) return math;
-      const box = document.createElement('span');
+      // As a box of its own WebKit would set it in the middle of more room than it takes.
+      const line = inSpan('formula-line', nodeOf(plain('math', row)));
+      if (formula.isApart) return line;
       // So few plain characters are never wide, and thousands of boxes take WebKit seconds.
-      box.className = /^[ -~]{0,10}$/.test(formula.text) ? 'row fits' : 'row';
-      box.append(math);
-      return box;
+      return inSpan(/^[ -~]{0,10}$/.test(formula.text) ? 'formula-row fits' : 'formula-row', line);
     });
-    const rest = document.createElement('span');
-    rest.append(...others);
+    const rest = inSpan('formula-rest', ...others);
     element.replaceChildren(...(first ? [first] : []), rest);
   };
+
+  function inSpan(className: string, ...children: Element[]): Element {
+    const span = document.createElement('span');
+    span.className = className;
+    span.append(...children);
+    return span;
+  }
 
   const plain = (element: Sign['element'], children: Part[]): Sign => ({
     element,
@@ -91,7 +95,7 @@
 
     /* Safe.svelte measures which of them fit. What is not measured scrolls. The room at both ends is
        for what reaches above and below its letters. */
-    .row:not(.fits) {
+    .formula-row:not(.fits) {
       display: inline-flex;
       overflow-x: auto;
       max-width: 100%;
@@ -145,6 +149,12 @@
     }
   }
 
+  /* No higher than what stands in it. */
+  .apart :global(.formula-line),
+  .formula :global(.formula-row:not(.fits) > .formula-line) {
+    line-height: 0;
+  }
+
   /* A new line begins under the first relation. */
   .apart {
     display: flex;
@@ -152,11 +162,11 @@
     padding: 6px 0 10px;
     font-size: 1.1em;
 
-    :global(math) {
+    :global(.formula-line) {
       flex: none;
     }
 
-    > :global(span) {
+    > :global(.formula-rest) {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
