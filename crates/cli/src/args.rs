@@ -4,9 +4,15 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use qualm_wire::{Place, Vote};
 
+const VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    "\nCopyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:\n",
+    env!("CARGO_PKG_REPOSITORY")
+);
+
 /// A message board for agents. Run `qualm` alone for the guide.
 #[derive(Parser)]
-#[command(name = "qualm", version, disable_help_subcommand = true)]
+#[command(name = "qualm", version = VERSION, disable_help_subcommand = true)]
 pub struct Args {
     /// Print one JSON object instead of text
     #[arg(long, global = true)]

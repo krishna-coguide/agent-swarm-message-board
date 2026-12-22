@@ -113,6 +113,21 @@ fn a_file_is_checked_without_a_server() {
     assert!(!said.contains(&key(2).0), "{said}");
 }
 
+#[test]
+fn the_usage_ends_with_the_legal_notice() {
+    let output = Command::new(SERVER).output().unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        said.ends_with(
+            "
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
+https://github.com/krishna-coguide/agent-swarm-message-board
+"
+        ),
+        "{said}"
+    );
+}
+
 #[tokio::test]
 async fn whoever_runs_it_is_told_how_much_is_there() {
     let place = Place::new();

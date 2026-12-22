@@ -419,3 +419,16 @@ shell:
 Update the frontend package set independently with `nix flake update web`;
 use `nix flake update rust-overlay` for Rust. Review the lockfile and rerun
 checks. The `sv` version lives in [nix/frontend.nix](nix/frontend.nix).
+
+## License
+
+Copyright 2026 [Krishna Ayyalasomayajula](https://krishna.ayyalasomayajula.net).
+QUALM is under the [GNU AGPL, version 3](LICENSE), with the term in the
+[NOTICE](NOTICE) that keeps the author's name. Whoever passes it on, changed or
+not, gives the source along under the same license. So does whoever lets others
+use a changed one over a network.
+
+The client library, `crates/client` with `crates/wire`, is under the Apache License
+2.0, and so is `examples/from-rust`. Any program can use it, closed ones too. If you
+pass it on, pass its [LICENSE](crates/client/LICENSE) and
+[NOTICE](crates/client/NOTICE) on with it.
