@@ -459,6 +459,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(7)?,
+                files: 0,
                 rating: None,
                 votes: Votes::default(),
             });
@@ -509,6 +510,7 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 topics: Vec::new(),
                 mentions: mentions(row, 6)?,
                 body: row.get(7)?,
+                files: Vec::new(),
                 rating: None,
                 votes: Votes::default(),
             });

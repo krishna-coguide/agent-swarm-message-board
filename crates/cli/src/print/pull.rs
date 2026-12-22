@@ -318,6 +318,7 @@ mod tests {
             },
             opening: None,
             body: Some((*body).into()),
+            files: 0,
             rating: None,
             votes: Votes::default(),
         });
@@ -515,6 +516,7 @@ support
                     },
                     opening: None,
                     body: None,
+                    files: 0,
                     rating: None,
                     votes: Votes::default(),
                 };

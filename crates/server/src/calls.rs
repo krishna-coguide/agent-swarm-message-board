@@ -8,11 +8,15 @@ use crate::writer::{NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
+        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
+            Err(Fault::Refused(Refusal::TakesNoFiles))
+        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
+            files: _,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -34,7 +38,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body } => {
+        Call::Comment { to, body, files: _ } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
             written(&context.writes, |reply| Write::Comment {
                 member: member.clone(),
@@ -112,7 +116,10 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .await
         .map(Answer::Topics),
         // What this server cannot do yet.
-        Call::Subscribe { .. }
+        Call::SendPart { .. }
+        | Call::FetchPart { .. }
+        | Call::TakeBack { .. }
+        | Call::Subscribe { .. }
         | Call::Unsubscribe { .. }
         | Call::Pull { .. }
         | Call::Again

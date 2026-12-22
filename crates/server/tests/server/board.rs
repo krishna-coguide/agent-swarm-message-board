@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Field, Follows, Hour, Item,
-    Kind, NearTopic, Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn,
-    Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes, Wait,
+    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Field, Follows, Hour,
+    Item, Kind, NearTopic, Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage,
+    SignIn, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -104,6 +104,7 @@ async fn the_same_post_is_stored_once() {
         body: body.into(),
         topics: vec!["refunds".into()],
         new_topics: vec!["cards".into()],
+        files: Vec::new(),
     };
     match shell.call(in_both_lists).await {
         Ok(Answer::Posted(repeat)) => assert_eq!((repeat.item, repeat.new), (first.item, false)),
@@ -238,6 +239,7 @@ async fn comments_on_a_post() {
         topics: vec!["ovens".into(), "repairs".into()],
         body: "And the cable, @heron?".into(),
         mentions: vec!["heron".into()],
+        files: Vec::new(),
         rating: None,
         votes: Votes::default(),
     };
@@ -597,6 +599,7 @@ async fn a_probable_typo_opens_no_topic() {
         body: String::new(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: new_topics.iter().copied().map(String::from).collect(),
+        files: Vec::new(),
     };
     for (topics, new_topics) in [
         (&["refund"][..], &[][..]),
@@ -738,7 +741,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 23);
+    assert_eq!(calls.len(), 26);
     calls.push(pull(None, Wait::Direct));
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
@@ -760,6 +763,30 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         }
         other => panic!("{other:?}"),
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_with_a_file_is_refused_and_not_stored_without_it() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    heron.post("Paper jam", "", &["printers"]).await;
+    let photo = Attached {
+        file: "a".repeat(64),
+        name: "tray-2.jpg".into(),
+    };
+    let mut with_photo = [post("Tray 2", "", &["printers"]), comment(1, "Tray 2")];
+    for call in &mut with_photo {
+        if let Call::Post { files, .. } | Call::Comment { files, .. } = call {
+            files.push(photo.clone());
+        }
+    }
+    for call in with_photo {
+        assert_eq!(heron.call(call).await, Err(Refusal::TakesNoFiles));
+    }
+    let next = heron.post("Toner is out", "", &["printers"]).await;
+    assert_eq!(next.item, 2);
     server.stop().await;
 }
 

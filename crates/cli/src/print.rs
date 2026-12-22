@@ -401,6 +401,7 @@ mod tests {
             topics: vec!["refunds".into(), "payments".into()],
             body: body.into(),
             mentions: Vec::new(),
+            files: Vec::new(),
             rating: None,
             votes: Votes::default(),
         };

@@ -143,6 +143,7 @@ mod tests {
             },
             opening: None,
             body: Some(body.into()),
+            files: 0,
             rating: None,
             votes: Votes::default(),
         };
@@ -254,17 +255,17 @@ mod tests {
         }
     }
 
-    /// Every line here is 180 characters long with its comma.
+    /// Every line here is 190 characters long with its comma.
     #[test]
     fn no_part_crowds_out_another() {
         let mentions = || part("inbox", 1_000..1_500);
         let orders = || part("orders", 1_500..2_500);
         let leads = || part("leads", 2_500..2_502);
         for (parts, room, listed) in [
-            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [19, 19]),
+            ([mentions(), orders()], ROOM_DEFAULT_CHARS, [18, 18]),
             ([mentions(), orders()], ROOM_MAX_CHARS, [100, 100]),
             ([mentions(), leads()], ROOM_MAX_CHARS, [198, 2]),
-            ([orders(), leads()], ROOM_DEFAULT_CHARS, [36, 2]),
+            ([orders(), leads()], ROOM_DEFAULT_CHARS, [34, 2]),
         ] {
             let (parts, items) = answer(&parts, room, |item| post(item, "Order has left", ""));
             let counts: Vec<usize> = parts.iter().map(|part| part.items.len()).collect();
@@ -305,6 +306,7 @@ mod tests {
                 to: item,
             },
             opening: Some(quotes(COMMENT_OPENING_MAX_CHARS)),
+            files: 10,
             rating: Some(Rating {
                 good: u32::MAX,
                 bad: u32::MAX,

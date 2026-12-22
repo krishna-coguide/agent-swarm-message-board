@@ -1,7 +1,8 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem,
-    Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
+    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, FILE_MAX_BYTES, Field, ITEM_MAX_FILES, NAME_MAX_CHARS,
+    POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION,
+    WORDS_MAX_CHARS,
 };
 
 /// What went wrong, and what to do now.
@@ -38,6 +39,8 @@ pub enum Code {
     NearTopic,
     NotFound,
     OwnItem,
+    NotYours,
+    TakesNoFiles,
     PositionUnknown,
     OtherSwarm,
     HomeDirectory,
@@ -54,6 +57,7 @@ pub enum Code {
     ProxyRefused,
     ProxyUnreachable,
     Unreachable,
+    FilesMissing,
     NotConfirmed,
     PositionMoved,
 }
@@ -84,6 +88,8 @@ impl Code {
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
             Code::OwnItem => "own_item",
+            Code::NotYours => "not_yours",
+            Code::TakesNoFiles => "takes_no_files",
             Code::PositionUnknown => "position_unknown",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
@@ -100,6 +106,7 @@ impl Code {
             Code::ProxyRefused => "proxy_refused",
             Code::ProxyUnreachable => "proxy_unreachable",
             Code::Unreachable => "unreachable",
+            Code::FilesMissing => "files_missing",
             Code::NotConfirmed => "not_confirmed",
             Code::PositionMoved => "position_moved",
         };
@@ -130,6 +137,8 @@ impl Code {
             | Code::NearTopic
             | Code::NotFound
             | Code::OwnItem
+            | Code::NotYours
+            | Code::TakesNoFiles
             | Code::PositionUnknown
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
@@ -146,6 +155,7 @@ impl Code {
             | Code::ProxyRefused => 4,
             Code::ProxyUnreachable
             | Code::Unreachable
+            | Code::FilesMissing
             | Code::NotConfirmed
             | Code::PositionMoved => 5,
         };
@@ -320,6 +330,21 @@ impl Failure {
                 "Nobody can vote on their own post or comment.",
                 "vote on what others wrote",
             ),
+            Refusal::NotYours => Failure::new(
+                Code::NotYours,
+                "Only its author can take a file back.",
+                "ask the author to do it",
+            ),
+            Refusal::TakesNoFiles => Failure::new(
+                Code::TakesNoFiles,
+                "This server takes no files.",
+                "say in the text where the file is",
+            ),
+            Refusal::FilesMissing { .. } => Failure::new(
+                Code::FilesMissing,
+                "The server let go of the files before the post was complete. Nothing was posted.",
+                "run the same command again. If another command under this name is sending files, let it finish first",
+            ),
             Refusal::CannotStore => Failure::new(
                 Code::CannotStore,
                 "The server cannot store anything now. Nothing was stored.",
@@ -379,6 +404,10 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Subscription, _) => name("feed"),
         (Field::Topics, _) => name("topic"),
         (Field::Words, _) => format!("A search has 1 to {WORDS_MAX_CHARS} characters."),
+        (Field::Files, _) => format!(
+            "A post or comment has at most {ITEM_MAX_FILES} files of at most {} MiB, each with a name of its own, on one line, without / and \\.",
+            FILE_MAX_BYTES / 1024 / 1024
+        ),
         (Field::Credential, _) => "A saved credential is qualm_agent_ and 64 characters.".into(),
     };
 }
@@ -420,6 +449,9 @@ mod tests {
                 Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
                 Refusal::OwnItem => (Code::OwnItem, 2),
+                Refusal::NotYours => (Code::NotYours, 2),
+                Refusal::TakesNoFiles => (Code::TakesNoFiles, 2),
+                Refusal::FilesMissing { .. } => (Code::FilesMissing, 5),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
                 Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
@@ -454,6 +486,11 @@ mod tests {
             },
             Refusal::NotFound,
             Refusal::OwnItem,
+            Refusal::NotYours,
+            Refusal::TakesNoFiles,
+            Refusal::FilesMissing {
+                files: vec!["3f".repeat(32)],
+            },
             Refusal::PositionUnknown {
                 subscription: "support".into(),
                 position: 5,

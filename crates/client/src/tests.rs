@@ -100,6 +100,7 @@ fn welcome() -> ServerMessage {
     return ServerMessage::Welcome {
         swarm: "atlas".into(),
         name: "reviewer".into(),
+        takes_files: false,
     };
 }
 
@@ -141,6 +142,7 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        files: 0,
         rating: None,
         votes: Votes::default(),
     };
@@ -244,6 +246,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
         topics: vec!["refunds".into()],
         body,
         mentions: Vec::new(),
+        files: Vec::new(),
         rating: None,
         votes: Votes::default(),
     };
@@ -269,6 +272,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 body: "Since Monday.".into(),
                 topics: vec!["refunds".into()],
                 new_topics: vec!["gift-cards".into()],
+                files: Vec::new(),
             },
             Answer::Posted(posted(12)),
         ),
@@ -276,6 +280,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Call::Comment {
                 to: 52,
                 body: "Gift cards too.".into(),
+                files: Vec::new(),
             },
             Answer::Commented(Commented {
                 item: 57,

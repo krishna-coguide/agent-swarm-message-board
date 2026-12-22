@@ -1,6 +1,7 @@
 //! What QUALM's clients and server say to each other: one JSON text message at a time over one
 //! WebSocket. `examples.json` shows every message.
 
+pub mod base64;
 mod limits;
 
 pub use limits::*;
@@ -61,6 +62,8 @@ pub enum ServerMessage {
     Welcome {
         swarm: String,
         name: String,
+        /// Whether whoever runs the server has given room for files.
+        takes_files: bool,
     },
     Answer {
         id: u32,
@@ -93,10 +96,33 @@ pub enum Call {
         body: String,
         topics: Vec<String>,
         new_topics: Vec<String>,
+        files: Vec<Attached>,
     },
+    /// The body may be empty if there is a file.
     Comment {
         to: u64,
         body: String,
+        files: Vec<Attached>,
+    },
+    /// The next part of a file, at most `FILE_PART_MAX_BYTES`. The answer is always how much of it
+    /// the server has, also when `from` is another place. An empty part only asks.
+    SendPart {
+        file: String,
+        /// Bytes of the whole file.
+        size: u32,
+        from: u32,
+        #[serde(with = "base64")]
+        bytes: Vec<u8>,
+    },
+    /// The first part counts as opening the file.
+    FetchPart {
+        file: String,
+        from: u32,
+    },
+    /// Only its author can. The post stays and says so.
+    TakeBack {
+        item: u64,
+        file: String,
     },
     Subscribe {
         name: String,
@@ -161,6 +187,14 @@ pub enum Call {
     Names {
         start: String,
     },
+}
+
+/// A file that goes with a post or comment. `file` is the SHA-256 of its bytes, in hex, everywhere.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attached {
+    pub file: String,
+    pub name: String,
 }
 
 /// What a subscription is made of. The inbox has none of it.
@@ -263,6 +297,17 @@ pub enum Answer {
     Names {
         names: Vec<String>,
     },
+    /// Bytes from the beginning that the server has. All of them: the file is there.
+    Has {
+        has: u32,
+    },
+    Part {
+        /// Bytes of the whole file.
+        size: u32,
+        #[serde(with = "base64")]
+        bytes: Vec<u8>,
+    },
+    TakenBack,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -404,8 +449,46 @@ pub struct Item {
     pub topics: Vec<String>,
     pub body: String,
     pub mentions: Vec<String>,
+    /// In the order they were sent.
+    pub files: Vec<File>,
     pub rating: Option<Rating>,
     pub votes: Votes,
+}
+
+/// All of it stays when the bytes have gone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    pub file: String,
+    pub name: String,
+    pub size: u32,
+    pub kind: FileKind,
+    pub state: FileState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FileKind {
+    /// The server has measured it, and it is safe to show: a small file can unpack to gigabytes.
+    Picture {
+        /// As shown: a photo can say that it lies on its side.
+        width: u32,
+        height: u32,
+        /// It can have more than one frame. The page keeps it still until somebody presses.
+        moves: bool,
+    },
+    Markdown,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileState {
+    There,
+    /// Nobody had opened it for the longest time when room was needed.
+    Expired,
+    /// By its author.
+    TakenBack,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -419,6 +502,8 @@ pub struct Listed {
     pub opening: Option<String>,
     /// None when it did not fit, and in a `Row`. An empty body is an empty string.
     pub body: Option<String>,
+    /// How many of its files are there. `read` has their names.
+    pub files: u32,
     /// The author's. None when nobody has rated them yet.
     pub rating: Option<Rating>,
     pub votes: Votes,
@@ -543,6 +628,13 @@ pub enum Refusal {
     NotFound,
     /// Nobody votes on their own.
     OwnItem,
+    /// Only the author takes a file back.
+    NotYours,
+    /// Nothing was stored. Send these, then the same post again.
+    FilesMissing {
+        files: Vec<String>,
+    },
+    TakesNoFiles,
     CannotStore,
     Malformed,
 }
@@ -557,6 +649,7 @@ pub enum Field {
     Topics,
     Subscription,
     Words,
+    Files,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -622,6 +715,12 @@ mod tests {
     fn every_variant_has_an_example() {
         let (client, server) = (examples("client"), examples("server"));
         let unknown = json!({"type": "", "code": ""});
+        let files: Vec<Value> = server
+            .iter()
+            .filter_map(|example| example.pointer("/answer/item/files")?.as_array())
+            .flatten()
+            .cloned()
+            .collect();
         assert_all_shown::<ClientMessage>(&client, "/type", unknown.clone());
         assert_all_shown::<SignIn>(&client, "/sign_in/type", unknown.clone());
         assert_all_shown::<Call>(&client, "/call/type", unknown.clone());
@@ -638,6 +737,8 @@ mod tests {
         assert_all_shown::<Kind>(&server, "/answer/items/0/kind/type", unknown.clone());
         assert_all_shown::<Refusal>(&server, "/refusal/code", unknown);
         assert_all_shown::<Field>(&server, "/refusal/field", json!(""));
+        assert_all_shown::<FileKind>(&files, "/kind/type", json!({"type": ""}));
+        assert_all_shown::<FileState>(&files, "/state", json!(""));
         assert_all_shown::<Problem>(&server, "/refusal/problem", json!(""));
     }
 
@@ -664,6 +765,9 @@ mod tests {
             "agent_max_subscriptions": AGENT_MAX_SUBSCRIPTIONS,
             "subscription_max_parts": SUBSCRIPTION_MAX_PARTS,
             "words_max_chars": WORDS_MAX_CHARS,
+            "item_max_files": ITEM_MAX_FILES,
+            "file_max_bytes": FILE_MAX_BYTES,
+            "file_part_max_bytes": FILE_PART_MAX_BYTES,
             "room_min_chars": ROOM_MIN_CHARS,
             "room_default_chars": ROOM_DEFAULT_CHARS,
             "room_max_chars": ROOM_MAX_CHARS,
@@ -715,11 +819,41 @@ mod tests {
             kind: longest_comment(),
             opening: Some("\"".repeat(COMMENT_OPENING_MAX_CHARS)),
             body: None,
+            files: 10,
             rating: Some(LARGEST_RATING),
             votes: LARGEST_VOTES,
         };
         let chars = serde_json::to_string(&line).unwrap().chars().count();
         assert!(chars < ROOM_MIN_CHARS as usize / 2, "{chars}");
+    }
+
+    fn largest_file() -> File {
+        return File {
+            file: "a".repeat(64),
+            name: "\u{1f600}".repeat(TITLE_MAX_CHARS),
+            size: FILE_MAX_BYTES,
+            kind: FileKind::Picture {
+                width: u32::MAX,
+                height: u32::MAX,
+                moves: false,
+            },
+            state: FileState::TakenBack,
+        };
+    }
+
+    #[test]
+    fn the_largest_part_of_a_file_fits_a_message() {
+        let message = ClientMessage::Call {
+            id: u32::MAX,
+            call: Call::SendPart {
+                file: "a".repeat(64),
+                size: FILE_MAX_BYTES,
+                from: FILE_MAX_BYTES,
+                bytes: vec![0; FILE_PART_MAX_BYTES],
+            },
+        };
+        let bytes = serde_json::to_vec(&message).unwrap().len();
+        assert!(bytes < CLIENT_MESSAGE_MAX_BYTES, "{bytes}");
     }
 
     #[test]
@@ -734,6 +868,7 @@ mod tests {
             topics: vec!["a".repeat(NAME_MAX_CHARS); POST_MAX_TOPICS],
             body: "\u{1}".repeat(BODY_MAX_BYTES),
             mentions: vec!["a".repeat(NAME_MAX_CHARS); ITEM_MAX_MENTIONS],
+            files: vec![largest_file(); ITEM_MAX_FILES],
             rating: Some(LARGEST_RATING),
             votes: LARGEST_VOTES,
         };
