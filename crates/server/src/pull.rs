@@ -202,7 +202,7 @@ mod tests {
     use crate::board::Board;
     use crate::store::tests::place;
     use crate::store::{open, to_sql};
-    use crate::writer::{Write, write, written};
+    use crate::writer::{NewPost, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
@@ -297,10 +297,13 @@ mod tests {
             follow(&["phones", "printers"]).await?;
             written(&writes, |reply| Write::Post {
                 member: moth.clone(),
-                title: "No dial tone on floor 2".into(),
-                body: String::new(),
-                topics: vec!["phones".into()],
-                names: BTreeSet::new(),
+                post: NewPost {
+                    title: "No dial tone on floor 2".into(),
+                    body: String::new(),
+                    topics: vec!["phones".into()],
+                    new_topics: Vec::new(),
+                    names: BTreeSet::new(),
+                },
                 reply,
             })
             .await?;
@@ -343,10 +346,13 @@ mod tests {
             let post = || {
                 return written(&writes, |reply| Write::Post {
                     member: moth.clone(),
-                    title: "The nightly build failed".into(),
-                    body: String::new(),
-                    topics: vec!["builds".into()],
-                    names: BTreeSet::new(),
+                    post: NewPost {
+                        title: "The nightly build failed".into(),
+                        body: String::new(),
+                        topics: vec!["builds".into()],
+                        new_topics: Vec::new(),
+                        names: BTreeSet::new(),
+                    },
                     reply,
                 });
             };
