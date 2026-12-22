@@ -156,6 +156,11 @@
       display: none;
     }
 
+    /* As high as the button, also before it is there. */
+    .facts {
+      min-height: 40px;
+    }
+
     .read {
       min-height: 40px;
     }

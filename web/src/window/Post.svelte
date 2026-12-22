@@ -83,7 +83,6 @@
   const row = $derived(board.row(item));
   const kind = $derived(row?.listed.kind);
   const isComment = $derived(kind?.type === 'comment' || (post !== null && post.item !== item));
-  const head = $derived(post ?? (kind?.type === 'post' ? row?.listed : null));
   const title = $derived.by(() => {
     const known = post?.kind ?? kind;
     if (!known) return '';
@@ -170,6 +169,33 @@
   let isAsked = $state(false);
   /** Late the head stays that stood there from the start, and its text waits until she asks. */
   const isBare = $derived(isLate && answersPost && !isAsked && !isPostShown && !isWhole);
+
+  /** The conversation takes longer than a second. Until then her comment stands there as its row
+   * knows it, in the place where it stays. */
+  const known = $derived(
+    isLate && !thread.post && row ? { ...row.listed, body: '', mentions: [], files: [] } : null,
+  );
+  /** Hers stood there before it was known whether others stand before it. Their place stays. */
+  let isUnsure = $state(false);
+  $effect(() => {
+    const slow = setTimeout(() => {
+      if (thread.post || !isComment) return;
+      settle();
+      isUnsure = true;
+      flushSync();
+      isPushedOut = answersPost && !isInSight();
+    }, PATIENCE_MS);
+    return () => clearTimeout(slow);
+  });
+
+  const head = $derived.by(() => {
+    if (post) return post;
+    if (kind?.type === 'post') return row?.listed;
+    // All that the row of a comment knows of the post.
+    return known && row?.on_author
+      ? { author: row.on_author, rating: null, posted_at: null }
+      : null;
+  });
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -483,9 +509,25 @@
     };
   }
 
+  /** What stands there stays folded. */
+  function settle(): void {
+    isJoined = isLate = isTried = isComing = true;
+    isPushedOut = false;
+    tried = TRIES.length;
+  }
+
+  /** From the top of the page, with the margin that it has when it is scrolled into sight. */
+  function isInSight(): boolean {
+    const hers = scroll?.querySelector(`[data-comment="${item}"]`);
+    scroll?.scrollTo({ top: 0, behavior: 'instant' });
+    if (!scroll || !hers) return true;
+    return hers.getBoundingClientRect().bottom + 24 <= scroll.getBoundingClientRect().bottom;
+  }
+
   /** Until then the conversation is invisible. */
   const triesRoom: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement ?? comments;
+    if (untrack(() => isLate)) return onceDrawn(box, () => (isComing = false));
     let stop = onceDrawn(box, () => {
       isJoined = false;
       flushSync();
@@ -495,9 +537,7 @@
     });
     const patience = setTimeout(() => {
       stop();
-      isJoined = isLate = isTried = isComing = true;
-      isPushedOut = false;
-      tried = TRIES.length;
+      settle();
       flushSync();
       box.scrollTo({ top: 0, behavior: 'instant' });
       isPushedOut = answersPost && !isInSight();
@@ -508,14 +548,6 @@
         tried += 1;
         flushSync();
       }
-    }
-    /** From the top of the page, with the margin that it has when it is scrolled into sight. */
-    function isInSight() {
-      const hers = comments.querySelector(`[data-comment="${item}"]`);
-      box.scrollTo({ top: 0, behavior: 'instant' });
-      return (
-        !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
-      );
     }
     function fit() {
       const [before, wasPushedOut] = [tried, isPushedOut];
@@ -613,7 +645,7 @@
           </p>
           <p>
             {#if isCovering && head.rating?.badly}<Rated rating={head.rating} />{/if}
-            <Age at={head.posted_at} />
+            {#if head.posted_at !== null}<Age at={head.posted_at} />{/if}
             {#each topics as name (name)}
               <a
                 href={addressOf(board.swarm, {
@@ -639,6 +671,8 @@
     {/if}
     {#if post}
       {#if !isComment || isTried || !isJoined}{@render text(post)}{/if}
+    {:else if known}
+      <div class="text bare awaited"><div class="acts"><i></i></div></div>
     {:else}
       <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
       {#if board.offlineSince !== null}
@@ -667,6 +701,7 @@
       {@attach atItsPlace}
       {@attach isComment && triesRoom}
     >
+      {#if isUnsure && found && parts[0] === found}<div class="strip"></div>{/if}
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
           {#if index === parts.length - 1}{@render sending()}{/if}
@@ -713,8 +748,27 @@
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
     <div bind:this={room} hidden={!isHeld}></div>
+  {:else if known}
+    <div class="comments">
+      <div class="strip"></div>
+      <Comment
+        {board}
+        comment={known}
+        isAwaited
+        isAnswer={toComment(known) !== null}
+        answers={row?.to_author ?? null}
+        step={0}
+        lines={[]}
+        isFound
+        opening={known.opening || null}
+      />
+      {#if board.offlineSince !== null && !board.isOutdated}
+        <p class="nil">The rest comes when the connection is back.</p>
+      {/if}
+    </div>
   {/if}
 </div>
+{#if known}<div class="field"></div>{/if}
 {#if post}
   <Reply
     bind:this={reply}
@@ -777,7 +831,8 @@
               <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
             </span>
           {/if}
-          {#if post.votes.up && post.votes.down}
+          <!-- With it the row can take a second line on the phone, and hers would move. -->
+          {#if !isBare && post.votes.up && post.votes.down}
             <span class="split">{post.votes.up} up, {post.votes.down} down</span>
           {/if}
           {#if count}
@@ -1085,6 +1140,20 @@
     font-size: 13px;
   }
 
+  /* The place of what is not known yet: how many stand before hers, the numbers, the reply. */
+  .strip {
+    height: 42px;
+  }
+
+  .awaited .acts i {
+    height: 32px;
+  }
+
+  .field {
+    flex: none;
+    height: 62px;
+  }
+
   .comments {
     /* --edge-strong as it looks on the sheet, but solid: pieces of a line lie on each other. */
     --thread: light-dark(
@@ -1170,6 +1239,10 @@
       /* At 360 px all three stand in one line with a smaller gap. The other 10 between two lines are
        * in the button, which is higher for the thumb. */
       gap: 2px clamp(8px, 100vw - 350px, 14px);
+    }
+
+    .awaited .acts i {
+      height: 40px;
     }
 
     .numbers {

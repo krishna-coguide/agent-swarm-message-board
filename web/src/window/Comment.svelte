@@ -24,6 +24,8 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** Only what its row knows is here, not its text. */
+    isAwaited?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
     /** What nobody sees in it is said where it stands. */
@@ -31,7 +33,8 @@
     onhidden?: (count: number) => void;
     /** Stands in the place of its age. */
     note?: string | null;
-    onreply: () => void;
+    /** Not as long as there is no field for it. */
+    onreply?: () => void;
   };
   let {
     board,
@@ -41,6 +44,7 @@
     step,
     lines,
     isFound,
+    isAwaited = false,
     opening = '',
     isOpened = false,
     onhidden,
@@ -119,13 +123,18 @@
             <Icon name="up" size={15} />{agreed}
           </button>
         {/if}
-        <button type="button" aria-label="Reply to {comment.author}" onclick={onreply}>
+        <button
+          type="button"
+          aria-label="Reply to {comment.author}"
+          disabled={!onreply}
+          onclick={onreply}
+        >
           <Icon name="reply" size={15} />
         </button>
       </span>
     </header>
     <Body
-      body={comment.body}
+      body={isAwaited ? null : comment.body}
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
