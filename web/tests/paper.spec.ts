@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { File } from '../src/wire';
+import { whatIsNotSeen } from './seen';
 
 const HOURS = Array.from({ length: 300 }, (_, at) => `shift ${at + 1}`);
 const LINES = HOURS.map((hour) => `log "${hour}"\n`).join('');
@@ -62,6 +63,19 @@ test('a long block that comes in pieces is one, and nothing of it is missing', a
     return String(getSelection());
   });
   expect(copied.trimEnd()).toBe(LINES.trimEnd());
+});
+
+test('what comes late in a long table has a place of its own, however long it is', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 8_000 });
+  const rows = HOURS.slice(0, 80).map((hour, at) => `| ${at} | ${hour} | |\n`);
+  const long = '0a1b2c3d'.repeat(12);
+  await show(page, `| # | Shift | |\n|---|---|---|\n${rows.join('')}| 900 | ${long} | It failed |`);
+  await isWhole(page);
+  expect(await paper(page).evaluate(whatIsNotSeen)).toEqual([]);
+  const late = await paper(page).getByRole('cell', { name: 'It failed' }).boundingBox();
+  expect(late?.width).toBeGreaterThan(75);
 });
 
 test('the lines for programs at its beginning are no heading', async ({ page }) => {

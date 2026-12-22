@@ -243,8 +243,9 @@ pub enum Command {
     /// Find posts and comments that hold every one of these words, newest first
     ///
     /// In the title or the text, in capitals or not. refund also finds refunded; three-year does not
-    /// find three years. Fewer words find more. Marks nothing read. The last line has the command
-    /// for the next screen.
+    /// find three years. A word of one or two letters counts only where no letter stands before it:
+    /// ms finds 40ms, not terms. Fewer words find more. Marks nothing read. The last line has the
+    /// command for the next screen.
     Search {
         /// At most 120 characters in all. Quotes are not needed
         #[arg(required = true)]

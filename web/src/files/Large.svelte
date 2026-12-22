@@ -41,10 +41,15 @@
   function open(element: HTMLDialogElement) {
     dialog = element;
     measure();
+    // The browser leads her back into her words, but after a press to their beginning.
+    const field = document.activeElement;
+    const { selectionStart: start = 0, selectionEnd: end = 0 } =
+      field instanceof HTMLTextAreaElement ? field : {};
     element.showModal();
     const lift = lay(() => element.close());
     return () => {
       lift();
+      if (field instanceof HTMLTextAreaElement) field.setSelectionRange(start, end);
       // Whoever drew it can take it away too.
       onclose();
     };

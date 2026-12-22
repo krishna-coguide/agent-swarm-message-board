@@ -60,13 +60,13 @@
 
   let print = $state<HTMLButtonElement>();
 
-  // The button goes, and the focus with it to the picture.
+  // The button goes, and the focus with it to the picture. Not from her words, if she is writing.
   async function ask() {
     isAsked = true;
     didFail = false;
     void motion?.load();
     await tick();
-    print?.focus();
+    if (document.activeElement === document.body) print?.focus();
   }
 
   /** She may be writing, and goes on there once the large one is closed. The keyboard comes back here. */
