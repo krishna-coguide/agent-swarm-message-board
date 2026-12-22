@@ -121,6 +121,12 @@ export class Kept {
     return this.unkept.size > 0;
   }
 
+  /** Also one that this page cannot read. */
+  get hasTexts(): boolean {
+    const starts = [this.key('draft/'), this.key('sent/')];
+    return Object.keys(localStorage).some((key) => starts.some((start) => key.startsWith(start)));
+  }
+
   /** The oldest first. */
   letters(): Letter[] {
     const start = this.key('sent/');

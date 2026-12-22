@@ -318,6 +318,8 @@
 
   .copy {
     align-self: start;
+    /* What is pale or stands in a list lies above the field, and would take its presses. */
+    pointer-events: none;
     color: var(--text-body);
     transition: opacity 0.28s;
   }

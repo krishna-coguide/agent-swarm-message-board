@@ -12,13 +12,12 @@ function boxOf(element: Element): Box {
   return { x, y, width, height };
 }
 
-/** Where somebody is in the window: behind its field, at his post, or in the field, where only the
- * reader is. On the phone there is only the list. */
+/** Where somebody is in the window: at his post, or in the field, where only the reader is. On the
+ * phone there is only the list. */
 function placeOf(name: string, hasPost: boolean): Traveller['to'] {
   const own = `[data-name="${name}"]`;
-  const places: [as: 'seat' | 'head' | 'face', selector: string][] = hasPost
+  const places: [as: 'head' | 'face', selector: string][] = hasPost
     ? [
-        ['seat', `[data-seat="${name}"]`],
         ['head', `.post .by ${own}`],
         ['face', `.post form ${own}`],
       ]
@@ -118,7 +117,7 @@ export async function flyInto(present: () => Promise<void>): Promise<void> {
     move(all('.list'), [900, 500]);
     move(all('.post h1'), [850, 350]);
     // They stand there when whoever flies has arrived.
-    move(all('.post form, .post [data-seat], .post .by [data-name]'), [PASSAGE_MS, 1]);
+    move(all('.post form, .post .by [data-name]'), [PASSAGE_MS, 1]);
     move(
       all('.post .by > :not([data-name]), .post h1 ~ :not(.by), .post form > :not(.me)'),
       [1450, 400],
