@@ -6,7 +6,9 @@
     isAtHead: boolean;
     /** Back to where she was when she began. */
     leave: () => void;
-    asked: number;
+    /** The cursor is to go into the field, until it is there. */
+    isAsked: boolean;
+    onfocus: () => void;
   };
 
   export type Room = {
@@ -124,8 +126,8 @@
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
   const hasList = $derived(view !== null && view.source.type !== 'author' && !isBare);
   /** The field at the head of the list is open and still empty. With words the address says so. */
+  let isEmpty = $state(false);
   let isAsked = $state(false);
-  let asked = $state(0);
   /** Where she was when she began to search. */
   let cameFrom: string | null = null;
   const here = () => location.pathname + location.search;
@@ -133,30 +135,24 @@
   /** On the middle widths one searches at the head of the list. The side would lie over it. */
   function ask(): void {
     isUnfolded = false;
-    asked += 1;
-    if (isFinding || isAsked) return;
-    cameFrom = here();
     isAsked = true;
+    if (isFinding || isEmpty) return;
+    cameFrom = here();
+    isEmpty = true;
     if (!hasList) go(FEED, 'push');
   }
 
   /** Always in the whole swarm, also beside one topic. */
   function hear(words: string): void {
-    if (!isFinding && !isAsked) cameFrom = here();
-    isAsked = words === '';
+    if (!isFinding && !isEmpty) cameFrom = here();
+    isEmpty = words === '';
     go({ ...FEED, words }, isFinding ? 'replace' : 'push');
   }
 
   function leave(): void {
-    isAsked = false;
+    isEmpty = false;
     if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
-  }
-
-  /** Then nobody has asked for the field, also where it stands again. */
-  function goneBack(): void {
-    isAsked = false;
-    asked = 0;
   }
 
   let isUnfolded = $state(false);
@@ -182,7 +178,7 @@
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
-    if (target.closest('a')) isAsked = false;
+    if (target.closest('a')) isEmpty = false;
     const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
@@ -218,7 +214,11 @@
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
-<svelte:window onkeydowncapture={press} onclickcapture={hearClick} onpopstate={goneBack} />
+<svelte:window
+  onkeydowncapture={press}
+  onclickcapture={hearClick}
+  onpopstate={() => (isEmpty = false)}
+/>
 <svelte:document onvisibilitychange={comeBack} />
 
 <div
@@ -260,7 +260,13 @@
       isBehind,
       covered: keyboard?.covered ?? 0,
       moving,
-      search: { hear, leave, asked, isAtHead: isStrip && (isAsked || isFinding) },
+      search: {
+        hear,
+        leave,
+        isAsked,
+        onfocus: () => (isAsked = false),
+        isAtHead: isStrip && (isEmpty || isFinding),
+      },
     })}
   </main>
   {#if width === 'phone'}

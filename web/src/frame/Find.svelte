@@ -17,14 +17,13 @@
 
   type Props = Pick<Finding, 'words' | 'hear'> &
     Partial<Finding> & {
-      /** Somebody goes to the field, which leads elsewhere. */
-      onask?: () => void;
+      onfocus?: () => void;
       /** It can be left, by the cross and by Escape. */
       onleave?: () => void;
-      /** Counts how often somebody has asked for it from elsewhere, to write in it at once. */
-      asked?: number;
+      /** Somebody has asked for it from elsewhere, to write in it at once. */
+      isAsked?: boolean;
     };
-  let { words, hear, press, below, onask, onleave, asked = 0 }: Props = $props();
+  let { words, hear, press, below, onfocus, onleave, isAsked = false }: Props = $props();
 
   let field = $state<HTMLInputElement>();
 
@@ -33,7 +32,7 @@
   }
 
   $effect(() => {
-    if (asked) focus();
+    if (isAsked) focus();
   });
 
   function empty(): void {
@@ -55,7 +54,7 @@
     <input
       bind:this={field}
       bind:value={() => words, (typed) => hear(typed)}
-      onfocus={onask}
+      {onfocus}
       onkeydown={hearKey}
       aria-label="Search"
       placeholder="Search"

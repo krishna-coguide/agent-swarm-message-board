@@ -33,6 +33,7 @@
     untrack(letIn);
     choice.pressed = null;
   });
+  $effect.pre(() => choice.search(view.words !== ''));
   const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
   const firstInFeed = $derived.by(() => {
@@ -48,13 +49,14 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
-    // While somebody types a search, what was being read stays beside it.
-    if (view.words && choice.lastOpen !== null) return choice.lastOpen;
-    if (!isListed) return null;
+    if (!isListed) return view.words ? choice.lastOpen : null;
     return untrack(() => {
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
+      // Beside a search stays what was being read, or what was opened in it as long as it is found.
+      if (view.words && lastOpen !== null)
+        return numbers.includes(lastOpen) ? lastOpen : (choice.beforeSearch ?? lastOpen);
       const call = isInbox && rows.find((row) => shown.isNew(row));
       if (call) return call.listed.item;
       const isEmpty = !isFeed && !rows.length;

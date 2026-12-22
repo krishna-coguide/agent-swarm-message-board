@@ -237,7 +237,7 @@
       words={own?.words ?? searched}
       hear={own?.hear ?? search}
       press={own?.press}
-      onask={own ? undefined : onask}
+      onfocus={own ? undefined : onask}
       below={own?.below}
     />
   {/if}

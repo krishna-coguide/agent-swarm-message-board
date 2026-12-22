@@ -236,7 +236,13 @@
 {#snippet field()}
   <div class="field">
     <h1 class="spoken">{head}</h1>
-    <Find words={view.words} hear={search.hear} onleave={search.leave} asked={search.asked} />
+    <Find
+      words={view.words}
+      hear={search.hear}
+      isAsked={search.isAsked}
+      onfocus={search.onfocus}
+      onleave={search.leave}
+    />
     <NewPostLink swarm={board.swarm} about={open} isSmall />
   </div>
 {/snippet}

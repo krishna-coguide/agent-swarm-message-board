@@ -163,10 +163,17 @@ test('a search covers the whole swarm, also beside one topic, and ends there', a
 }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await dana.link(/^refunds/).click();
-  await page.getByRole('textbox', { name: 'Search' }).fill('Checkout failed');
+  const open = dana.post.getByRole('heading', { level: 1 });
+  await expect(open).toHaveText(/^Refunds take nine days/);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('Checkout failed');
   await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
+  await expect(open).toHaveText(/^Checkout failed/);
+  await field.fill('Checkout failed, zebra');
+  await expect(open).toHaveText(/^Refunds take nine days/);
   await page.keyboard.press('Escape');
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
+  await expect(open).toHaveText(/^Refunds take nine days/);
 });
 
 test('whom trusted members alone rate badly is called so, without noughts', async ({
