@@ -1,5 +1,6 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain } from '../parts/refusal';
@@ -21,7 +22,7 @@
     hasFiles: boolean;
     /** Only loading the page again helps. */
     isOutdated: boolean;
-    hasUnkept: boolean;
+    unkept: Unkept;
     reading: boolean;
     /** False while something is still missing in it. */
     canRead: boolean;
@@ -44,7 +45,7 @@
     hasText,
     hasFiles,
     isOutdated,
-    hasUnkept,
+    unkept,
     reading,
     canRead,
     onread,
@@ -76,7 +77,7 @@
   <div class={{ says: true, left: foot.says === 'left' }}>
     <p class="first" role="status">
       {#if isOutdated}
-        <Outdated {hasUnkept} />
+        <Outdated {unkept} />
       {:else if foot.says === 'posting' || foot.says === 'told'}
         {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
         {#if told.length > 0}<span>
@@ -105,6 +106,8 @@
         {const [what, ...how] = $derived(foot.problem.split(/(?<=\.) /))}
         <b>{what}</b>
         {how.join(' ')}
+      {:else if foot.says === 'no files'}
+        <b>This server takes no files.</b>
       {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}

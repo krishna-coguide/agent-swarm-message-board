@@ -78,7 +78,6 @@
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
-      (isFileRefused ? 'This server takes no files.' : null) ??
       filesProblem([...uploads.list, ...uploads.adding], isOffline),
   );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
@@ -131,6 +130,7 @@
       uploads.startAnew();
       draft.to = null;
       isReading = false;
+      isFileRefused = false;
       onsent(sent);
     }
   }
@@ -286,15 +286,17 @@
   {:else if (draft.body || isOpen) && isOffline}
     <p class="hint">
       {#if board.isOutdated}
-        <Outdated hasUnkept={board.hasUnkept} />
+        <Outdated unkept={board.unkept} />
       {:else}
         No connection. What you wrote stays here.
       {/if}
     </p>
-  {:else if draft.body || isOpen}
+  {:else if draft.body || isOpen || isFileRefused}
     <div class="hint">
       <div>
-        <p role="status">{@render whoIsTold()}</p>
+        <p role="status">
+          {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+        </p>
         <p>
           {uploads.list.length
             ? 'Words stay for good, so no secrets. Files stay while there is room.'
@@ -418,7 +420,9 @@
       margin-right: 128px;
     }
 
+    /* Over the text, which reaches below them. */
     .box ~ button {
+      position: relative;
       margin-block: -44px 12px;
     }
 

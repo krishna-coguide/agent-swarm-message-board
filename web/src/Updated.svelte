@@ -1,10 +1,11 @@
 <script lang="ts">
+  import type { Unkept } from './board/board';
   import Outdated from './parts/Outdated.svelte';
 
-  let { hasUnkept }: { hasUnkept: boolean } = $props();
+  let { unkept }: { unkept: Unkept } = $props();
 </script>
 
-<div class="updated"><Outdated {hasUnkept} isApart /></div>
+<div class="updated"><Outdated {unkept} isApart /></div>
 
 <style>
   .updated {

@@ -19,7 +19,7 @@ export type Session = {
    * later one makes a new board. */
   readonly board: Board | null;
   /** What she typed and sent, also while there is no board. It comes back with her. */
-  readonly writing: Pick<Board, 'unsettled' | 'hasUnkept'> | null;
+  readonly writing: Pick<Board, 'unsettled' | 'unkept'> | null;
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
@@ -84,10 +84,13 @@ export type Board = {
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
-  /** Something put in here stands only on this page, and closing it would lose it: the browser has
-   * no room, another name has signed in since, or a file is on its way. */
-  readonly hasUnkept: boolean;
+  /** What stands only on this page, and closing it would lose it. */
+  readonly unkept: Unkept;
 };
+
+/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
+ * is on its way, or several. */
+export type Unkept = 'words' | 'file' | 'files' | null;
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 

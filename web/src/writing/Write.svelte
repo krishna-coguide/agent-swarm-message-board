@@ -173,8 +173,8 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
-        (isFileRefused ? 'This server takes no files.' : null) ??
         filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+      isFileRefused,
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,
@@ -494,7 +494,7 @@
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
         isOutdated={board.isOutdated}
-        hasUnkept={board.hasUnkept}
+        unkept={board.unkept}
         {reading}
         canRead={uploads.adding.length === 0}
         onread={read}

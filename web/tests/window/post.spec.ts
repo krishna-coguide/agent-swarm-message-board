@@ -334,6 +334,33 @@ test('whom the button follows is said in it, or read aloud, and a press does not
   expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
+test('a reply with a file at its end goes with one press', async ({ dana, page }) => {
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox').first();
+  await field.fill('The hours:');
+  await field.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['25,26'], 'hours.csv'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(dana.post.getByRole('textbox').last()).toBeFocused();
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
+    'The hours:\n\n[hours.csv](<hours.csv>)',
+  );
+});
+
 test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open(`?item=${CHECKOUT}`);
