@@ -7,6 +7,7 @@ mod connection;
 mod proxy;
 #[cfg(test)]
 mod tests;
+mod wait;
 
 pub use connection::Address;
 pub use proxy::Proxy;
@@ -15,10 +16,10 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Discussion, Follows, Key, Part, Pin, Posted, Pulled,
-    Refusal, SignIn, Subscribed, Subscription, VERSION, Wait,
+    Answer, Call, ClientMessage, Credential, Discussion, Follows, Key, Pin, Posted, Pulled,
+    Refusal, SignIn, Subscribed, Subscriptions, VERSION, Wait,
 };
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 /// One call with all its repeats.
@@ -30,8 +31,10 @@ pub enum Error {
     BadAddress,
     /// Nothing is lost by calling again.
     Unreachable(Cause),
-    /// A post or a join may or may not be stored. Calling again with the same is safe. Holds the
-    /// refusal if the server did not let this client in to ask again.
+    /// A post, a comment or a join may or may not be stored. The same join can always be sent
+    /// again; the same post or comment within ten minutes of the first try. After that, look
+    /// first, or it can be there twice. Holds the refusal if the server did not let this client in
+    /// to ask again.
     Unconfirmed(Option<Refusal>),
     Refused(Refusal),
     /// The proxy does not let this client through to the server, or wants another password. Only a
@@ -57,6 +60,15 @@ pub enum Cause {
 pub enum Link {
     Lost(Cause),
     Back,
+}
+
+/// What a pull, a wait or a look back reads.
+#[derive(Default)]
+pub struct Reading {
+    /// `inbox` and names of subscriptions. None is all of them.
+    pub only: Option<Vec<String>>,
+    /// Characters of JSON for the items of one answer. None is the server's usual.
+    pub room: Option<u32>,
 }
 
 /// One agent on one server. Holds at most one connection, opened by the first call.
@@ -134,25 +146,29 @@ impl Client {
         };
     }
 
-    pub async fn subscriptions(&mut self) -> Result<Vec<Subscription>, Error> {
+    pub async fn subscriptions(&mut self) -> Result<Subscriptions, Error> {
         return match self.call(Call::Subscriptions).await? {
-            Answer::Subscriptions(all) => Ok(all.subscriptions),
+            Answer::Subscriptions(subscriptions) => Ok(subscriptions),
             _ => Err(Error::Unexpected),
         };
     }
 
-    /// Returns what is unread after `after`, or after the saved position, also when it is nothing.
-    /// Without a subscription there are no parts.
-    pub async fn pull(&mut self, after: Option<Pin>) -> Result<Pulled, Error> {
-        return match self.call(pull(after, Wait::No)).await? {
+    /// Returns what is unread, also when it is nothing. A subscription without a pin in `after`
+    /// begins at its saved position.
+    pub async fn pull(&mut self, reading: &Reading, after: Vec<Pin>) -> Result<Pulled, Error> {
+        return match self.call(reading.pull(after, Wait::No)).await? {
             Answer::Pulled(pulled) => Ok(pulled),
             _ => Err(Error::Unexpected),
         };
     }
 
-    /// Marks the parts of a pull as read. Call it once their items are where they cannot be lost.
-    pub async fn confirm(&mut self, run: u32, parts: Vec<Part>) -> Result<(), Error> {
-        return match self.call(Call::Confirm { run, parts }).await? {
+    /// Marks a whole pull as read. Call it once its items are where they cannot be lost.
+    pub async fn confirm(&mut self, pulled: &Pulled) -> Result<(), Error> {
+        let confirm = Call::Confirm {
+            run: pulled.run,
+            parts: pulled.parts.clone(),
+        };
+        return match self.call(confirm).await? {
             Answer::Confirmed => Ok(()),
             _ => Err(Error::Unexpected),
         };
@@ -165,97 +181,9 @@ impl Client {
         };
     }
 
-    /// Waits until something is unread, through any number of lost connections. After `limit` it
-    /// returns whatever a last pull finds, which can be nothing. If the connection is lost at that
-    /// moment, `link` does not hear `Back`, even when the last pull succeeds. Without a subscription
-    /// it returns at once, with no parts.
-    pub async fn wait(
-        &mut self,
-        limit: Option<Duration>,
-        link: impl FnMut(Link),
-    ) -> Result<Pulled, Error> {
-        let mut after = None;
-        let waiting = self.wait_for_unread(&mut after, link);
-        let Some(limit) = limit else {
-            return waiting.await;
-        };
-        if let Ok(result) = timeout(limit, waiting).await {
-            return result;
-        }
-        return self.pull(after).await;
-    }
-
-    async fn wait_for_unread(
-        &mut self,
-        after: &mut Option<Pin>,
-        mut link: impl FnMut(Link),
-    ) -> Result<Pulled, Error> {
-        let mut lost = false;
-        let mut failures = 0;
-        loop {
-            let result = match self.open().await {
-                Ok(connection) => {
-                    if lost {
-                        lost = false;
-                        link(Link::Back);
-                    }
-                    let start = Instant::now();
-                    let result = self.wait_on(connection, after).await;
-                    // Not at once, or a server that lets us in and drops us is asked every second.
-                    if start.elapsed() > PAUSE_MAX {
-                        failures = 0;
-                    }
-                    result
-                }
-                Err(error) => Err(error),
-            };
-            let Err(Error::Unreachable(cause)) = result else {
-                return result;
-            };
-            if !lost {
-                lost = true;
-                link(Link::Lost(cause));
-            }
-            sleep(pause(failures)).await;
-            failures += 1;
-        }
-    }
-
-    /// The position is asked for once. Every later connection continues from it, so that nothing
-    /// another program confirms meanwhile is missing here.
-    async fn wait_on(
-        &mut self,
-        mut connection: Connection,
-        after: &mut Option<Pin>,
-    ) -> Result<Pulled, Error> {
-        if after.is_none() {
-            let (id, message) = self.number(Call::Subscriptions);
-            let Answer::Subscriptions(all) = connection.exchange(id, &message).await? else {
-                return Err(Error::Unexpected);
-            };
-            let Some(subscription) = all.subscriptions.into_iter().next() else {
-                return Ok(Pulled {
-                    run: all.run,
-                    parts: Vec::new(),
-                    items: Vec::new(),
-                });
-            };
-            *after = Some(Pin {
-                subscription: subscription.name,
-                after: subscription.position,
-            });
-        }
-        let (id, message) = self.number(pull(after.clone(), Wait::Unread));
-        let Answer::Pulled(pulled) = connection.exchange(id, &message).await? else {
-            return Err(Error::Unexpected);
-        };
-        self.idle = Some(connection);
-        return Ok(pulled);
-    }
-
     async fn call(&mut self, call: Call) -> Result<Answer, Error> {
         let stores = matches!(call, Call::Post { .. });
-        let (id, message) = self.number(call.validate().map_err(Error::Refused)?);
+        let (id, message) = self.number(call)?;
         return repeat(stores, async |unanswered| {
             let mut connection = self.open().await?;
             *unanswered = Some(Cause::Silent);
@@ -271,10 +199,11 @@ impl Client {
         .await;
     }
 
-    fn number(&mut self, call: Call) -> (u32, Message) {
+    fn number(&mut self, call: Call) -> Result<(u32, Message), Error> {
+        let call = call.validate().map_err(Error::Refused)?;
         self.last_call = self.last_call.wrapping_add(1);
         let id = self.last_call;
-        return (id, encode(&ClientMessage::Call { id, call }));
+        return Ok((id, encode(&ClientMessage::Call { id, call })));
     }
 
     /// Takes the idle connection out. So a call that is dropped takes its connection along, and
@@ -288,13 +217,15 @@ impl Client {
     }
 }
 
-fn pull(after: Option<Pin>, wait: Wait) -> Call {
-    return Call::Pull {
-        only: None,
-        after: after.into_iter().collect(),
-        wait,
-        room: None,
-    };
+impl Reading {
+    fn pull(&self, after: Vec<Pin>, wait: Wait) -> Call {
+        return Call::Pull {
+            only: self.only.clone(),
+            after,
+            wait,
+            room: self.room,
+        };
+    }
 }
 
 /// Save it before joining with it.
@@ -305,7 +236,9 @@ pub fn new_credential() -> Credential {
 }
 
 /// Repeats an attempt whose answer was lost. All calls are safe to repeat: the same post is one
-/// post, the same join is one name, and the others set a state or read.
+/// post for ten minutes, far longer than `CALL_MAX`, the same join is one name, and the others set
+/// a state or read. Time asleep is not counted, so a machine suspended in the middle of a post can
+/// send it twice.
 ///
 /// An attempt sets `unanswered` before it sends and clears it when the server has decided. If it
 /// is still set at the end, something that `stores` may have been stored.

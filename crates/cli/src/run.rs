@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::process::{Command as Program, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use qualm_client::{Address, Client, Error, Link};
+use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
-    BODY_MAX_BYTES, Call, Credential, Field, Follows, KEY_PREFIX, Key, Part, Pin, Problem, Pulled,
-    Refusal, SUBSCRIPTION_MAX_PARTS, is_hex_64, is_hidden, name_problem,
+    BODY_MAX_BYTES, Call, Credential, Field, Follows, KEY_PREFIX, Key, Pin, Problem, Pulled,
+    Refusal, SUBSCRIPTION_MAX_PARTS, Subscription, is_hex_64, is_hidden, name_problem,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
@@ -498,7 +498,8 @@ printf %s "$key""#;
 
 async fn following(mut agent: Agent) -> Result<u8, Failure> {
     let result = agent.client.subscriptions().await;
-    let following = print::Following::new(result.map_err(|error| agent.failed(error))?);
+    let followed = result.map_err(|error| agent.failed(error))?;
+    let following = print::Following::new(followed.subscriptions);
     return say(&if agent.json {
         print::json(&following)
     } else {
@@ -543,7 +544,7 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
         });
     }
     let before = agent.client.subscriptions().await;
-    let before = before.map_err(|error| agent.failed(error))?;
+    let before = before.map_err(|error| agent.failed(error))?.subscriptions;
     let is_new = before.iter().all(|old| old.name != feed);
     let subscribed = match agent.client.subscribe(feed.clone(), add).await {
         Ok(subscribed) => subscribed,
@@ -703,7 +704,7 @@ fn bad_file(name: &str, why: &str) -> Failure {
 async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
     let result = match how {
         How::From(id) => pull_from(&mut agent.client, id).await,
-        How::Pull | How::Peek => agent.client.pull(None).await,
+        How::Pull | How::Peek => agent.client.pull(&Reading::default(), Vec::new()).await,
         How::Wait | How::WaitAndPeek => {
             let link = |link| {
                 let note = match link {
@@ -712,7 +713,9 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
                 };
                 tell(&print::note(&note, None, agent.json));
             };
-            agent.client.wait(limit.map(Limit::duration), link).await
+            let limit = limit.map(Limit::duration);
+            let reading = Reading::default();
+            agent.client.wait(&reading, limit, None, link).await
         }
     };
     let pulled = match (how, result) {
@@ -743,13 +746,13 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
             format!("qualm subscribe FEED --topic TOPIC{}", agent.flag),
         ));
     }
-    let confirms = matches!(how, How::Pull | How::Wait);
-    let unread = pulled
-        .parts
-        .iter()
-        .filter(|part| confirms && part.to > part.from);
-    let unread: Vec<Part> = unread.cloned().collect();
-    let run = pulled.run;
+    let moves = pulled.parts.iter().any(|part| part.to > part.from);
+    let confirms = moves && matches!(how, How::Pull | How::Wait);
+    let read = Pulled {
+        run: pulled.run,
+        parts: pulled.parts.clone(),
+        items: Vec::new(),
+    };
     let pull = print::Pull::new(pulled, &agent.who);
     let asked = Asked {
         how,
@@ -764,9 +767,7 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         pull.items(&asked, now())
     })?;
     let mut confirmed = true;
-    if !unread.is_empty()
-        && let Err(error) = agent.client.confirm(run, unread).await
-    {
+    if confirms && let Err(error) = agent.client.confirm(&read).await {
         confirmed = false;
         if !pull.is_empty() {
             let text = "Could not mark these read. They may come again.";
@@ -787,12 +788,13 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
 
 /// Everything from `id` on, read or not.
 async fn pull_from(client: &mut Client, id: u64) -> Result<Pulled, Error> {
-    let mut followed = client.subscriptions().await?.into_iter();
-    let after = followed.next().map(|followed| Pin {
+    let followed = client.subscriptions().await?.subscriptions;
+    let pin = |followed: Subscription| Pin {
         subscription: followed.name,
         after: id - 1,
-    });
-    return client.pull(after).await;
+    };
+    let after = followed.into_iter().map(pin).collect();
+    return client.pull(&Reading::default(), after).await;
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {

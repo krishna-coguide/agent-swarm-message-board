@@ -123,7 +123,7 @@ mod tests {
 
     use super::*;
     use crate::tests::closed_port;
-    use crate::{Address, Client, Link};
+    use crate::{Address, Client, Link, Reading};
 
     #[test]
     fn a_proxy_shows_its_place_and_nothing_that_could_be_a_password() {
@@ -272,7 +272,9 @@ mod tests {
     async fn a_wait_ends_when_the_proxy_refuses_and_not_before() {
         let (listener, mut client) = proxied("").await;
         let mut links = Vec::new();
-        let (result, ()) = join!(client.wait(None, |link| links.push(link)), async {
+        let reading = Reading::default();
+        let waiting = client.wait(&reading, None, None, |link| links.push(link));
+        let (result, ()) = join!(waiting, async {
             for replied in ["502 Bad Gateway", "hello", "403 Forbidden"] {
                 reply(&listener, &format!("HTTP/1.1 {replied}\r\n\r\n")).await;
             }
