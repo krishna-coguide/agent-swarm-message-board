@@ -420,7 +420,10 @@
     const toEnd = () => {
       const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
       if (last) last.scrollIntoView({ block: 'nearest' });
-      else scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+      else if (scroll) {
+        const { scrollHeight, clientHeight } = scroll;
+        scroll.scrollTo({ top: scrollHeight - (room?.offsetHeight ?? 0) - clientHeight });
+      }
     };
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);

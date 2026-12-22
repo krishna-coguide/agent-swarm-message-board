@@ -293,9 +293,9 @@ test('what she answers stands from the first moment where it will stand once sto
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 900 });
-  await dana.open('?item=4159');
+  await dana.open('?item=4170');
   await page.evaluate(() => (window.board.fate = 'late'));
-  const answered = dana.post.locator('[data-comment="4159"]');
+  const answered = dana.post.locator('[data-comment="4170"]');
   await answered.getByRole('button', { name: /^Reply/ }).click();
   const text = 'Then I look at that table. '.repeat(12);
   await dana.post.getByRole('textbox').fill(`${text}\n\n${text}`);
@@ -309,6 +309,10 @@ test('what she answers stands from the first moment where it will stand once sto
   };
   const before = await place();
   expect(before[0]).toBeGreaterThan((await answered.boundingBox())?.x ?? 0);
+  // Directly above the field, although the page is shorter until its text is drawn.
+  const [, top = 0, , height = 0] = before;
+  const box = await dana.post.locator('.scroll').boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0) - top - height).toBeLessThan(40);
 
   await page.evaluate(() => {
     window.board.fate = 'stored';
