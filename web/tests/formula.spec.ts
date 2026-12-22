@@ -59,7 +59,7 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     '\\ '.repeat(300),
     '\\quad{}'.repeat(90),
     '{}_{}^{}'.repeat(90),
-    '\\frac{}{}'.repeat(90),
+    '{\\atop}'.repeat(90),
     '\\operatorname{}'.repeat(60),
   ];
   await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {

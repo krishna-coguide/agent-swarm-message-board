@@ -296,6 +296,40 @@ test('the end of a line never joins two numbers', () => {
   expect(rows).toHaveLength(2);
 });
 
+test('what is empty never joins two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const table = (name: string, rows: string) =>
+    `\\begin{${name}}${rows}\\end{${name.split('}')[0]}}`;
+  const empty = [
+    table('array}{c|c', '&'),
+    table('array}{|c|', '\\hline\\\\\\hline'),
+    table('matrix', '&\\\\&'),
+    table('cases', ''),
+    '\\substack{}',
+    '\\frac{}{}',
+    '\\frac{~}{~}',
+  ];
+  expect(empty.map((tex) => `5${tex}3`).filter(isDrawn)).toEqual([]);
+  // Boxes to fill in are none of it, and neither is one empty place.
+  const box = '\\boxed{}';
+  const boxes = [
+    `\\frac{${box}}{${box}}`,
+    `\\sqrt{${box}}`,
+    table('pmatrix', `1\\\\${box}\\\\${box}`),
+  ];
+  const honest = [
+    table('matrix', box),
+    '\\frac{a}{}',
+    '{}_a^b',
+    '\\binom{}{}',
+    table('array}{c|c', '&a'),
+  ];
+  for (const tex of [...boxes, ...honest]) expect(isDrawn(`5${tex}3`), tex).toBe(true);
+  expect(
+    JSON.stringify(readFormula(`$${boxes[2]}$`, boxes[2] ?? '', false)).split('"box"'),
+  ).toHaveLength(3);
+});
+
 test('a short row has no more cells than were written', () => {
   const cellsOf = (tex: string) =>
     JSON.stringify(readFormula(`$$${tex}$$`, tex, true)).split('"element":"mtd"').length - 1;

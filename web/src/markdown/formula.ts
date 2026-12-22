@@ -249,17 +249,15 @@ class Signs {
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
     // What a command draws by itself needs something it belongs to. Between 5 and 3 the dot of an
-    // accent would read 5.3, a stroke 5-3 and a root 5,3. With a line at it a minus reads "equals".
+    // accent would read 5.3, a stroke 5-3 and a root 5,3. An empty table would lose its lines, and
+    // the two would read 53. With a line at it a minus reads "equals".
     // What somebody has put above nothing comes in a row of its own.
     const base = wordsOf(SCRIPTS.test(type) ? drawn.slice(0, 1) : drawn);
     const isNothing =
       (ABOVE_OR_BELOW.test(type) &&
         drawn.slice(1).some((sign) => isOwnSign(sign) && !neededBy(sign).test(base))) ||
-      (/^m(?:sqrt|root)$/.test(type) && !VISIBLE.test(base)) ||
-      (type === 'mfrac' &&
-        !isEmpty &&
-        settings.linethickness !== '0px' &&
-        !MORE_THAN_THIN.test(base)) ||
+      (/^m(?:sqrt|root|table)$/.test(type) && !VISIBLE.test(base)) ||
+      (type === 'mfrac' && settings.linethickness !== '0px' && !MORE_THAN_THIN.test(base)) ||
       (looksOf(node).some((look) => look.startsWith('strike')) && !LETTER.test(base));
     if (isNothing) throw new RangeError('a sign of nothing');
     // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
@@ -283,11 +281,10 @@ class Signs {
       settings,
       styles: { ...stylesOf(node), ...(type === 'mtd' && isEmpty && NO_PADDING) },
       looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
-      // One empty row parts two others, or begins a table. Many would carry the rest out of sight,
-      // and the frame of nothing would make 5|3 of 5 and 3.
+      // One empty row parts two others, or begins a table. Many would carry the rest out of sight.
       children:
         type === 'mtable'
-          ? drawn.filter((row, at) => hasSign(row) || (at ? hasSign(drawn[at - 1]) : !isEmpty))
+          ? drawn.filter((row, at) => hasSign(row) || at === 0 || hasSign(drawn[at - 1]))
           : drawn,
     };
     return [type === 'mo' && settings.minsize ? besideItsSize(sign, settings.minsize) : sign];
@@ -457,7 +454,13 @@ function cutBefore(sign: RegExp, parts: Part[]): Part[][] {
 const hasOwnLook = ({ looks, styles }: Sign) => looks.length > 0 || Object.keys(styles).length > 0;
 
 export const wordsOf = (parts: Part[]): string =>
-  parts.map((part) => (typeof part === 'string' ? part : wordsOf(part.children))).join('');
+  parts
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      // A box to fill in is seen, whatever is in it.
+      return (part.looks.includes('box') ? '\u25a1' : '') + wordsOf(part.children);
+    })
+    .join('');
 
 const COLOUR = String.raw`\{\s*(?:#[\da-fA-F]+|red|green|blue|black|white|gray|orange|purple|brown|pink|cyan|magenta|yellow|teal|violet|olive|lime)\s*\}`;
 /** What only says how something is set. */
