@@ -13,6 +13,7 @@
   import Frame from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
+  import Offline from './parts/Offline.svelte';
   import { forget, swarms } from './remembered';
   import {
     addressOf,
@@ -58,7 +59,7 @@
   const { board, refusal } = $derived(session);
   let isSlow = $state(false);
   const shown = $derived(
-    board ?? (isSlow && expected && !refusal ? silentBoard(swarm, expected) : null),
+    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
@@ -250,7 +251,7 @@
         {#snippet children(room)}
           {#if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
-            <div role="status" aria-label="Loading"></div>
+            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
           {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
@@ -310,3 +311,13 @@
     </div>
   {/key}
 {/if}
+
+<style>
+  /* Where the other pages have it: in the line of their name. */
+  .waiting {
+    display: flex;
+    align-items: center;
+    height: 60px;
+    padding: 0 24px;
+  }
+</style>

@@ -207,14 +207,18 @@ test('a new post waits for the server, and until then no field takes words', asy
 }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
-  let answer = () => {};
-  const answered = new Promise<void>((resolve) => (answer = resolve));
+  let answer: (isLetIn: boolean) => void = () => {};
+  const answered = new Promise<boolean>((resolve) => (answer = resolve));
   server.onHello = () => answered;
   await page.goto('/s/atlas/new');
   await expect(page.getByRole('navigation', { name: 'Lists' })).toBeVisible();
+  await expect(page.getByText(/^No connection since/)).toHaveCount(0);
+  answer(false);
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
-  answer();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Since noon');
+  server.onHello = () => true;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Since noon');
   await expect(page.getByText('Draft kept')).toBeVisible();
 });
 
