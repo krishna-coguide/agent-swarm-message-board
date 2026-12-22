@@ -20,8 +20,13 @@
 
 {#snippet words()}
   <Icon name="leaf" />
-  <b title={name}><span>{name.slice(0, name.length - ending.length)}</span>{ending}</b>
-  <span class="size">{sizeOf(size)}{isTooLarge ? ', too large to show here' : ''}</span>
+  <div class="words">
+    <div class="name">
+      <b title={name}><span>{name.slice(0, name.length - ending.length)}</span>{ending}</b>
+      <span class="size">{sizeOf(size)}</span>
+    </div>
+    {#if isTooLarge}<span class="why">too large to show here</span>{/if}
+  </div>
 {/snippet}
 
 {#if opens}
@@ -45,12 +50,53 @@
     align-items: center;
     gap: 10px;
     max-width: 400px;
-    height: 40px;
+    min-height: 40px;
     padding: 0 6px 0 12px;
     border-radius: 9px;
     box-shadow: inset 0 0 0 1px var(--edge-strong);
-    color: var(--text-3);
     font-size: 14px;
+
+    /* Not on the row itself: it can be a link, and those of a text have a colour of their own. */
+    > :global(*) {
+      color: var(--text-3);
+    }
+  }
+
+  /* What does not fit beside the name goes below it, and only then the name is cut. */
+  .words {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: -8px;
+    /* The comma, where a new line begins with it. */
+    clip-path: inset(0 0 0 8px);
+    line-height: 20px;
+
+    > * {
+      margin-left: 8px;
+    }
+
+    &:has(.why) {
+      padding: 6px 0;
+    }
+  }
+
+  .name {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .why {
+    white-space: nowrap;
+
+    &::before {
+      display: inline-block;
+      width: 8px;
+      margin-left: -8px;
+      content: ',';
+    }
   }
 
   b {
@@ -100,7 +146,7 @@
 
   :global([data-width='phone']) .row {
     max-width: none;
-    height: 48px;
+    min-height: 48px;
 
     .save {
       width: 40px;
