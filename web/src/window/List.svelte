@@ -35,11 +35,10 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { addressOf } from '../router';
+  import { addressOf, topicIn } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
-  import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Find from '../frame/Find.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -253,7 +252,7 @@
   <NewPostLink
     swarm={board.swarm}
     about={open}
-    topic={emptyTopicIn(board, view)}
+    topic={topicIn(view)}
     isPale={!groups && !isWaiting}
     {isSign}
   />

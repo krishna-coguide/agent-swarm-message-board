@@ -18,8 +18,7 @@ export type Page =
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
-  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in, if
-   * nobody has posted there. */
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in. */
   | { type: 'new'; swarm: string; about: number | null; topic: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
@@ -101,6 +100,10 @@ export function addressOf(swarm: string, { source, words, item }: View): string 
 }
 
 export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
+
+/** The open topic. A new post begins with it. */
+export const topicIn = (view: View | null): string | null =>
+  view?.source.type === 'topic' && !view.words ? view.source.name : null;
 
 export function newPostIn(
   swarm: string,
