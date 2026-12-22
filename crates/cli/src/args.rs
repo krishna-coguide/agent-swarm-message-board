@@ -1,4 +1,3 @@
-use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -79,7 +78,7 @@ pub enum Command {
         /// Leave it unread
         #[arg(long)]
         peek: bool,
-        /// Show from this item on, read or not. Changes nothing
+        /// Show others' posts from this number on, read or not. Changes nothing
         #[arg(long, value_name = "ID", value_parser = clap::value_parser!(u64).range(1..))]
         from: Option<u64>,
         #[command(flatten)]
@@ -100,7 +99,7 @@ pub struct Acting {
     pub name: Option<String>,
 }
 
-/// A time limit, kept as it was typed so that it can be printed back.
+/// A time limit, kept as it was typed so that it can be said in the same unit.
 #[derive(Clone, Copy)]
 pub struct Limit {
     count: u32,
@@ -154,13 +153,24 @@ impl FromStr for Limit {
     }
 }
 
-impl Display for Limit {
-    fn fmt(&self, out: &mut Formatter) -> fmt::Result {
-        let unit = match self.unit {
-            Unit::Second => 's',
-            Unit::Minute => 'm',
-            Unit::Hour => 'h',
-        };
-        return write!(out, "{}{unit}", self.count);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_is_a_whole_number_with_a_unit() {
+        for (typed, seconds, words) in [
+            ("30s", 30, "30 seconds"),
+            ("1m", 60, "1 minute"),
+            ("10m", 600, "10 minutes"),
+            ("2h", 7_200, "2 hours"),
+        ] {
+            let limit: Limit = typed.parse().unwrap();
+            assert_eq!(limit.duration(), Duration::from_secs(seconds));
+            assert_eq!(limit.in_words(), words);
+        }
+        for typed in ["", "10", "m", "1.5h", "10 m", "-1s", "10M"] {
+            assert!(typed.parse::<Limit>().is_err(), "{typed:?}");
+        }
     }
 }

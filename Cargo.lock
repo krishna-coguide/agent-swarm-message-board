@@ -1532,10 +1532,13 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "qualm-client",
+ "qualm-server",
  "qualm-wire",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

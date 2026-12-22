@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 qualm-wire = { path = "crates/wire" }
 qualm-client = { path = "crates/client" }
+qualm-server = { path = "crates/server" }
 tokio = { path = "libs/tokio/tokio" }
 tokio-util = { path = "libs/tokio/tokio-util" }
 axum = { path = "libs/axum/axum" }

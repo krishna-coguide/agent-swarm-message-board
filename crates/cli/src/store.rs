@@ -1,6 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -14,6 +15,7 @@ use crate::failure::{Code, Failure};
 
 const DIRECTORY: &str = ".qualm";
 const PLACE: &str = "place.json";
+const IGNORE_ALL: &[u8] = b"*\n";
 
 /// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
 pub struct Store {
@@ -81,21 +83,33 @@ impl Store {
             let Some(found) = look(dir)? else {
                 return Ok(None);
             };
-            check_closed(dir, &found)?;
+            check_is_directory(dir, &found)?;
             let store = Store { dir: dir.clone() };
-            if dir.join(PLACE).exists() {
-                return Ok(Some(store));
+            // One look. In a second one another shell could have finished what the first one missed.
+            let files = store.list("")?;
+            let is_made = files.iter().any(|file| file == PLACE);
+            // All that a `make` leaves if it is killed before the directory is whole.
+            let is_begun = |file: &String| match file.as_str() {
+                "lock" | "new" => true,
+                ".gitignore" => fs::read(dir.join(file)).is_ok_and(|text| text == IGNORE_ALL),
+                _ => false,
+            };
+            if !is_made && !files.iter().all(is_begun) {
+                return Err(Failure::new(
+                    Code::NotTrusted,
+                    format!("{} holds other files than QUALM's.", dir.display()),
+                    "set QUALM_DIR to a .qualm directory or to a new one",
+                ));
             }
-            if store.list("")?.is_empty() {
-                return Ok(None);
-            }
-            return Err(not_trusted(dir, "holds other files than QUALM's"));
+            check_closed(dir, &found)?;
+            return Ok(is_made.then_some(store));
         }
         let inside = |dir: &&Path| around.home.as_deref() != Some(*dir);
         for parent in around.working.ancestors().take_while(inside) {
             let dir = parent.join(DIRECTORY);
             // The first one is final. Going on after a bad one would let it choose its successor.
             if let Some(found) = look(&dir)? {
+                check_is_directory(&dir, &found)?;
                 check_closed(&dir, &found)?;
                 check_made_here(&dir, &found)?;
                 return Ok(Some(Store { dir }));
@@ -113,18 +127,30 @@ impl Store {
                 "go to your project, or set QUALM_DIR to the full path of a new directory",
             ));
         }
-        let dir = match &around.chosen {
-            Some(dir) => dir.clone(),
-            None => around.working.join(DIRECTORY),
-        };
+        if let Some(dir) = &around.chosen {
+            let store = Store { dir: dir.clone() };
+            store.fill_in_place()?;
+            return Ok(store);
+        }
+        let dir = around.working.join(DIRECTORY);
         // It gets its name once it is whole, so that nobody finds half of it.
         let mut new = dir.clone().into_os_string();
         new.push(format!(".new-{}", std::process::id()));
         let new = Store { dir: new.into() };
         new.fill().map_err(|error| cannot_save(&dir, &error))?;
         return match fs::rename(&new.dir, &dir) {
-            Ok(()) => Ok(Store { dir }),
-            Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {
+            Ok(()) => {
+                let synced = File::open(&around.working).and_then(|project| project.sync_all());
+                synced.map_err(|error| cannot_save(&dir, &error))?;
+                Ok(Store { dir })
+            }
+            // XFS says the second.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::DirectoryNotEmpty | ErrorKind::AlreadyExists
+                ) =>
+            {
                 // Another shell was faster.
                 fs::remove_dir_all(&new.dir).map_err(|error| cannot_save(&new.dir, &error))?;
                 Ok(Store { dir })
@@ -133,9 +159,20 @@ impl Store {
         };
     }
 
+    /// For a directory that may be there already. A mounted one cannot be replaced by a whole one.
+    fn fill_in_place(&self) -> Result<(), Failure> {
+        let fill = || {
+            create_private(&self.dir)?;
+            let _guard = self.lock()?;
+            // After another shell this writes the same again.
+            return self.fill();
+        };
+        return fill().map_err(|error| cannot_save(&self.dir, &error));
+    }
+
     fn fill(&self) -> io::Result<()> {
-        DirBuilder::new().mode(0o700).create(&self.dir)?;
-        self.write(".gitignore", b"*\n")?;
+        create_private(&self.dir)?;
+        self.write(".gitignore", IGNORE_ALL)?;
         let place = Place::of(&fs::symlink_metadata(&self.dir)?);
         return self.write(PLACE, &serde_json::to_vec(&place)?);
     }
@@ -163,12 +200,18 @@ impl Store {
 
     pub fn swarms(&self) -> Result<Vec<String>, Failure> {
         let mut swarms = self.list("swarms")?;
+        // A join that was stopped while it saved can leave a directory without this file. What
+        // cannot be looked at stays, so that nobody takes a saved name for a new one.
+        swarms.retain(|id| {
+            let file = self.dir.join(swarm_path(id));
+            return file.try_exists().unwrap_or(true);
+        });
         swarms.sort();
         return Ok(swarms);
     }
 
     pub fn swarm(&self, id: &str) -> Result<Swarm, Failure> {
-        let path = format!("swarms/{id}/swarm.json");
+        let path = swarm_path(id);
         return self.read(&path)?.ok_or_else(|| self.unreadable(&path));
     }
 
@@ -180,7 +223,23 @@ impl Store {
     /// Returns the credential to join with, saved before it is used. An unfinished join gets the
     /// same one again: a second one would lock the agent out if the first did arrive.
     pub fn start_join(&self, server: &str, key: &Key, name: &str) -> Result<Credential, Failure> {
-        let _guard = self.lock()?;
+        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        let _guard = self.lock().map_err(cannot_save)?;
+        // Another shell may have saved the name while this one was waiting for the lock. What is
+        // saved goes before an unfinished join, which may have been left behind.
+        for id in self.swarms()? {
+            let swarm = self.swarm(&id)?;
+            let who = Saved {
+                swarm: id,
+                name: name.into(),
+            };
+            if swarm.server == server
+                && swarm.key.0 == key.0
+                && let Some(credential) = self.credential(&who)?
+            {
+                return Ok(credential);
+            }
+        }
         let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
         let same =
             |join: &&Joining| join.server == server && join.key.0 == key.0 && join.name == name;
@@ -194,7 +253,7 @@ impl Store {
             name: name.into(),
             credential: Credential(credential.0.clone()),
         });
-        self.save("joining.json", &joining)?;
+        self.save("joining.json", &joining).map_err(cannot_save)?;
         return Ok(credential);
     }
 
@@ -204,8 +263,27 @@ impl Store {
         swarm: &Swarm,
         credential: Credential,
     ) -> Result<(), Failure> {
-        let _guard = self.lock()?;
-        let path = format!("swarms/{}/swarm.json", saved.swarm);
+        let not_saved = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!(
+                    "The server has the name {} now, but it could not be saved here: {error}.",
+                    saved.name
+                ),
+                format!(
+                    "make room or allow writing in {}, then run the same command again from here. From another directory the name is taken",
+                    self.dir.display()
+                ),
+            );
+        };
+        let path = swarm_path(&saved.swarm);
+        let known: Option<Swarm> = self.read(&path)?;
+        let is_known =
+            known.is_some_and(|known| known.server == swarm.server && known.key.0 == swarm.key.0);
+        if is_known && self.credential(saved)?.is_some() {
+            return Ok(()); // Also where nothing can be written.
+        }
+        let _guard = self.lock().map_err(not_saved)?;
         let known: Option<Swarm> = self.read(&path)?;
         if known.is_some_and(|known| known.server != swarm.server && known.key.0 != swarm.key.0) {
             return Err(Failure::new(
@@ -214,37 +292,39 @@ impl Store {
                 "join from another directory, under another name",
             ));
         }
-        self.save(&path, swarm)?;
+        self.save(&path, swarm).map_err(not_saved)?;
         // A saved name is never written again: its credential is all there is of it.
         if self.credential(saved)?.is_none() {
             let agent = Agent {
                 credential: Credential(credential.0.clone()),
             };
-            self.save(&agent_path(saved), &agent)?;
+            self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
-        return self.forget(&credential);
+        return self.forget(&credential, not_saved);
     }
 
     /// Only for a name that turned out to be taken by someone else.
     pub fn abandon_join(&self, credential: &Credential) -> Result<(), Failure> {
-        let _guard = self.lock()?;
-        return self.forget(credential);
+        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        let _guard = self.lock().map_err(cannot_save)?;
+        return self.forget(credential, cannot_save);
     }
 
-    fn forget(&self, credential: &Credential) -> Result<(), Failure> {
+    fn forget(
+        &self,
+        credential: &Credential,
+        failed: impl FnOnce(io::Error) -> Failure,
+    ) -> Result<(), Failure> {
         let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
         joining.retain(|join| join.credential.0 != credential.0);
-        return self.save("joining.json", &joining);
+        return self.save("joining.json", &joining).map_err(failed);
     }
 
     /// Held until the returned file is dropped. Never hold it while talking to a server.
-    fn lock(&self) -> Result<File, Failure> {
-        let lock = || {
-            let file = private().open(self.dir.join("lock"))?;
-            file.lock()?;
-            return Ok(file);
-        };
-        return lock().map_err(|error| cannot_save(&self.dir, &error));
+    fn lock(&self) -> io::Result<File> {
+        let file = private().open(self.dir.join("lock"))?;
+        file.lock()?;
+        return Ok(file);
     }
 
     fn list(&self, path: &str) -> Result<Vec<String>, Failure> {
@@ -278,17 +358,11 @@ impl Store {
         );
     }
 
-    fn save(&self, path: &str, value: &impl Serialize) -> Result<(), Failure> {
-        let save = || {
-            if let Some(parent) = self.dir.join(path).parent() {
-                DirBuilder::new()
-                    .mode(0o700)
-                    .recursive(true)
-                    .create(parent)?;
-            }
-            return self.write(path, &serde_json::to_vec(value)?);
-        };
-        return save().map_err(|error| cannot_save(&self.dir, &error));
+    fn save(&self, path: &str, value: &impl Serialize) -> io::Result<()> {
+        if let Some(parent) = self.dir.join(path).parent() {
+            create_private(parent)?;
+        }
+        return self.write(path, &serde_json::to_vec(value)?);
     }
 
     /// Whole or not at all, also after a power cut. The lock makes one name enough for `new`.
@@ -298,8 +372,14 @@ impl Store {
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&new, &path)?;
-        let parent = path.parent().unwrap_or(&self.dir);
-        return File::open(parent)?.sync_all();
+        // A directory on the way may be new too, and is kept only by the one it is in.
+        for dir in path.ancestors().skip(1) {
+            File::open(dir)?.sync_all()?;
+            if dir == self.dir {
+                break;
+            }
+        }
+        return Ok(());
     }
 }
 
@@ -319,8 +399,17 @@ impl Place {
     }
 }
 
+fn swarm_path(id: &str) -> String {
+    return format!("swarms/{id}/swarm.json");
+}
+
 fn agent_path(saved: &Saved) -> String {
     return format!("swarms/{}/agents/{}.json", saved.swarm, saved.name);
+}
+
+/// Does nothing if the directory is there.
+fn create_private(dir: &Path) -> io::Result<()> {
+    return DirBuilder::new().mode(0o700).recursive(true).create(dir);
 }
 
 fn private() -> OpenOptions {
@@ -337,10 +426,14 @@ fn look(dir: &Path) -> Result<Option<Metadata>, Failure> {
     };
 }
 
-fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
+fn check_is_directory(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if !found.is_dir() {
         return Err(not_trusted(dir, "is not a directory"));
     }
+    return Ok(());
+}
+
+fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
     if found.mode() & 0o077 != 0 {
         return Err(Failure::new(
             Code::NotTrusted,
@@ -356,7 +449,9 @@ fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
 
 /// A project that someone cloned or unpacked can bring a `.qualm` that leads to a stranger.
 fn check_made_here(dir: &Path, found: &Metadata) -> Result<(), Failure> {
-    let me = fs::metadata("/proc/self").map(|process| process.uid());
+    // A new pipe belongs to whoever runs this. Some sandboxes have no /proc to ask.
+    let me = io::pipe().and_then(|(pipe, _)| File::from(OwnedFd::from(pipe)).metadata());
+    let me = me.map(|pipe| pipe.uid());
     let place = fs::read(dir.join(PLACE)).ok();
     let place: Option<Place> = place.and_then(|bytes| serde_json::from_slice(&bytes).ok());
     if me.ok() == Some(found.uid()) && place.is_some_and(|place| place.is(&Place::of(found))) {
@@ -425,8 +520,18 @@ mod tests {
         };
     }
 
-    fn key() -> Key {
-        return Key::from_random([2; 32]);
+    fn saved(swarm: &str, name: &str) -> Saved {
+        return Saved {
+            swarm: swarm.into(),
+            name: name.into(),
+        };
+    }
+
+    fn swarm(server: &str, key: u8) -> Swarm {
+        return Swarm {
+            server: server.into(),
+            key: Key::from_random([key; 32]),
+        };
     }
 
     #[test]
@@ -456,6 +561,9 @@ mod tests {
         let failure = Store::make(&around).err().unwrap();
         assert_eq!(failure.code, Code::HomeDirectory);
         assert!(!project.0.join(DIRECTORY).exists());
+
+        around.chosen = Some(project.0.join("chosen"));
+        assert!(Store::make(&around).is_ok());
     }
 
     #[test]
@@ -481,8 +589,10 @@ mod tests {
         assert_eq!(found(&here), Err(Code::NotTrusted));
         assert_eq!(found(&chosen), Err(Code::NotTrusted));
 
-        fs::set_permissions(&made.dir, PermissionsExt::from_mode(0o755)).unwrap();
-        assert_eq!(found(&there), Err(Code::NotTrusted));
+        for mode in [0o750, 0o705] {
+            fs::set_permissions(&made.dir, PermissionsExt::from_mode(mode)).unwrap();
+            assert_eq!(found(&there), Err(Code::NotTrusted));
+        }
     }
 
     #[test]
@@ -494,14 +604,67 @@ mod tests {
             chosen: Some(chosen.clone()),
             ..project.around("")
         };
+        let relative = Surroundings {
+            chosen: Some("deep/inside".into()),
+            ..project.around("")
+        };
+        assert_eq!(found(&relative), Err(Code::Usage));
+
         fs::write(chosen.join(".gitignore"), "target").unwrap();
         assert_eq!(found(&around), Err(Code::NotTrusted));
         assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), b"target");
 
-        fs::remove_file(chosen.join(".gitignore")).unwrap();
+        // What a `make` that was killed can leave.
+        fs::write(chosen.join(".gitignore"), IGNORE_ALL).unwrap();
+        fs::write(chosen.join("lock"), "").unwrap();
+        fs::write(chosen.join("new"), "{".repeat(200)).unwrap();
         assert_eq!(found(&around), Ok(None));
         Store::make(&around).unwrap();
+        assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), IGNORE_ALL);
         assert_eq!(found(&around), Ok(Some(chosen)));
+    }
+
+    /// As when it is a mounted directory.
+    #[test]
+    fn a_chosen_directory_is_filled_where_it_is() {
+        let project = Project::new("mounted");
+        let (parent, chosen) = (project.0.join("deep"), project.0.join("deep/inside"));
+        fs::set_permissions(&chosen, PermissionsExt::from_mode(0o700)).unwrap();
+        let around = Surroundings {
+            chosen: Some(chosen.clone()),
+            ..project.around("")
+        };
+        fs::set_permissions(&parent, PermissionsExt::from_mode(0o555)).unwrap();
+        let start = || match Store::find(&around) {
+            Ok(None) => Store::make(&around).is_ok(),
+            found => found.is_ok(),
+        };
+        let made = thread::scope(|scope| {
+            let shells = [(); 8].map(|()| scope.spawn(start));
+            return shells.map(|shell| shell.join().unwrap());
+        });
+        fs::set_permissions(&parent, PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(made, [true; 8]);
+        assert_eq!(found(&around), Ok(Some(chosen)));
+    }
+
+    #[test]
+    fn a_place_is_known_by_its_number_and_its_time() {
+        let place = |file_number, created| Place {
+            file_number,
+            created,
+        };
+        for (saved, now, expected) in [
+            (place(7, Some(1)), place(7, Some(1)), true),
+            (place(7, Some(1)), place(8, Some(1)), false),
+            (place(7, Some(1)), place(7, Some(2)), false),
+            (place(7, Some(1)), place(7, None), false),
+            // Made where the file system keeps no time.
+            (place(7, None), place(7, Some(2)), true),
+            (place(7, None), place(8, None), false),
+        ] {
+            assert_eq!(saved.is(&now), expected);
+        }
     }
 
     #[test]
@@ -516,43 +679,160 @@ mod tests {
     fn two_shells_that_join_one_name_send_one_credential() {
         let project = Project::new("join");
         let store = Store::make(&project.around("")).unwrap();
-        let join = || {
-            let sent = store.start_join("https://board.example", &key(), "reviewer");
-            return sent.unwrap().0;
+        let join = |server, key, name| {
+            let swarm = swarm(server, key);
+            return store.start_join(&swarm.server, &swarm.key, name).unwrap().0;
         };
-        let sent: Vec<String> = thread::scope(|scope| {
-            let shells: Vec<_> = (0..8).map(|_| scope.spawn(join)).collect();
-            return shells
-                .into_iter()
-                .map(|shell| shell.join().unwrap())
-                .collect();
+        let sent = thread::scope(|scope| {
+            let shells = [(); 8].map(|()| scope.spawn(|| join("https://a.example", 1, "reviewer")));
+            return shells.map(|shell| shell.join().unwrap());
         });
         assert!(sent.iter().all(|credential| *credential == sent[0]));
 
-        let other = store.start_join("https://board.example", &key(), "tester");
-        assert_ne!(other.unwrap().0, sent[0]);
+        for (server, key, name) in [
+            ("https://b.example", 1, "reviewer"),
+            ("https://a.example", 2, "reviewer"),
+            ("https://a.example", 1, "tester"),
+        ] {
+            assert_ne!(join(server, key, name), sent[0]);
+        }
+
+        // A shell that comes after another one has finished it does not start a new one.
+        let credential = Credential(sent[0].clone());
+        let joined = swarm("https://a.example", 1);
+        store
+            .finish_join(&saved("atlas", "reviewer"), &joined, credential)
+            .unwrap();
+        assert_eq!(join("https://a.example", 1, "reviewer"), sent[0]);
+        let unfinished = fs::read_to_string(store.dir.join("joining.json")).unwrap();
+        assert!(!unfinished.contains(&sent[0]));
+
+        // The unfinished join with key 2 is of no use once another name has brought that key.
+        let joined = swarm("https://a.example", 2);
+        store
+            .finish_join(&saved("atlas", "tester"), &joined, new_credential())
+            .unwrap();
+        assert_eq!(join("https://a.example", 2, "reviewer"), sent[0]);
+    }
+
+    /// Takes back one write after the other from a join that is saved.
+    #[test]
+    fn a_join_that_was_stopped_while_it_saved_goes_on_with_its_credential() {
+        let project = Project::new("stopped");
+        let store = Store::make(&project.around("")).unwrap();
+        let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
+        let start = || store.start_join(&joined.server, &joined.key, &who.name);
+        let sent = start().unwrap().0;
+        let joining = store.dir.join("joining.json");
+        let unfinished = fs::read(&joining).unwrap();
+
+        let atlas = store.dir.join("swarms/atlas");
+        let steps = ["agents/reviewer.json", "agents", "swarm.json", ""];
+        for undone in 0..=steps.len() {
+            let credential = Credential(sent.clone());
+            store.finish_join(&who, &joined, credential).unwrap();
+            fs::write(&joining, &unfinished).unwrap();
+            for step in &steps[..undone] {
+                let path = atlas.join(step);
+                let removed = if path.is_dir() {
+                    fs::remove_dir(path)
+                } else {
+                    fs::remove_file(path)
+                };
+                removed.unwrap();
+            }
+            for id in store.swarms().unwrap() {
+                assert!(store.swarm(&id).is_ok(), "{undone}");
+            }
+            assert_eq!(start().unwrap().0, sent);
+        }
+        store.finish_join(&who, &joined, start().unwrap()).unwrap();
+        assert_eq!(store.credential(&who).unwrap().unwrap().0, sent);
+
+        // Once it is saved, nothing has to be written.
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o500)).unwrap();
+        store.finish_join(&who, &joined, start().unwrap()).unwrap();
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn names_and_swarms_are_listed_in_order() {
+        let project = Project::new("order");
+        let store = Store::make(&project.around("")).unwrap();
+        let mut names = [
+            ("sales", "writer"),
+            ("atlas", "tester"),
+            ("night", "clerk"),
+            ("atlas", "reviewer"),
+            ("field", "scout"),
+            ("atlas", "kestrel"),
+        ]
+        .map(|(swarm, name)| saved(swarm, name));
+        for who in &names {
+            let swarm = swarm("https://a.example", 1);
+            store.finish_join(who, &swarm, new_credential()).unwrap();
+        }
+        names.sort();
+        assert_eq!(store.names().unwrap(), names);
+        assert_eq!(
+            store.swarms().unwrap(),
+            ["atlas", "field", "night", "sales"]
+        );
     }
 
     #[test]
     fn a_saved_name_is_never_replaced() {
         let project = Project::new("saved");
         let store = Store::make(&project.around("")).unwrap();
-        let saved = Saved {
-            swarm: "atlas".into(),
-            name: "reviewer".into(),
-        };
-        let swarm = Swarm {
-            server: "https://board.example".into(),
-            key: key(),
-        };
+        let who = saved("atlas", "reviewer");
         for byte in [3, 4] {
             let credential = Credential::from_random([byte; 32]);
-            store.finish_join(&saved, &swarm, credential).unwrap();
+            let swarm = swarm("https://a.example", 1);
+            store.finish_join(&who, &swarm, credential).unwrap();
         }
-        let kept = store.credential(&saved).unwrap().unwrap();
+        let kept = store.credential(&who).unwrap().unwrap();
         assert_eq!(kept.0, Credential::from_random([3; 32]).0);
-        assert_eq!(store.names().unwrap(), [saved]);
+        assert_eq!(store.names().unwrap(), [who]);
         let file = fs::metadata(store.dir.join("swarms/atlas/swarm.json")).unwrap();
         assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_saved_is_not_sent_elsewhere() {
+        let project = Project::new("unsaved");
+        let store = Store::make(&project.around("")).unwrap();
+        let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
+        let sent = store.start_join(&joined.server, &joined.key, &who.name);
+        let finish = || {
+            let sent = Credential(sent.as_ref().unwrap().0.clone());
+            return store.finish_join(&who, &joined, sent);
+        };
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o500)).unwrap();
+        let failure = finish().err().unwrap();
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o700)).unwrap();
+        assert_eq!(failure.code, Code::CannotSave);
+        let message = "The server has the name reviewer now, but it could not be saved here: ";
+        assert!(failure.message.starts_with(message), "{}", failure.message);
+        assert!(!failure.next.contains("QUALM_DIR"), "{}", failure.next);
+        assert!(finish().is_ok());
+    }
+
+    #[test]
+    fn a_swarm_can_move_or_change_its_key_but_not_both() {
+        let project = Project::new("moved");
+        let store = Store::make(&project.around("")).unwrap();
+        for (server, key, expected) in [
+            ("https://a.example", 1, Ok(())),
+            ("https://b.example", 1, Ok(())),
+            ("https://b.example", 2, Ok(())),
+            ("https://a.example", 1, Err(Code::CannotSave)),
+        ] {
+            let who = saved("atlas", "reviewer");
+            let result = store.finish_join(&who, &swarm(server, key), new_credential());
+            assert_eq!(result.map_err(|failure| failure.code), expected);
+        }
+        let kept = store.swarm("atlas").unwrap();
+        assert_eq!(kept.server, "https://b.example");
+        assert_eq!(kept.key.0, Key::from_random([2; 32]).0);
     }
 }

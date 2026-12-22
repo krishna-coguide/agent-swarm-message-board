@@ -7,18 +7,20 @@ use std::process::{Command as Program, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link};
-use qualm_wire::{BODY_MAX_BYTES, Credential, Field, Key, Part, Problem, Refusal, name_problem};
+use qualm_wire::{
+    BODY_MAX_BYTES, Call, Credential, Field, Key, Part, Problem, Refusal, name_problem,
+};
 
 use crate::args::{Acting, Args, Command, Limit};
-use crate::failure::{Code, Failure};
+use crate::failure::{Code, Failure, because};
 use crate::print::{self, Asked, How};
 use crate::store::{Saved, Store, Surroundings, Swarm};
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
 
-/// Returns the exit code.
-pub async fn run(args: Args) -> Result<u8, Failure> {
+/// `typed` is every word after `qualm`. Returns the exit code.
+pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
     let json = args.json;
     return match args.command {
         None => guide(json),
@@ -32,14 +34,14 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             topics,
             acting,
         }) => {
-            let agent = Agent::sign_in(acting, "subscribe")?;
+            let agent = Agent::sign_in(acting, json, typed)?;
             match feed {
-                Some(feed) => subscribe(json, agent, feed, topics).await,
-                None if topics.is_empty() => following(json, agent).await,
+                Some(feed) => subscribe(agent, feed, topics).await,
+                None if topics.is_empty() => following(agent).await,
                 None => Err(Failure::new(
                     Code::Usage,
                     "A feed needs a name. Any name you choose will do.",
-                    "qualm subscribe FEED --topic TOPIC",
+                    print::again(&agent.typed, " FEED"),
                 )),
             }
         }
@@ -48,7 +50,7 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             file,
             topics,
             acting,
-        }) => post(json, title, file, topics, acting).await,
+        }) => post(Agent::sign_in(acting, json, typed)?, title, file, topics).await,
         Some(Command::Pull {
             wait,
             limit,
@@ -56,7 +58,7 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
             from,
             acting,
         }) => {
-            let agent = Agent::sign_in(acting, "pull")?;
+            let agent = Agent::sign_in(acting, json, typed)?;
             let how = match (from, wait, peek) {
                 (Some(id), _, _) => How::From(id),
                 (None, true, true) => How::WaitAndPeek,
@@ -64,9 +66,9 @@ pub async fn run(args: Args) -> Result<u8, Failure> {
                 (None, false, true) => How::Peek,
                 (None, false, false) => How::Pull,
             };
-            pull(json, agent, how, limit).await
+            pull(agent, how, limit).await
         }
-        Some(Command::Read { id, acting }) => read(json, Agent::sign_in(acting, "read")?, id).await,
+        Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
     };
 }
 
@@ -94,22 +96,37 @@ fn find_names() -> Result<Vec<Saved>, Failure> {
     };
 }
 
-/// Who acts, and the connection to act on.
+/// Who acts, how it was asked, and the connection to act on.
 struct Agent {
     who: Saved,
     /// ` --as NAME` if the command had it, to be printed back.
     flag: String,
+    json: bool,
+    /// Every word after `qualm`.
+    typed: Vec<String>,
+    server: String,
     client: Client,
 }
 
 impl Agent {
-    fn sign_in(acting: Acting, command: &str) -> Result<Agent, Failure> {
-        let Some(store) = Store::find(&surroundings()?)? else {
-            return Err(Failure::new(
-                Code::NotJoined,
-                "No .qualm here or in any directory above.",
-                "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
-            ));
+    fn sign_in(acting: Acting, json: bool, typed: Vec<String>) -> Result<Agent, Failure> {
+        let around = surroundings()?;
+        let Some(store) = Store::find(&around)? else {
+            return Err(match around.chosen {
+                Some(dir) => Failure::new(
+                    Code::NotJoined,
+                    format!(
+                        "Nobody has joined in QUALM_DIR, which is {}.",
+                        dir.display()
+                    ),
+                    "set QUALM_DIR to the .qualm of your project, unset it, or qualm join NAME --server URL",
+                ),
+                None => Failure::new(
+                    Code::NotJoined,
+                    "No .qualm here or in any directory above.",
+                    "go to your project, set QUALM_DIR to its .qualm, or qualm join NAME --server URL",
+                ),
+            });
         };
         let flag = match &acting.name {
             Some(name) => format!(" --as {}", print::quoted(name)),
@@ -120,59 +137,66 @@ impl Agent {
             let name = std::env::var_os("QUALM_AS")?;
             return Some(name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
         };
-        let typed = acting.name.or_else(inherited);
-        let who = choose(store.names()?, typed.as_deref(), command)?;
+        let name = acting.name.or_else(inherited);
+        let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
         let server = Address::parse(&swarm.server)
-            .map_err(|error| Failure::from_client(error, &who.name, &flag))?;
+            .map_err(|error| Failure::from_client(error, &who.to_string(), &flag, &swarm.server))?;
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
         return Ok(Agent {
+            server: server.as_str().into(),
             client: Client::new(server, credential),
             who,
             flag,
+            json,
+            typed,
         });
     }
 
     fn failed(&self, error: Error) -> Failure {
-        return Failure::from_client(error, &self.who.name, &self.flag);
+        let who = self.who.to_string();
+        return Failure::from_client(error, &who, &self.flag, &self.server);
     }
 }
 
 /// Never guesses, and never takes another name for one that is not here.
-fn choose(names: Vec<Saved>, typed: Option<&str>, command: &str) -> Result<Saved, Failure> {
+fn choose(names: Vec<Saved>, name: Option<&str>, typed: &[String]) -> Result<Saved, Failure> {
     if names.is_empty() {
         return Err(nobody_here());
     }
-    let Some(typed) = typed else {
+    let Some(name) = name else {
         return match names.as_slice() {
             [only] => Ok(only.clone()),
             several => Err(Failure::new(
                 Code::NoName,
                 print::saved_here(several),
-                format!("qualm {command} --as NAME, with the name you were given"),
+                format!(
+                    "{}, with the name you were given",
+                    print::again(typed, " --as NAME")
+                ),
             )),
         };
     };
-    let is_typed = |saved: &&Saved| saved.name == typed || saved.to_string() == typed;
-    let matching: Vec<&Saved> = names.iter().filter(is_typed).collect();
+    let is_named = |saved: &&Saved| saved.name == name || saved.to_string() == name;
+    let matching: Vec<&Saved> = names.iter().filter(is_named).collect();
     return match matching.as_slice() {
-        [] => Err(unknown_name(typed, &names)),
+        [] => Err(unknown_name(name, &names)),
         [only] => Ok((*only).clone()),
         [first, ..] => Err(Failure::new(
             Code::AmbiguousName,
-            format!("The name {typed} is saved here for several swarms."),
+            format!("The name {name} is saved here for several swarms."),
             format!("name the swarm too, such as --as {first}"),
         )),
     };
 }
 
-fn unknown_name(typed: &str, names: &[Saved]) -> Failure {
+fn unknown_name(name: &str, names: &[Saved]) -> Failure {
     return Failure::new(
         Code::UnknownName,
         format!(
-            "The name {typed} is not saved here. {}",
+            "The name {name} is not saved here. {}",
             print::saved_here(names)
         ),
         "use one of these with --as, or join under the new name first",
@@ -195,7 +219,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
     if let Some(problem) = name_problem(name) {
         let field = Field::Name;
         let refusal = Refusal::Invalid { field, problem };
-        return Err(join_failed(Error::Refused(refusal), name));
+        return Err(Failure::from_refusal(refusal, name, ""));
     }
     if swarm.is_some() && server.is_some() {
         return Err(Failure::new(
@@ -208,7 +232,8 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
     let found = Store::find(&around)?;
     let (store, who, is_new) = match (server, found) {
         (Some(server), found) => {
-            let server = Address::parse(server).map_err(|error| join_failed(error, name))?;
+            let server =
+                Address::parse(server).map_err(|error| join_failed(error, name, server))?;
             let key = given_key(prompt)?;
             let store = match found {
                 Some(store) => store,
@@ -230,7 +255,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
             ));
         }
     };
-    let names = store.names()?.len();
+    let names = store.names()?;
     let saved_in = store.dir().display().to_string();
     return say(&if json {
         print::json(&print::Joined {
@@ -239,7 +264,11 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
             saved_in,
         })
     } else {
-        print::joined(&who, &saved_in, names, is_new)
+        let reach = match around.chosen {
+            Some(_) => "for every command with this QUALM_DIR",
+            None => "for this directory and everything below it",
+        };
+        print::joined(&who, &format!("{saved_in}, {reach}"), &names, is_new)
     });
 }
 
@@ -287,8 +316,9 @@ async fn join_server(
     return join_anew(store, server, &key, name).await;
 }
 
-/// The saved key goes first. So a key in the environment that belongs to another swarm cannot put
-/// the name in the wrong room.
+/// The saved key goes first, and only a name that is saved here is sent with another one. So a key
+/// in the environment that belongs to another swarm cannot put a new name in the wrong room, which
+/// nobody could undo.
 async fn join_saved(
     store: &Store,
     swarm: Option<&str>,
@@ -315,38 +345,36 @@ async fn join_saved(
         }
     };
     let swarm = store.swarm(&id)?;
-    let server = Address::parse(&swarm.server).map_err(|error| join_failed(error, name))?;
+    let server =
+        Address::parse(&swarm.server).map_err(|error| join_failed(error, name, &swarm.server))?;
     let who = Saved {
         swarm: id,
         name: name.into(),
     };
-    let result = join_as(store, &server, &swarm.key, &who).await;
-    let Err(failure) = result else {
-        return result;
+    let Some(credential) = store.credential(&who)? else {
+        return match join_anew(store, &server, &swarm.key, name).await {
+            Err(failure) if failure.code == Code::BadKey => Err(Failure::new(
+                Code::BadKey,
+                format!("The key saved here no longer opens {}.", who.swarm),
+                format!(
+                    "ask for the present key, set QUALM_KEY to it, then qualm join {name} --server {}",
+                    print::quoted(&swarm.server)
+                ),
+            )),
+            result => result,
+        };
     };
-    if failure.code != Code::BadKey {
-        return Err(failure);
+    let copy = Credential(credential.0.clone());
+    match enter(store, &server, &swarm.key, name, copy).await {
+        Err(failure) if failure.code == Code::BadKey => {}
+        result => return Ok((result?, false)),
     }
     let Some(key) = given_key(prompt)? else {
-        let message = "The saved key does not open this swarm any more.";
-        return Err(Failure::new(failure.code, message, failure.next));
+        let who = who.to_string();
+        return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
     };
-    return join_as(store, &server, &key, &who).await;
-}
-
-async fn join_as(
-    store: &Store,
-    server: &Address,
-    key: &Key,
-    who: &Saved,
-) -> Result<(Saved, bool), Failure> {
-    return match store.credential(who)? {
-        Some(credential) => {
-            let who = enter(store, server, key, &who.name, credential).await?;
-            Ok((who, false))
-        }
-        None => join_anew(store, server, key, &who.name).await,
-    };
+    let who = enter(store, &server, &key, name, credential).await?;
+    return Ok((who, false));
 }
 
 async fn join_anew(
@@ -375,10 +403,10 @@ async fn enter(
     let sent = Credential(credential.0.clone());
     let swarm = Client::join(server, Key(key.0.clone()), name.into(), sent)
         .await
-        .map_err(|error| join_failed(error, name))?;
+        .map_err(|error| join_failed(error, name, server.as_str()))?;
     // It becomes the name of a directory.
     if name_problem(&swarm).is_some() {
-        return Err(join_failed(Error::Unexpected, name));
+        return Err(join_failed(Error::Unexpected, name, server.as_str()));
     }
     let who = Saved {
         swarm,
@@ -392,10 +420,10 @@ async fn enter(
     return Ok(who);
 }
 
-fn join_failed(error: Error, name: &str) -> Failure {
+fn join_failed(error: Error, name: &str, server: &str) -> Failure {
     return match error {
         Error::Unconfirmed(refusal) => Failure::unconfirmed("The name", refusal, name, ""),
-        error => Failure::from_client(error, name, ""),
+        error => Failure::from_client(error, name, "", server),
     };
 }
 
@@ -430,48 +458,59 @@ fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
     return Ok((!key.is_empty()).then_some(Key(key)));
 }
 
-/// A shell turns the echo off, and on again also after Ctrl-C.
+/// A shell turns the echo off before it asks, and on again when it ends. After Ctrl-C the
+/// interactive shell around may have done that already, and then this one is not allowed to.
 fn read_hidden() -> io::Result<String> {
-    tell("Key: ");
-    let script = r#"trap 'stty echo' EXIT; trap 'exit 1' INT TERM
-stty -echo; IFS= read -r key; printf %s "$key""#;
+    let script = r#"trap 'stty echo 2>/dev/null' EXIT; trap 'exit 1' INT TERM
+stty -echo || exit 1
+printf 'Key: ' >&2; IFS= read -r key; echo >&2
+printf %s "$key""#;
     let output = Program::new("sh")
         .args(["-c", script])
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         .output()?;
-    tell("\n");
     return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
 }
 
-async fn following(json: bool, mut agent: Agent) -> Result<u8, Failure> {
+async fn following(mut agent: Agent) -> Result<u8, Failure> {
     let result = agent.client.subscriptions().await;
     let following = print::Following::new(result.map_err(|error| agent.failed(error))?);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&following)
     } else {
         following.text(&agent.flag)
     });
 }
 
-async fn subscribe(
-    json: bool,
-    mut agent: Agent,
-    feed: String,
-    topics: Vec<String>,
-) -> Result<u8, Failure> {
-    if topics.is_empty() {
-        return Err(Failure::new(
-            Code::NoTopic,
-            "A feed needs at least one topic.",
-            format!(
-                "qualm subscribe {} --topic TOPIC{}",
-                print::quoted(&feed),
-                agent.flag
-            ),
-        ));
-    }
+async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Result<u8, Failure> {
     let topics = without_repeats(topics);
+    let call = Call::Subscribe {
+        name: feed.clone(),
+        topics: topics.clone(),
+    };
+    // Before anything is sent.
+    if let Err(refusal) = call.validate() {
+        return Err(match refusal {
+            // A topic without a name is reported like this too.
+            Refusal::Invalid {
+                field: Field::Topics,
+                problem: Problem::Empty,
+            } if topics.is_empty() => Failure::new(
+                Code::NoTopic,
+                "A feed needs at least one topic.",
+                print::again(&agent.typed, " --topic TOPIC"),
+            ),
+            Refusal::Invalid {
+                field: Field::Subscription,
+                problem: Problem::InUse,
+            } => Failure {
+                next: print::subscribe_command(&feed, &topics, &agent.flag),
+                ..agent.failed(Error::Refused(refusal))
+            },
+            refusal => agent.failed(Error::Refused(refusal)),
+        });
+    }
     let before = agent.client.subscriptions().await;
     let before = before.map_err(|error| agent.failed(error))?;
     let result = agent.client.subscribe(feed.clone(), topics.clone()).await;
@@ -496,7 +535,7 @@ async fn subscribe(
         name: feed,
         topics,
     };
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&followed)
     } else {
         print::followed(&followed, is_new, &agent.flag)
@@ -504,52 +543,51 @@ async fn subscribe(
 }
 
 async fn post(
-    json: bool,
+    mut agent: Agent,
     title: String,
     file: Option<String>,
     topics: Vec<String>,
-    acting: Acting,
 ) -> Result<u8, Failure> {
-    let mut agent = Agent::sign_in(acting, "post 'TITLE' --topic TOPIC")?;
-    let command = |file: Option<&str>| print::post_command(&title, file, &topics, &agent.flag);
     if topics.is_empty() {
         return Err(Failure::new(
             Code::NoTopic,
             "A post needs at least one topic.",
-            command(file.as_deref()),
+            print::again(&agent.typed, " --topic TOPIC"),
         ));
     }
     let body = match file.as_deref() {
-        None if stdin_has_text() => {
+        None if may_hold_text(io::stdin()) => {
             return Err(Failure::new(
                 Code::NoDash,
                 "Text was piped in, but the command does not say to read it.",
                 format!(
-                    "to post the text, {}\n      to post the title alone, add </dev/null",
-                    command(Some("-"))
+                    "to post the text, {} -\n      to post the title alone, add </dev/null",
+                    print::again(&agent.typed, "")
                 ),
             ));
         }
         None => String::new(),
-        Some("-") => {
-            let body = read_text(io::stdin().lock(), "stdin")?;
-            if body.is_empty() {
-                return Err(Failure::new(
-                    Code::NoText,
-                    "The command says to read stdin, but nothing came in.",
-                    format!(
-                        "pipe the text in, or post the title alone: {}",
-                        command(None)
-                    ),
-                ));
-            }
-            body
-        }
+        Some("-") => read_text(io::stdin().lock(), "stdin")?,
         Some(path) => match File::open(path) {
             Ok(file) => read_text(file, path)?,
             Err(error) => return Err(bad_file(path, &error.to_string())),
         },
     };
+    // A post stays for ever, so one that has lost its text must not get out.
+    if let Some(file) = file.filter(|_| body.is_empty()) {
+        return Err(match file.as_str() {
+            "-" => Failure::new(
+                Code::NoText,
+                "The command says to read stdin, but nothing came in.",
+                "pipe the text in, or leave out the - to post the title alone",
+            ),
+            path => Failure::new(
+                Code::NoText,
+                format!("{} is empty.", print::quoted(path)),
+                "write the text into it, or leave it out to post the title alone",
+            ),
+        });
+    }
     let has_text = !body.is_empty();
     let length = title.chars().count();
     let topics = without_repeats(topics);
@@ -567,7 +605,7 @@ async fn post(
         return failure;
     })?;
     let post = print::Post::new(&posted, &agent.who, topics);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&post)
     } else {
         post.text(has_text, now())
@@ -575,10 +613,11 @@ async fn post(
 }
 
 /// Looks only at what stdin is. Reading could wait for ever on a pipe that nobody closes.
-fn stdin_has_text() -> bool {
-    let stdin = io::stdin().as_fd().try_clone_to_owned().map(File::from);
-    let kind = stdin.and_then(|stdin| stdin.metadata());
-    return kind.is_ok_and(|kind| kind.is_file() || kind.file_type().is_fifo());
+fn may_hold_text(stdin: impl AsFd) -> bool {
+    let stdin = stdin.as_fd().try_clone_to_owned().map(File::from);
+    let kind = stdin.and_then(|stdin| Ok(stdin.metadata()?.file_type()));
+    // Some programs hand over a socket where a shell makes a pipe.
+    return kind.is_ok_and(|kind| kind.is_file() || kind.is_fifo() || kind.is_socket());
 }
 
 fn read_text(source: impl Read, name: &str) -> Result<String, Failure> {
@@ -606,23 +645,30 @@ fn bad_file(name: &str, why: &str) -> Failure {
     );
 }
 
-async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
+async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
     let result = match how {
         How::From(id) => agent.client.pull(Some(id - 1)).await,
         How::Pull | How::Peek => agent.client.pull(None).await,
         How::Wait | How::WaitAndPeek => {
             let link = |link| {
                 let note = match link {
-                    Link::Lost(_) => "Lost the server. Still trying.",
-                    Link::Back => "Server is back.",
+                    Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
+                    Link::Back => "The server answers now.".into(),
                 };
-                tell(&print::note(note, None, json));
+                tell(&print::note(&note, None, agent.json));
             };
             agent.client.wait(limit.map(Limit::duration), link).await
         }
     };
     let parts = match (how, result) {
         (_, Ok(parts)) => parts,
+        (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest: 0, .. }))) => {
+            return Err(Failure::new(
+                Code::PositionUnknown,
+                "There are no posts yet.",
+                format!("to wait for the first one, qualm pull --wait{}", agent.flag),
+            ));
+        }
         (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest, .. }))) => {
             return Err(Failure::new(
                 Code::PositionUnknown,
@@ -643,9 +689,10 @@ async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> R
         how,
         limit,
         flag: agent.flag.clone(),
+        again: print::again(&agent.typed, ""),
     };
     // What was not printed is not marked read.
-    say(&if json {
+    say(&if agent.json {
         print::json(&pull)
     } else {
         pull.items(&asked, now())
@@ -654,12 +701,14 @@ async fn pull(json: bool, mut agent: Agent, how: How, limit: Option<Limit>) -> R
     for part in &unread {
         if let Err(error) = agent.client.confirm(part).await {
             confirmed = false;
-            let text = "Could not mark these read. They will come again.";
-            let code = agent.failed(error).code;
-            tell(&print::note(text, Some(code), json));
+            if !pull.is_empty() {
+                let text = "Could not mark these read. They may come again.";
+                let code = agent.failed(error).code;
+                tell(&print::note(text, Some(code), agent.json));
+            }
         }
     }
-    if !json {
+    if !agent.json {
         let said = say(&pull.ending(&asked, confirmed));
         // After items, `| head -1` has closed stdout by now. Its first line had the way back.
         if pull.is_empty() {
@@ -682,10 +731,10 @@ fn without_items(part: &Part) -> Part {
     };
 }
 
-async fn read(json: bool, mut agent: Agent, id: u64) -> Result<u8, Failure> {
+async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id).await;
     let read = print::Read::new(result.map_err(|error| agent.failed(error))?);
-    return say(&if json {
+    return say(&if agent.json {
         print::json(&read)
     } else {
         read.text(now())
@@ -707,10 +756,10 @@ pub fn say(text: &str) -> Result<u8, Failure> {
     let mut out = io::stdout().lock();
     return match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => Ok(0),
-        Err(_) => Err(Failure::new(
+        Err(error) => Err(Failure::new(
             Code::NoOutput,
-            "Nobody reads the output of this command.",
-            "run it again without closing its output",
+            format!("The output could not be written: {error}."),
+            "run the command again when somebody reads its output and there is room for it",
         )),
     };
 }
@@ -730,7 +779,7 @@ fn surroundings() -> Result<Surroundings, Failure> {
         ));
     };
     return Ok(Surroundings {
-        // Without a slash at the end, which a new directory's name cannot have.
+        // Without a slash at the end, which would make a link look like the directory behind it.
         chosen: path("QUALM_DIR").map(|dir| PathBuf::from(dir).components().collect()),
         working,
         // The working directory has no links in it, so this must not have any either.
@@ -745,14 +794,27 @@ fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream;
+
     use super::*;
+
+    #[test]
+    fn text_can_wait_in_a_pipe_a_socket_or_a_file() {
+        let (pipe, _writer) = io::pipe().unwrap();
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let file = File::open(std::env::current_exe().unwrap()).unwrap();
+        let nothing = File::open("/dev/null").unwrap();
+        assert!(may_hold_text(pipe) && may_hold_text(socket) && may_hold_text(file));
+        assert!(!may_hold_text(nothing));
+    }
 
     #[test]
     fn a_name_is_never_guessed() {
         let one = ["atlas/reviewer"].as_slice();
         let two = &["atlas/reviewer", "atlas/tester"];
         let rooms = &["atlas/reviewer", "sales/reviewer"];
-        for (saved, typed, expected) in [
+        let pull = ["pull", "--wait"].map(String::from);
+        for (saved, name, expected) in [
             (one, None, Ok("atlas/reviewer")),
             (one, Some("reviewer"), Ok("atlas/reviewer")),
             (one, Some("tester"), Err(Code::UnknownName)),
@@ -768,7 +830,7 @@ mod tests {
                 swarm: swarm.into(),
                 name: name.into(),
             });
-            let chosen = choose(saved.collect(), typed, "pull");
+            let chosen = choose(saved.collect(), name, &pull);
             let chosen = chosen
                 .map(|who| who.to_string())
                 .map_err(|failure| failure.code);
