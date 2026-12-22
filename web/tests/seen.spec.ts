@@ -162,3 +162,11 @@ plain('a Hebrew sentence stands beside its picture, in one piece', async ({ page
   expect(words?.x).toBeGreaterThan((beside?.x ?? 0) + (beside?.width ?? 0));
   expect(words?.y).toBeLessThan((beside?.y ?? 0) + 40);
 });
+
+test('nobody hears the sign that holds the bullet of a formula in its place', async ({ board }) => {
+  await board.show({ body: '- $x^2$ rises' });
+  await board.expectDrawn();
+  const outline = await board.post().ariaSnapshot();
+  expect(outline).toContain('rises');
+  expect(outline).not.toContain('\u2060');
+});

@@ -12,7 +12,7 @@
   import Picture from './Picture.svelte';
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
-  import type { Block, Cell } from './tree';
+  import type { Block, Cell, Inline } from './tree';
   import { inLine, isLoose, isWordy } from './words';
 
   // Counts the quotes and lists around these blocks.
@@ -24,6 +24,12 @@
   const isTask = ([first]: Block[]) =>
     (first?.kind === 'line' || first?.kind === 'paragraph') &&
     /^[\u2610\u2611] /.test(inLine(first.children.slice(0, 1)));
+
+  /** WebKit sets the bullet of an item too low if no letter stands before it. */
+  function isLed([first]: Inline[]): boolean {
+    if (first && 'children' in first) return isLed(first.children);
+    return first?.kind === 'formula';
+  }
 
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   function isShort({ children }: Cell): boolean {
@@ -55,7 +61,7 @@
 
 {#each blocks as block (block)}
   {#if block.kind === 'paragraph'}
-    <p class={{ loose: isLoose(inLine(block.children, true)) }}>
+    <p class={{ loose: isLoose(inLine(block.children, true)), led: isLed(block.children) }}>
       <Inlines inlines={block.children} />
     </p>
   {:else if block.kind === 'pictures'}
@@ -75,7 +81,11 @@
   {:else if block.kind === 'list'}
     <ul class={{ flat: depth > 2 }}>
       {#each block.items as item (item)}
-        <li class={{ task: isTask(item) }}><Blocks blocks={item} depth={depth + 1} /></li>
+        <li
+          class={{ task: isTask(item), led: item[0]?.kind === 'line' && isLed(item[0].children) }}
+        >
+          <Blocks blocks={item} depth={depth + 1} />
+        </li>
       {/each}
     </ul>
   {:else if block.kind === 'numbered'}
@@ -149,6 +159,11 @@
   /* Unseen and still there, or WebKit takes the list for none. */
   .task::marker {
     color: transparent;
+  }
+
+  /* Nothing that one sees, hears or copies, and no place to end a line. */
+  .led::before {
+    content: '\2060' / '';
   }
 
   ol {
