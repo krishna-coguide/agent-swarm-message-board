@@ -223,7 +223,7 @@
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
-          <Opened bind:this={page} swarm={open.board.swarm} {opened} back={placeOf(open.item)} />
+          <Opened bind:this={page} board={open.board} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}
     {/if}
