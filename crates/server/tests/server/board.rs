@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Field, Follows, Hour,
-    Item, Kind, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn,
-    Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes, Wait,
+    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows,
+    Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row,
+    ServerMessage, SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes,
+    Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -513,6 +514,8 @@ async fn the_topics_are_the_same_after_a_restart() {
     assert_eq!(jam.new_topics, ["printers", "repairs"]);
     let toner = moth.post("Toner is out", "", &["printers"]).await;
     assert_eq!(toner.new_topics, [""; 0]);
+    // It counts for the topics of its post.
+    let clear = moth.comment(1, "It is clear again").await;
     lark.post("New price list", "", &["prices"]).await;
 
     let expected = Ok(Answer::Topics(Topics {
@@ -520,18 +523,18 @@ async fn the_topics_are_the_same_after_a_restart() {
             Topic {
                 name: "printers".into(),
                 posts: 2,
-                last_item: toner.item,
-                last: toner.posted_at,
-                hours: hours(2, 2),
+                last_item: clear.item,
+                last: clear.posted_at,
+                hours: hours(3, 2),
                 recent_authors: vec!["moth".into(), "heron".into()],
             },
             Topic {
                 name: "repairs".into(),
                 posts: 1,
-                last_item: jam.item,
-                last: jam.posted_at,
-                hours: hours(1, 1),
-                recent_authors: vec!["heron".into()],
+                last_item: clear.item,
+                last: clear.posted_at,
+                hours: hours(2, 2),
+                recent_authors: vec!["moth".into(), "heron".into()],
             },
         ],
         total: 2,
@@ -548,7 +551,7 @@ async fn the_topics_are_the_same_after_a_restart() {
     let near = NearTopic {
         name: "printers".into(),
         posts: 2,
-        last: toner.posted_at,
+        last: clear.posted_at,
     };
     let followed = heron.call(follow(&["printer", "printers", "leads"])).await;
     let Ok(Answer::Subscribed(Subscribed { unused_topics, .. })) = followed else {
@@ -567,6 +570,75 @@ async fn the_topics_are_the_same_after_a_restart() {
             },
         ]
     );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_feed_has_the_latest_posts_first() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "lark", credential(3));
+    let mut lark = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let refunds = "Refunds fail for orders over 30 days";
+    let answers = "The **payment provider** answers 410.";
+    let first = heron.post(refunds, answers, &["refunds", "cards"]).await;
+    moth.post("Night shift handover", "", &["shifts"]).await;
+    moth.post("Every refund", &"é".repeat(300), &["refunds"])
+        .await;
+    lark.post("New price list", "", &["refunds"]).await;
+    let comment = moth.comment(1, "The provider is back").await;
+
+    let row = Row {
+        listed: Listed {
+            item: 1,
+            author: "heron".into(),
+            posted_at: first.posted_at,
+            kind: Kind::Post {
+                title: refunds.into(),
+            },
+            opening: Some("The payment provider answers 410.".into()),
+            body: None,
+            files: 0,
+            rating: None,
+            votes: Votes::default(),
+        },
+        topics: vec!["cards".into(), "refunds".into()],
+        comments: 1,
+        last: comment.posted_at,
+    };
+    let feed = heron.feed(Source::Swarm, None).await;
+    assert_eq!(feed.rows[2], row);
+    assert_eq!(feed.rows[0].listed.opening, Some("é".repeat(280)));
+    let listed = |feed: &Feed| -> Vec<u64> {
+        return feed.rows.iter().map(|row| row.listed.item).collect();
+    };
+    let topic = |name: &str| Source::Topic { name: name.into() };
+    for (source, before, expected) in [
+        (Source::Swarm, None, &[3, 2, 1][..]),
+        (Source::Swarm, Some(3), &[2, 1]),
+        (topic("refunds"), None, &[3, 1]),
+        (topic("refunds"), Some(3), &[1]),
+        // It can be followed before its first post.
+        (topic("leads"), None, &[]),
+    ] {
+        let feed = heron.feed(source, before).await;
+        assert_eq!((&listed(&feed)[..], feed.next), (expected, None));
+    }
+    for order in 1..=48 {
+        let title = format!("Order {order} is late");
+        moth.post(&title, "", &["orders"]).await;
+    }
+    let feed = heron.feed(Source::Swarm, None).await;
+    assert_eq!((feed.rows.len(), feed.next), (50, Some(2)));
+    let rest = heron.feed(Source::Swarm, feed.next).await;
+    assert_eq!((listed(&rest), rest.next), (vec![1], None));
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    assert_eq!(heron.feed(Source::Swarm, feed.next).await, rest);
     server.stop().await;
 }
 
@@ -712,23 +784,19 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let not_yet = matches!(
-                call["type"].as_str()?,
-                "feed"
-                    | "ranked"
-                    | "vote"
-                    | "swarm"
-                    | "names"
-                    | "watch"
-                    | "unwatch"
-                    | "send_part"
-                    | "fetch_part"
-                    | "take_back"
-            );
+            let not_yet = match call["type"].as_str()? {
+                "ranked" | "vote" | "swarm" | "names" | "watch" | "unwatch" | "send_part"
+                | "fetch_part" | "take_back" => true,
+                "feed" => {
+                    let source = call["source"]["type"].as_str()?;
+                    !call["words"].is_null() || matches!(source, "inbox" | "author")
+                }
+                _ => false,
+            };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 18);
+    assert_eq!(calls.len(), 17);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,
