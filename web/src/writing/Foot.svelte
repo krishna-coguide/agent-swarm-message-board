@@ -5,7 +5,6 @@
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
-  import { canGoAgain } from '../parts/refusal';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
 
@@ -82,7 +81,7 @@
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(
     foot.says === 'refused'
-      ? !foot.isOffline && canGoAgain(foot.refusal)
+      ? !foot.isOffline && foot.refusal.code === 'cannot_store'
       : 'canRetry' in foot && foot.canRetry,
   );
 </script>
