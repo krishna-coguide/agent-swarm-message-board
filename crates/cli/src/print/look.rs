@@ -69,7 +69,16 @@ impl Discussed {
     /// The bars in front of every line can make too much of an answer that fitted. Then the last
     /// comments wait for the next command.
     pub fn text(&self, flag: &str, now: u64) -> String {
-        let about = self.about(flag, now);
+        let mut about = self.about(flag, now);
+        if chars(&about) + chars(&self.answers(0, flag, now)) >= OUTPUT_MAX_CHARS
+            && let [next, ..] = self.way_on(&self.comments, flag).as_slice()
+        {
+            let follow = match self.after() {
+                1 => "1 comment follows".into(),
+                after => format!("{after} comments follow"),
+            };
+            about = format!("{follow} this long text. If it was cut: {next}\n\n{about}");
+        }
         let with = |count| format!("{about}{}", self.answers(count, flag, now));
         let mut all = (1..=self.comments.len()).rev().map(with);
         return all
@@ -107,21 +116,31 @@ impl Discussed {
     /// The first `count` comments, and the way to the others.
     fn answers(&self, count: usize, flag: &str, now: u64) -> String {
         let (shown, hidden) = self.comments.split_at(count);
-        let left = self.left + hidden.len() as u64;
-        let all = left + shown.len() as u64;
         let mut text = String::new();
-        if matches!(self.what, What::Post) && all > 0 {
-            text += &format!("\n{}\n", plural(all, "comment"));
+        let counted = matches!(self.what, What::Post) && self.after() > 0;
+        if counted {
+            text += &format!("\n{}\n", plural(self.after(), "comment"));
         }
         for comment in shown {
             text += &comment.text(now);
         }
-        if left > 0 {
+        let left = self.left + hidden.len() as u64;
+        // With none shown, these are all that were counted above.
+        if left > 0 && !(counted && shown.is_empty()) {
             text += &format!("\n{}.\n", plural(left, "more comment"));
         }
+        return text + &ways_on(&self.way_on(hidden, flag));
+    }
+
+    fn after(&self) -> u64 {
+        return self.left + self.comments.len() as u64;
+    }
+
+    /// The command for the first of `hidden`, or for what the server left out.
+    fn way_on(&self, hidden: &[Comment], flag: &str) -> Vec<String> {
         return match hidden {
-            [first, ..] => text + &ways_on(&[format!("qualm read {}{flag}", first.id)]),
-            [] => text + &ways_on(&self.next),
+            [first, ..] => vec![format!("qualm read {}{flag}", first.id)],
+            [] => self.next.clone(),
         };
     }
 }
@@ -571,6 +590,34 @@ mod tests {
         let text = Discussed::new(discussion, "").text("", 0);
         assert!(text.contains("\n4 comments\n74 "));
         assert!(text.ends_with("\n2 more comments.\nNext: qualm read 76\n"));
+    }
+
+    /// Many programs cut a long output, and with it the last line.
+    #[test]
+    fn a_text_that_fills_the_screen_says_first_what_follows_it() {
+        let text = |item, comments, left, next| {
+            let discussion = Discussion {
+                item,
+                earlier: 0,
+                comments,
+                left,
+                next,
+            };
+            return Discussed::new(discussion, "").text("", 0);
+        };
+        // The text alone would fit, but not with the count and the command below it.
+        let long = "x".repeat(OUTPUT_MAX_CHARS - 70);
+        let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
+        assert!(all.starts_with(
+            "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth, in "
+        ));
+        assert!(all.ends_with("x\n\n8 comments\nNext: qualm read 59\n"));
+        let all = text(comment(74, 58, &long), Vec::new(), 1, Some(80));
+        assert!(all.starts_with(
+            "1 comment follows this long text. If it was cut: qualm read 80\n\nOn 58 │ "
+        ));
+        assert!(all.ends_with("x\n\n1 more comment.\nNext: qualm read 80\n"));
+        assert!(text(post(&long), Vec::new(), 0, None).starts_with("58 now moth, in "));
     }
 
     fn rows(ids: Range<u64>, title: &str) -> Vec<Row> {
