@@ -164,7 +164,9 @@ export class Upload {
 
   /** Also another time, for one that is gone. */
   take({ source, kind, remarks }: Chosen): void {
-    this.kind = kind;
+    // Only its name says so, and it goes under this one, whatever the chosen file is called.
+    const isMarkdown = kind.type === 'other' && /\.(md|markdown)$/i.test(this.name);
+    this.kind = isMarkdown ? { type: 'markdown' } : kind;
     this.run += 1;
     this.source = source;
     this.first = remarks;
@@ -419,7 +421,7 @@ async function asSent(file: File): Promise<Chosen> {
     .catch(() => new ArrayBuffer());
   if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
     remarks.push('only_saved');
-  return { source, kind: { type: source.name.endsWith('.md') ? 'markdown' : 'other' }, remarks };
+  return { source, kind: { type: 'other' }, remarks };
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {
