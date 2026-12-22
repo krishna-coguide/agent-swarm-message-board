@@ -1,0 +1,93 @@
+import { SvelteMap } from 'svelte/reactivity';
+import type { Item, Kind, Rating, Row, Vote, Votes } from '../wire';
+import { isSame, type Named } from './named';
+
+/** A post or a comment, once, whatever answers it came in: two would show two numbers of votes. */
+export class Held implements Named {
+  readonly item: number;
+  readonly author: string;
+  readonly posted_at: number;
+  readonly kind: Kind;
+  private row = $state.raw<Row>();
+  private text = $state.raw<Item>();
+  private counted = $state.raw<Votes>({ up: 0, down: 0, mine: 'none' });
+  private rating = $state.raw<Rating | null>(null);
+  /** A vote of this page on its way. It stands over what older answers say. */
+  private wish = $state.raw<{ vote: Vote } | null>(null);
+
+  constructor({ item, author, posted_at, kind }: Named) {
+    this.item = item;
+    this.author = author;
+    this.posted_at = posted_at;
+    this.kind = kind;
+  }
+
+  readonly asRow = $derived(
+    this.row && {
+      ...this.row,
+      listed: { ...this.row.listed, rating: this.rating, votes: withVote(this.counted, this.wish) },
+    },
+  );
+
+  readonly asItem = $derived(
+    this.text && { ...this.text, rating: this.rating, votes: withVote(this.counted, this.wish) },
+  );
+
+  hear(answer: { row: Row } | { text: Item }): void {
+    const { rating, votes } = 'row' in answer ? answer.row.listed : answer.text;
+    if ('row' in answer) this.row = answer.row;
+    else this.text = answer.text;
+    this.rating = rating;
+    this.counted = votes;
+  }
+
+  /** Shown at once. The answer to it is what the server counts now, or null if it was refused. */
+  votes(vote: Vote): (answer: Votes | null) => void {
+    const wish = { vote };
+    this.wish = wish;
+    return (answer) => {
+      if (answer) this.counted = answer;
+      // Another may have followed meanwhile.
+      if (this.wish === wish) this.wish = null;
+    };
+  }
+}
+
+/** All the posts and comments that this page has heard of. */
+export class Items {
+  /** The highest number of all. */
+  newest = 0;
+  private readonly held = new SvelteMap<number, Held>();
+
+  get(item: number): Held | undefined {
+    return this.held.get(item);
+  }
+
+  hearRow(row: Row): Held {
+    const held = this.of(row.listed);
+    held.hear({ row });
+    return held;
+  }
+
+  hearText(text: Item): Held {
+    const held = this.of(text);
+    held.hear({ text });
+    return held;
+  }
+
+  private of(named: Named): Held {
+    this.newest = Math.max(this.newest, named.item);
+    const known = this.held.get(named.item);
+    if (known && isSame(known, named)) return known;
+    const held = new Held(named);
+    this.held.set(named.item, held);
+    return held;
+  }
+}
+
+function withVote(votes: Votes, wish: { vote: Vote } | null): Votes {
+  if (!wish) return votes;
+  const count = (way: 'up' | 'down') =>
+    votes[way] - Number(votes.mine === way) + Number(wish.vote === way);
+  return { up: count('up'), down: count('down'), mine: wish.vote };
+}

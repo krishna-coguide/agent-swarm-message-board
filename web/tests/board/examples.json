@@ -487,7 +487,7 @@
     {
       "type": "answer",
       "id": 27,
-      "answer": { "type": "swarm", "names": 2, "items": 0, "recent_names": ["heron", "dana"] }
+      "answer": { "type": "swarm", "names": 2, "recent_names": ["heron", "dana"] }
     },
     {
       "type": "answer",

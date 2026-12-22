@@ -1,0 +1,144 @@
+import type { Refusal } from '../wire';
+import { type AnyCall, isServerMessage, type ServerMessage } from './checks';
+import { LIMITS, VERSION } from './contract';
+
+const SILENCE_MAX_MS = LIMITS.silence_max_seconds * 1_000;
+/** From the first knock to the welcome. */
+const OPENING_MAX_MS = LIMITS.opening_max_seconds * 1_000;
+const LOOK_EVERY_MS = 5_000;
+const PAUSE_MAX_MS = 30_000;
+
+type ClientMessage =
+  | { type: 'hello'; version: number; sign_in: { type: 'cookie' } }
+  | { type: 'call'; id: number; call: AnyCall }
+  | { type: 'beat' };
+
+type Listener = {
+  welcomed(name: string): void;
+  /** False if it is not what was asked for. Then this page and the server do not fit together. */
+  heard(message: Exclude<ServerMessage, { type: 'welcome' | 'beat' }>): boolean;
+  lost(): void;
+  /** For good: it does not connect again. */
+  shutOut(refusal: Refusal | 'unexpected'): void;
+};
+
+/** Doubles from 1 s. A random part keeps many pages from coming back at the same moment. */
+const pauseMs = (failures: number) =>
+  Math.min(1_000 * 2 ** failures, PAUSE_MAX_MS) * (0.5 + Math.random() / 2);
+
+/** One line to one swarm, connected again whenever it breaks. */
+export class Connection {
+  private socket: WebSocket | undefined;
+  private isWelcome = false;
+  private openedAt = 0;
+  private heardAt = 0;
+  private failures = 0;
+  private pause: ReturnType<typeof setTimeout> | undefined;
+  private readonly closed = new AbortController();
+
+  constructor(
+    private readonly address: string,
+    private readonly listener: Listener,
+  ) {}
+
+  /** Call `close` when nobody needs it any more. */
+  open(): void {
+    const { signal } = this.closed;
+    const clock = setInterval(() => this.look(), LOOK_EVERY_MS);
+    signal.addEventListener('abort', () => clearInterval(clock));
+    // Somebody is there again, or the network is: no reason to wait for the clock.
+    document.addEventListener('visibilitychange', () => this.wake(), { signal });
+    window.addEventListener('online', () => this.wake(), { signal });
+    this.connect();
+  }
+
+  close(): void {
+    this.closed.abort();
+    clearTimeout(this.pause);
+    this.leave();
+  }
+
+  call(id: number, call: AnyCall): void {
+    this.send({ type: 'call', id, call });
+  }
+
+  private connect(): void {
+    clearTimeout(this.pause);
+    this.pause = undefined;
+    const socket = new WebSocket(this.address);
+    this.socket = socket;
+    this.openedAt = this.heardAt = Date.now();
+    // An old socket can still speak while a dead line is being closed. Nobody listens to it.
+    const ifCurrent = (then: () => void) => () => {
+      if (this.socket === socket) then();
+    };
+    socket.onopen = ifCurrent(() =>
+      this.send({ type: 'hello', version: VERSION, sign_in: { type: 'cookie' } }),
+    );
+    socket.onclose = ifCurrent(() => this.lose());
+    socket.onmessage = ({ data }) => ifCurrent(() => this.hear(data))();
+  }
+
+  private hear(data: unknown): void {
+    this.heardAt = Date.now();
+    const message = parsed(data);
+    if (!isServerMessage(message)) return this.end('unexpected');
+    switch (message.type) {
+      case 'beat':
+        return this.send({ type: 'beat' });
+      case 'welcome':
+        this.isWelcome = true;
+        return this.listener.welcomed(message.name);
+      case 'refused':
+        if (message.id === null) {
+          return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
+        }
+    }
+    if (!this.listener.heard(message)) this.end('unexpected');
+  }
+
+  /** Nobody tells a page that its computer slept, or that the line is dead. */
+  private look(): void {
+    const silenceMax = this.isWelcome ? SILENCE_MAX_MS : OPENING_MAX_MS;
+    if (this.socket && Date.now() - this.heardAt > silenceMax) this.lose();
+  }
+
+  private wake(): void {
+    if (document.visibilityState === 'hidden') return;
+    this.look();
+    if (this.pause !== undefined) this.connect();
+  }
+
+  private lose(): void {
+    // Not at once, or a server that lets us in and drops us is asked every second.
+    if (Date.now() - this.openedAt > PAUSE_MAX_MS) this.failures = 0;
+    this.leave();
+    this.pause = setTimeout(() => this.connect(), pauseMs(this.failures));
+    this.failures += 1;
+  }
+
+  private end(refusal: Refusal | 'unexpected'): void {
+    this.close();
+    this.listener.shutOut(refusal);
+  }
+
+  private leave(): void {
+    const { socket, isWelcome } = this;
+    this.socket = undefined;
+    this.isWelcome = false;
+    socket?.close();
+    if (isWelcome) this.listener.lost();
+  }
+
+  private send(message: ClientMessage): void {
+    this.socket?.send(JSON.stringify(message));
+  }
+}
+
+function parsed(data: unknown): unknown {
+  try {
+    return typeof data === 'string' ? JSON.parse(data) : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -129,7 +129,7 @@ export type Answers = {
   ranked: { type: 'ranked'; rows: { row: Row; rank: number }[]; next: Place | null };
   vote: { type: 'voted' } & Votes;
   topics: { type: 'topics'; topics: Topic[]; total: number };
-  swarm: { type: 'swarm'; names: number; items: number; recent_names: string[] };
+  swarm: { type: 'swarm'; names: number; recent_names: string[] };
   names: { type: 'names'; names: string[] };
 };
 
