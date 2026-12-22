@@ -657,7 +657,7 @@ async fn comment(
     };
     let (mentions, addressed) = insert(&connection, free, member, item, names, addressed).await?;
     commit(connection).await?;
-    board.add_comment(number, member.agent, posted_at, on);
+    board.add_comment(number, member.agent, posted_at, on, to);
     let stored = Stored {
         number,
         author: member.name.clone(),

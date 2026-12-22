@@ -59,6 +59,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isOutdated = $state(false);
   hasUnkept = $state(false);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
@@ -246,7 +247,7 @@ export class ScriptedBoard implements Board {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
         const rows = found.slice(0, 50).map((item) => this.#toRow(item));
-        return { type: 'feed', rows, next: null };
+        return { type: 'feed', rows, next: null, talks_with: null };
       }
       case 'read': {
         const item = this.items.find((one) => one.item === call.item);
@@ -537,9 +538,9 @@ class ScriptedThread implements Thread {
     this.#hidden = hidden;
   }
 
-  get waiting(): number {
+  get waiting(): readonly Item[] {
     const last = this.parts.at(-1);
-    return last && 'id' in last ? 0 : this.#heldHere.length;
+    return last && 'id' in last ? [] : this.#heldHere;
   }
 
   letIn(): void {

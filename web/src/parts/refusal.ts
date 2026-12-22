@@ -39,6 +39,7 @@ export function reasonOf(refusal: Refusal): string {
     case 'not_yours':
     case 'files_missing':
     case 'takes_no_files':
+    case 'over_limit':
     case 'malformed':
       return 'Something went wrong here, and it was not you. Your text is kept.';
   }

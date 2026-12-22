@@ -48,6 +48,10 @@ export type Board = {
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
 
+  /** The server speaks another version than this page. Then `offlineSince` is set too, and only
+   * loading anew helps. */
+  readonly isOutdated: boolean;
+
   /** In this browser, by this name. */
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
@@ -110,8 +114,9 @@ export type Thread = {
    * written until the discussion is left. A comment as the address stands with the one it answers
    * above it and what follows it in the same conversation. */
   readonly parts: readonly (Item | Gap)[];
-  /** How many new ones wait. None do while the last part is a gap: then they are counted there. */
-  readonly waiting: number;
+  /** Those that wait, the oldest first. None do while the last part is a gap: then they are counted
+   * there. */
+  readonly waiting: readonly Item[];
   letIn(): void;
 };
 

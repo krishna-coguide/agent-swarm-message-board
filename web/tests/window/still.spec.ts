@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -119,4 +120,74 @@ test('the keyboard of a phone covers neither the reply nor what stood above it',
   await press(844, 0);
   await expect.poll(async () => (await field.boundingBox())?.y).toBeGreaterThan(700);
   expect(await gap()).toBe(before);
+});
+
+/** pip writes a comment on the post that names dana. */
+const arrive = (page: Page, body: string) =>
+  page.evaluate((body) => {
+    const { board } = window;
+    const like = board.items.findLast(({ kind }) => kind.type === 'comment');
+    const post = board.items.find(({ mentions }) => mentions.includes(board.me));
+    if (like?.kind.type !== 'comment' || !post) return;
+    const kind = { ...like.kind, on: post.item, to: post.item };
+    board.arrive({ ...like, item: board.newest + 1, author: 'pip', kind, body, mentions: [] });
+  }, body);
+
+test('a new comment simply comes if it has room below, and else waits', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const comments = dana.post.getByRole('article');
+  await expect(comments).not.toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const before = await comments.count();
+  const first = comments.first();
+  const place = await first.boundingBox();
+  await arrive(page, 'I have it too.');
+  await expect(comments).toHaveCount(before + 1);
+  await expect(dana.post.getByText('I have it too.')).toBeVisible();
+  const pill = dana.post.getByRole('button', { name: / new$/ });
+  await expect(pill).toHaveCount(0);
+
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  await expect(pill).toHaveText('1 new');
+  // The next one has room, but the order stays.
+  await arrive(page, 'Short.');
+  await expect(pill).toHaveText('2 new');
+  await expect(comments).toHaveCount(before + 1);
+  expect(await first.boundingBox()).toEqual(place);
+  await pill.click();
+  await expect(comments).toHaveCount(before + 3);
+});
+
+test('a new comment waits if it would push down what is not confirmed', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await page.keyboard.press('r');
+  await page.keyboard.type('I am calling them.');
+  await page.keyboard.press('Control+Enter');
+  const retry = dana.post.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeInViewport();
+  await arrive(page, 'I have it too.');
+  await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
+});
+
+test('nothing below a post falls when its text is drawn', async ({ dana, page }) => {
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.acts').first()).toBeVisible();
+  const tops = await page.evaluate(async (item) => {
+    const seen = new Set<number>();
+    const look = () => {
+      const acts = document.querySelector('.post .text .acts');
+      if (acts?.checkVisibility({ visibilityProperty: true }))
+        seen.add(Math.round(acts.getBoundingClientRect().top));
+    };
+    await navigation.navigate(`/s/platform/?item=${item}`).finished;
+    for (let frame = 0; frame < 60; frame += 1) {
+      look();
+      await new Promise(requestAnimationFrame);
+    }
+    return [...seen];
+  }, CHECKOUT);
+  expect(tops).toHaveLength(1);
 });

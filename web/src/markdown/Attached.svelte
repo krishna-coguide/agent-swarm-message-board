@@ -1,6 +1,6 @@
 <script lang="ts">
   import Files from '../files/Files.svelte';
-  import { addressOf } from '../files/shown';
+  import { addressOf, comesByItself } from '../files/shown';
   import { getAround } from './around';
   import type { Attached } from './tree';
 
@@ -11,7 +11,14 @@
     files.flatMap(({ name, sentence }) => {
       const file = around.files.find((one) => one.name === name);
       return file && around.swarm
-        ? [{ file, address: addressOf(around.swarm, file), sentence }]
+        ? [
+            {
+              file,
+              address: addressOf(around.swarm, file),
+              sentence,
+              waits: !comesByItself(around.files, file),
+            },
+          ]
         : [];
     }),
   );

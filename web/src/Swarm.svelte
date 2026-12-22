@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
+  import { stakeIn } from './board/stake';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -13,13 +14,13 @@
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
-  import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
-  import { signOutOf } from './signOut';
+  import { addressOf, type Go, goTo, newPostIn, type Page, pageAt } from './router';
+  import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
-  import { Choice } from './window/choice.svelte';
+  import { Choice, keyOf } from './window/choice.svelte';
   import Window from './window/Window.svelte';
   import NewPost from './writing/NewPost.svelte';
 
@@ -88,6 +89,12 @@
   );
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
+   * it was. */
+  function enter(address: URL): void {
+    const next = pageAt(address);
+    if (choice && next.type === 'window' && next.swarm === swarm) choice.pressed = keyOf(next.view);
+  }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
   const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about), 'push');
@@ -126,7 +133,14 @@
     openNewPost(page.type === 'new' ? page.about : null);
   }
 
-  async function signOut(): Promise<boolean> {
+  const signOut = $derived<SigningOut>({
+    swarms: [swarm],
+    isSeveral: remembered.length > 1,
+    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
+    out,
+  });
+
+  async function out(): Promise<boolean> {
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.
@@ -157,6 +171,7 @@
         board={shown}
         {view}
         {go}
+        onenter={enter}
         swarms={known}
         {signOut}
         isBehind={isStill}

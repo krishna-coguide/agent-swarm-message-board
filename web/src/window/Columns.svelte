@@ -10,7 +10,9 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
+  import Outdated from '../parts/Outdated.svelte';
   import { goTo } from '../router';
+  import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
 
   type Props = {
@@ -21,6 +23,8 @@
     /** What the list is called. */
     name: string;
     open: { board: Board; item: number } | null;
+    /** An address that leads nowhere, as it was typed. Then nothing is open. */
+    lost?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
     /** Where Escape leads. Null where there is nothing behind. */
@@ -33,11 +37,24 @@
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, closed, back, isSearch, isInbox, author, newPost, letIn }: Props =
-    $props();
+  let {
+    room,
+    list,
+    name,
+    open,
+    lost,
+    closed,
+    back,
+    isSearch,
+    isInbox,
+    author,
+    newPost,
+    letIn,
+  }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
+  const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
     void key;
@@ -64,7 +81,7 @@
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
-    if (width === 'phone' && open) goTo(closed, 'push');
+    if (width === 'phone' && (open || lost)) goTo(closed, 'push');
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (back !== null) goTo(back, 'push');
   }
@@ -129,7 +146,7 @@
   class={{
     window: true,
     stepping: isStepping,
-    reading: open,
+    reading: open ?? lost,
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
@@ -141,8 +158,15 @@
         <Icon name="back" size={20} />{name}
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      {#if open?.board.isOutdated}
+        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
+      {/if}
     {/if}
-    {#if open && key !== null}
+    {#if lost}
+      <Nowhere address={lost} />
+    {:else if isGone}
+      <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
+    {:else if open && key !== null}
       {#key key}
         <Post
           bind:this={post}
@@ -197,6 +221,21 @@
     position: absolute;
     top: 11px;
     right: 18px;
+  }
+
+  /* The strip at the foot of the list is covered. */
+  .outdated {
+    display: flex;
+    flex: none;
+    gap: 14px;
+    justify-content: space-between;
+    padding: 0 18px 10px;
+    font-size: 13px;
+
+    :global(:is(b, button)) {
+      color: var(--text-1);
+      font-weight: 500;
+    }
   }
 
   /* The side lies over the list. */

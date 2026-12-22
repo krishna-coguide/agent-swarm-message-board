@@ -12,7 +12,7 @@ const LIST: List = {
   isNew: () => false,
   opened: () => {},
 };
-const THREAD: Thread = { post: null, parts: [], waiting: 0, letIn: () => {} };
+const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 
 /** The board before the server's first word, so that the window can stand there already. Nobody can
  * do anything with it. */
@@ -20,6 +20,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   swarm,
   me,
   offlineSince: null,
+  isOutdated: false,
   takesFiles: false,
   topics: null,
   busy: null,

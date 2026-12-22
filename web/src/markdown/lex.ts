@@ -21,7 +21,7 @@ export function namesInPlain(text: string): { name: string; start: number; end: 
 /** What stands in a paragraph, heading, cell or line of a list. An unbroken text is not read. */
 export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string };
 
-export function lex(body: string): Token[] {
+export function lex(body: string, maxCells = MAX_CELLS): Token[] {
   let cells = 0;
   const marked = new Marked({
     // In each of these, false leaves the decision to marked and undefined means "not this".
@@ -51,7 +51,7 @@ export function lex(body: string): Token[] {
         // Stopping the worker is too late for the memory: count before they are made. The rule
         // also finds a heading that is underlined. One column multiplies nothing.
         if (columns > 1) cells += columns * rows.length;
-        if (cells > MAX_CELLS) throw new RangeError('too many cells');
+        if (cells > maxCells) throw new RangeError('too many cells');
         const kept = rows.map((row) => keepSurplus(row, columns)).join('\n');
         const token = Tokenizer.prototype.table.call(this, `${head}\n${delimiters}\n${kept}`);
         // marked goes on behind what it finds in raw, so that must be the original.

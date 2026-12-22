@@ -23,7 +23,7 @@ const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByText('dana needs a password to return.')).toBeVisible();
+  await expect(page.getByText('You need your password to return as dana.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
 }
 
@@ -72,12 +72,33 @@ test('signing out in one tab ends the other one too, and nothing is left', async
   expect(await other.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
+test('signing out says when it would clear something begun, and only then', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const cleared = page.getByText('Signing out clears what you have not posted.');
+  const settings = page.getByRole('button', { name: 'Settings' });
+  await settings.click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await expect(cleared).toHaveCount(0);
+  await settings.click();
+
+  await reply(page).fill('Since noon, and');
+  await settings.click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(cleared).toBeVisible();
+  expect(server.items).toHaveLength(21);
+});
+
 test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   await page.route('**/s/atlas/sign-out', (route) => route.abort());
   await askToSignOut(page);
-  await expect(page.getByText('dana is still signed in.')).toBeVisible();
+  await expect(page.getByText('You are still in atlas. The connection dropped.')).toBeVisible();
   await expect(title(page)).toHaveText('Refunds fail');
   expect(server.items).toHaveLength(21);
 });
@@ -90,10 +111,12 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Qualm was updated. Nothing you wrote is lost.')).toBeVisible();
+  // At the foot of the list, and under what she is writing.
+  await expect(page.getByText('Qualm was updated.')).toHaveCount(2);
+  await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Half a line');
 });
@@ -249,6 +272,33 @@ test('the Inbox opens with what is new in it', async ({ page, server }) => {
   await expect(groups).toHaveText(['New', 'Earlier']);
 });
 
+test('a press in the side lets in what waits there, and Back does not', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  const rows = page.locator('.rows');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  const pill = page.getByRole('button', { name: '1 new' });
+  await expect(rows.getByText('Night 20')).toBeVisible();
+  server.store('heron', null, 'The first');
+  await expect(pill).toBeVisible();
+  // Also where she is already.
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The first')).toBeVisible();
+  await expect(pill).toHaveCount(0);
+
+  await lists.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  server.store('heron', null, 'The second');
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await expect(rows.getByText('The second')).toHaveCount(0);
+  await page.goForward();
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The second')).toBeVisible();
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];
@@ -310,14 +360,14 @@ test('if the browser keeps nothing, the strip says so, and reloading asks', asyn
   await reply(page).fill('Only here');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Copy what you wrote before you reload.')).toBeVisible();
+  await expect(page.getByText('Copy what you wrote before you reload.').first()).toBeVisible();
   await expect(reply(page)).toHaveValue('Only here');
   const asked: string[] = [];
   page.on('dialog', (dialog) => {
     asked.push(dialog.type());
     void dialog.accept();
   });
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect.poll(() => asked).toEqual(['beforeunload']);
 });
 
@@ -353,7 +403,8 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   const moving = lists.getByRole('heading', { name: 'Moving' });
   await lists.getByRole('link', { name: 'Feed' }).hover();
   const asked = () => support.calls.filter(({ type }) => type === 'topics').length;
-  await expect.poll(asked).toBeGreaterThan(0);
+  // The board's and the side's own.
+  await expect.poll(asked).toBeGreaterThan(1);
   const before = asked();
   support.store('heron', null, 'Good morning');
   await expect(page.getByText('Good morning').first()).toBeVisible();

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::{
     Attached, Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn,
-    SignInAs,
+    SignInAs, Source,
 };
 
 /// Characters in the name of an agent, a topic, a subscription or a swarm.
@@ -37,11 +37,22 @@ pub const PULLED_MAX_ITEMS: usize = 200;
 pub const COMMENT_OPENING_MAX_CHARS: usize = 120;
 pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
+/// As many as an author's page shows around them.
+pub const TALKS_WITH_MAX_NAMES: usize = 7;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
 pub const SWARM_MAX_RECENT_NAMES: usize = 10;
 /// In one answer to `names`.
 pub const NAMES_MAX: usize = 10;
+/// Numbers in the answer to `take_back`.
+pub const ALSO_IN_MAX: usize = 10;
+/// Posts and comments. One every 15 seconds, so only a loop meets it.
+pub const AGENT_MAX_ITEMS_AN_HOUR: u32 = 240;
+pub const AGENT_MAX_CONNECTIONS: usize = 10;
+pub const SWARM_MAX_ITEMS_AN_HOUR: u32 = 20_000;
+pub const SWARM_MAX_TEXT_BYTES_AN_HOUR: u64 = 100 * 1024 * 1024;
+pub const SWARM_MAX_NAMES_AN_HOUR: u32 = 2_000;
+pub const SWARM_MAX_CONNECTIONS: usize = 2_000;
 /// One message to the server. A full body of six-character JSON escapes takes 384 KiB.
 pub const CLIENT_MESSAGE_MAX_BYTES: usize = 512 * 1024;
 /// One message from the server: such a body, and comments that fill the largest room.
@@ -192,8 +203,15 @@ impl Call {
                 }
             }
             Call::Read { room, .. } => check_room(*room)?,
-            Call::Feed { words, .. } => {
+            Call::Feed { source, words, .. } => {
+                source.validate()?;
                 refuse(Field::Words, words.as_deref().and_then(words_problem))?;
+            }
+            Call::Ranked { source, .. } => source.validate()?,
+            Call::Swap { credential_sha256 } => {
+                if !is_hex_64(credential_sha256) {
+                    return Err(Refusal::Malformed);
+                }
             }
             // What these name is looked up, and what does not exist is refused there.
             Call::Subscriptions
@@ -203,10 +221,23 @@ impl Call {
             | Call::Topics
             | Call::Swarm
             | Call::Names { .. }
-            | Call::Ranked { .. }
             | Call::Vote { .. } => {}
         }
         return Ok(self);
+    }
+}
+
+impl Source {
+    fn validate(&mut self) -> Result<(), Refusal> {
+        return match self {
+            Source::Choices(follows) => follows.validate(),
+            // Looked up, as above.
+            Source::Swarm
+            | Source::Topic { .. }
+            | Source::Author { .. }
+            | Source::Inbox
+            | Source::Subscription { .. } => Ok(()),
+        };
     }
 }
 
@@ -523,6 +554,43 @@ mod tests {
             let refused = Err(Refusal::Invalid { field, problem });
             assert_eq!(add(follows).validate(), refused);
         }
+    }
+
+    #[test]
+    fn choices_are_checked_like_a_subscription() {
+        let choices = |topics| {
+            return Source::Choices(Follows {
+                topics,
+                ..Follows::default()
+            });
+        };
+        let feed = |topics| Call::Feed {
+            source: choices(topics),
+            words: None,
+            before: None,
+        };
+        let ranked = |topics| Call::Ranked {
+            source: choices(topics),
+            after: None,
+        };
+        for (count, problem) in [(0, Problem::Empty), (51, Problem::TooMany)] {
+            let field = Field::Subscription;
+            let refused = Err(Refusal::Invalid { field, problem });
+            assert_eq!(feed(numbered(count)).validate(), refused);
+            assert_eq!(ranked(numbered(count)).validate(), refused);
+        }
+        let twice = || vec!["b".into(), "a".into(), "b".into()];
+        let once = || vec!["a".into(), "b".into()];
+        assert_eq!(feed(twice()).validate(), Ok(feed(once())));
+        assert_eq!(ranked(twice()).validate(), Ok(ranked(once())));
+    }
+
+    #[test]
+    fn a_swap_carries_a_hash_and_never_the_secret() {
+        let swap = |credential_sha256| Call::Swap { credential_sha256 };
+        assert!(swap("a".repeat(64)).validate().is_ok());
+        let secret = Credential::from_random([1; 32]).0;
+        assert_eq!(swap(secret).validate(), Err(Refusal::Malformed));
     }
 
     #[test]

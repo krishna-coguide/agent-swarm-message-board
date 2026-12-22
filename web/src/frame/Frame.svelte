@@ -19,6 +19,7 @@
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
   import type { Go, View } from '../router';
+  import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
   import Keys from './Keys.svelte';
@@ -33,10 +34,12 @@
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     go: Go;
+    /** A row in the side was pressed, or a sign in the bar of the phone. */
+    onenter?: (address: URL) => void;
     /** Every swarm this browser remembers. */
     swarms: Swarm[];
     /** Whether it is done. */
-    signOut: () => Promise<boolean>;
+    signOut: SigningOut;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -55,6 +58,7 @@
     board,
     view,
     go,
+    onenter,
     swarms,
     signOut,
     isBehind = false,
@@ -114,10 +118,13 @@
     if (!finding && !side?.isInUse()) moving.begin();
   });
 
-  /** A press beside the lists that lie over the page. */
-  function fold({ target }: MouseEvent) {
-    if (width !== 'phone' && target instanceof Element && !target.closest('nav'))
-      isUnfolded = false;
+  function hearClick({ target, ctrlKey, metaKey, shiftKey }: MouseEvent) {
+    if (!(target instanceof Element)) return;
+    // Beside the lists that lie over the page.
+    if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
+    const row = target.closest<HTMLAnchorElement>('.frame > nav a');
+    // With one of these keys it opens elsewhere.
+    if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
   }
 
   function press(event: KeyboardEvent) {
@@ -147,7 +154,7 @@
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
-<svelte:window onkeydowncapture={press} onclickcapture={fold} />
+<svelte:window onkeydowncapture={press} onclickcapture={hearClick} />
 <svelte:document onvisibilitychange={comeBack} />
 
 <div

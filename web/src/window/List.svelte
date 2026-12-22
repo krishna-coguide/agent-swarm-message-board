@@ -3,8 +3,7 @@
   import type { Source } from '../wire';
 
   /** What the head of a list says. */
-  export function nameOf({ source, words, lost }: View): string {
-    if (lost) return 'Nothing at this address';
+  export function nameOf({ source, words }: View): string {
     if (words) return 'Results';
     switch (source.type) {
       case 'swarm':
@@ -36,11 +35,12 @@
   import { addressOf } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf } from '../wire';
-  import { BEST, type Choice, isUnread, rowsOf } from './choice.svelte';
+  import { BEST, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
   import Head from '../somebody/Head.svelte';
+  import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
@@ -57,15 +57,14 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
-    /** More than 200, and the list starts anew. */
-    onletin: (isMany: boolean) => void;
+    letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, onletin }: Props = $props();
+  let { board, choice, view, open, isTouched, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
-  const key = $derived(JSON.stringify([view.source, view.words]));
+  const key = $derived(keyOf(view));
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -73,9 +72,8 @@
 
   const isLoaded = $derived(list.rows !== null);
   // Changes when the list is opened and when new rows are let in, and only then.
-  let round = $state(0);
   const wasNew = $derived.by((): number[] => {
-    void [key, round];
+    void [key, choice.round];
     if (!isLoaded) return [];
     return untrack(() =>
       rowsOf(list)
@@ -149,19 +147,7 @@
 
   let shelf = $state<Shelf>();
 
-  /** Also what the key `n` does. */
-  export function letIn(): void {
-    if (list.waiting === 0) return;
-    const isMany = list.waiting === 'many';
-    const newest = rowsOf(list)[0]?.listed.item ?? 0;
-    list.letIn();
-    list.opened();
-    round += 1;
-    if (isFeed) {
-      choice.letIn(isMany ? newest : null);
-      onletin(isMany);
-    }
-    void best?.again();
+  export function toTop(): void {
     shelf?.toTop();
   }
 
@@ -210,7 +196,7 @@
 
 {#snippet ofAuthor()}
   {#if author}
-    <Head {board} name={author} href={addressOf(board.swarm, { ...view, item: null })} />
+    <Head {board} name={author} {open} href={addressOf(board.swarm, { ...view, item: null })} />
     <div class="above">{@render fresh()}</div>
   {/if}
 {/snippet}
@@ -230,9 +216,8 @@
 />
 
 {#snippet rows()}
-  {#if view.lost}<p>{view.lost}</p>{/if}
   {#if isOffline}
-    <p>The search starts when the connection is back</p>
+    {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if best && !best.isRefused && rowsOf(list).length > 1}
       <div class="order" role="group" aria-label="Order">
@@ -256,20 +241,27 @@
     {#each groups as { name, rows } (name)}
       {#if name}<h2>{name}</h2>{/if}
       {#each rows as row (row.listed.item)}
-        <Row
-          {row}
-          href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-          me={board.me}
-          words={apart ? name : view.words}
-          draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-          isOpen={row.listed.item === open}
-          isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
-          isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
-          hasTopic={view.source.type !== 'topic'}
-          hasAuthor={!author}
-          text={texts.of(row.listed.item)}
-          onneed={() => texts.want(row.listed.item)}
-        />
+        {#if author}
+          <Line
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            isOpen={row.listed.item === open}
+          />
+        {:else}
+          <Row
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            me={board.me}
+            words={apart ? name : view.words}
+            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
+            isOpen={row.listed.item === open}
+            isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+            isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            hasTopic={view.source.type !== 'topic'}
+            text={texts.of(row.listed.item)}
+            onneed={() => texts.want(row.listed.item)}
+          />
+        {/if}
       {/each}
     {:else}
       {#if !apart}
