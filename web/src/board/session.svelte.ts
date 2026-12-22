@@ -14,8 +14,10 @@ export class LiveSession implements Session {
   /** Since when each try to come in has failed, in ms. A board says so itself. */
   offlineSince = $state.raw<number | null>(null);
   crowd = $state.raw<Session['crowd']>(null);
-  /** Sent away, and not yet refused for good. */
+  /** Sent away, and neither back nor refused for good. */
   isAway = $state.raw(false);
+  /** As long as it is away because another page of this browser holds a new password. */
+  private isHeld = $state.raw(false);
   /** Since when, in ms, once it has lasted so long that it has to be said. */
   private awaySince = $state.raw<number | null>(null);
   private awayClock: ReturnType<typeof setTimeout> | undefined;
@@ -55,6 +57,12 @@ export class LiveSession implements Session {
     if (this.isCrowded) return { type: 'crowded' };
     const since = this.isAway ? this.awaySince : board ? board.offlineSince : this.offlineSince;
     return since === null ? null : { type: 'unreached', since };
+  }
+
+  /** Another tab holds a new password, and for so long that it has to be said. Nothing comes here before
+   * she has gone on there. */
+  get waitsForTab(): boolean {
+    return this.isAway && this.isHeld && this.awaySince !== null;
   }
 
   /** False before `connect` and after `rest`. */
@@ -105,12 +113,13 @@ export class LiveSession implements Session {
         // Whatever new password was made here, it was used now or replaced.
         if (this.last) mark({ swarm: this.swarm, name: this.last.me }, 'untried', false);
         this.leave(null);
-        this.isAway = true;
+        this.isAway = this.isHeld = true;
         this.awaySince = null;
         const since = Date.now();
         clearTimeout(this.awayClock);
         this.awayClock = setTimeout(() => (this.awaySince = since), AWAY_MAX_MS);
       },
+      waited: () => (this.isHeld = false),
       unreached: (isCrowded) => {
         this.isCrowded = isCrowded;
         this.offlineSince ??= Date.now();
@@ -128,6 +137,7 @@ export class LiveSession implements Session {
         if (refusal === 'unexpected' || refusal.code === 'version') this.refusal = refusal;
         else this.leave(refusal);
         this.crowd = null;
+        this.isAway = false;
         resolve(refusal);
       },
     });
@@ -141,8 +151,6 @@ export class LiveSession implements Session {
     this.connection?.close();
     this.connection = undefined;
     this.leave(null);
-    this.isAway = false;
-    this.isCrowded = false;
   }
 
   /** She has seen that there is room, if there is. */
@@ -159,6 +167,7 @@ export class LiveSession implements Session {
   /** Nothing of the swarm stays on a screen that others can see. */
   private leave(refusal: Session['refusal']): void {
     this.refusal = refusal;
+    this.isAway = this.isCrowded = false;
     this.crowd = null;
     this.board = null;
     this.last?.empty();
