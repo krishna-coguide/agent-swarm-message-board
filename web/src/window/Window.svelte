@@ -50,6 +50,9 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
+    // Neither does a list that comes while she answers: her next letters would vote on another post.
+    if (choice.lastOpen !== null && document.activeElement?.closest('.post form'))
+      return choice.lastOpen;
     if (!isListed) return view.words ? choice.lastOpen : null;
     return untrack(() => {
       const rows = rowsOf(shown);
