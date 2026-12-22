@@ -6,7 +6,7 @@ import type { Held } from './held.svelte';
 import { isNewer } from './kept';
 import { type AskPage, ListKeeper, type Rows } from './list';
 import type { Mark, Named } from './named';
-import type { Live, Shared } from './shared';
+import { keyOf, type Live, type Shared } from './shared';
 
 /** Rows in one answer. */
 const PAGE = LIMITS.feed_max_rows;
@@ -71,7 +71,10 @@ export class LiveList implements List, Live {
 
   get waiting(): number | 'many' {
     this.look();
-    return this.held.many ? 'many' : this.held.waiting.length;
+    const { many, waiting } = this.held;
+    // On her own page everything is hers, and nothing else would say that something is missing.
+    const isTold = ({ author }: Held) => this.source.type === 'author' || author !== this.shared.me;
+    return many ? 'many' : waiting.filter(isTold).length;
   }
 
   get hasMore(): boolean {
@@ -133,7 +136,8 @@ export class LiveList implements List, Live {
 
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
-    return !this.shared.isRead(row);
+    const isOpen = this.source.type === 'inbox' && this.shared.held.has(keyOf(row));
+    return isOpen || !this.shared.isRead(row);
   }
 
   private hearTalksWith(heard: TalksWith | null): void {
