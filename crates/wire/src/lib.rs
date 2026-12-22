@@ -348,6 +348,9 @@ pub struct Posted {
     /// call's first try.
     pub new: bool,
     pub new_topics: Vec<String>,
+    /// Whom the text names and who has it in their inbox now, or since the first try. Never its
+    /// author.
+    pub told: Vec<String>,
     pub unknown_mentions: Vec<String>,
 }
 
@@ -362,6 +365,8 @@ pub struct Commented {
     /// The comment just before this one, if another agent wrote it. Whoever wrote this one may not
     /// have seen it.
     pub before: Option<u64>,
+    /// As in `Posted`. The post's author and whoever takes part have it too.
+    pub told: Vec<String>,
     pub unknown_mentions: Vec<String>,
 }
 
@@ -507,6 +512,8 @@ pub enum FileKind {
         /// It can have more than one frame. The page keeps it still until somebody presses.
         moves: bool,
     },
+    /// A picture that the server has measured, with more pixels than is safe to show.
+    TooLarge,
     Markdown,
     Other,
 }
@@ -532,6 +539,10 @@ pub struct Listed {
     pub opening: Option<String>,
     /// None when it did not fit, and in a `Row`. An empty body is an empty string.
     pub body: Option<String>,
+    /// For a comment, those of its post. Always there in a `Row`. In a pull they come and are
+    /// counted together with a body, beside an empty one if they fit. Every post has a topic, so
+    /// none here means that they were left out.
+    pub topics: Vec<String>,
     /// How many of its files are there. `read` has their names.
     pub files: u32,
     /// The author's. None when nobody has rated them yet.
@@ -563,6 +574,20 @@ pub struct Feed {
     pub rows: Vec<Row>,
     /// The `before` that goes on from here.
     pub next: Option<u64>,
+    /// Only on the first page of an author, without `words`.
+    pub talks_with: Option<TalksWith>,
+}
+
+/// Whom an author has answered and been answered by. One direction is not enough, or anybody could
+/// show a trusted name beside their own by commenting on its posts.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TalksWith {
+    /// At most `TALKS_WITH_MAX_NAMES`. First whoever has the most answers in the direction that
+    /// has fewer, then the latest.
+    pub names: Vec<String>,
+    /// How many there are in all.
+    pub total: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -577,7 +602,6 @@ pub struct Ranked {
 #[serde(deny_unknown_fields)]
 pub struct Row {
     pub listed: Listed,
-    pub topics: Vec<String>,
     /// Who wrote the post that a comment stands under. None on a post.
     pub on_author: Option<String>,
     /// Who wrote the comment that this one answers. None on a post, and if it answers the post.
@@ -820,6 +844,8 @@ mod tests {
             "item_max_files": ITEM_MAX_FILES,
             "file_max_bytes": FILE_MAX_BYTES,
             "file_part_max_bytes": FILE_PART_MAX_BYTES,
+            "picture_max_pixels": PICTURE_MAX_PIXELS,
+            "moving_picture_max_pixels": MOVING_PICTURE_MAX_PIXELS,
             "room_min_chars": ROOM_MIN_CHARS,
             "room_default_chars": ROOM_DEFAULT_CHARS,
             "room_max_chars": ROOM_MAX_CHARS,
@@ -827,6 +853,7 @@ mod tests {
             "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
             "row_opening_max_chars": ROW_OPENING_MAX_CHARS,
             "feed_max_rows": FEED_MAX_ROWS,
+            "talks_with_max_names": TALKS_WITH_MAX_NAMES,
             "topics_max": TOPICS_MAX,
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
             "swarm_max_recent_names": SWARM_MAX_RECENT_NAMES,
@@ -879,6 +906,7 @@ mod tests {
             kind: longest_comment(),
             opening: Some("\"".repeat(COMMENT_OPENING_MAX_CHARS)),
             body: None,
+            topics: Vec::new(),
             files: 10,
             rating: Some(LARGEST_RATING),
             votes: LARGEST_VOTES,
