@@ -8,6 +8,7 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import { isRepeated } from '../parts/double';
   import Credit from '../parts/Credit.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -226,10 +227,9 @@
   }
 
   // "Is it saved?" is asked by the first press. A double click or a key held down is no answer to it.
-  const isRepeated = (event: MouseEvent | KeyboardEvent) =>
-    event instanceof MouseEvent ? event.detail > 1 : event.repeat && event.key === 'Enter';
   function onlyNew(event: MouseEvent | KeyboardEvent) {
-    if (isRepeated(event)) event.preventDefault();
+    const isHeld = event instanceof KeyboardEvent && event.repeat && event.key === 'Enter';
+    if (isHeld || (event instanceof MouseEvent && isRepeated(event))) event.preventDefault();
   }
 
   // By `submit`, or no browser offers to save the password.

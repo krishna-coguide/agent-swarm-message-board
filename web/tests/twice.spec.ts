@@ -1,0 +1,215 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { Locator } from '@playwright/test';
+import { atOnce, later } from './press';
+import { numberOf } from './window/dana';
+import { expect, test } from './writing/poster';
+
+// The second press of a double one is for nothing that has come under it only since the first. In all
+// three browsers and by finger: they count the presses of a finger differently.
+test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+
+const NEAR = {
+  code: 'near_topic',
+  topic: 'payment',
+  near: { name: 'payments', posts: 41, last: 1 },
+} as const;
+const TITLE = 'You can promise the export for April';
+
+/** The middle of it, also when something else stands there by then. */
+async function middleOf(button: Locator): Promise<[number, number]> {
+  const { x, y, width, height } = (await button.boundingBox()) ?? {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+  };
+  return [x + width / 2, y + height / 2];
+}
+
+test('a double tap on a topic takes it, and does not post', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March');
+  const at = await middleOf(poster.post);
+  await poster.button('Topic').tap();
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toBeFocused();
+  await atOnce(page);
+  await page.touchscreen.tap(...at);
+  await expect(poster.post).toBeEnabled();
+  await page.touchscreen.tap(...at);
+  await page.keyboard.type(' is fine');
+  await expect(poster.text).toHaveValue('March is fine');
+  await expect(poster.button(/^Take #/)).toHaveCount(1);
+  expect(await poster.sent()).toEqual([]);
+  await later(page);
+  await page.touchscreen.tap(...at);
+  await expect.poll(async () => (await poster.sent()).length).toBe(1);
+});
+
+test('a double tap between the topics closes them, and does not post', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design');
+  const post = await poster.post.boundingBox();
+  await poster.button('Topic').tap();
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  await expect(line).toBeFocused();
+  // Where Post comes back, and no topic lies.
+  const at = await page.evaluate((post) => {
+    const { x, y, width, height } = post ?? { x: 0, y: 0, width: 0, height: 0 };
+    for (let left = x + 4; left < x + width - 4; left += 2)
+      for (let top = y + 2; top < y + height; top += 2)
+        if (document.elementFromPoint(left, top)?.matches('.topics')) return [left, top] as const;
+    throw new Error('The topics leave no gap there.');
+  }, post);
+  await atOnce(page);
+  await page.touchscreen.tap(...at);
+  await expect(line).toBeHidden();
+  await page.touchscreen.tap(...at);
+  await later(page);
+  expect(await poster.sent()).toEqual([]);
+});
+
+test('a double tap on Post that leads back to a word takes no topic for it', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design');
+  await poster.button('Topic').tap();
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  await line.pressSequentially('re');
+  await poster.text.tap();
+  const at = await middleOf(poster.post);
+  await atOnce(page);
+  await page.touchscreen.tap(...at);
+  await expect(line).toBeFocused();
+  await page.touchscreen.tap(...at);
+  await page.keyboard.type('f');
+  await expect(line).toHaveValue('ref');
+  await expect(poster.button(/^Take #/)).toHaveCount(1);
+});
+
+for (const width of [390, 1440])
+  test(`at ${width} a double press on "Topic" chooses none and leaves her in its line`, async ({
+    poster,
+  }) => {
+    const { page } = poster;
+    await page.setViewportSize({ width, height: 792 });
+    await poster.open();
+    await poster.write(TITLE, 'March');
+    await atOnce(page);
+    await poster.button('Topic').click();
+    const line = page.getByRole('combobox', { name: 'Topic' });
+    await expect(line).toBeFocused();
+    // Let go only when it would no longer be the second one of a double press.
+    await page.mouse.down();
+    await later(page);
+    await page.mouse.up();
+    await page.keyboard.type('design');
+    await expect(line).toHaveValue('design');
+    await expect(poster.button(/^Take #/)).toHaveCount(0);
+    await expect(poster.text).toHaveValue('March');
+  });
+
+test('a double click on Post is no answer to which topic was meant', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March', 'payment');
+  await poster.meets(NEAR);
+  await atOnce(poster.page);
+  await poster.post.dblclick();
+  await poster.says('Did you mean #payments?');
+  expect(await poster.sent()).toHaveLength(1);
+});
+
+test('a double tap on Post does not send what she has come back to', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design');
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.goBack();
+  await poster.says('Nobody has seen this.');
+  await atOnce(page);
+  await poster.post.tap();
+  await poster.says('Tell somebody with @');
+  await poster.post.tap();
+  expect(await poster.sent()).toEqual([]);
+  await later(page);
+  await poster.post.tap();
+  await expect.poll(async () => (await poster.sent()).length).toBe(1);
+});
+
+for (const how of ['mouse', 'finger'] as const)
+  test(`by ${how} a button that she has just missed takes the next press`, async ({ poster }) => {
+    const { page } = poster;
+    await poster.open();
+    await poster.write(TITLE, 'March', 'design');
+    const [x, y] = await middleOf(poster.post);
+    const press = (at: number) =>
+      how === 'mouse' ? page.mouse.click(x, at) : page.touchscreen.tap(x, at);
+    await atOnce(page);
+    // Beside it by finger is still on it for some browsers.
+    await press(y - 32);
+    await press(y - 12);
+    await expect.poll(async () => (await poster.sent()).length).toBe(1);
+  });
+
+test('a double tap that closes the opened picture does not vote on what lies under it', async ({
+  page,
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"/>',
+    }),
+  );
+  const checkout = numberOf('Checkout failed');
+  await page.goto(`/window/?item=${checkout}`);
+  await page.evaluate((item) => {
+    const post = window.board.items.find((one) => one.item === item);
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    const file = {
+      file: 'a'.repeat(64),
+      name: 'still.png',
+      size: 2048,
+      kind,
+      state: 'there',
+    } as const;
+    if (post) Object.assign(post, { files: [file], body: '![Two tests fail](<still.png>)' });
+  }, checkout);
+  const post = page.getByRole('region', { name: 'Open post' });
+  const large = page.getByRole('dialog');
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  await post.getByRole('button', { name: 'Show large' }).first().tap();
+  await expect(large).toBeVisible();
+  // That of the post itself lies under the sentence, and a press on this closes nothing.
+  const vote = post.getByRole('button', { name: /^Agree/, includeHidden: true }).nth(1);
+  const at = await middleOf(vote);
+  await later(page);
+  await atOnce(page);
+  await page.touchscreen.tap(...at);
+  await expect(large).toBeHidden();
+  await page.touchscreen.tap(...at);
+  await later(page);
+  expect(await votes()).toEqual(before);
+});
+
+// It moves up as it opens, and what belongs to it comes under the finger.
+for (const [where, above] of [
+  ['on the closed reply', 0],
+  ['beside its field', 7],
+] as const)
+  test(`a double tap ${where} leaves her in it`, async ({ page, poster }) => {
+    await page.goto(`/window/?item=${numberOf('Checkout failed')}`);
+    const field = page.getByRole('region', { name: 'Open post' }).getByRole('textbox');
+    const [x, middle] = await middleOf(field);
+    const y = above ? ((await field.boundingBox())?.y ?? 0) - above : middle;
+    await atOnce(page);
+    await page.touchscreen.tap(x, y);
+    await expect(field).toBeFocused();
+    await page.touchscreen.tap(x, y);
+    await page.keyboard.type('come in');
+    await expect(field).toHaveValue('come in');
+    await expect(poster.title).toBeHidden();
+  });

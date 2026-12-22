@@ -142,6 +142,7 @@
   {onclose}
   aria-label={shown.sentence || shown.file.name}
   onkeydown={press}
+  data-acts
   onclick={pressBeside}
   onwheel={turn}
   style:--x="{room?.x}px"

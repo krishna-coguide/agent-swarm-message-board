@@ -918,7 +918,7 @@ test('the very first one goes in, and what she types at once stands on the line'
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await page.getByRole('button', { name: 'Copy password' }).click();
   await expect(page.getByRole('status')).toHaveText('I made this for you alone, dana.');
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   // The door still stands there, and the room is on its way.
   await page.keyboard.type('Good morning');
   await expect(page.getByRole('textbox', { name: /first thing/ })).toHaveValue('Good morning');
@@ -1696,14 +1696,14 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   // The first press only wakes it. Nothing in it is changed.
   const post = page.getByRole('button', { name: /^Post/ });
   await post.click();
-  await post.click();
+  await post.press('Enter');
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
 
   await begin('Two tills are shut', 'tills', 'shops');
   await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect(chosen).toHaveText(['#shops']);
-  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await page.getByRole('button', { name: 'Bring it back' }).press('Enter');
   await expect(chosen).toHaveText(['#tills', '#shops']);
 });
 

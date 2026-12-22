@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locator, Page } from '@playwright/test';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -662,6 +663,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
 
   await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await later(page);
   await press(1);
   const last = dana.post.getByRole('article').last();
   const under = async () =>

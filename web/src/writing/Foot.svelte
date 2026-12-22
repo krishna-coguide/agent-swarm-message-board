@@ -4,6 +4,7 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
+  import { isRepeated } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
@@ -202,7 +203,7 @@
     {/if}
   </div>
   {#if topics}
-    <span class="topics">
+    <span class="topics" data-acts>
       {#each [...(topics.taken ? [topics.taken] : []), ...topics.others] as name (name)}
         <button
           onmousedown={keepFocus}
@@ -238,8 +239,8 @@
       onmousedown={keepFocus}
       type="button"
       class="read back"
-      onclick={({ detail }) => {
-        if (detail < 2) ontakeback();
+      onclick={(event) => {
+        if (!isRepeated(event)) ontakeback();
       }}
       onkeydown={ignoreHeld}
     >
@@ -265,8 +266,8 @@
       type="button"
       class={{ post: true, pale: leadsBack }}
       disabled={isRetry || isLate ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
-      onclick={({ detail }) => {
-        if (detail < 2) (isRetry || isLate ? onretry : onpost)();
+      onclick={(event) => {
+        if (!isRepeated(event)) (isRetry || isLate ? onretry : onpost)();
       }}
       onkeydown={ignoreHeld}
     >

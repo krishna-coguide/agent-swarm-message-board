@@ -11,7 +11,7 @@
   import { isForInput, SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
-  import { keepWriting, onlyFirst } from '../parts/double';
+  import { isRepeated, keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { NAME_LETTERS, namesOnly } from '../parts/name';
@@ -788,8 +788,8 @@
             <button
               type="button"
               class="send other"
-              onclick={({ detail }) => {
-                if (detail < 2) void change();
+              onclick={(event) => {
+                if (!isRepeated(event)) void change();
               }}
               onkeydown={ignoreHeld}
             >
