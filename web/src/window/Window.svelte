@@ -4,6 +4,7 @@
   import type { Room } from '../frame/Frame.svelte';
   import { type Go, goTo, newPostIn, type View } from '../router';
   import { type Choice, rowsOf } from './choice.svelte';
+  import { emptyTopicIn } from '../parts/emptyTopic';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import List, { nameOf } from './List.svelte';
@@ -27,17 +28,29 @@
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
+  const firstInFeed = $derived.by(() => {
+    const { leads } = choice;
+    if (!leads) return null;
+    const [newest] = untrack(() => rowsOf(board.list({ type: 'swarm' }, '')));
+    return leads.forYou[0] ?? leads.agreed[0] ?? newest?.listed.item ?? null;
+  });
+
   // Without an item in the address the open post stays if it is in the list, else its first one
+  // opens. Beside an empty list, or an Inbox with nothing new, it stays, or the feed's first one
   // opens. Decided once for each list: new rows never change what is being read.
   const first = $derived.by(() => {
-    const [shown, leads] = [list, isFeed ? choice.leads : null];
+    const [shown, inFeed] = [list, firstInFeed];
     // While somebody types a search, what was being read stays beside it.
     if (view.words && choice.lastOpen !== null) return choice.lastOpen;
     if (!isListed) return null;
     return untrack(() => {
-      const numbers = rowsOf(shown).map(({ listed }) => listed.item);
-      if (choice.lastOpen !== null && numbers.includes(choice.lastOpen)) return choice.lastOpen;
-      return leads?.forYou[0] ?? leads?.agreed[0] ?? numbers[0] ?? null;
+      const rows = rowsOf(shown);
+      const numbers = rows.map(({ listed }) => listed.item);
+      const { lastOpen } = choice;
+      const isInbox = view.source.type === 'inbox' && !view.words;
+      const isQuiet = !isFeed && (!rows.length || (isInbox && !rows.some(shown.isNew)));
+      if (lastOpen !== null && (isQuiet || numbers.includes(lastOpen))) return lastOpen;
+      return isFeed || isQuiet ? inFeed : (numbers[0] ?? null);
     });
   });
   const open = $derived(view.item ?? (width === 'phone' ? null : first));
@@ -80,6 +93,8 @@
     if (width === 'phone' && open !== null) go({ ...view, item: null }, 'push');
     else if (view.words) go({ ...view, words: '', item: open }, 'push');
     else if (isTyping(event)) (event.target as HTMLElement).blur();
+    else if (view.source.type === 'author' && view.item !== null)
+      go({ ...view, item: null }, 'push');
     else if (view.source.type !== 'swarm')
       go({ source: { type: 'swarm' }, words: '', item: open }, 'push');
   }
@@ -131,7 +146,7 @@
       case 'r':
         return () => post?.write();
       case 'c':
-        return () => goTo(newPostIn(board.swarm, open), 'push');
+        return () => goTo(newPostIn(board.swarm, open, emptyTopicIn(board, view)), 'push');
       case 'n':
         return () => listed?.letIn();
     }

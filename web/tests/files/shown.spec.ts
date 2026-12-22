@@ -1,0 +1,134 @@
+import { expect, type Page, test as base } from '@playwright/test';
+import { addressOf, type Shown, sizeOf } from '../../src/files/shown';
+import type { File } from '../../src/wire';
+
+const SENTENCE = 'The payment page after the third try: nowhere that no money was taken.';
+/** One white pixel. The page is told another size and keeps to that. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const PICTURE: File['kind'] = { type: 'picture', width: 1960, height: 1040, moves: false };
+
+function shown(name: string, more: Partial<File> = {}, sentence = ''): Shown {
+  const file: File = { file: name, name, size: 245_760, kind: PICTURE, state: 'there', ...more };
+  return { file, address: addressOf('atlas', file), sentence };
+}
+
+class Post {
+  /** Which files were asked for, in turn. */
+  readonly asked: string[] = [];
+  /** Files that are not there, or not yet. */
+  readonly missing = new Set<string>();
+  /** Until then no picture comes. */
+  ready: Promise<void> = Promise.resolve();
+
+  constructor(readonly page: Page) {}
+
+  async open(files: Shown[], later: Shown[] = files): Promise<void> {
+    await this.page.route('**/s/atlas/files/*', async (route) => {
+      const name = new URL(route.request().url()).pathname.split('/').at(-1) as string;
+      this.asked.push(name);
+      await this.ready;
+      if (this.missing.has(name)) await route.fulfill({ status: 404 });
+      else await route.fulfill({ body: PNG, contentType: 'image/png' });
+    });
+    await this.page.addInitScript(
+      ([first, second]) => {
+        window.shown = first;
+        // The board may bring the same anew.
+        window.now = () => structuredClone(second);
+      },
+      [files, later] as const,
+    );
+    await this.page.goto('/files/');
+  }
+}
+
+const test = base.extend<{ post: Post }>({
+  post: async ({ page }, use) => use(new Post(page)),
+});
+
+test('nothing jumps when a picture comes, and it is asked for once', async ({ page, post }) => {
+  let come = () => {};
+  post.ready = new Promise((resolve) => (come = resolve));
+  await post.open([shown('checkout.png', {}, SENTENCE)]);
+  const figure = page.getByRole('figure');
+  const picture = figure.locator('img');
+  await expect(figure).toContainText(SENTENCE);
+  const before = [await figure.boundingBox(), await picture.boundingBox()];
+  expect(before[1]?.width).toBeCloseTo(320, 0);
+  come();
+  await expect(picture).toHaveJSProperty('naturalWidth', 1);
+  expect([await figure.boundingBox(), await picture.boundingBox()]).toEqual(before);
+  expect(post.asked).toEqual(['checkout.png']);
+});
+
+test('what only calls itself a picture is a row: not asked for, not drawn, not run', async ({
+  page,
+  post,
+}) => {
+  const other = { kind: { type: 'other' } } as const;
+  await post.open([
+    shown('shot.png', other, 'The page as it was.'),
+    shown('page.png', { ...other, size: 3_250_585 }),
+  ]);
+  await expect(page.getByText('The page as it was.')).toBeVisible();
+  await expect(page.getByText('3.1 MB')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Save shot.png' })).toHaveAttribute(
+    'download',
+    'shot.png',
+  );
+  await expect(page.locator('img, object, iframe, embed')).toHaveCount(0);
+  expect(post.asked).toEqual([]);
+});
+
+test('a picture that went while the post was open leaves its sentence', async ({ page, post }) => {
+  post.missing.add('checkout.png');
+  await post.open(
+    [shown('checkout.png', {}, SENTENCE)],
+    [shown('checkout.png', { state: 'expired' }, SENTENCE)],
+  );
+  await expect(page.getByText('checkout.png, 240 KB, no longer kept')).toBeVisible();
+  await expect(page.getByText(SENTENCE)).toBeVisible();
+  await expect(page.getByRole('button')).toHaveCount(0);
+});
+
+test('a picture that is there and did not come can be tried again', async ({ page, post }) => {
+  post.missing.add('checkout.png');
+  await post.open([shown('checkout.png', {}, SENTENCE)]);
+  await expect(page.getByRole('status')).toHaveText('This picture did not load.');
+  expect(post.asked).toEqual(['checkout.png']);
+  post.missing.clear();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('figure').locator('img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(post.asked).toHaveLength(2);
+});
+
+test('of many pictures two stand with their sentence, and one that is gone keeps it too', async ({
+  page,
+  post,
+}) => {
+  await post.open([
+    shown('1.png', {}, 'The first.'),
+    shown('4.png', { state: 'taken_back' }, 'The fourth.'),
+    shown('2.png', {}, 'The second.'),
+    shown('3.png', {}, 'The third.'),
+    shown('5.png'),
+  ]);
+  for (const words of ['The first.', 'The second.', 'The fourth.', '4.png, 240 KB, taken back'])
+    await expect(page.getByText(words)).toBeVisible();
+  await expect(page.getByText('The third.')).toHaveCount(0);
+  for (const name of ['The third.', '5.png']) {
+    const small = await page.getByRole('img', { name, exact: true }).boundingBox();
+    expect(small?.height, name).toBe(76);
+  }
+});
+
+test('a size is said as people say it', () => {
+  const sizes = [0, 812, 1024, 245_760, 1_048_000, 3_250_585, 10_485_760, 26_214_400];
+  const said = ['0 B', '812 B', '1 KB', '240 KB', '1023 KB', '3.1 MB', '10 MB', '25 MB'];
+  expect(sizes.map(sizeOf)).toEqual(said);
+});

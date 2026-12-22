@@ -149,21 +149,67 @@ test('a cookie that nobody here has asked for lets no word out under its name', 
   expect(server.items.at(-1)?.author).toBe('dana');
 });
 
-test('the key changes while reading and writing: all is there after the door', async ({
+test('no longer let in: nothing the server sent is left, and her words come back with her', async ({
   page,
   server,
 }) => {
+  server.onCall = (call) => call.type !== 'comment';
   await page.getByLabel('Reply').fill('Half a line');
-  server.refusal = { code: 'key_changed' };
-  await server.cut();
-  await expect(page.getByRole('status')).toContainText('key_changed');
-  await expect(comments(page)).toHaveText(['Since noon']);
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByRole('status')).toContainText('bad_credential');
+  await expect(page.getByText(/Refunds fail|Since noon/)).toHaveCount(0);
+  await expect(page.getByLabel('Reply')).toHaveCount(0);
+  await expect(page.getByText('Something of hers: kept')).toBeVisible();
   server.refusal = null;
   server.store('heron', 1, 'Fixed');
   await press(page, 'Come in');
   await expect(page.getByRole('status')).toHaveText('dana online');
-  await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
+  await expect(comments(page)).toHaveText(['Since noon', 'Fixed']);
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('in again under another name: the words are still there, also those no browser kept', async ({
+  page,
+  server,
+}) => {
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('of/')) throw new Error('full');
+      setItem.call(this, key, value);
+    };
+  });
+  await page.getByLabel('Reply').fill('Half a line');
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByLabel('Reply')).toHaveCount(0);
+  await expect(page.getByText('Something of hers: not kept')).toBeVisible();
+  server.refusal = null;
+  server.name = 'moss';
+  // As the door does.
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'moss'));
+  await press(page, 'Come in');
+  await expect(page.getByRole('status')).toHaveText('moss online');
+  await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('a text on its way when nobody is let in goes out once she is back, once', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => {
+    if (call.type !== 'comment' || server.refusal) return true;
+    server.turnOut({ code: 'key_changed' });
+    return false;
+  };
+  await write(page, 'Same here');
+  await expect(page.getByRole('status')).toContainText('key_changed');
+  await expect(comments(page)).toHaveCount(0);
+  server.onCall = () => true;
+  server.refusal = null;
+  await press(page, 'Come in');
+  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+  await expect(onTheirWay(page)).toHaveCount(0);
+  expect(server.items).toHaveLength(3);
 });
 
 for (const what of ['call', 'answer'] as const) {
@@ -251,4 +297,27 @@ test('after signing out nothing of a text on its way comes back', async ({ page,
   await press(page, 'Sign out');
   await page.clock.runFor(6 * 60_000);
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test('a browser without any room lets her in all the same, and signs no other tab out', async ({
+  page,
+  server,
+}) => {
+  const nameIn = () => page.evaluate(() => localStorage.getItem('name/atlas'));
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('dana online');
+  await expect(comments(page)).toHaveText(['Since noon']);
+  expect(await nameIn()).toBe('dana');
+
+  // As the door does for another name.
+  await page.evaluate(() => localStorage.removeItem('name/atlas'));
+  server.name = 'moss';
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('moss online');
+  expect(await nameIn()).toBe(null);
 });

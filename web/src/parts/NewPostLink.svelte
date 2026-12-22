@@ -6,14 +6,21 @@
     swarm: string;
     /** The open post: a new one begins with its topics. */
     about?: number | null;
+    /** And with this one. */
+    topic?: string | null;
     /** While what stands beside it is still on its way. */
     isPale?: boolean;
   };
-  let { swarm, about = null, isPale = false }: Props = $props();
+  let { swarm, about = null, topic = null, isPale = false }: Props = $props();
 </script>
 
 <!-- On the phone it stands in the bar at the bottom. -->
-<a data-key="c" class={{ pale: isPale }} href={newPostIn(swarm, about)} aria-label="New post">
+<a
+  data-key="c"
+  class={{ pale: isPale }}
+  href={newPostIn(swarm, about, topic)}
+  aria-label="New post"
+>
   <Icon name="pen" /><span>New post</span>
 </a>
 

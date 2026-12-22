@@ -76,6 +76,12 @@ export class Server {
     return item;
   }
 
+  /** While they read, as when the key changes. */
+  turnOut(refusal: Refusal): void {
+    this.refusal = refusal;
+    for (const line of this.lines) this.say(line, { type: 'refused', id: null, refusal });
+  }
+
   /** The line breaks. The page finds the way back by itself. */
   async cut(): Promise<void> {
     const { lines } = this;

@@ -55,6 +55,27 @@ test('what somebody asked can be left aside, and her words stay', async ({ poste
   ]);
 });
 
+test('a post begins with the empty topic she stood in, and leaves nothing of it behind', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const topic = poster.button('Take #refund-rules away');
+  await poster.open(undefined, 'refund-rules');
+  await expect(topic).toBeVisible();
+  await expect(page.getByText('Draft kept')).toBeHidden();
+  await poster.button('Close').click();
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(poster.title).toBeVisible();
+  await expect(topic).toBeHidden();
+
+  await poster.open(undefined, 'refund-rules');
+  await poster.write(TITLE, 'One file for each site.');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics, new_topics }) => [topics, new_topics])).toEqual([
+    [['refund-rules'], []],
+  ]);
+});
+
 test('a topic is called empty only if nobody has spoken in it', async ({ poster }) => {
   const first = poster.page.getByText('You are the first.');
   await poster.open(QUESTION);

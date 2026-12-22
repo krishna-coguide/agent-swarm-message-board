@@ -60,6 +60,9 @@ for (const [width, height] of [
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open('?item=4159');
+  // Until every text is drawn the page moves under the pointer.
+  await expect(dana.post.getByRole('article').first()).toBeVisible();
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
   await dana.post.getByRole('button', { name: '3 later' }).click();
   await dana.post.getByRole('button', { name: '1 earlier' }).click();
   await expect(dana.post.getByRole('article')).toHaveCount(6);

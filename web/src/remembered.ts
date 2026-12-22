@@ -30,8 +30,14 @@ export function openedLast(): string | null {
 export function remember({ swarm, name }: Remembered): void {
   const before = localStorage.getItem(nameKey(swarm));
   if (before !== null && before !== name) dropAll(keyOf(swarm, before, ''));
-  localStorage.setItem(nameKey(swarm), name);
-  localStorage.setItem(LAST, swarm);
+  try {
+    localStorage.setItem(nameKey(swarm), name);
+    localStorage.setItem(LAST, swarm);
+  } catch {
+    // The browser has no room. She is in all the same. Only another name must not stay: the next
+    // welcome would look like somebody else's cookie. Other tabs hear of it as of signing out.
+    if (before !== name) localStorage.removeItem(nameKey(swarm));
+  }
 }
 
 /** Only after the server has answered the signing out: until then the cookie is still there. */

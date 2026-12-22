@@ -91,6 +91,9 @@ export type Row = {
   topics: string[];
   /** Who wrote the post that a comment stands under. Null on a post. */
   on_author: string | null;
+  /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. Not
+   * there before the server says it. */
+  to_author?: string | null;
   /** Comments on the post, and the number and the time of the last one. 0 on a comment. */
   comments: number;
   last_item: number;

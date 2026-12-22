@@ -1,10 +1,11 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import type { Row } from '../wire';
-  import { fromFirstFound, type Piece, piecesOf } from './found';
+  import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
   import { whole } from './whole';
 
   type Props = {
@@ -21,8 +22,28 @@
     isLead: boolean;
     /** Left out where every row has the same one. */
     hasTopic: boolean;
+    /** Left out where all rows are by one author, who stands above them. */
+    hasAuthor: boolean;
+    /** All of the text, once it was asked for. */
+    text: string | undefined;
+    /** What was searched stands further down than a row reaches, and the row is on view. Gives back
+     * what is called when it is no longer. */
+    onneed: () => () => void;
   };
-  let { row, href, me, words, draft, isOpen, isUnread, isLead, hasTopic }: Props = $props();
+  let {
+    row,
+    href,
+    me,
+    words,
+    draft,
+    isOpen,
+    isUnread,
+    isLead,
+    hasTopic,
+    hasAuthor,
+    text,
+    onneed,
+  }: Props = $props();
 
   const listed = $derived(row.listed);
   const kind = $derived(listed.kind);
@@ -33,8 +54,28 @@
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
-  const opening = $derived(piecesOf(fromFirstFound(listed.opening ?? '', words), words));
   const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
+  const isFurtherDown = $derived(!isInTitle && firstIn(listed.opening ?? '', words) < 0);
+  const opening = $derived.by(() => {
+    if (!isFurtherDown || !text)
+      return piecesOf(fromFirstFound(listed.opening ?? '', words), words);
+    // The one line of a post has room for little before the word.
+    return piecesOf(fromFirstFound(text, words, kind.type === 'post' ? 8 : undefined), words);
+  });
+
+  const needsText: Attachment = (element) => {
+    if (!isFurtherDown) return;
+    let leave: (() => void) | undefined;
+    const watcher = new IntersectionObserver(([entry]) => {
+      leave?.();
+      leave = entry?.isIntersecting ? onneed() : undefined;
+    });
+    watcher.observe(element);
+    return () => {
+      watcher.disconnect();
+      leave?.();
+    };
+  };
 
   const DRAFT_CHARS = 64;
   const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
@@ -57,12 +98,17 @@
     lead: isLead,
     said: kind.type === 'comment',
     found: words !== '',
+    further: isFurtherDown,
+    alone: !hasAuthor,
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
   data-item={listed.item}
+  {@attach needsText}
 >
-  <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
+  {#if hasAuthor}
+    <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
+  {/if}
   <span class="words">
     <span class="title">
       {#if words}
@@ -74,13 +120,13 @@
       {/if}
     </span>
     <span class="facts" {@attach whole}>
-      <b>{listed.author}</b>
+      {#if hasAuthor}<b>{listed.author}</b>{/if}
       {#if kind.type === 'comment'}
         <Icon name="talk" size={15} />
         <span class="on">{kind.on_title}</span>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
-        {#if rating?.badly}
+        {#if hasAuthor && rating?.badly}
           <Rated {rating} />
         {/if}
         {#if isInTitle}
@@ -170,6 +216,16 @@
   .found.said .title,
   .row[aria-current] .title {
     color: var(--text-1);
+  }
+
+  /* As high before the words around what was found are there as with them. */
+  .further.said .title {
+    display: -webkit-box;
+    overflow: hidden;
+    height: 40px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .you {
@@ -294,6 +350,17 @@
     }
   }
 
+  /* Its text stands under the name above the list. */
+  .row.alone {
+    grid-template-columns: 1fr;
+    padding-left: 18px;
+  }
+
+  :global([data-width='middle']) .row.alone,
+  :global([data-width='narrow']) .row.alone {
+    padding-left: 20px;
+  }
+
   :global([data-width='phone']) {
     .row {
       padding: 13px 18px;
@@ -312,6 +379,10 @@
     .title {
       font-size: 15.5px;
       line-height: 21px;
+    }
+
+    .further.said .title {
+      height: 42px;
     }
   }
 </style>

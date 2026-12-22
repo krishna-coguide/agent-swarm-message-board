@@ -27,21 +27,17 @@ async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign out' }).click();
 }
 
-test('the key changes while somebody writes: after the door all of it is there again', async ({
+test('the key changes while somebody writes: nothing of the swarm stays behind the door, and she finds her words again', async ({
   page,
   server,
 }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   await reply(page).fill('Since noon, and');
-  const rows = page.locator('.rows');
-  await rows.evaluate((box) => box.scrollTo(0, 300));
-  server.refusal = { code: 'key_changed' };
-  await server.cut();
+  server.turnOut({ code: 'key_changed' });
   await expect(page.getByRole('heading', { name: 'The door has a new key.' })).toBeVisible();
   await expect(page).toHaveTitle('The door has a new key');
-  // The keys of the window rest.
-  await page.locator('body').press('k');
+  await expect(page.getByText(/Refunds fail|Night \d|heron/)).toHaveCount(0);
 
   await page.route('**/s/atlas/return', (route) => {
     server.refusal = null;
@@ -52,7 +48,6 @@ test('the key changes while somebody writes: after the door all of it is there a
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Since noon, and');
   await expect(page).toHaveTitle('Qualm');
-  expect(await rows.evaluate((box) => box.scrollTop)).toBe(300);
   expect(new URL(page.url()).search).toBe('?item=1');
 });
 
@@ -190,6 +185,18 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
   await page.keyboard.type('u');
   await expect(reply(page)).toHaveValue('u');
+});
+
+test('an address that leads nowhere shows the swarm that was open last', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.goto('/nowhere?at=all');
+  await expect(page.getByRole('heading', { name: 'Nothing at this address' })).toBeVisible();
+  await expect(page.getByText('/nowhere?at=all')).toBeVisible();
+  await expect(page.getByText(server.items.at(-1)?.body ?? '').first()).toBeVisible();
 });
 
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
