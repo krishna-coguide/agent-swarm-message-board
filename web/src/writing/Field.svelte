@@ -12,7 +12,9 @@
     label: string;
     /** Stands in it while it is empty. */
     placeholder: string;
-    /** Stands behind the last word of a text that was left here. It lies there pale meanwhile. */
+    /** It is a text that was left here. */
+    isPale: boolean;
+    /** Stands behind its last word then. */
     note: string | null;
     /** False if there is no room for the note. */
     isNoteBehind?: boolean;
@@ -37,6 +39,7 @@
     looks,
     label,
     placeholder,
+    isPale,
     note,
     isNoteBehind = $bindable(true),
     people,
@@ -229,7 +232,7 @@
     'field',
     {
       plain: isComposing || !isAlike,
-      pale: note,
+      pale: isPale,
       below: isBelow && ((offer && !isOfferOutside) || isNobody),
     },
   ]}

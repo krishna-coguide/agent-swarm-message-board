@@ -9,7 +9,7 @@
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
-  import { breakAt, type Edit, joinAt, type Piece, readText } from './marks';
+  import { breakAt, type Edit, findUnheard, joinAt, type Piece, readText } from './marks';
   import {
     changed,
     enclosed,
@@ -150,6 +150,13 @@
       caret.index === spot.index && !caret.isWords && !spot.isWords && caret.offset >= spot.offset;
     const [next] = replaced(pieces, spot, spot, words, files);
     put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
+  }
+
+  /** So that this one is told. Where the name stands in the text already, only the `@` is missing. */
+  export function tell(name: string): void {
+    const place = findUnheard(text, [name]);
+    if (place && text.startsWith(name, place.start)) insert(place.start, '@');
+    else insert(0, `@${name}, `);
   }
 
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
@@ -734,6 +741,7 @@
               looks={looksOf(part)}
               label="What {file.name} shows"
               placeholder="What does it show?"
+              isPale={note !== null}
               note={null}
               people={() => []}
               find={null}
@@ -776,6 +784,7 @@
             looks={looksOf(part)}
             label={file ? `${label} below ${file.name}` : label}
             placeholder={pieces.files.length ? '' : placeholder}
+            isPale={note !== null}
             note={index === pieces.files.length ? note : null}
             bind:isNoteBehind={
               () => isNoteBehind,
