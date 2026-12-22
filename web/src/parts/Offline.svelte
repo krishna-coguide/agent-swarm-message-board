@@ -3,7 +3,7 @@
   import { timeOf } from './age';
   import { getNow } from './clock.svelte';
 
-  let { board }: { board: Board } = $props();
+  let { board }: { board: Pick<Board, 'offlineSince' | 'isOutdated'> } = $props();
 
   const now = getNow();
 </script>

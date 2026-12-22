@@ -43,6 +43,8 @@
     isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Rows of several swarms stand together, so the open post says its own where its row is out of sight. */
+    isSeveral?: boolean;
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
@@ -66,6 +68,7 @@
     isSearch,
     isUnasked,
     isInbox,
+    isSeveral = false,
     author,
     newPost,
     enter = () => {},
@@ -261,7 +264,15 @@
       <button type="button" class="back" onclick={() => goBackTo(closed)}>
         <Icon name="back" size={20} />{name}
       </button>
-      {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      {#if open}
+        <span class="offline">
+          {#if isSeveral && open.board.offlineSince === null}
+            <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
+          {:else}
+            <Offline board={open.board} />
+          {/if}
+        </span>
+      {/if}
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
@@ -286,6 +297,7 @@
               isWhole={whole.includes(key)}
               {isUnasked}
               isInInbox={isInbox}
+              {isSeveral}
               besideAuthor={author}
               isCovering={width === 'phone'}
               {covered}
@@ -358,6 +370,15 @@
     position: absolute;
     top: 11px;
     right: 18px;
+  }
+
+  .swarm {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    color: var(--text-3);
+    font-size: 13px;
   }
 
   /* The strip at the foot of the list is covered. */

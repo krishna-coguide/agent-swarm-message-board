@@ -18,6 +18,8 @@
   type Props = {
     board: Board;
     post: Item;
+    /** She reads several swarms together, so it says in which one she answers. */
+    isSeveral: boolean;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
     /** Offered after a bare `@`. */
@@ -36,6 +38,7 @@
   let {
     board,
     post,
+    isSeveral,
     answers,
     people,
     hasOthers,
@@ -50,7 +53,9 @@
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const answered = $derived(answers ?? post.author);
-  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
+  const whom = $derived(
+    `Reply${answered === board.me ? '' : ` to ${answered}`}${isSeveral ? ` in ${board.swarm}` : ''}`,
+  );
   let field = $state<Text>();
   let isReading = $state(false);
   let input = $state<HTMLInputElement>();

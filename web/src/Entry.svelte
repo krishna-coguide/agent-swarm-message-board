@@ -9,20 +9,22 @@
   import type { Renewed, Turned } from './door/visit.svelte';
   import { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
-  import { FILE_GONE } from './markdown/reader';
+  import Leaving from './Leaving.svelte';
   import { clearOver, lay } from './parts/over';
   import { isMarked, mark, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
-  import Updated from './Updated.svelte';
 
   type Props = {
-    page: Exclude<Page, { type: 'unknown' }>;
+    page: Exclude<Page, { type: 'unknown' | 'all' }>;
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
+    /** Before the page of all swarms: she is in at this one already, and the door only asks whether she
+     * has saved her password. Called when nothing is asked any more. */
+    onanswered?: () => void;
   };
-  let { page, together, onfound }: Props = $props();
+  let { page, together, onfound, onanswered }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
@@ -32,7 +34,10 @@
   const CROWD = { code: 'over_limit', limit: 'connections', seconds: 0 } as const;
 
   let session = $state.raw(
-    untrack(() => (page.type === 'door' ? null : together.session(page.swarm))),
+    untrack(() => {
+      const isDoor = page.type === 'door' && !onanswered;
+      return isDoor || page.swarm === null ? null : together.session(page.swarm);
+    }),
   );
   // Its line may have waited for room while she was elsewhere, and she has not.
   untrack(() => session?.goThrough());
@@ -81,8 +86,8 @@
   });
   let isAnswered = $state(marked === null);
   /** At the address of a door no line is open yet, so the server is asked first. */
-  let isFinding = $state(untrack(() => page.type === 'door' && marked !== null));
-  let isFound = $state(false);
+  let isFinding = $state(untrack(() => page.type === 'door' && marked !== null && !onanswered));
+  let isFound = $state(untrack(() => onanswered !== undefined));
   const asked = $derived.by((): Renewed | null => {
     if (isAnswered || !marked) return null;
     const isShe = page.type === 'door' ? isFound : board?.me === marked.name;
@@ -92,8 +97,6 @@
 
   const isBehind = $derived(isAtDoor || shutOut !== null || asked !== null || crowd !== null);
   let isLate = $state(false);
-
-  let isFileGone = $state(false);
 
   function isBareFeed({ source, words, item }: View): boolean {
     return source.type === 'swarm' && !words && item === null;
@@ -164,7 +167,7 @@
       if (made instanceof Renewal) {
         standAtDoor();
         lifted ??= lay(leaveDoor);
-      }
+      } else giveWay();
       return made;
     },
     drop,
@@ -222,8 +225,17 @@
     onfound(swarm);
   }
 
+  /** No single door may stand before all the others, only the question. Once a new password was asked for
+   * it may count, and the only copy of it is here. */
+  function giveWay(): void {
+    if (isAnswered || making?.board) return;
+    if (shutOut !== null || !asked) onanswered?.();
+  }
+  $effect(giveWay);
+
   function enter(swarm: string, from: Seat | null): void {
     if (lifted) return clearOver();
+    if (onanswered) return onanswered();
     open(swarm);
     // Within the click, or a phone would not open its keyboard for the room's line.
     flushSync(() => {
@@ -243,26 +255,17 @@
   $effect(() => {
     const swarm = session?.swarm;
     if (swarm === undefined) return;
-    return onForgotten(swarm, () => goTo(signInAt(swarm), 'replace'));
+    return onForgotten(swarm, () => {
+      if (onanswered) leaveDoor();
+      else goTo(signInAt(swarm), 'replace');
+    });
   });
 
-  /** If something is not kept, or was sent and may not have arrived, in whatever swarm. A refused one
-   * is only a text that is kept. */
-  function askBeforeLeaving(event: BeforeUnloadEvent): void {
-    // Only loading it again helps then, and what is kept comes back.
-    if ((isTooOld || isFileGone) && !together.unkept) return;
-    if (together.unkept || together.isOnItsWay) event.preventDefault();
-  }
-
   onMount(() => {
-    // After an update the server no longer has the files this page would still load.
-    const missed = () => (isFileGone = true);
-    window.addEventListener(FILE_GONE, missed);
     const late = setTimeout(() => (isFinding ? (isFinding = false) : waitAtDoor()), LATE_MS);
     if (isFinding && marked) void find(marked);
     return () => {
       clearTimeout(late);
-      window.removeEventListener(FILE_GONE, missed);
       // Nobody was ever let in, and nobody is remembered. Otherwise the browser may only have had no
       // room for the name, and her words stand nowhere but here.
       const isKnown = swarms().some(({ swarm }) => swarm === session?.swarm);
@@ -270,8 +273,6 @@
     };
   });
 </script>
-
-<svelte:window onbeforeunload={askBeforeLeaving} />
 
 {#if (isBehind && !isFinding) || seat}
   <div
@@ -312,10 +313,7 @@
     />
   </div>
 {/if}
-<!-- Not beside the door: a password that nobody has copied may stand there. -->
-{#if isTooOld || (isFileGone && !isBehind)}
-  <Updated unkept={together.unkept} />
-{/if}
+<Leaving {together} {isTooOld} {isBehind} />
 
 <style>
   .under {

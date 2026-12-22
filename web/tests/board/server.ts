@@ -273,10 +273,13 @@ export class Server {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
       }
+      case 'names':
+        return { type: 'names', names: [] };
+      case 'swap':
+        return { type: 'swapped' };
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
-    throw new Error(call.type);
   }
 
   private subscriptions(): Record<string, Follows> {
