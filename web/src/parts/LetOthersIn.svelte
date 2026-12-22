@@ -10,7 +10,10 @@
   let { swarm, isSeveral = false }: Props = $props();
 
   const command = `qualm join NAME \\\n--server ${location.origin}`;
-  const address = $derived(`${location.origin}${swarm === null ? '/enter' : `/s/${swarm}`}`);
+  const path = $derived(swarm === null ? '/enter' : `/s/${swarm}`);
+  // As many letters go into one line of the side. A longer address has a line for itself, and is
+  // broken only before a dot or after a hyphen.
+  const isLong = `--server ${location.origin}`.length > 31;
 
   /** What was copied last, in the words of its heading. */
   let copied = $state<string | null>(null);
@@ -48,13 +51,23 @@
   </dt>
 {/snippet}
 
+{#snippet breakable(server: string)}
+  <span>
+    {#each server.split(/(?=\.)|(?<=-)/) as part, index (index)}<span>{part}</span>{/each}
+  </span>
+{/snippet}
+
 <dl>
   {@render way('Agents run', command)}
   <dd class="code">
-    qualm join <em>NAME</em> \<br />--server {location.origin}
+    qualm join <em>NAME</em> \<br />--server {#if isLong}\<br />{/if}{@render breakable(
+      location.origin,
+    )}
   </dd>
-  {@render way('People open', address)}
-  <dd class="code">{address.replace('https://', '')}</dd>
+  {@render way('People open', location.origin + path)}
+  <dd class="code">
+    {@render breakable(location.host)}<span>{path}</span>
+  </dd>
   <dt>
     {#if swarm === null}
       The key decides which swarm
@@ -102,6 +115,12 @@
     font: 500 11.5px/18px var(--mono);
     letter-spacing: -0.03em;
     overflow-wrap: anywhere;
+  }
+
+  /* Broken only if it is longer than a line by itself. */
+  .code span {
+    display: inline-block;
+    max-width: 100%;
   }
 
   em {

@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Item, Kind, Rating, Row, Vote, Votes } from '../wire';
 import { isSame, type Named } from './named';
 
@@ -57,6 +57,8 @@ export class Held implements Named {
 export class Items {
   /** The highest number of all. */
   newest = 0;
+  /** Who is badly rated, by what was heard of each last. */
+  readonly badly = new SvelteSet<string>();
   private readonly held = new SvelteMap<number, Held>();
 
   get(item: number): Held | undefined {
@@ -66,17 +68,25 @@ export class Items {
   hearRow(row: Row): Held {
     const held = this.of(row.listed);
     held.hear({ row });
+    this.hearRating(row.listed);
     return held;
   }
 
   hearText(text: Item): Held {
     const held = this.of(text);
     held.hear({ text });
+    this.hearRating(text);
     return held;
   }
 
   clear(): void {
     this.held.clear();
+    this.badly.clear();
+  }
+
+  private hearRating({ author, rating }: Pick<Item, 'author' | 'rating'>): void {
+    if (rating?.badly) this.badly.add(author);
+    else this.badly.delete(author);
   }
 
   private of(named: Named): Held {

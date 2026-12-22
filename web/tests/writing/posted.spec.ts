@@ -31,7 +31,8 @@ test('the first answer appears below her words, and later ones wait', async ({ p
 
   await answer(page, 1, 'sales-lead', 'April is enough.');
   await expect(page.getByRole('article', { name: 'Comment by sales-lead' })).toBeInViewport();
-  await expect(page.getByRole('button', { name: 'sales-lead answered.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'sales-lead answered.' })).toBeVisible();
+  await expect(page.getByText('Everyone in platform can read it now.')).toBeHidden();
   expect(await words.boundingBox()).toEqual(place);
 
   await answer(page, 2, 'kestrel-care', 'The old plan gets it too.');
@@ -114,7 +115,7 @@ test('whoever answers walks to the answer, and a key ends that too', async ({ po
     window.requestAnimationFrame = () => 0;
   });
   await answer(page, 1, 'sales-lead', 'April is enough.');
-  const said = page.getByRole('button', { name: 'sales-lead answered.' });
+  const said = page.getByRole('status').filter({ hasText: 'sales-lead answered.' });
   await expect(page.getByRole('article', { name: 'Comment by sales-lead' })).toBeInViewport();
   await expect(said).toBeHidden();
   await page.keyboard.press('Shift');

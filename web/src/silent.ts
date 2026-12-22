@@ -30,6 +30,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   list: () => LIST,
   thread: () => THREAD,
   row: () => undefined,
+  isBadlyRated: false,
   isRead: () => true,
   markRead: () => {},
   holdRead: () => () => {},

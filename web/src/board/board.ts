@@ -39,6 +39,8 @@ export type Board = {
   /** The discussion that a post or a comment belongs to. */
   thread(item: number): Thread;
   row(item: number): Row | undefined;
+  /** Whether trusted members rate the reader badly, by the last of her own that was loaded. */
+  readonly isBadlyRated: boolean;
 
   /** Asked by the board itself while the page is visible, `topics` once a minute. As long as there
    * are fewer than two posts both are asked every five seconds, `busy` only then. Null at first. */

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { cubicInOut, cubicOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { birdOf } from '../bird/bird';
   import Expected from './Expected.svelte';
-  import { EXPECTED, type Place, placesOf, RADIUS, type Space } from './places';
+  import { EXPECTED, GAP, looksOf, type Place, placesOf, RADIUS, type Space } from './places';
   import type { Seat } from './seat';
   import Sitter from './Sitter.svelte';
 
@@ -24,7 +25,8 @@
   type Sitting = { name: string; place: Place };
   type Stage = { space: Space; seats: Sitting[] };
 
-  const MOVE_MS = 1100;
+  const SECOND_MS = 1100;
+  const MOVE_MS = 950;
 
   const isSameSize = (one: Space, other: Space) =>
     one.width === other.width && one.height === other.height;
@@ -37,7 +39,11 @@
     {
       // Only people move. When the window changes its size everything just stands in its place.
       duration: (from, to) =>
-        prefersReducedMotion.current || !isSameSize(from.space, to.space) ? 0 : MOVE_MS,
+        prefersReducedMotion.current || !isSameSize(from.space, to.space)
+          ? 0
+          : to.seats.length > 2
+            ? MOVE_MS
+            : SECOND_MS,
       easing: linear,
       interpolate: move,
     },
@@ -50,34 +56,44 @@
   /** The two of them one above the other, each in a tile. */
   const isStacked = $derived(expected !== undefined && expected.y > 0);
 
-  /** The heights change first and then the sides, so that nobody crosses anybody. Whoever is new
-   * comes from the right. */
+  /** Walls and birds go by one clock: so there is always the same gap between two of them, and no
+   * edge cuts off a beak. */
   function move(from: Stage, to: Stage): (at: number) => Stage {
     return (at) => {
-      const high = cubicInOut(Math.min(1, (at * MOVE_MS) / 650));
-      const wide = cubicInOut(Math.max(0, (at * MOVE_MS - 200) / 900));
+      // The second one has the free half for himself and comes straight away.
+      const by = to.seats.length > 2 ? cubicInOut(at) : cubicOut(at);
       const seats = to.seats.map(({ name, place: end }): Sitting => {
         const known = from.seats.find((seat) => seat.name === name)?.place;
-        const start = known ?? { ...end, x: to.space.width + 20 };
-        // The second one has the free half for himself and comes straight away.
-        const across = known || to.seats.length > 2 ? wide : cubicOut(at);
-        const mix = (key: Exclude<keyof Place, 'facing'>, by: number) =>
+        const start = known ?? { ...end, ...entranceOf(end, from, to) };
+        const mix = (key: Exclude<keyof Place, 'facing'>) =>
           start[key] + (end[key] - start[key]) * by;
         const place = {
-          x: mix('x', across),
-          y: mix('y', high),
-          width: mix('width', wide),
-          height: mix('height', high),
-          radius: mix('radius', wide),
-          unit: mix('unit', wide),
-          eyeX: mix('eyeX', wide),
-          eyeY: mix('eyeY', high),
-          facing: wide < 0.5 ? start.facing : end.facing,
+          x: mix('x'),
+          y: mix('y'),
+          width: mix('width'),
+          height: mix('height'),
+          radius: mix('radius'),
+          unit: mix('unit'),
+          eyeX: mix('eyeX'),
+          eyeY: mix('eyeY'),
+          facing: by < 0.5 ? start.facing : end.facing,
         };
         return { name, place };
       });
       return { space: to.space, seats };
     };
+  }
+
+  /** A new row rises from behind the table, and the walls above give way. Into a row one comes from
+   * his side. */
+  function entranceOf(end: Place, from: Stage, { space: { width }, seats }: Stage): Partial<Place> {
+    if (seats.length < 3) return { x: width + 20 };
+    const below = Math.max(...from.seats.map(({ place }) => place.y + place.height)) + GAP;
+    const second = from.seats[1]?.place;
+    // The third shares the half of the second one.
+    if (seats.length === 3 && second?.x) return { x: second.x, width: second.width, y: below };
+    if (end.width === width) return { y: below };
+    return { x: end.x === 0 ? -end.width - GAP : width + GAP };
   }
 
   /** From a small tile to the place in the room. Bird and tile grow as one thing, by equal factors:
@@ -125,14 +141,32 @@
     void stage.set(stage.target, { duration: 0 });
   }
 
+  // Whoever comes is looked at first, and then again whoever spoke last.
+  const GREET_MS = MOVE_MS + 750;
+  const count = $derived(names.length);
+  let known = untrack(() => count);
+  let isGreeted = $state(true);
+  $effect(() => {
+    const isMore = count > known;
+    known = count;
+    if (!isMore || prefersReducedMotion.current) return;
+    isGreeted = false;
+    const timer = setTimeout(() => (isGreeted = true), GREET_MS);
+    return () => clearTimeout(timer);
+  });
+  const looks = $derived.by(() => {
+    const seen = isGreeted && speaker ? speaker : (names.at(-1) ?? '');
+    return looksOf(names, placesOf(names, space, speaker), seen);
+  });
+
   /** Two look at each other. More look at whoever speaks. */
   function lookOf(name: string, at: number): [number, number] {
     if (name === writer) return [0.1, 0.95];
     if (isStacked && at === 0) return names.length === 1 ? [0.35, 0.4] : [0.15, 0.5];
     if (isStacked) return [0.2, -0.55];
+    if (names.length > 2) return looks[at] ?? [0.45, 0];
     if (name === speaker) return [0.1, 0];
-    if (names.length < 3) return names.length === 1 ? [0.55, 0] : [0.2, 0];
-    return [0.45, 0];
+    return names.length === 1 ? [0.55, 0] : [0.2, 0];
   }
 </script>
 
@@ -155,7 +189,7 @@
 
 <!-- Who is here and what they say stands on the table in words. Each has a box of its own, which
      flies by itself when the room becomes the window. -->
-<div aria-hidden="true">
+<div aria-hidden="true" class={{ tiles: names.length > 2 }}>
   {#if !origin}{@render nobody()}{/if}
   {#each seats as { name, place }, at (name)}
     <svg
@@ -185,6 +219,21 @@
     position: absolute;
     overflow: hidden;
     background: var(--sheet);
+  }
+
+  /* Whoever comes is seen only inside the room. */
+  .tiles {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(-1px round 12px);
+
+    /* From three on each has a wall, and by night its edge is seen. It keeps the gap round it, also
+       while it passes before another. */
+    svg {
+      box-shadow:
+        0 0 0 1px light-dark(transparent, var(--edge)),
+        0 0 0 7px var(--ground);
+    }
   }
 
   /* Somebody is expected only when her tile is nearly the room. */

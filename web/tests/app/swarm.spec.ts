@@ -325,6 +325,15 @@ test('a press in the side lets in what waits there, and Back does not', async ({
   await expect(rows.getByText('The second')).toBeVisible();
 });
 
+test('badly rated, her own bird in the side has no colour', async ({ page, server }) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  const bird = page.getByRole('navigation', { name: 'Lists' }).locator('.herself svg');
+  await expect(bird).not.toHaveClass(/grey/);
+  server.store('dana', null, 'My own').rating = { good: 4, bad: 9, badly: true };
+  await expect(bird).toHaveClass(/grey/);
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];
@@ -522,6 +531,15 @@ test('what waits in the feed still counts after she has only come back to it', a
   server.store('heron', null, 'Night shift');
   const pill = page.getByRole('button', { name: /1 new/ });
   await expect(pill).toBeVisible();
+  // What she posts herself comes to stand above it.
+  await page.keyboard.press('c');
+  await page.keyboard.type('Her own');
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('release');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await page.getByRole('button', { name: 'Back to the feed' }).click();
+  await expect(page.locator('.rows').getByText('Her own')).toBeVisible();
   await lists.getByRole('link', { name: 'All topics' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible();
   await page.goBack();

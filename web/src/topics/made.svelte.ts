@@ -12,8 +12,12 @@ import { Typing } from './typing.svelte';
 const INBOX = { type: 'inbox' } as const;
 const SWARM = { type: 'swarm' } as const;
 const NOBODY = { topics: [], lists: [] };
+/** What is older was not said "last". In seconds. */
+const LATELY = 30 * 24 * 3_600;
 /** The posts that call somebody by name are looked for among so many of the Inbox. */
 const FIRST_OF_INBOX = 50;
+
+const isLately = (at: number) => Date.now() / 1_000 - at <= LATELY;
 
 export type Said = {
   topic: Topic;
@@ -140,6 +144,8 @@ export class Topics {
     const following = { topics: this.#board.following?.topics ?? [], lists: this.#lists ?? [] };
     const followsNothing = following.lists.length === 0;
     const { type, news, ...plan } = planOf(answer.topics, following, (row) => this.#calls(row));
+    // The few topics of a new swarm all stand there.
+    const lately = type === 'few' ? plan.last : plan.last.filter(({ last }) => isLately(last));
     const standing = news.flatMap(({ shown }) => shown.map(({ listed }) => listed.item));
     // In a swarm so new that no list follows, the name stands there without a post too.
     const speaks = ({ row }: Said) => row !== null || type === 'few';
@@ -149,7 +155,7 @@ export class Topics {
       let last =
         type === 'quiet' && followsNothing
           ? await this.#lastOfAll(answer.topics, talking, standing, signal)
-          : await this.#postsAt(plan.last, standing, signal);
+          : await this.#postsAt(lately, standing, signal);
       if (isMixed) last = last.toSorted((a, b) => this.#rankOf(a) - this.#rankOf(b));
       this.place = 0;
       this.page = {
@@ -197,6 +203,7 @@ export class Topics {
     const rows = await this.#rows(SWARM, null, signal);
     const all: Said[] = [];
     for (const row of rows.toSorted((a, b) => saidLast(b) - saidLast(a))) {
+      if (!isLately(saidLast(row))) break;
       const topic = topics.find(({ name }) => name === row.listed.topics[0]);
       const stands = [...above, ...all].some((said) => said.topic === topic);
       if (topic && !stands && postOf([row], standing)) all.push(this.#said(topic, row));

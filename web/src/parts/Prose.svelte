@@ -10,6 +10,7 @@
 <style>
   /* A page that shows a text larger sets --body-size and --body-line. */
   .body {
+    position: relative;
     min-width: 0;
     color: var(--text-body);
     font-size: var(--body-size, 15px);
@@ -71,6 +72,26 @@
 
     a > .text {
       text-decoration: underline var(--text-3);
+    }
+
+    /* The site alone does not say where a link leads. Below it and over the text, so nothing moves. */
+    a[title]:focus-visible::after {
+      position: absolute;
+      z-index: 1;
+      right: 0;
+      left: 0;
+      display: block;
+      width: fit-content;
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--field);
+      box-shadow: 0 0 0 1px var(--edge-strong);
+      color: var(--text-1);
+      font: 13px/20px var(--mono);
+      content: attr(title);
+      pointer-events: none;
+      overflow-wrap: anywhere;
     }
 
     .site {
