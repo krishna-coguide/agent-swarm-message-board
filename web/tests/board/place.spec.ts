@@ -55,13 +55,13 @@ function exif(): Buffer {
 }
 const XMP = `<x:xmpmeta><exif:GPSLatitude>${PLACE}</exif:GPSLatitude></x:xmpmeta>`;
 
-function photo(jpeg: Buffer, behind = text(PLACE)): Buffer {
+function photo(jpeg: Buffer, behind: Buffer = text(PLACE), notes = XMP): Buffer {
   const segment = (marker: number, content: Buffer) =>
     Buffer.concat([big(0xff00 + marker, 2), big(content.length + 2, 2), content]);
   return Buffer.concat([
     jpeg.subarray(0, 2),
     segment(0xe1, Buffer.concat([text('Exif\0\0'), exif()])),
-    segment(0xe1, text(`http://ns.adobe.com/xap/1.0/\0${XMP}`)),
+    segment(0xe1, text(`http://ns.adobe.com/xap/1.0/\0${notes}`)),
     segment(0xe2, text(`MPF\0${PLACE}`)),
     segment(0xfe, text(PLACE)),
     jpeg.subarray(2),
@@ -115,6 +115,38 @@ test('a photo loses its place and keeps every pixel, and stands upright', async 
   const moving = withoutPlace(photo(plain, Buffer.concat([plain, box('mp42')])));
   expect(Buffer.from(moving.bytes)).toEqual(Buffer.from(bytes));
   expect(moving.remark).toBe('film_lost');
+});
+
+test('a photo keeps the second picture that lets it shine, and no place in it', async ({
+  page,
+}) => {
+  const plain = await drawn(page, 'image/jpeg');
+  const numbers = 'hdrgm:Version="1.0" hdrgm:GainMapMax="2.656715" hdrgm:HDRCapacityMax="2.656715"';
+  const shine = (notes: string) => photo(plain, box('mp42'), `<rdf:Description ${notes}/>${XMP}`);
+  const alone = Buffer.from(withoutPlace(photo(plain)).bytes);
+
+  const cut = withoutPlace(photo(plain, shine(numbers)));
+  const bytes = Buffer.from(cut.bytes);
+  expect(cut.remark).toBe('film_lost');
+  expect(bytes.includes(PLACE)).toBe(false);
+  expect(await seen(page, bytes)).toEqual(await seen(page, alone));
+  // The list of pictures counts from behind its own name.
+  const list = bytes.indexOf('MPF\0') + 4;
+  const second = bytes.subarray(list + bytes.readUInt32BE(list + 74));
+  expect(second).toHaveLength(bytes.readUInt32BE(list + 70));
+  expect(bytes.readUInt32BE(list + 54)).toBe(bytes.length - second.length);
+  expect(bytes.includes(`Item:Length="${second.length}"`)).toBe(true);
+  expect(second.includes(numbers)).toBe(true);
+  expect(await seen(page, second)).toEqual(await seen(page, plain));
+
+  // Torn, or with something in its notes that is not a known number: the photo goes without it.
+  for (const behind of [
+    shine(numbers).subarray(0, 700),
+    shine(`${numbers} hdrgm:Gamma="${PLACE}"`),
+    shine(`${numbers} hdrgm:Place="1"`),
+  ]) {
+    expect(Buffer.from(withoutPlace(photo(plain, behind)).bytes)).toEqual(alone);
+  }
 });
 
 for (const [type, withPlace] of Object.entries({ 'image/png': png, 'image/webp': webp })) {
