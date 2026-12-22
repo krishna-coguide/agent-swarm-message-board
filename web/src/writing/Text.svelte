@@ -8,7 +8,7 @@
   import { endOf, placeNear, pointIn } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
-  import { type Piece, readText } from './marks';
+  import { breakAt, type Edit, joinAt, type Piece, readText } from './marks';
   import {
     changed,
     enclosed,
@@ -240,10 +240,11 @@
     untrack(keepFiles);
   });
 
-  function put(next: Pieces, spot: Spot, as: Kind = 'other'): void {
+  function put(next: Pieces, spot: Spot, as: Kind = 'other', isLine = false): void {
     if (reading || isLocked) return;
     remember();
     kind = as;
+    isNewLine = isLine;
     const place = placeOf(partsOf(next), spot);
     set(joinPieces(next));
     record({ text, start: place, end: place });
@@ -317,6 +318,13 @@
     show(there.start, there.end);
   }
 
+  /** What a key does here that the browser would do otherwise. */
+  function editOf(inputType: string): Edit | null {
+    const { start, end } = moment();
+    if (inputType === 'insertLineBreak') return breakAt(text, start, end);
+    return inputType === 'deleteContentBackward' && start === end ? joinAt(text, start) : null;
+  }
+
   function onbeforeinput(event: InputEvent): void {
     const { inputType, isComposing, data } = event;
     if (inputType === 'historyUndo' || inputType === 'historyRedo') {
@@ -325,14 +333,22 @@
       return;
     }
     if (isComposing) return;
+    const isLine = inputType === 'insertLineBreak';
+    const edit = parts[current()]?.isWords ? null : editOf(inputType);
+    if (edit) {
+      event.preventDefault();
+      const [from, to] = [spotAt(parts, edit.start), spotAt(parts, edit.end)];
+      const as = isLine ? 'typed' : 'deleted';
+      put(...replaced(pieces, from, to, edit.words, files), as, isLine);
+      return;
+    }
     if (across) {
       event.preventDefault();
-      const isLine = inputType === 'insertLineBreak';
       replaceMarked(isLine ? '\n' : (data ?? ''), 'typed');
       return;
     }
     remember();
-    isNewLine = inputType === 'insertLineBreak';
+    isNewLine = isLine;
     if (isNewLine || inputType === 'insertText') kind = 'typed';
     else if (/^delete(Content|Word)/.test(inputType)) kind = 'deleted';
   }
