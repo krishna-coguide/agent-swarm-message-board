@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { cubicInOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -34,6 +35,8 @@
     /** Around what everybody looks at. */
     lie: Attachment<HTMLElement>;
     before: Item | undefined;
+    /** Of the title of another post, if it is another one than here. */
+    topic: string | null;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
     /** Who has answered since. It waits until her line is empty, or she asks for it. */
@@ -62,6 +65,7 @@
     isGiving,
     lie,
     before,
+    topic,
     addressee,
     waiting,
     onhear,
@@ -157,9 +161,13 @@
 </div>
 <div class={{ now: true, lone: isLone, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
+    <!-- It goes with its sentence. -->
+    {const about = untrack(() => topic)}
     <div in:rise out:sink>
       <p class="who">
-        <b>{item.author}</b>
+        <span class="whose">
+          <b>{item.author}</b>{#if about}<span>&nbsp;in <b>#{about}</b></span>{/if}
+        </span>
         {#if isHidden && 'mentions' in item}
           <span class="hidden">
             {#if laid.files.length}<Hidden {item} {laid} swarm={board.swarm} />{/if}
@@ -248,6 +256,14 @@
   b {
     color: var(--text-1);
     font-weight: 650;
+  }
+
+  /* Where the topic has no room it goes to a second line, which nobody sees. The name stays whole. */
+  .whose {
+    display: flex;
+    flex-wrap: wrap;
+    height: 1lh;
+    overflow-y: clip;
   }
 
   .hidden {
@@ -369,6 +385,11 @@
     .before {
       margin-bottom: 9px;
       padding-right: 130px;
+    }
+
+    /* Beside "Let others in". */
+    .whose:only-child {
+      max-width: calc(100% - 130px);
     }
 
     .note {

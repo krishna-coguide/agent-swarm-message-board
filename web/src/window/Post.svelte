@@ -110,19 +110,38 @@
   let tried = $state(0);
   const shown = $derived(TRIES[tried] ?? FOLDED);
   let isTried = $state(false);
+  // Hers is read first, so the trial begins with her comment and what follows it. If it takes too
+  // long, she sees just that, and nothing unfolds by itself afterwards.
+  const PATIENCE_MS = 1_000;
+  let isJoined = $state(true);
+  let isLate = $state(false);
+  /** She sees it, and not all texts are there. */
+  let isComing = $state(false);
   /** The gaps that have room, until the board has opened them. */
   let opened = $state.raw<string[]>([]);
   const parts = $derived.by(() => {
     const { parts } = thread;
+    const at = parts.findIndex((part) => !('type' in part) && part.item === item);
+    if (isJoined && at > 0) return [joined(parts.slice(0, at)), ...parts.slice(at)];
     return parts.flatMap((part, index): readonly (Item | Unshown)[] => {
       if (!('type' in part) || !part.items) return [part];
       const isShown = index === parts.length - 1 ? shown.later : shown.earlier;
-      const isTrying = isComment && !isTried && isShown;
+      const isTrying = isComment && !isTried && !isJoined && isShown;
       return isTrying || opened.includes(part.id) ? part.items : [part];
     });
   });
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
+  const loaded = $derived(
+    thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
+  );
   const steps = $derived(stepsOf(parts));
+  /** Those already sitting there: a line leads to nobody else. */
+  const seated = $derived.by(() => {
+    const last = parts.findIndex(
+      (part) => !('type' in part) && part.item >= item && !hiddenIn.has(part.item),
+    );
+    return isComing && last >= 0 ? steps.slice(0, last + 1) : steps;
+  });
   const count = $derived(
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
@@ -131,7 +150,7 @@
     const recent = (board.topics?.topics ?? [])
       .filter(({ name }) => topics.includes(name))
       .flatMap(({ recent_authors }) => recent_authors);
-    const commented = comments.map(({ author }) => author).reverse();
+    const commented = loaded.map(({ author }) => author).reverse();
     const answered = post && authorOf(board.draft(post.item).to);
     return likelyNames(board, [answered, post?.author], [...commented, ...recent]);
   };
@@ -151,9 +170,13 @@
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
   let foldedFiles = $state(0);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
-  /** Not even its beginning has room above a comment that answers it. */
-  let isHeadOnly = $state(false);
-  const isLine = $derived(isComment && (!answersPost || isHeadOnly) && !isPostShown);
+  /** Not even its beginning has room above a comment that answers it, or late not even its head. */
+  let isPushedOut = $state(false);
+  const isLine = $derived(isComment && !isPostShown && (isPushedOut || !answersPost));
+  /** She has asked for the text of the post above her comment. */
+  let isAsked = $state(false);
+  /** Late the head stays that stood there from the start, and its text waits until she asks. */
+  const isBare = $derived(isLate && answersPost && !isAsked && !isPostShown && !isWhole);
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -164,10 +187,12 @@
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
+  /** What was folded away and comes back is read anew, and until then nobody sees it. */
+  const forget = (item: number) => () => hiddenIn.delete(item);
   // Of a post that is only a line nothing is in front of her.
   const hidden = $derived(
-    [...(post && !isLine ? [post] : []), ...comments].reduce(
-      (sum, { item }) => sum + (hiddenIn.get(item) ?? 0),
+    [...(post && !isLine && !isBare ? [post] : []), ...comments].reduce(
+      (sum, { item, body }) => sum + (hiddenIn.get(item) ?? (isLate ? countIn(body, true) : 0)),
       isLine ? 0 : countIn(title),
     ),
   );
@@ -214,8 +239,10 @@
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
-    // Whoever came for a comment has read that, and not yet the post it stands under.
-    if (post && (!isComment || isPostShown || isWhole)) read(post);
+    // Whoever came for a comment has read that, and not yet the post it stands under. And nobody has
+    // read what is not there yet, or not shown.
+    const isSeen = !isComment || (isTried && (isPostShown || isWhole));
+    if (post && isSeen && hiddenIn.has(post.item)) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
@@ -259,7 +286,7 @@
   });
 
   const authorOf = (item: number | null) =>
-    comments.find((comment) => comment.item === item)?.author ?? null;
+    loaded.find((comment) => comment.item === item)?.author ?? null;
 
   function whereIs(index: number): 'earlier' | 'between' | 'later' {
     if (index === parts.length - 1) return 'later';
@@ -298,6 +325,7 @@
   export function unfold(): void {
     use();
     if (isLine) void showPost();
+    else if (isBare) isAsked = true;
     else onunfold();
   }
 
@@ -318,7 +346,7 @@
   /** What `w` does. Nothing where nobody hides anything. */
   export async function look(): Promise<void> {
     if (!hidden) return;
-    if (!isLine && !isAllShown) onunfold();
+    if (!isLine && !isBare && !isAllShown) onunfold();
     await tick();
     await turnOver();
   }
@@ -358,6 +386,7 @@
     // What came before it stands above it.
     if (thread.waiting.length) thread.letIn();
     own = [...own, sent];
+    isComing = false;
     if (isOpenEnded) return;
     await tick();
     goToEnd();
@@ -460,31 +489,72 @@
   });
   let full = $state.raw<Full | null>(null);
 
+  /** All that stands before hers, as one gap. */
+  function joined(before: readonly (Item | Unshown)[]): Unshown {
+    return {
+      type: 'gap',
+      id: 'before',
+      count: before.reduce((sum, part) => sum + ('type' in part ? part.count : 1), 0),
+      items: null,
+      answers: null,
+      reading: null,
+      readFirst: () => {},
+      readLast: () => {
+        isJoined = false;
+        before.findLast((part) => 'type' in part)?.readLast();
+      },
+    };
+  }
+
   /** Until then the conversation is invisible. */
   const triesRoom: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement ?? comments;
-    const fold = () => {
+    let stop = onceDrawn(box, () => {
+      isJoined = false;
+      flushSync();
+      // What has no room without its text has none with it, and need not be read.
+      fold();
+      stop = onceDrawn(box, fit);
+    });
+    const patience = setTimeout(() => {
+      stop();
+      isJoined = isLate = isTried = isComing = true;
+      isPushedOut = false;
+      tried = TRIES.length;
+      flushSync();
+      box.scrollTo({ top: 0, behavior: 'instant' });
+      isPushedOut = answersPost && !isInSight();
+      stop = onceDrawn(box, () => (isComing = false));
+    }, PATIENCE_MS);
+    function fold() {
       while (tried < TRIES.length && box.scrollHeight > box.clientHeight) {
         tried += 1;
         flushSync();
       }
-    };
+    }
     /** From the top of the page, with the margin that it has when it is scrolled into sight. */
-    const isInSight = () => {
+    function isInSight() {
       const hers = comments.querySelector(`[data-comment="${item}"]`);
       box.scrollTo({ top: 0, behavior: 'instant' });
       return (
         !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
       );
-    };
-    return onceDrawn(box, () => {
+    }
+    function fit() {
+      const [before, wasPushedOut] = [tried, isPushedOut];
       fold();
-      if (answersPost && tried === TRIES.length && !isInSight()) {
-        isHeadOnly = true;
+      if (answersPost && !isPushedOut && tried === TRIES.length && !isInSight()) {
+        isPushedOut = true;
         tried = 1;
         flushSync();
         fold();
       }
+      if (tried !== before || isPushedOut !== wasPushedOut) {
+        // Whoever came back by it is read anew.
+        stop = onceDrawn(box, fit);
+        return;
+      }
+      clearTimeout(patience);
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
         .filter((part) => 'type' in part)
@@ -492,7 +562,11 @@
       opened = gaps.map(({ id }) => id);
       isTried = true;
       for (const gap of gaps) gap.readLast();
-    });
+    }
+    return () => {
+      clearTimeout(patience);
+      stop();
+    };
   };
 
   /** A comment counts as read once it has stood on the screen. */
@@ -595,7 +669,7 @@
       {/if}
     {/if}
     {#if post}
-      {@render text(post)}
+      {#if !isComment || isTried || !isJoined}{@render text(post)}{/if}
     {:else}
       <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
       {#if board.offlineSince !== null}
@@ -610,8 +684,17 @@
   {#if post}
     {#if isLine}<div class="above">{@render word()}</div>{/if}
     <div
-      class="comments"
-      {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
+      class={{ comments: true, coming: isComing }}
+      {@attach isTried &&
+        ((comments: HTMLElement) =>
+          room &&
+          hold(
+            comments,
+            room,
+            item,
+            () => isHeld,
+            () => isLate,
+          ))}
       {@attach atItsPlace}
       {@attach isComment && triesRoom}
       {@attach hasFirstNews && atItsNews}
@@ -623,23 +706,31 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(steps, index)}
+            lines={linesAt(seated, index)}
             onnewest={() => {
               part.readLast();
               isGoingToNewest = true;
             }}
           />
         {:else}
-          <div {@attach (!isComment || isTried) && readOnceSeen(part)}>
+          <div
+            {@attach () => untrack(() => forget(part.item))}
+            {@attach (!isComment || isTried) && hiddenIn.has(part.item) && readOnceSeen(part)}
+          >
             <Comment
               {board}
               comment={part}
               isAnswer={toComment(part) !== null}
               answers={authorOf(toComment(part))}
               step={steps[index] ?? 0}
-              lines={linesAt(steps, index)}
+              lines={linesAt(seated, index)}
               isFound={part.item === item}
               light={lightAt(index)}
+              opening={isLate && part.item === item
+                ? row?.listed.opening || null
+                : isComing
+                  ? null
+                  : ''}
               {isOpened}
               onhidden={(count) => hiddenIn.set(part.item, count)}
               note={noteOn(part)}
@@ -670,7 +761,7 @@
     {post}
     {people}
     {hasOthers}
-    commented={comments.map(({ author }) => author)}
+    commented={loaded.map(({ author }) => author)}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
@@ -691,19 +782,30 @@
 {/snippet}
 
 {#snippet text(post: Item)}
-  <div class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}>
-    <Body
-      body={post.body}
-      mentions={post.mentions}
-      swarm={board.swarm}
-      files={post.files}
-      opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
-      folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
-      {isOpened}
-      onhidden={(count) => hiddenIn.set(post.item, count)}
-      onfolded={(files) => (foldedFiles = files)}
-      onfound={onunfold}
-    />
+  <div
+    class={[
+      'text',
+      { beginning: isComment && !isPostShown && !isAllShown, bare: isBare, asked: isAsked },
+    ]}
+    {@attach !isBare && (() => untrack(() => forget(post.item)))}
+  >
+    {#if !isBare}
+      <!-- It can come in above what she sees by then. -->
+      <div {@attach isAsked && hiddenIn.has(post.item) && readOnceSeen(post)}>
+        <Body
+          body={post.body}
+          mentions={post.mentions}
+          swarm={board.swarm}
+          files={post.files}
+          opening={isAsked ? null : (row?.listed.kind.type === 'post' && row.listed.opening) || ''}
+          folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
+          {isOpened}
+          onhidden={(count) => hiddenIn.set(post.item, count)}
+          onfolded={(files) => (foldedFiles = files)}
+          onfound={onunfold}
+        />
+      </div>
+    {/if}
     <div class="acts">
       {#if post.author !== board.me || post.votes.up || post.votes.down || count}
         <div class="numbers">
@@ -726,7 +828,11 @@
         </div>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
-          <Unfold files={foldedFiles} onclick={onunfold} />
+          {#if isBare}
+            <Unfold onclick={() => (isAsked = true)}>Read the post<Icon name="unfold" /></Unfold>
+          {:else}
+            <Unfold files={foldedFiles} onclick={onunfold} />
+          {/if}
         </span>{/if}
       {@render word()}
     </div>
@@ -881,6 +987,13 @@
     display: none;
   }
 
+  /* It keeps its place until it is known whether there is more. */
+  .asked:has(:global(.first)) .unfold {
+    display: block;
+    visibility: hidden;
+  }
+
+  .bare .unfold,
   .beginning:has(:global(.markdown > * + *)) .unfold,
   .text:not(.beginning):has(
       :global(
@@ -896,8 +1009,9 @@
     }
   }
 
-  /* Until its text is drawn nothing stands below it, or that would fall down. */
-  .text:is(:has(:global(.first)), :has(:global(.markdown:empty))) {
+  /* Until its text is drawn nothing stands below it, or that would fall down. She may see it if she
+     has asked for the text. */
+  .text:not(.asked):is(:has(:global(.first)), :has(:global(.markdown:empty))) {
     .acts,
     ~ * {
       visibility: hidden;
@@ -905,6 +1019,15 @@
   }
 
   .trying > :is(.text, .comments, .end) {
+    visibility: hidden;
+  }
+
+  /* From hers on one after the other, so that nothing moves that she sees. */
+  .coming
+    > div:is(:has(:global(.found)), :has(:global(.found)) ~ div):has(
+      :global(:is(.first, .markdown:empty))
+    )
+    ~ :global(*) {
     visibility: hidden;
   }
 
@@ -919,6 +1042,10 @@
     padding-bottom: 18px;
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
+
+    .bare > & {
+      margin-top: 0;
+    }
 
     /* At the right, and at the left if it has a line of its own. */
     > :has(+ .unfold) {
@@ -943,6 +1070,7 @@
 
   .numbers {
     display: flex;
+    flex: auto;
     align-items: center;
     gap: 20px;
     min-width: 0;
@@ -965,16 +1093,19 @@
     color: var(--text-2);
   }
 
-  /* Where it gets tight only the word gives way: it wraps out of sight. */
+  /* Where it gets tight first the word gives way: it only takes what is left, or wraps out of
+     sight. */
   .numbers > .count {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
 
     > span {
       display: flex;
+      flex: 1;
       flex-wrap: wrap;
       overflow: hidden;
-      min-width: 0;
+      width: 0;
+      max-width: max-content;
       height: 1lh;
       margin-left: -2px;
 

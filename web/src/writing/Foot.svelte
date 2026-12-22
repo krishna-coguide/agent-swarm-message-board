@@ -285,6 +285,7 @@
     > p:last-child {
       grid-column: 1 / -1;
       min-height: 18px;
+      text-wrap: balance;
     }
   }
 

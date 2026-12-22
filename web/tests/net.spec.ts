@@ -31,3 +31,22 @@ test('a reading that never ends shows its source, colours that never end stay aw
   await expect(post('colours').locator('strong')).toHaveText('noon', { timeout: 20_000 });
   await expect(post('behind').locator('strong')).toHaveText('noon');
 });
+
+test('a post is drawn also if the computer slept while it was read', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, question: { body: string }) {
+      const ask = () => postMessage.call(this, question);
+      if (question.body === '**asleep**') addEventListener('wakes', ask, { once: true });
+      else ask();
+    };
+  });
+  await page.goto('/page/');
+  const posts = ['**awake**', '**asleep**'].map((body) => ({ id: body, body, mentions: [] }));
+  await page.evaluate((posts) => window.showPosts(posts), posts);
+  await expect(page.locator('strong')).toHaveText(['awake']);
+  await page.clock.fastForward(60_000);
+  await page.evaluate(() => dispatchEvent(new Event('wakes')));
+  await expect(page.locator('strong')).toHaveText(['awake', 'asleep']);
+});

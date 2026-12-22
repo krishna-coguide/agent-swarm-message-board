@@ -18,6 +18,12 @@ class Dana {
     await expect(this.list.getByRole('heading', { level: 1 })).toBeVisible();
   }
 
+  /** From the open list. Drawing the page for the first time takes seconds on a slow machine, and
+   * whoever asks for a whole conversation does not ask for that. */
+  async goTo(item: number): Promise<void> {
+    await this.page.evaluate((item) => void navigation.navigate(`/s/platform/?item=${item}`), item);
+  }
+
   get list(): Locator {
     return this.page.locator('section.list');
   }
@@ -49,6 +55,13 @@ export const test = base.extend<{ dana: Dana }>({
     });
     page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
     await page.clock.setFixedTime(data.now * 1000);
+    // Whether a conversation is read in time is up to the test, not to the machine. This stops every
+    // timer of 1,000 ms, and so far Post has the only one here.
+    await page.addInitScript((patience) => {
+      const { setTimeout } = window;
+      window.setTimeout = ((then: () => void, ms?: number) =>
+        ms === patience && !window.isLate ? 0 : setTimeout(then, ms)) as typeof setTimeout;
+    }, 1_000);
     await use(new Dana(page));
     expect(problems).toEqual([]);
   },

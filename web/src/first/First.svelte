@@ -29,7 +29,7 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
-    /** The window will come soon, with another post in it. */
+    /** The last title stands on the table, and the window comes when it has been read. */
     onending?: () => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
@@ -200,38 +200,25 @@
   $effect(() => {
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
-  function left(): number {
+  function lasts(): number {
     const isShort = latest && isOneLine(wordsOf(latest), { width, isPhone });
-    return since + (isShort ? READ_LINE_MS : 2 * READ_LINE_MS) - performance.now();
+    return isShort ? READ_LINE_MS : 2 * READ_LINE_MS;
   }
   $effect(() => {
     const isNext = morning.end ? morning.isEndWaiting : morning.waiting.length > 0;
     if (!isNext || morning.line || morning.isHeld || !latest) return;
-    const timer = setTimeout(() => morning.hear(), left());
+    const timer = setTimeout(() => morning.hear(), since + lasts() - performance.now());
     return () => clearTimeout(timer);
   });
 
-  // The title that ends the room is the last one. The first one says when, or a busy swarm would never
-  // leave. The newest is the one that opens, also if it comes when the time is up. Whoever begins to
-  // write meanwhile keeps the room.
-  const isLast = $derived(morning.end !== null && !morning.isEndWaiting);
-  let isRead = $state(false);
+  // The title that ends the room is the last one, and the post that opens. Whoever begins to write
+  // meanwhile keeps the room, and once the line is empty again it has its whole time.
+  const ending = $derived(morning.isEndWaiting ? undefined : morning.end?.item);
   $effect(() => {
-    if (!isLast) return;
-    const timer = setTimeout(() => (isRead = true), untrack(left));
-    return () => {
-      clearTimeout(timer);
-      isRead = false;
-    };
-  });
-  $effect(() => {
-    const { end } = morning;
-    if (isRead && end) leave?.(end.item);
-  });
-
-  const opens = $derived(morning.end?.item);
-  $effect(() => {
-    if (opens) untrack(() => onending?.());
+    if (ending === undefined) return;
+    untrack(() => onending?.());
+    const timer = setTimeout(() => leave?.(ending), APPEAR_MS + untrack(lasts));
+    return () => clearTimeout(timer);
   });
 
   // A picture that is open large would go with its sentence.

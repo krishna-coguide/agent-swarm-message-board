@@ -56,6 +56,10 @@ async function openInbox(page: Page, fresh: number): Promise<Server> {
 
 const lit = (page: Page) => page.locator('article.wide');
 
+/** By then the browser has said what is in sight. */
+const sightTold = (page: Page) =>
+  page.evaluate(() => new Promise((done) => new IntersectionObserver(done).observe(document.body)));
+
 for (const count of [3, 30])
   test(`behind sixty earlier comments she stands at the first of ${count} new ones`, async ({
     page,
@@ -83,4 +87,60 @@ test('what came while she was away is let in, also if comments further up are st
   await expect(lit(page).filter({ hasText: 'Later 1' })).toBeInViewport();
   await expect(lit(page).filter({ hasText: 'Later 2' })).toBeInViewport();
   await expect(page.getByText('Old 30', { exact: true })).toHaveCount(0);
+});
+
+test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, question: unknown) {
+      const ask = () => postMessage.call(this, question);
+      if (window.holdsTexts) held.push(ask);
+      else ask();
+    };
+    window.letTextsCome = () => {
+      window.holdsTexts = false;
+      for (const ask of held.splice(0)) ask();
+    };
+  });
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  server.following = [1];
+  server.store('pip', 1, 'It holds.');
+  server.store('wren-2', 1, 'Nine days.');
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/inbox');
+  const row = page.locator('.rows a');
+  await expect(row).toContainText('Nine days.');
+  await page.evaluate(() => (window.holdsTexts = true));
+  await row.click();
+  await expect(lit(page)).toHaveCount(2);
+  await expect(lit(page).last()).toBeInViewport();
+  await sightTold(page);
+  await page.goBack();
+  await row.click();
+  await expect(lit(page)).toHaveCount(2);
+  await page.evaluate(() => window.letTextsCome());
+  await expect(lit(page).getByText('Nine days.')).toBeVisible();
+  await sightTold(page);
+  await page.goBack();
+  await row.click();
+  await expect(page.locator('[data-comment="3"]')).toBeVisible();
+  await expect(lit(page)).toHaveCount(0);
+});
+
+test('of thirty new ones only those that she could see are read', async ({ page }) => {
+  await openInbox(page, 30);
+  const row = page.getByRole('link', { name: /^New 30/ });
+  await row.click();
+  await expect(page.getByText('New 1', { exact: true })).toBeInViewport();
+  await sightTold(page);
+  await page.goBack();
+  await row.click();
+  await expect(page.getByText('New 30', { exact: true })).toBeAttached();
+  await expect(lit(page).first()).toBeInViewport();
+  const left = await lit(page).count();
+  expect(left).toBeGreaterThan(10);
+  expect(left).toBeLessThan(30);
 });
