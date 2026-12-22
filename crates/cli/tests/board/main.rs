@@ -434,7 +434,7 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     waiting.recv().unwrap();
     while !fs::read_to_string(&err)
         .unwrap()
-        .contains("Lost the server. Still trying.\n")
+        .contains(" Still trying.\n")
     {
         thread::sleep(Duration::from_millis(5));
     }
@@ -442,7 +442,7 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     kestrel.succeed(&["post", "Refunds work again", "--topic", "refunds"]);
     let said = Said::new(child.wait_with_output().unwrap());
     assert_eq!(said.code, Some(0));
-    let notes = "Lost the server. Still trying.\nServer is back.\n";
+    let notes = format!("The server at {url} hung up. Still trying.\nThe server answers now.\n");
     assert_eq!(fs::read_to_string(&err).unwrap(), notes);
     assert!(
         said.out

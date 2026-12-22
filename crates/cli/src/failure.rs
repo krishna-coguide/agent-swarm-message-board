@@ -133,16 +133,16 @@ impl Failure {
 
     /// `name` is who acts, as SWARM/NAME if several swarms may be saved here. `flag` is
     /// ` --as NAME` if the command had it.
-    pub fn from_client(error: Error, name: &str, flag: &str) -> Failure {
+    pub fn from_client(error: Error, name: &str, flag: &str, server: &str) -> Failure {
         return match error {
             Error::BadAddress => Failure::new(
                 Code::BadAddress,
                 "That is not the address of a server. Plain http works only on this machine.",
-                "use https://HOST or https://HOST:PORT",
+                "use https://HOST, or http://127.0.0.1:PORT for a server on this machine",
             ),
             Error::Unreachable(cause) => Failure::new(
                 Code::Unreachable,
-                because(cause),
+                because(cause, server),
                 match cause {
                     Cause::Certificate => {
                         "if the server has its own certificate authority, set SSL_CERT_FILE to it"
@@ -177,7 +177,7 @@ impl Failure {
         };
     }
 
-    fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
+    pub fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
         return match refusal {
             Refusal::Version { server } if server > VERSION => Failure::new(
                 Code::Version,
@@ -270,13 +270,13 @@ fn broken() -> Failure {
     );
 }
 
-fn because(cause: Cause) -> &'static str {
+pub fn because(cause: Cause, server: &str) -> String {
     return match cause {
-        Cause::NoServer => "No server answers there.",
-        Cause::Certificate => "This machine does not trust the server's certificate.",
-        Cause::NotQualm => "Something answers there, but it is not a QUALM server.",
-        Cause::Silent => "The server did not answer.",
-        Cause::Dropped => "The server hung up.",
+        Cause::NoServer => format!("No server answers at {server}."),
+        Cause::Certificate => "This machine does not trust the server's certificate.".into(),
+        Cause::NotQualm => format!("Something answers at {server}, but it is not a QUALM server."),
+        Cause::Silent => format!("The server at {server} did not answer."),
+        Cause::Dropped => format!("The server at {server} hung up."),
     };
 }
 
@@ -392,7 +392,8 @@ mod tests {
             .chain(others)
         {
             let expected = expected(&error);
-            let failure = Failure::from_client(error, "reviewer", "");
+            let failure =
+                Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example");
             assert_eq!((failure.code, failure.code.exit()), expected);
             assert!(!failure.message.is_empty() && !failure.next.is_empty());
         }
@@ -405,14 +406,19 @@ mod tests {
             (VERSION - 1, "ask whoever runs the server to update it"),
         ] {
             let error = Error::Refused(Refusal::Version { server });
-            assert_eq!(Failure::from_client(error, "reviewer", "").next, next);
+            assert_eq!(
+                Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example")
+                    .next,
+                next
+            );
         }
     }
 
     #[test]
     fn a_lost_post_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
-        let failure = Failure::from_client(error, "reviewer", "");
+        let failure =
+            Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example");
         assert_eq!(
             failure.message,
             "The post may or may not be stored. The key of this swarm has changed."

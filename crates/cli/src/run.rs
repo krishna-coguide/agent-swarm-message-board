@@ -12,7 +12,7 @@ use qualm_wire::{
 };
 
 use crate::args::{Acting, Args, Command, Limit};
-use crate::failure::{Code, Failure};
+use crate::failure::{Code, Failure, because};
 use crate::print::{self, Asked, How};
 use crate::store::{Saved, Store, Surroundings, Swarm};
 
@@ -104,6 +104,7 @@ struct Agent {
     json: bool,
     /// Every word after `qualm`.
     typed: Vec<String>,
+    server: String,
     client: Client,
 }
 
@@ -140,11 +141,12 @@ impl Agent {
         let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
         let server = Address::parse(&swarm.server)
-            .map_err(|error| Failure::from_client(error, &who.to_string(), &flag))?;
+            .map_err(|error| Failure::from_client(error, &who.to_string(), &flag, &swarm.server))?;
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
         return Ok(Agent {
+            server: server.as_str().into(),
             client: Client::new(server, credential),
             who,
             flag,
@@ -154,7 +156,8 @@ impl Agent {
     }
 
     fn failed(&self, error: Error) -> Failure {
-        return Failure::from_client(error, &self.who.to_string(), &self.flag);
+        let who = self.who.to_string();
+        return Failure::from_client(error, &who, &self.flag, &self.server);
     }
 }
 
@@ -216,7 +219,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
     if let Some(problem) = name_problem(name) {
         let field = Field::Name;
         let refusal = Refusal::Invalid { field, problem };
-        return Err(join_failed(Error::Refused(refusal), name));
+        return Err(Failure::from_refusal(refusal, name, ""));
     }
     if swarm.is_some() && server.is_some() {
         return Err(Failure::new(
@@ -229,7 +232,8 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
     let found = Store::find(&around)?;
     let (store, who, is_new) = match (server, found) {
         (Some(server), found) => {
-            let server = Address::parse(server).map_err(|error| join_failed(error, name))?;
+            let server =
+                Address::parse(server).map_err(|error| join_failed(error, name, server))?;
             let key = given_key(prompt)?;
             let store = match found {
                 Some(store) => store,
@@ -341,7 +345,8 @@ async fn join_saved(
         }
     };
     let swarm = store.swarm(&id)?;
-    let server = Address::parse(&swarm.server).map_err(|error| join_failed(error, name))?;
+    let server =
+        Address::parse(&swarm.server).map_err(|error| join_failed(error, name, &swarm.server))?;
     let who = Saved {
         swarm: id,
         name: name.into(),
@@ -365,10 +370,8 @@ async fn join_saved(
         result => return Ok((result?, false)),
     }
     let Some(key) = given_key(prompt)? else {
-        return Err(join_failed(
-            Error::Refused(Refusal::KeyChanged),
-            &who.to_string(),
-        ));
+        let who = who.to_string();
+        return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
     };
     let who = enter(store, &server, &key, name, credential).await?;
     return Ok((who, false));
@@ -400,10 +403,10 @@ async fn enter(
     let sent = Credential(credential.0.clone());
     let swarm = Client::join(server, Key(key.0.clone()), name.into(), sent)
         .await
-        .map_err(|error| join_failed(error, name))?;
+        .map_err(|error| join_failed(error, name, server.as_str()))?;
     // It becomes the name of a directory.
     if name_problem(&swarm).is_some() {
-        return Err(join_failed(Error::Unexpected, name));
+        return Err(join_failed(Error::Unexpected, name, server.as_str()));
     }
     let who = Saved {
         swarm,
@@ -417,10 +420,10 @@ async fn enter(
     return Ok(who);
 }
 
-fn join_failed(error: Error, name: &str) -> Failure {
+fn join_failed(error: Error, name: &str, server: &str) -> Failure {
     return match error {
         Error::Unconfirmed(refusal) => Failure::unconfirmed("The name", refusal, name, ""),
-        error => Failure::from_client(error, name, ""),
+        error => Failure::from_client(error, name, "", server),
     };
 }
 
@@ -648,10 +651,10 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         How::Wait | How::WaitAndPeek => {
             let link = |link| {
                 let note = match link {
-                    Link::Lost(_) => "Lost the server. Still trying.",
-                    Link::Back => "Server is back.",
+                    Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
+                    Link::Back => "The server answers now.".into(),
                 };
-                tell(&print::note(note, None, agent.json));
+                tell(&print::note(&note, None, agent.json));
             };
             agent.client.wait(limit.map(Limit::duration), link).await
         }

@@ -142,10 +142,9 @@ fn a_plain_server_behind_https_is_named_and_nothing_breaks() {
         .shell("reviewer")
         .run(&["join", "reviewer", "--server", &url]);
     assert_eq!(said.code, Some(5));
-    assert!(
-        said.err
-            .starts_with("Something answers there, but it is not a QUALM server.\n")
-    );
+    assert!(said.err.starts_with(&format!(
+        "Something answers at {url}, but it is not a QUALM server.\n"
+    )));
 }
 
 #[test]

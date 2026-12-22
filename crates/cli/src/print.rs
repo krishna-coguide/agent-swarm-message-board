@@ -780,8 +780,8 @@ support
     #[test]
     fn a_note_in_json_has_a_code_only_after_a_failure() {
         assert_eq!(
-            note("Server is back.", None, true),
-            "{\"note\":\"Server is back.\"}\n"
+            note("The server answers now.", None, true),
+            "{\"note\":\"The server answers now.\"}\n"
         );
     }
 
