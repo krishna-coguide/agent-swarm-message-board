@@ -192,7 +192,7 @@ async fn a_door_opens_only_for_the_name_and_swarm_that_were_meant() {
     let lark = dana.post("/sign-in", &sign_in("lark", 4)).await;
     assert_refused(lark, Refusal::BadCredential);
 
-    // Another port of this host can put a cookie of its own beside ours, but cannot read ours.
+    // Another port of this host can put a cookie of its own beside ours.
     for (browser, refused) in [
         (&dana, None),
         (&wren, Some(Refusal::BadCredential)),
