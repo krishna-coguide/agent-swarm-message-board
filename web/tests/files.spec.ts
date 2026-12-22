@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { wordsOf } from '../src/markdown/plain';
 import { Post } from '../src/markdown/post';
 import type { Block } from '../src/markdown/tree';
+import { wordsOf } from '../src/markdown/words';
 import type { File } from '../src/wire';
 
 const FILES = ['hours.png', 'my plan.pdf', 'a&b.png'];

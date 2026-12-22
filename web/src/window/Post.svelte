@@ -165,7 +165,8 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
-  let foldedFiles = $state(0);
+  /** Null if there is not more than what is shown. */
+  let foldedFiles = $state<number | null>(null);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
   /** Not even its beginning has room above a comment that answers it, or late not even its head. */
   let isPushedOut = $state(false);
@@ -752,10 +753,7 @@
 
 {#snippet text(post: Item)}
   <div
-    class={[
-      'text',
-      { beginning: isComment && !isPostShown && !isAllShown, bare: isBare, asked: isAsked },
-    ]}
+    class={{ text: true, bare: isBare, asked: isAsked }}
     {@attach !isBare && (() => untrack(() => forget(post.item)))}
   >
     {#if !isBare}
@@ -796,11 +794,14 @@
           {/if}
         </div>
       {/if}
-      {#if !isAllShown}<span class="unfold" data-key="Enter">
+      {#if !isAllShown}<span
+          class={{ unfold: true, more: isBare || foldedFiles !== null }}
+          data-key="Enter"
+        >
           {#if isBare}
             <Unfold onclick={() => (isAsked = true)}>Read the post<Icon name="unfold" /></Unfold>
           {:else}
-            <Unfold files={foldedFiles} onclick={onunfold} />
+            <Unfold files={foldedFiles ?? 0} onclick={onunfold} />
           {/if}
         </span>{/if}
       {@render word()}
@@ -962,14 +963,7 @@
     visibility: hidden;
   }
 
-  .bare .unfold,
-  .beginning:has(:global(.markdown > * + *)) .unfold,
-  .text:not(.beginning):has(
-      :global(
-        :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6)
-      )
-    )
-    .unfold {
+  .more {
     display: block;
 
     /* First the rest, then this. */

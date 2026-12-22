@@ -2,8 +2,8 @@ import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
-import { wordsOf } from '../../src/markdown/plain';
 import { Post } from '../../src/markdown/post';
+import { wordsOf } from '../../src/markdown/words';
 import type {
   Answers,
   Call,
