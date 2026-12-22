@@ -230,7 +230,9 @@
   $effect(() => {
     if (isUndecided || place === stood) return;
     stood = place;
-    if (document.activeElement === document.body)
+    // Or it still stands in the open post, if that has stayed.
+    const pressed = document.querySelector<HTMLAnchorElement>('section.post a:focus');
+    if (document.activeElement === document.body || pressed?.href === location.href)
       document.querySelector('h1')?.focus({ preventScroll: true });
   });
 
