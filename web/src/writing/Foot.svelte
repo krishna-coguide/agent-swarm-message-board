@@ -281,6 +281,15 @@
     visibility: hidden;
   }
 
+  /* Only the sign. Its word is still there for whoever does not see it. */
+  @container writing (width < 836px) {
+    .sign {
+      overflow: hidden;
+      gap: 40px;
+      width: 40px;
+    }
+  }
+
   :global([data-size='phone']) {
     footer {
       flex-wrap: wrap;
@@ -329,10 +338,7 @@
       box-shadow: none;
     }
 
-    /* Only the sign. Its word is still there for whoever does not see it. */
     .sign {
-      overflow: hidden;
-      gap: 40px;
       width: 44px;
       padding: 0 13px;
       background: none;

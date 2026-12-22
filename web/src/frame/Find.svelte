@@ -35,7 +35,7 @@
     <Icon name="search" size={17} />
     <input
       bind:this={field}
-      bind:value={() => words, hear}
+      bind:value={() => words, (typed) => hear(typed)}
       onkeydown={press}
       aria-label="Search"
       placeholder="Search"

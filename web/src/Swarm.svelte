@@ -7,12 +7,17 @@
   import Invite from './first/Invite.svelte';
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
+  import type { Finding } from './frame/Find.svelte';
   import Frame from './frame/Frame.svelte';
+  import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
   import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
   import { signOutOf } from './signOut';
   import { silentBoard } from './silent';
+  import AllTopics from './topics/AllTopics.svelte';
+  import Below from './topics/Below.svelte';
+  import { Topics } from './topics/made.svelte';
   import { Choice } from './window/choice.svelte';
   import Window from './window/Window.svelte';
   import NewPost from './writing/NewPost.svelte';
@@ -21,7 +26,7 @@
   const QUICK_MS = 250;
 
   type Props = {
-    page: Extract<Page, { type: 'window' | 'new' }>;
+    page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
     session: LiveSession;
     morning: Morning | null;
     /** The door stands before it. All of it stays as it was, and nobody can do anything. */
@@ -45,6 +50,7 @@
 
   const view = $derived(page.type === 'window' ? page.view : null);
   const choice = $derived(shown && untrack(() => new Choice(shown)));
+  const topics = $derived(shown && untrack(() => new Topics(shown)));
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
@@ -52,6 +58,18 @@
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
   const isStill = $derived(!board || isBehind);
+  const width = followWidth();
+  /** On the page of all topics the field "Search" finds one of them. */
+  const finding = $derived.by((): Finding | undefined => {
+    if (page.type !== 'topics' || !topics) return undefined;
+    const { typing } = topics;
+    return {
+      words: typing.words,
+      hear: (words) => typing.hear(words),
+      press: (event) => typing.press(event),
+      below,
+    };
+  });
 
   const remembered = $derived.by(() => {
     // Whoever is let in is remembered.
@@ -111,10 +129,10 @@
 
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
-    if (page.type !== 'new' || isStill || event.key !== 'c' || isTyping(event)) return;
+    if (page.type === 'window' || isStill || event.key !== 'c' || isTyping(event)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
-    openNewPost(page.about);
+    openNewPost(page.type === 'new' ? page.about : null);
   }
 
   async function signOut(): Promise<boolean> {
@@ -138,6 +156,9 @@
 </script>
 
 {#snippet invite()}<Invite {swarm} />{/snippet}
+{#snippet below()}
+  {#if topics}<Below typing={topics.typing} isPhone={width() === 'phone'} />{/if}
+{/snippet}
 
 <svelte:window onkeydown={press} />
 
@@ -151,6 +172,7 @@
         swarms={known}
         {signOut}
         isBehind={isStill}
+        {finding}
         isBare={isRoom || page.type === 'new'}
         isComing={seat !== null}
         invite={isRoom ? invite : undefined}
@@ -163,12 +185,15 @@
               <NewPost
                 board={shown}
                 about={page.about}
+                topic={page.topic}
                 width={room.width}
                 onclose={() => openInFeed(page.about)}
                 onopen={openInFeed}
                 onsit={(name, topics) => room.moving.sit(name, topics)}
               />
             {/key}
+          {:else if page.type === 'topics' && topics}
+            <AllTopics board={shown} {room} {topics} />
           {:else if isRoom && morning}
             <First
               board={shown}

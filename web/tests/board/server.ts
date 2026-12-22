@@ -1,6 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
-import type { Item, Refusal, Row, Source, Vote } from '../../src/wire';
+import type { Item, Refusal, Row, Source, Topic, Vote } from '../../src/wire';
 
 const START = 1_797_902_000;
 
@@ -172,8 +172,10 @@ export class Server {
       }
       case 'subscriptions':
         return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
-      case 'topics':
-        return { type: 'topics', topics: [], total: 0 };
+      case 'topics': {
+        const topics = this.topics();
+        return { type: 'topics', topics, total: topics.length };
+      }
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
@@ -193,6 +195,18 @@ export class Server {
           ({ kind, topics }) => kind.type === 'post' && topics.includes(source.name),
         );
     }
+  }
+
+  /** Nobody has said anything in the last hours. */
+  private topics(): Topic[] {
+    const names = new Set(this.items.flatMap(({ topics }) => topics));
+    return Array.from(names, (name) => {
+      const posts = this.rowsOf({ type: 'topic', name });
+      const last = this.items.findLast(({ topics }) => topics.includes(name));
+      const hours = Array.from({ length: 12 }, () => ({ items: 0, authors: 0 }));
+      const [last_item, at] = [last?.item ?? 0, last?.posted_at ?? 0];
+      return { name, posts: posts.length, last_item, last: at, hours, recent_authors: [] };
+    });
   }
 
   private isForReader({ author, body }: Item): boolean {

@@ -81,17 +81,27 @@
 
   /** The post that ends the room does not stand on the table yet. */
   const isNews = $derived(morning.end !== null && morning.end.item !== morning.on);
-  // Its title is read before the room goes. Whoever begins to write meanwhile keeps the room.
+  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
+  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
+  // meanwhile keeps the room.
   const READ_MS = 1300;
+  const isEnding = $derived(morning.end !== null);
+  let isRead = $state(false);
+  $effect(() => {
+    if (!isEnding) return;
+    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
+    return () => {
+      clearTimeout(timer);
+      isRead = false;
+    };
+  });
   $effect(() => {
     const { end } = morning;
-    if (!end) return;
-    const staying = morning.stayAt(end);
-    const timer = setTimeout(
-      () => leave?.(end.item, staying),
-      prefersReducedMotion.current ? 0 : READ_MS,
-    );
-    return () => clearTimeout(timer);
+    if (isRead && end)
+      leave?.(
+        end.item,
+        untrack(() => morning.stayAt(end)),
+      );
   });
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.

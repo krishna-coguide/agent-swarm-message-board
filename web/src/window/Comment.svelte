@@ -5,6 +5,7 @@
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
+  import Somebody from '../parts/Somebody.svelte';
   import Unfold from './Unfold.svelte';
 
   type Props = {
@@ -49,10 +50,12 @@
   {#each lines as line (line)}
     <i class={{ line: true, own: line === step }} style:--line={line}></i>
   {/each}
-  <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
+  <Somebody swarm={board.swarm} name={comment.author} isBird>
+    <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
+  </Somebody>
   <div class="said">
     <header>
-      <b>{comment.author}</b>
+      <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
       {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
       {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
@@ -79,6 +82,7 @@
       body={comment.body}
       mentions={comment.mentions}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
+      onfound={() => (isOpen = true)}
     />
     {#if isLong && !isOpen && !isFound}
       <div class="rest"><Unfold onclick={() => (isOpen = true)} /></div>

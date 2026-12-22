@@ -10,7 +10,7 @@
   import Updated from './Updated.svelte';
 
   type Props = {
-    page: Extract<Page, { type: 'window' | 'new' | 'door' }>;
+    page: Exclude<Page, { type: 'unknown' }>;
     /** At the bare address, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
   };

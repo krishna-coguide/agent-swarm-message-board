@@ -85,8 +85,9 @@
 
 <!-- What was said last is large. When somebody answers it goes up and gets small. -->
 {#each before && !isLong ? [before] : [] as item (item.item)}
-  <p class="who before">
-    <b>{item.author}</b><span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
+  <!-- It has been spoken before. -->
+  <p class="who before" aria-live="off">
+    <b>{item.author}</b> <span in:shrink={wordsOf(item)}>{wordsOf(item)}</span>
   </p>
 {/each}
 {#each [now] as item (item.item)}
@@ -97,7 +98,12 @@
         <span class="note">Reply to <b>{addressee}</b></span>
       {/if}
     </p>
-    <div class={{ words: true, alone: !before || isLong }} style:max-height={cut && `${cut}px`}>
+    <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
+    <div
+      class={{ words: true, alone: !before || isLong }}
+      style:max-height={cut && `${cut}px`}
+      onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
+    >
       <div
         style:--letter-size="{letters.size}px"
         style:--letter-line="{letters.line}px"
