@@ -130,8 +130,8 @@
           <Rated {rating} />
         {/if}
         {#if isInTitle}
-          {#if hasTopic && row.topics[0]}
-            <span class="topic" data-whole>{row.topics[0]}</span>
+          {#if hasTopic && listed.topics[0]}
+            <span class="topic" data-whole>{listed.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />
         {:else}

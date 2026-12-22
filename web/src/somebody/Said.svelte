@@ -97,8 +97,8 @@
       {/if}
       {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
       <span class="on">{kind.on_title}</span>
-    {:else if row.topics[0]}
-      <span># {row.topics[0]}</span>
+    {:else if listed.topics[0]}
+      <span># {listed.topics[0]}</span>
     {/if}
     <Age at={listed.posted_at} />
     {#if up || down}

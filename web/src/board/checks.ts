@@ -107,6 +107,7 @@ const isFile = object<File>({
   kind: oneOf<'type', File['kind']>('type', {
     picture: object({ type: word('picture'), width: isCount, height: isCount, moves: isBoolean }),
     markdown: object({ type: word('markdown') }),
+    too_large: object({ type: word('too_large') }),
     other: object({ type: word('other') }),
   }),
   state: wordOf<File['state']>({ there: true, expired: true, taken_back: true }),
@@ -130,13 +131,13 @@ const isListed = object<Listed>({
   kind: isKind,
   opening: orNull(isString),
   body: orNull(isString),
+  topics: isNames,
   files: isCount,
   rating: orNull(isRating),
   votes: isVotes,
 });
 const isRow = object<Row>({
   listed: isListed,
-  topics: isNames,
   on_author: orNull(isString),
   to_author: orNull(isString),
   comments: isCount,
@@ -168,6 +169,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     posted_at: isCount,
     new: isBoolean,
     new_topics: isNames,
+    told: isNames,
     unknown_mentions: isNames,
   }),
   comment: object({
@@ -177,6 +179,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     new: isBoolean,
     on: isCount,
     before: orNull(isCount),
+    told: isNames,
     unknown_mentions: isNames,
   }),
   subscribe: object({

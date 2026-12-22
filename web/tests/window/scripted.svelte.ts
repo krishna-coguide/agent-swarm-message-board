@@ -334,6 +334,7 @@ export class ScriptedBoard implements Board {
       item: this.newest + 1,
       posted_at: Math.floor(Date.now() / 1000),
       new: true,
+      told: mentions.filter((name) => name !== this.me),
       unknown_mentions: named.filter((name) => !isHere(name)),
     };
     const written = {
@@ -422,7 +423,6 @@ export class ScriptedBoard implements Board {
         body: null,
         files: item.files.length,
       },
-      topics: item.topics,
       on_author: on?.author ?? null,
       to_author: to === on ? null : (to?.author ?? null),
       comments: comments.length,
