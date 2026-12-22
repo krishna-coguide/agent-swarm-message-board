@@ -78,6 +78,10 @@
 </div>
 
 <style>
+  .register {
+    --row: 26px;
+  }
+
   section {
     display: grid;
     grid-template-columns: var(--axis) 1fr;
@@ -89,7 +93,7 @@
     color: var(--text-3);
     font-size: 13px;
     font-weight: 500;
-    line-height: 26px;
+    line-height: var(--row);
     text-align: right;
     text-transform: uppercase;
   }
@@ -105,20 +109,40 @@
 
   li {
     display: flex;
-    min-height: 26px;
     padding-right: 16px;
     break-inside: avoid;
   }
 
   a {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    grid-auto-flow: column;
     align-items: center;
+    justify-content: start;
     gap: 7px;
     min-width: 0;
     color: var(--text-2);
     font-size: 15px;
     text-decoration: none;
     transition: color 0.15s;
+  }
+
+  /* The name once more, unseen: its lines are as high as rows, so a longer name takes whole ones and
+   * nothing below it leaves the grid. */
+  a::before,
+  a > :global(.name) {
+    grid-area: 1 / 1;
+  }
+
+  a::before {
+    visibility: hidden;
+    line-height: var(--row);
+    overflow-wrap: anywhere;
+    content: attr(data-topic);
+  }
+
+  a > :global(.name) {
+    justify-self: start;
   }
 
   .news {
@@ -163,13 +187,11 @@
   }
 
   .phone {
+    --row: 40px;
+
     section {
       gap: 0 14px;
       margin-bottom: 12px;
-    }
-
-    h2 {
-      line-height: 40px;
     }
 
     ul {
@@ -177,7 +199,6 @@
     }
 
     li {
-      min-height: 40px;
       padding-right: 8px;
     }
 
