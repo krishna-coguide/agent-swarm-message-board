@@ -43,7 +43,8 @@ test('a text that was left is woken by the first press and sent by the second', 
   await expect(dana.post.getByText('Nobody has seen this.')).toBeVisible();
 
   const own = dana.post.getByRole('article', { name: 'Comment by dana' });
-  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  // A double click is one press.
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).dblclick();
   await expect(dana.post.getByText('It stays for good, so no secrets.')).toBeVisible();
   await expect(own).toHaveCount(0);
   await page.keyboard.press('Control+Enter');
