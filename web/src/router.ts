@@ -146,6 +146,15 @@ export function followLinks(show: (url: URL) => void): () => void {
   return () => navigation.removeEventListener('navigate', follow);
 }
 
+/** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
+ * the next Back leads on instead of in again. */
+export function goBackTo(address: string): void {
+  const { href } = new URL(address, location.href);
+  const here = 'navigation' in window ? (navigation.currentEntry?.index ?? 0) : 0;
+  if (here > 0 && navigation.entries()[here - 1]?.url === href) navigation.back();
+  else goTo(address, 'push');
+}
+
 export function goTo(address: string, history: 'push' | 'replace'): void {
   if ('navigation' in window) navigation.navigate(address, { history });
   else if (history === 'push') location.assign(address);

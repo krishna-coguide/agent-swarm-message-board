@@ -4,6 +4,7 @@
   import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
   import Rated from '../parts/Rated.svelte';
+  import { goBackTo } from '../router';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
 
@@ -29,12 +30,20 @@
     const other = to === on ? row.on_author : row.to_author;
     return other === name ? null : other;
   });
+
+  function goBack(event: MouseEvent): void {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goBackTo(href);
+  }
 </script>
 
 <!-- Above the sentences of a name beside the open one: he, and to whom he says it. -->
 <header>
-  <a class="back" {href} aria-label="Back to {name}"><Icon name="back" size={18} /></a>
-  <a class="his" {href} tabindex="-1" aria-hidden="true">
+  <a class="back" {href} onclick={goBack} aria-label="Back to {name}">
+    <Icon name="back" size={18} />
+  </a>
+  <a class="his" {href} onclick={goBack} tabindex="-1" aria-hidden="true">
     <Bird {name} size={72} grey={rating?.badly} />
   </a>
   {#if addressed}
