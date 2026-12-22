@@ -288,6 +288,7 @@
   }
 
   :global([data-size='phone']) figure {
+    --file-above: 8px;
     --file-gap: 14px;
     --picture-width: 140px;
     --picture-height: 110px;

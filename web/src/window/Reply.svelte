@@ -342,8 +342,8 @@
   .holds {
     --picture-width: 260px;
     --picture-height: 180px;
-    --file-above: 5px;
-    --file-below: 7px;
+    --file-above: 0px;
+    --file-below: 8px;
     --file-facts: flex-start;
 
     position: relative;
@@ -375,7 +375,7 @@
     }
 
     .hint {
-      margin-top: -29px;
+      margin-top: -25px;
     }
   }
 
@@ -479,6 +479,7 @@
 
     .close,
     .see,
+    .add,
     .send {
       width: 36px;
       height: 36px;
