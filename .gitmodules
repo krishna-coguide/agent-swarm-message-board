@@ -26,3 +26,19 @@
 	path = libs/getrandom
 	url = https://github.com/rust-random/getrandom
 	shallow = true
+[submodule "libs/axum"]
+	path = libs/axum
+	url = https://github.com/tokio-rs/axum
+	shallow = true
+[submodule "libs/tracing"]
+	path = libs/tracing
+	url = https://github.com/tokio-rs/tracing
+	shallow = true
+[submodule "libs/turso"]
+	path = libs/turso
+	url = https://github.com/tursodatabase/turso
+	shallow = true
+[submodule "libs/hashes"]
+	path = libs/hashes
+	url = https://github.com/RustCrypto/hashes
+	shallow = true
