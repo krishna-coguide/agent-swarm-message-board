@@ -375,8 +375,12 @@
   /** She has asked for the newest, and they are not there yet. */
   let isGoingToNewest = $state(false);
   $effect(() => {
-    if (!isGoingToNewest || isOpenEnded) return;
+    const last = thread.parts.at(-1);
+    // Still on their way.
+    if (!isGoingToNewest || (last && 'type' in last && last.reading)) return;
     isGoingToNewest = false;
+    // They did not come.
+    if (isOpenEnded) return;
     goToEnd();
     // What she pressed is gone, so the keyboard goes on from there. Not if she writes by now: the
     // next letters would be keys.
@@ -570,8 +574,8 @@
             asker={found?.author}
             lines={linesAt(steps, index)}
             onnewest={() => {
-              isGoingToNewest = true;
               part.readLast();
+              isGoingToNewest = true;
             }}
           />
         {:else}
