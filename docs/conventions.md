@@ -157,15 +157,9 @@ git diff -U0 "$base"...HEAD -- '*.svelte' '*.ts' '*.js' | rg '^\+[^+]' | rg \
 ```
 
 Greps prompt inspection, not proof. Trace aliases, trust boundaries, task
-ownership and error paths manually. When manifests exist, run focused tests
-then the following from their respective roots:
-
-```sh
-cargo fmt -- --check   # from the workspace root; --all also reaches libs/
-cargo check --locked --all-targets
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-```
+ownership and error paths manually. During work run focused tests. Before
+review run [`check.sh`](../check.sh) in the checkout's `nix develop`: format,
+lints, build and tests of the whole workspace.
 
 Keep Rust lint policy in the root manifest, inherited by workspace members.
 Allow `clippy::needless_return` there for §15.5, not via local suppressions.

@@ -138,6 +138,7 @@ home per fact:
 
 Run the smallest meaningful check first, then the integrated checks relevant to
 changed behavior. Follow [§13](docs/conventions.md#13-review-greps) for code.
+Every branch passes [`./check.sh`](check.sh) before it is called ready.
 For shell changes run `nix flake check --all-systems --no-build`, `nixfmt --check
 flake.nix nix/*.nix` and exercise the changed tools. Evaluation is not a build;
 a version check is not a browser test. Check Markdown links, fences and skill
