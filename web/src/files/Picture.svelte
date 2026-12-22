@@ -126,7 +126,7 @@
   {#if !isSmall || isLost}
     <figcaption>
       <p {id} class={{ unsaid: !sentence, loose: isLoose(sentence) }}>
-        {sentence || unturned(file.name)}
+        <bdi>{sentence || unturned(file.name)}</bdi>
       </p>
       <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
         {#if isLost}

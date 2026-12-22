@@ -10,12 +10,13 @@
   const BOXES =
     /\n+|(?<![^\n])[^]{0,999}[^\n](?=\n|$)|[^\n]{1,1000}(?=\n|$)|[^\n]{1,999}[^\S\n]|[^\n]{1,1000}(?<!\u200d)(?![\p{M}\u200d])|[^\n]{1,1000}/gu;
 
-  let { text }: { text: string } = $props();
+  let { text, drawn = text }: { text: string; drawn?: string | undefined } = $props();
 
   const around = getAround();
+  const shown = $derived(around.isOpened ? text : drawn);
 </script>
 
-{#each text.matchAll(BOXES) as { 0: box, index } (index)}
+{#each shown.matchAll(BOXES) as { 0: box, index } (index)}
   {#if box.startsWith('\n')}
     {box}
   {:else if around.isOpened}

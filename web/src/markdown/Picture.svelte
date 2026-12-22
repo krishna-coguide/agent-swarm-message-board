@@ -45,7 +45,9 @@
   {/if}
   <figcaption>
     <p id={description} class={{ loose: isLoose(picture.description + picture.title) }}>
-      {picture.description}{#if picture.title}{` "${picture.title}"`}{/if}{#if around.isOpened && picture.hidden}
+      <bdi>
+        {picture.description}{picture.title && ` "${picture.title}"`}
+      </bdi>{#if around.isOpened && picture.hidden}
         <Opened text={picture.hidden} isExact />
       {/if}
     </p>
