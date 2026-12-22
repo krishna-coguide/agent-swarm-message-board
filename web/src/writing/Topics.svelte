@@ -238,7 +238,7 @@
 
   .rows {
     position: absolute;
-    z-index: 1;
+    z-index: 2;
     top: 26px;
     left: -10px;
     display: grid;
