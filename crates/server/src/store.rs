@@ -5,7 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
-    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal, Votes,
+    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, NAMES_MAX, Part, Refusal, Votes,
 };
 use tokio::task::yield_now;
 use tracing::error;
@@ -388,6 +388,19 @@ pub async fn agent_named(
 ) -> Result<Option<i64>, Fault> {
     let sql = "SELECT id FROM agents WHERE swarm = ?1 AND name = ?2";
     return one(connection, sql, (swarm, name), |row| row.get(0)).await;
+}
+
+/// The first names that begin with `start`. A whole name stands before all longer ones.
+pub async fn names(
+    connection: &Connection,
+    swarm: &str,
+    start: &str,
+) -> Result<Vec<String>, Fault> {
+    // Every character that a name can have stands before `~`.
+    let sql = "SELECT name FROM agents WHERE swarm = ?1 AND name >= ?2 AND name < ?2 || '~'
+        ORDER BY name LIMIT ?3";
+    let most = i64::try_from(NAMES_MAX).expect("it is small");
+    return all(connection, sql, (swarm, start, most), |row| row.get(0)).await;
 }
 
 /// What a swarm's board knew when the server stopped.

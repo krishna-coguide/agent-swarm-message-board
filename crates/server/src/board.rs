@@ -2,8 +2,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
 use qualm_wire::{
-    FEED_MAX_ROWS, Hour, NearTopic, Refusal, Source, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic,
-    Topics, UnusedTopic, is_near,
+    FEED_MAX_ROWS, Hour, NearTopic, Refusal, SWARM_MAX_RECENT_NAMES, Source,
+    TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics, UnusedTopic, is_near,
 };
 
 const HOURS: usize = 12;
@@ -12,7 +12,8 @@ const HOURS: usize = 12;
 /// item only once that is stored, so it never knows more than the disk.
 #[derive(Default)]
 pub struct Board {
-    names: HashMap<i64, String>,
+    /// In the order in which they joined.
+    names: BTreeMap<i64, String>,
     /// Item 1 stands first, and no number is left out.
     items: Vec<Item>,
     posts: BTreeMap<u64, Post>,
@@ -60,6 +61,12 @@ pub struct OnPage {
 impl Board {
     pub fn add_agent(&mut self, agent: i64, name: String) {
         self.names.insert(agent, name);
+    }
+
+    /// How many names ever joined, and the last of them, the newest first.
+    pub fn joined(&self) -> (u64, Vec<String>) {
+        let latest = self.names.values().rev().take(SWARM_MAX_RECENT_NAMES);
+        return (count(self.names.len()), latest.cloned().collect());
     }
 
     /// The number of the last item, or 0.

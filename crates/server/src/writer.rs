@@ -73,6 +73,11 @@ pub enum Write {
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics { swarm: String, reply: Reply<Topics> },
+    /// As `Topics`. Answers with how many names ever joined, and the last of them.
+    Swarm {
+        swarm: String,
+        reply: Reply<(u64, Vec<String>)>,
+    },
     /// As `Topics`.
     Page {
         swarm: String,
@@ -220,6 +225,9 @@ pub async fn write(
                 if reply.send(moment(&database, &log).await).is_err() {
                     info!("a backup was cut off");
                 }
+            }
+            Write::Swarm { swarm, reply } => {
+                answer(reply, Ok(boards[&swarm].joined()))?;
             }
             Write::Topics { swarm, reply } => {
                 answer(reply, Ok(boards[&swarm].topics(now())))?;

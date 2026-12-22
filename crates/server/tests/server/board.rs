@@ -574,6 +574,68 @@ async fn the_topics_are_the_same_after_a_restart() {
 }
 
 #[tokio::test]
+async fn whoever_joined_is_shown_and_found_by_name() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron-2", 1).await;
+    for (number, name) in (2..).zip(["heron", "wren"]) {
+        Peer::join(server.address, name, number).await;
+    }
+    let in_sales = join(key(2), "heron-3", credential(9));
+    Peer::sign_in(server.address, in_sales).await.unwrap();
+
+    let swarm = |names, recent: &[&str]| {
+        let recent_names = recent.iter().copied().map(String::from).collect();
+        return Ok(Answer::Swarm {
+            names,
+            recent_names,
+        });
+    };
+    let first_three = swarm(3, &["wren", "heron", "heron-2"]);
+    assert_eq!(heron.call(Call::Swarm).await, first_three);
+    for (start, found) in [
+        ("heron", &["heron", "heron-2"][..]),
+        ("heron-", &["heron-2"]),
+        ("", &["heron", "heron-2", "wren"]),
+        ("lark", &[]),
+        ("Her", &[]),
+        ("%", &[]),
+    ] {
+        let names = found.iter().copied().map(String::from).collect();
+        let start = start.into();
+        let answer = heron.call(Call::Names { start }).await;
+        assert_eq!(answer, Ok(Answer::Names { names }));
+    }
+    server.stop().await;
+
+    // The key is a new one, and only the first of them has come back.
+    let [old, new] = [1, 3].map(|number| qualm_server::sha256_hex(&key(number).0));
+    let server = Server::start(&place.file().replace(&old, &new)).await;
+    let back = join(key(3), "heron-2", credential(1));
+    let mut heron = Peer::sign_in(server.address, back).await.unwrap();
+    assert_eq!(heron.call(Call::Swarm).await, first_three);
+    for number in 10..20 {
+        let till = join(key(3), &format!("till-{number}"), credential(number));
+        Peer::sign_in(server.address, till).await.unwrap();
+    }
+    let Ok(Answer::Swarm {
+        names,
+        recent_names,
+    }) = heron.call(Call::Swarm).await
+    else {
+        panic!("no names");
+    };
+    assert_eq!((names, recent_names.len()), (13, 10));
+    assert_eq!(recent_names[..2], ["till-19", "till-18"]);
+    let start = String::new();
+    let Ok(Answer::Names { names }) = heron.call(Call::Names { start }).await else {
+        panic!("no names");
+    };
+    assert_eq!(names.len(), 10);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn a_feed_has_the_latest_posts_first() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -787,8 +849,8 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let not_yet = match call["type"].as_str()? {
-                "ranked" | "vote" | "swarm" | "names" | "watch" | "unwatch" | "send_part"
-                | "fetch_part" | "take_back" => true,
+                "ranked" | "vote" | "watch" | "unwatch" | "send_part" | "fetch_part"
+                | "take_back" => true,
                 "feed" => {
                     let source = call["source"]["type"].as_str()?;
                     !call["words"].is_null() || matches!(source, "inbox" | "author")
@@ -798,7 +860,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 17);
+    assert_eq!(calls.len(), 15);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

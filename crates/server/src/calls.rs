@@ -6,7 +6,7 @@ use tokio::task::yield_now;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item};
+use crate::store::{Fault, connect, item, names};
 use crate::text::{names_in, opening};
 use crate::writer::{NewPost, Write, written};
 
@@ -121,6 +121,20 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Swarm => written(&context.writes, |reply| Write::Swarm {
+            swarm: member.swarm.clone(),
+            reply,
+        })
+        .await
+        .map(|(names, recent_names)| Answer::Swarm {
+            names,
+            recent_names,
+        }),
+        Call::Names { start } => {
+            let connection = connect(&context.database)?;
+            let names = names(&connection, &member.swarm, &start).await?;
+            Ok(Answer::Names { names })
+        }
         Call::Feed {
             source,
             words: None,
@@ -135,8 +149,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::Feed { .. }
         | Call::Ranked { .. }
         | Call::Vote { .. }
-        | Call::Swarm
-        | Call::Names { .. }
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
