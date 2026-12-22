@@ -37,6 +37,9 @@ const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 // A browser draws them as nothing, so the words at both sides would become one.
 const SPACE_WITHOUT_WIDTH = /[\v\f\x85\u2028\u2029]/g;
+// Some files begin with a few lines for programs: title, date, tags. The last `---` would make a
+// heading of them. A file can also begin with a rule, and then an empty line comes before the next.
+const FRONT = /^---[ \t]*\r?\n(?=[\w-]+:)(?:[^\r\n]+\r?\n)+?---[ \t]*(?:\r?\n|$)/;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
@@ -73,9 +76,11 @@ export class Post {
     this.mentions = new Set(mentions);
     this.unnamed = new Set(files);
     this.unplaced = new Set(files);
+    const front = (isPaper && FRONT.exec(body)?.[0]) || '';
     const blocks = this.readBlocks(
-      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
     );
+    if (front) blocks.unshift({ ...this.text(front.trimEnd()), kind: 'code', isFront: true });
     const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
       ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
