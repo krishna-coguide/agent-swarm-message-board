@@ -1,6 +1,6 @@
 import temml from 'temml';
 import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
-import { countIn, unturnedIn } from './hidden';
+import { BLANK, countIn, unturnedIn } from './hidden';
 import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
 
 // What Temml makes. It calls the function that gives it unstable: a test holds its shape.
@@ -157,7 +157,8 @@ const MAX_ROOM_EM = 2;
 // Of a length that somebody has written. Only Temml has longer ones, for its arrows.
 const MAX_LENGTH_EM = 2.5;
 // Temml puts signs that nobody sees behind the name of a function.
-const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}]/u;
+const VISIBLE = new RegExp(`[^${BLANK}\\p{Default_Ignorable_Code_Point}]`, 'u');
+const BLANK_OR_WORD = new RegExp(`([${BLANK}])|[^${BLANK}]+`, 'gu');
 const EM: Record<string, number> = { em: 1, ex: 0.45, pt: 0.1, px: 0.07 };
 
 /** Temml's tree as one of ours. What ours has no word for is left out: a gap to the left, too. Many
@@ -228,11 +229,13 @@ class Signs {
   }
 
   private readText(text: string): string {
-    return text.replace(/\s|\S+/gu, (part) => {
+    return text.replace(BLANK_OR_WORD, (part, blank?: string) => {
+      if (blank) {
+        // The widest of them is one em, and an ordinary one a quarter.
+        const ems = /[ \u00a0]/.test(blank) ? 0.25 : 1;
+        return this.take(ems) === ems ? blank : '';
+      }
       if (VISIBLE.test(part)) this.room = 0;
-      else if (part.trim()) return part;
-      // The widest of them is one em, and an ordinary one a quarter.
-      else if (!this.take(/[ \u00a0]/.test(part) ? 0.25 : 1)) return '';
       return part;
     });
   }

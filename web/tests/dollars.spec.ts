@@ -114,6 +114,9 @@ test('no empty place is wider than two of the widest letters', () => {
     '\\quad{}',
     '~',
     '\\text{\u2003}',
+    '\u2800',
+    '\u{16fe4}',
+    '\\text{\u2800}',
     '\\hspace{2em}{}',
     '\\quad~\\,',
     '\\operatorname{}\\quad',
@@ -124,7 +127,7 @@ test('no empty place is wider than two of the widest letters', () => {
       0,
     );
     const letters = signs.match(/[ \u00a0]/g)?.length ?? 0;
-    const wide = signs.match(/\u2003/g)?.length ?? 0;
+    const wide = signs.match(/[\u2003\u2800\u{16fe4}]/gu)?.length ?? 0;
     expect(spaces + letters / 4 + wide, room).toBeLessThanOrEqual(2);
     expect(spaces + letters + wide, room).toBeGreaterThan(0);
   }

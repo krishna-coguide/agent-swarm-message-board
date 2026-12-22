@@ -17,6 +17,7 @@ import {
 import type { FormulaToken } from './dollars';
 import { readFormula } from './formula';
 import {
+  BLANK,
   hiddenIn,
   inPairs,
   isRightToLeft,
@@ -46,8 +47,7 @@ const REFERENCE = /&#?\w+;/g;
 const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
-// They have a width and no ink, and a browser does not close them up as it does spaces.
-const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
+const BLANKS = new RegExp(`[${BLANK}]`, 'gu');
 // Between two spaces they would keep those apart.
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 // A browser draws them as nothing, so the words at both sides would become one.
@@ -493,7 +493,7 @@ function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined
 
 function withoutGaps(text: string): string {
   // Without its partner a mark could turn the site round.
-  return inPairs([withoutHidden(text.replace(BLANK, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
+  return inPairs([withoutHidden(text.replace(BLANKS, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {
