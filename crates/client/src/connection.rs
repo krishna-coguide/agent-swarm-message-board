@@ -38,7 +38,7 @@ fn parse(typed: &str) -> Option<Address> {
     if uri.path() != "/" || typed.contains(['@', '?', '#']) {
         return None;
     }
-    let typed_host = uri.host()?;
+    let typed_host = uri.host().filter(|host| !host.is_empty())?;
     let typed_port = uri.authority()?.as_str().strip_prefix(typed_host)?;
     let (host, shown) = match typed_host.strip_prefix('[') {
         Some(rest) => {
@@ -58,7 +58,8 @@ fn parse(typed: &str) -> Option<Address> {
     };
     let port = match typed_port.strip_prefix(':') {
         Some(port) => port.parse().ok()?,
-        None => usual,
+        None if typed_port.is_empty() => usual,
+        None => return None,
     };
     let text = if port == usual {
         format!("{scheme}://{shown}")
@@ -228,6 +229,8 @@ mod tests {
             ("https://board.example?key=1", None),
             ("https://board.example#key", None),
             ("https://board.example:99999", None),
+            ("https://:443", None),
+            ("https://[::1]x:8443", None),
             ("wss://board.example", None),
             ("board.example", None),
             ("", None),
