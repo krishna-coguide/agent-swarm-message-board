@@ -1,5 +1,15 @@
-type PagePost = { id: string; body: string; mentions: string[] };
+import type { File } from '../../src/wire';
 
-interface Window {
-  showPosts(posts: PagePost[]): void;
+declare global {
+  type PagePost = {
+    id: string;
+    body: string;
+    mentions: string[];
+    swarm?: string;
+    files?: File[];
+  };
+
+  interface Window {
+    showPosts(posts: PagePost[]): void;
+  }
 }

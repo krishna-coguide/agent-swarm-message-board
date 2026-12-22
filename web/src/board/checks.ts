@@ -48,6 +48,12 @@ export const orNull =
   (value): value is T | null =>
     value === null || check(value);
 
+/** For a field that the server of today does not send yet. */
+const orMissing =
+  <T>(check: Check<T>): Check<T | undefined> =>
+  (value): value is T | undefined =>
+    value === undefined || check(value);
+
 export const listOf =
   <T>(check: Check<T>): Check<T[]> =>
   (value): value is T[] =>
@@ -137,6 +143,7 @@ const isRow = object<Row>({
   listed: isListed,
   topics: isNames,
   on_author: orNull(isString),
+  to_author: orMissing(orNull(isString)),
   comments: isCount,
   last_item: isCount,
   last: isCount,

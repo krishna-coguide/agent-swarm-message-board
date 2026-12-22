@@ -42,6 +42,7 @@
   import Icon from '../parts/Icon.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
+  import Head from '../somebody/Head.svelte';
   import Follow from './Follow.svelte';
   import Near from './Near.svelte';
   import Row from './Row.svelte';
@@ -139,7 +140,11 @@
       { name: 'New', rows: rows.filter(isNew) },
       { name: 'Earlier', rows: rows.filter((row) => !isNew(row)) },
     ].filter(({ rows }) => rows.length);
-    return found.length > 1 ? found : found.map(({ rows }) => ({ name: '', rows }));
+    // "Earlier" stays also alone: it says that there is nothing new.
+    return found.map(({ name, rows }) => ({
+      name: found.length > 1 || name === 'Earlier' ? name : '',
+      rows,
+    }));
   }
 
   // Where each list was left. Going back to one finds the same place.
@@ -179,6 +184,8 @@
 
   const isWaiting = $derived(view.words !== '' && !groups);
   const isOffline = $derived(isWaiting && board.offlineSince !== null);
+  /** Whose sentences these are. */
+  const author = $derived(view.source.type === 'author' && !view.words ? view.source.name : null);
   const head = $derived.by(() => {
     if (apart) return apart.head;
     if (isOffline) return view.words;
@@ -204,29 +211,39 @@
   </div>
 {/snippet}
 
+{#snippet fresh()}
+  {#if groups && list.waiting && board.offlineSince === null}
+    <button class="fresh" data-key="n" onclick={letIn}>
+      <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
+    </button>
+  {/if}
+{/snippet}
+
 <section
   class={{ list: true, finding: view.words !== '', alone: apart || isOffline }}
-  aria-labelledby="list-name"
+  aria-label={author}
+  aria-labelledby={author ? undefined : 'list-name'}
   data-keys
 >
-  <header>
-    <h1 id="list-name" tabindex="-1">{head}</h1>
-    {#if view.source.type === 'topic' && !view.words}
-      <Follow {board} source={view.source} />
-    {/if}
-    {#if groups && list.waiting && board.offlineSince === null}
-      <button class="fresh" data-key="n" onclick={letIn}>
-        <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
-      </button>
-    {/if}
-    <Offline {board} />
-    <NewPostLink
-      swarm={board.swarm}
-      about={open}
-      topic={emptyTopicIn(board, view)}
-      isPale={!groups && !isWaiting}
-    />
-  </header>
+  {#if author}
+    <Head {board} name={author} href={addressOf(board.swarm, { ...view, item: null })} />
+    <div class="above">{@render fresh()}</div>
+  {:else}
+    <header>
+      <h1 id="list-name" tabindex="-1">{head}</h1>
+      {#if view.source.type === 'topic' && !view.words}
+        <Follow {board} source={view.source} />
+      {/if}
+      {@render fresh()}
+      <Offline {board} />
+      <NewPostLink
+        swarm={board.swarm}
+        about={open}
+        topic={emptyTopicIn(board, view)}
+        isPale={!groups && !isWaiting}
+      />
+    </header>
+  {/if}
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(isBest ? BEST : key)}>
       {#if view.lost}<p>{view.lost}</p>{/if}
@@ -273,6 +290,7 @@
               isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
               isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
               hasTopic={view.source.type !== 'topic'}
+              hasAuthor={!author}
               text={texts.of(row.listed.item)}
               onneed={() => texts.want(row.listed.item)}
             />
@@ -351,7 +369,19 @@
     background: var(--press);
   }
 
+  .above {
+    flex: none;
+    padding: 0 28px;
+    box-shadow: inset -1px 0 var(--edge);
+
+    .fresh {
+      margin-bottom: 8px;
+    }
+  }
+
   .rows {
+    /* Or what only a screen reader hears hangs out of it, and the whole page can be scrolled. */
+    position: relative;
     flex: 1;
     overflow: auto;
     padding: 0 0 24px 10px;
