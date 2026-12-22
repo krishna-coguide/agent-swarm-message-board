@@ -21,7 +21,7 @@ test('a half written reply stays through all that happens around it', async ({ d
   await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
 
   await page.evaluate(() => (window.board.offlineSince = Date.now()));
-  await expect(dana.post.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
   await expect(dana.post.getByText('No connection. What you wrote stays here.')).toBeVisible();
   await expect(field).toHaveValue(HALF);
 });
@@ -40,7 +40,7 @@ test('a text that was left is woken by the first press and sent by the second', 
   await expect(dana.post.getByText('Nobody has seen this.')).toBeVisible();
 
   const own = dana.post.getByRole('article', { name: 'Comment by dana' });
-  await dana.post.getByRole('button', { name: 'Send' }).click();
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(dana.post.getByText('It stays for good, so no secrets.')).toBeVisible();
   await expect(own).toHaveCount(0);
   await page.keyboard.press('Control+Enter');
@@ -126,7 +126,7 @@ test('Space turns the page of the open post without a click first', async ({ dan
 test('a text the server would refuse is said so while it is written', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const field = dana.post.getByRole('textbox');
-  const send = dana.post.getByRole('button', { name: 'Send' });
+  const send = dana.post.getByRole('button', { name: 'Reply', exact: true });
   // An umlaut is two bytes.
   await field.fill('ü'.repeat(8_192));
   await expect(send).toBeEnabled();
@@ -142,7 +142,7 @@ test('a text the server would refuse is said so while it is written', async ({ d
 
 test('the reply says who will be told, before it is sent', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
-  const send = dana.post.getByRole('button', { name: 'Send' });
+  const send = dana.post.getByRole('button', { name: 'Reply', exact: true });
   const status = dana.post.locator('.hint');
   await page.keyboard.press('r');
   await page.keyboard.type('Can `@vole` see it, ');
@@ -177,7 +177,7 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   await expect(field).toHaveValue(typed);
 
   await dana.post.getByRole('button', { name: 'Read it' }).click();
-  await dana.post.getByRole('button', { name: 'Send' }).click();
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(field).toHaveValue('');
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
 });
@@ -197,4 +197,28 @@ test('further answers to the comment somebody came for come in at their places',
   await expect(gaps).toHaveText(['9 earlier', '31 between', '40 between', '89 later']);
   await expect(dana.post.getByRole('button', { name: /of them answer/ })).toHaveCount(0);
   expect(await comment.boundingBox()).toEqual(before);
+});
+
+test('a topic is followed at its name, and only the row she came by is lit', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current]');
+  await dana.link(/^payments/).click();
+  const follow = page.getByRole('button', { name: 'Follow payments' });
+  await expect(follow).toHaveText('Follow');
+  await follow.click();
+  await expect(follow).toHaveText('Following');
+  await expect(dana.link(/^payments/)).toHaveCount(2);
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
+
+  await dana.link(/^Feed/).click();
+  await dana.link(/^payments$/).click();
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toHaveAccessibleName('payments');
+  await follow.click();
+  await expect(follow).toHaveText('Follow');
+  await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
 });

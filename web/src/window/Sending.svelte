@@ -20,7 +20,7 @@
     <header>
       <b>{sent.by}</b>
       {#if sent.state.type === 'sending'}
-        <span class="late">Sending</span>
+        <span class="late">Posting</span>
       {:else if sent.state.type === 'waiting'}
         <span class="waiting">Not confirmed yet</span>
       {:else if sent.state.type === 'refused'}
