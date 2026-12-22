@@ -221,6 +221,7 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
   names: object({ type: word('names'), names: isNames }),
   send_part: object({ type: word('has'), has: isCount }),
   take_back: object({ type: word('taken_back'), also_in: listOf(isCount) }),
+  swap: object({ type: word('swapped') }),
 };
 
 export const isRefusal = oneOf<'code', Refusal>('code', {

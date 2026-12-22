@@ -10,6 +10,11 @@ export function layOver(name: string): void {
   if (!liesOver(name)) history.pushState({ over: [...laid(), name] }, '');
 }
 
+/** Goes back to the page under all of it. Whoever laid it hears of that. */
+export function clearOver(): void {
+  if (laid().length > 0) history.go(-laid().length);
+}
+
 /** Calls with every step in the history, and with every new address. Gives back what ends it. */
 export function followOver(then: () => void): () => void {
   const [target, type] =

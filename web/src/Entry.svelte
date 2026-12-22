@@ -2,10 +2,14 @@
   import { flushSync, onMount, untrack } from 'svelte';
   import { LiveSession } from './board/session.svelte';
   import Door from './door/Door.svelte';
+  import { whoIsHere } from './door/doors';
+  import { Renewal } from './door/renewal';
+  import type { Renewed } from './door/visit.svelte';
   import { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
-  import { onForgotten, swarms } from './remembered';
+  import { clearOver, lay } from './parts/over';
+  import { isMarked, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
@@ -39,9 +43,12 @@
     refusal === 'unexpected' ||
       (refusal !== null && refusal !== 'foreign' && refusal.code === 'version'),
   );
-  /** Nothing of the swarm is here yet, because so many are open under her name. */
+  /** Nothing of the swarm is here yet, because so many are open under her name. Not while she stands
+   * at the door: a password that nobody has copied may stand there. */
   const crowd = $derived(
-    session?.crowd && swarms().some(({ swarm }) => swarm === session?.swarm) ? session.crowd : null,
+    !isAtDoor && session?.crowd && swarms().some(({ swarm }) => swarm === session?.swarm)
+      ? session.crowd
+      : null,
   );
   /** Why the door is shut. A page that is too old could not open it. */
   const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
@@ -62,7 +69,26 @@
    * room until then. */
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
-  const isBehind = $derived(isAtDoor || shutOut !== null || crowd !== null);
+
+  /** Who may have lost the only copy of her password. Whatever the address is, she is asked first, if
+   * it is she whom the server lets in. */
+  const marked = untrack(() => {
+    const at = page.swarm ?? openedLast();
+    const who = swarms().find(({ swarm }) => swarm === at);
+    return who && isMarked(who, 'unsaved') ? who : null;
+  });
+  let isAnswered = $state(marked === null);
+  /** At the address of a door no line is open yet, so the server is asked first. */
+  let isFinding = $state(untrack(() => page.type === 'door' && marked !== null));
+  let isFound = $state(false);
+  const asked = $derived.by((): Renewed | null => {
+    if (isAnswered || !marked) return null;
+    const isShe = page.type === 'door' ? isFound : board?.me === marked.name;
+    // Another tab may have ended it with one that was saved, and then the board comes anew.
+    return isShe && isMarked(marked, 'unsaved') ? { ...marked, made: null } : null;
+  });
+
+  const isBehind = $derived(isAtDoor || shutOut !== null || asked !== null || crowd !== null);
   let isLate = $state(false);
 
   let isFileGone = $state(false);
@@ -72,11 +98,82 @@
   }
 
   function connect(swarm: string): void {
-    if (session) session.connect();
+    if (session) void session.connect();
     else {
       session = new LiveSession(swarm);
       onfound(swarm);
     }
+  }
+
+  /** What the door shows of a new password, which it holds itself. */
+  let renewal = $state.raw<Renewed | null>(null);
+  let making: Renewal | null = null;
+  let lifted: (() => void) | null = null;
+
+  async function makeNew(): Promise<Renewal | 'no answer' | 'failed'> {
+    const made = (making ??= new Renewal());
+    const line = session?.board;
+    const answer = await made.ask((hash) => line?.swap(hash) ?? Promise.resolve('lost'));
+    // She may have said Not now meanwhile.
+    if (answer !== 'taken' || making !== made) return answer === 'failed' ? 'failed' : 'no answer';
+    making = null;
+    return made;
+  }
+
+  function standAtDoor(): void {
+    isAtDoor = isAnswered = true;
+    isIn = false;
+  }
+
+  const inside = {
+    rest: () => session?.rest(),
+    async open() {
+      const answer = (await session?.connect()) ?? null;
+      // A page that is too old says so itself.
+      return answer === 'unexpected' || (answer !== 'foreign' && answer?.code === 'version')
+        ? null
+        : answer;
+    },
+    async make() {
+      const made = await makeNew();
+      // Its line rests in a moment, and the door has to stay.
+      if (typeof made !== 'string') {
+        standAtDoor();
+        lifted ??= lay(leaveDoor);
+      }
+      return made;
+    },
+  };
+
+  /** From the menu. The door comes once the server has taken the new password. */
+  async function askForNew(): Promise<'no answer' | 'failed' | null> {
+    if (!board) return 'no answer';
+    const { swarm, me: name } = board;
+    const made = await makeNew();
+    if (typeof made === 'string') return made;
+    renewal = { swarm, name, made };
+    // Never by the address: loaded anew or reached with Back, it would make another one.
+    lifted = lay(leaveDoor);
+    standAtDoor();
+    return null;
+  }
+  const renewing = { ask: askForNew, drop: () => (making = null) };
+
+  function leaveDoor(): void {
+    lifted?.();
+    lifted = null;
+    renewal = making = null;
+    if (session) enter(session.swarm, null);
+  }
+
+  async function find({ swarm, name }: { swarm: string; name: string }): Promise<void> {
+    const here = await whoIsHere(swarm);
+    // Too late: somebody may be typing at the door.
+    if (!isFinding) return;
+    isFinding = false;
+    if (here.type !== 'welcome' || here.name !== name) return;
+    isFound = true;
+    connect(swarm);
   }
 
   /** No answer has come yet, and this browser knows nobody whose window could stand there. Nothing
@@ -98,8 +195,9 @@
   }
 
   function enter(swarm: string, from: Seat | null): void {
+    if (lifted) return clearOver();
     // Whoever has a new password was let in before.
-    if (!session || refusal !== null) connect(swarm);
+    if (!session?.hasLine || refusal !== null) connect(swarm);
     // Within the click, or a phone would not open its keyboard for the room's line.
     flushSync(() => {
       scrolled = scrollY;
@@ -107,6 +205,8 @@
       seat = 'navigation' in window ? from : null;
       isAtDoor = false;
       isIn = true;
+      // Behind the page about ten nobody has asked her yet.
+      if (!crowd) isAnswered = true;
       session?.goThrough();
     });
     if (page.type === 'door') goTo(addressOf(swarm, FEED), 'replace');
@@ -136,7 +236,8 @@
     // After an update the server no longer has the files this page would still load.
     const missed = () => (isFileGone = true);
     window.addEventListener(FILE_GONE, missed);
-    const late = setTimeout(waitAtDoor, LATE_MS);
+    const late = setTimeout(() => (isFinding ? (isFinding = false) : waitAtDoor()), LATE_MS);
+    if (isFinding && marked) void find(marked);
     return () => {
       clearTimeout(late);
       window.removeEventListener(FILE_GONE, missed);
@@ -147,7 +248,7 @@
 
 <svelte:window onbeforeunload={askBeforeLeaving} />
 
-{#if isBehind || seat}
+{#if (isBehind && !isFinding) || seat}
   <div
     class={{ under: !isBehind }}
     inert={!isBehind}
@@ -164,14 +265,17 @@
         hasRoom={crowd === 'gone'}
         joined={letIn}
         {enter}
+        {inside}
+        renewal={crowd ? null : (renewal ?? asked)}
+        isAway={session?.isAway}
       />
     {/key}
   </div>
 {/if}
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
-{#if isIn && session && !shutOut && !crowd && place.type !== 'door'}
+{#if isIn && session && !shutOut && !asked && !crowd && place.type !== 'door'}
   <div class={{ over: seat }}>
-    <Swarm page={place} {session} {morning} {seat} uncover={() => (seat = null)} />
+    <Swarm page={place} {session} {morning} {renewing} {seat} uncover={() => (seat = null)} />
   </div>
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->

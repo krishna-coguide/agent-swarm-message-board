@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { Server } from '../board/server';
+import { changePassword, Server } from '../board/server';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -51,6 +51,51 @@ test('the key changes while somebody writes: nothing of the swarm stays behind t
   await expect(reply(page)).toHaveValue('Since noon, and');
   await expect(page).toHaveTitle('Qualm');
   expect(new URL(page.url()).search).toBe('?item=1');
+});
+
+test('sent away for a moment, she finds the post she read and its place, and that of the list', async ({
+  page,
+  server,
+}) => {
+  const post = server.items[4] as Item;
+  post.body = 'And so on.\n\n'.repeat(90);
+  await page.goto('/s/atlas/?item=5');
+  // From here on the address does not say which post is open.
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+  await expect(title(page)).toHaveText('Night 4');
+  const open = page.getByRole('region', { name: 'Open post' });
+  const list = page.getByRole('region', { name: 'Feed' }).locator('.rows');
+  const text = open.locator('.scroll');
+  // It is heard of with the next frame.
+  const scroll = (box: HTMLElement) => {
+    box.scrollTo({ top: 300, behavior: 'instant' });
+    return new Promise(requestAnimationFrame);
+  };
+  await expect(open.getByText('And so on.')).toHaveCount(90);
+  await list.evaluate(scroll);
+  await text.evaluate(scroll);
+
+  const change = await changePassword(page, 'atlas');
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByText(/Refunds fail|Night \d/)).toHaveCount(0);
+  server.refusal = null;
+  await change.end();
+  await expect(title(page)).toHaveText('Night 4');
+  await expect.poll(() => text.evaluate((box) => box.scrollTop)).toBe(300);
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(300);
+
+  // Refused for good nothing of the swarm is kept, nor what she had open there.
+  server.turnOut({ code: 'key_changed' });
+  await page.route('**/s/atlas/return', (route) => {
+    server.refusal = null;
+    return route.fulfill({ json: WELCOME });
+  });
+  await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByRole('button', { name: 'Go in' }).click();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(list.getByText('Night 20')).toBeVisible();
+  expect(await list.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
 test('a file that goes while its post is open says so once somebody wants it', async ({
@@ -232,6 +277,51 @@ for (const [what, isLate] of [
     await expect(head).toHaveValue(isLate ? 'Good morning?' : 'Good morning');
     await expect(text).toHaveValue('Nightly');
     expect(server.items).toHaveLength(0);
+  });
+
+for (const when of ['once she is back', 'while she is away'])
+  test(`a post waits, another tab changes the password, and the time comes ${when}: it is there once`, async ({
+    page,
+    server,
+  }) => {
+    await page.clock.install({ time: '2026-12-17T14:00:30' });
+    await page.goto('/s/atlas/');
+    await expect(title(page)).toHaveText('Night 20');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    await page.getByRole('link', { name: 'New post' }).first().click();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+    await page.getByRole('button', { name: 'Topic' }).click();
+    await page.getByRole('combobox').fill('release');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    const waiting = page.getByRole('link', { name: /Day 21.*waits until 14:15/ });
+    await expect(waiting).toBeVisible();
+
+    const change = await changePassword(page, 'atlas');
+    server.turnOut({ code: 'bad_credential' });
+    await expect(waiting).toHaveCount(0);
+    server.refusal = server.takesNothing = null;
+    const posts = () => server.calls.filter(({ type }) => type === 'post').length;
+    if (when === 'while she is away') await page.clock.fastForward(15 * 60_000);
+    expect(posts()).toBe(1);
+    await change.end();
+    await expect.poll(() => server.visitors).toBe(1);
+    if (when === 'once she is back') {
+      await expect(waiting).toBeVisible();
+      await page.clock.fastForward(15 * 60_000);
+    }
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(posts()).toBe(2);
+    }).toPass();
+    await page.clock.runFor(60_000);
+    await expect(waiting).toHaveCount(0);
+    await expect(page.getByText(/^Not (confirmed|posted)/)).toHaveCount(0);
+    expect(posts()).toBe(2);
+    const stored = server.items.slice(21).map(({ author, kind }) => ({ author, kind }));
+    expect(stored).toEqual([{ author: 'dana', kind: { type: 'post', title: 'Day 21' } }]);
   });
 
 test('signing out in one tab ends the other one too, and nothing is left', async ({
@@ -503,31 +593,26 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await expect(room.getByText('It is red.')).toBeVisible();
 });
 
-test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+test('a document lies on the table, opens in its place, and Back leads to the table', async ({
+  page,
+}) => {
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
+  const file = { file: 'a'.repeat(64), name: 'plan.md', size: 2048 };
+  const comment = server.store('heron', 1, 'I wrote it down.\n\n[plan.md](plan.md)');
+  comment.files = [{ ...file, kind: { type: 'markdown' }, state: 'there' }];
   await server.open(page);
-  await page.clock.install();
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ body: '# The plan\n\nOne port each.' }),
+  );
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
-  const line = room.getByRole('textbox', { name: 'Reply to heron' });
-  await line.fill('Where');
-  server.store('heron', 1, '[night.log](<night.log>)').files = [
-    {
-      file: 'a'.repeat(64),
-      name: 'night.log',
-      size: 2048,
-      kind: { type: 'other' },
-      state: 'there',
-    },
-  ];
-  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
-  await page.clock.fastForward(10_000);
-  await expect(line).toHaveValue('Where');
-  await line.fill('');
-  await page.clock.fastForward(2000);
-  await expect(title(page)).toHaveText('Good morning');
-  await expect(page.getByText('night.log')).toBeVisible();
+  await room.getByRole('link', { name: 'plan.md, 2 KB' }).click();
+  await expect(page.getByRole('heading', { name: 'The plan' })).toBeVisible();
+  await expect(page.getByText('One port each.')).toBeVisible();
+  await page.goBack();
+  await expect(room.getByText('I wrote it down.')).toBeVisible();
+  await expect(room.getByRole('link', { name: 'plan.md, 2 KB' })).toBeVisible();
 });
 
 test('a picture lies on the table, and nobody takes it away while she looks at it', async ({
@@ -652,6 +737,28 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveTitle('(1) Qualm');
   await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
+});
+
+test('where she came for a comment one row is lit: its own, or else that of its post', async ({
+  page,
+  server,
+}) => {
+  const other = server.store('moss', 20, 'At noon');
+  await page.goto(`/s/atlas/?item=${other.item}`);
+  const lit = page.locator('.rows a[aria-current]');
+  await expect(lit).toHaveText(/^\s*Night 19/);
+  // Her words are in the field, and not at the row as well.
+  await reply(page).fill('Half a line');
+  await expect(lit).not.toContainText('Half a line');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Night 18');
+  await expect(lit).toHaveText(/^\s*Night 18/);
+
+  // Under "For you" it has a row, and its post stands further down.
+  const { item } = server.store('moss', 20, '@dana at noon');
+  await page.goto(`/s/atlas/?item=${item}`);
+  await expect(lit).toHaveText(/@dana at noon/);
 });
 
 test('in a new browser new is what came to her after her own last word', async ({

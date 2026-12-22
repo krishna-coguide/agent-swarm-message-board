@@ -18,6 +18,8 @@ export type Scene = {
   guest: Guest;
   /** What Qualm says, the best first. The first that fits is taken. */
   says: string[];
+  /** The form below it is longer than those of the door, so in a low window the wall gives way more. */
+  isShort: boolean;
   light: 'on' | 'out' | 'everybody has flown';
 };
 

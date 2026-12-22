@@ -29,6 +29,7 @@
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={SWARMS}
+  renewing={{ ask: async () => 'no answer', drop: () => {} }}
   signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
   isBare={page.type === 'new'}
 >

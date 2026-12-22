@@ -60,9 +60,25 @@ const LEAST_FOR_ALL = 340;
  * who has spoken, one after the other. */
 export function placesOf(names: string[], space: Space, speakers: string[]): Place[] {
   if (names.length > 2) return seated(names, space, seatsOf(names, speakers));
-  const isHigh = stackedUnit(space) > halfUnit(space);
+  const isHigh = isStacked(space);
   const place = space.isPhone ? onPhone : isHigh ? above : beside;
   return names.map((name, index) => place(name, index, space));
+}
+
+const freeOf = (space: Space) => (space.isPhone ? space.free : space.height - TABLE_HEIGHT);
+
+function largeWidth(space: Space): number {
+  const { width } = space;
+  const small = Math.round(((freeOf(space) - 2 * GAP) / 3) * 0.94);
+  return Math.max(width - 3 * (small + GAP), Math.round(width * 0.44));
+}
+
+/** Where the part of the table ends that lies under whoever speaks. Beside it is room for what he
+ * lays there. Null where that lies below his sentence. */
+export function sideOf(space: Space, count: number): number | null {
+  const { width, isPhone } = space;
+  if (count < 3 || isPhone || freeOf(space) > width) return null;
+  return Math.max(largeWidth(space), width < 800 ? Math.round(width * 0.53) : 0);
 }
 
 type Tile = Pick<Place, 'x' | 'y' | 'width' | 'height'>;
@@ -80,17 +96,17 @@ function seatsOf(names: string[], speakers: string[]): number[] {
 }
 
 function seated(names: string[], space: Space, seats: number[]): Place[] {
-  const { width, isPhone, more, covered } = space;
-  const free = isPhone ? space.free : space.height - TABLE_HEIGHT;
+  const { width, isPhone, covered } = space;
+  const free = freeOf(space);
   const isAlone = isPhone && (covered > 0 || free < LEAST_FOR_ALL);
   // In a high room he sits right above his sentence, in a wide one at the left, and the others have
   // the rest.
   const isAbove = isPhone || free > width;
-  const small = Math.round(((free - 2 * GAP) / 3) * 0.94);
+  const more = isAbove ? space.more : 0;
   const top = isAbove ? Math.round(free * 0.511) : 0;
   // Then the others wait above the room.
   const hidden = isAlone ? top + GAP : 0;
-  const large = isAbove ? width : Math.max(width - 3 * (small + GAP), Math.round(width * 0.44));
+  const large = isAbove ? width : largeWidth(space);
   const start = isAbove ? 0 : large + GAP;
   const end = isAbove ? top - GAP : free;
 
@@ -166,10 +182,16 @@ function whole(name: string, tile: Tile, unit: number, facing: Place['facing']):
   };
 }
 
+/** The first two stand one above the other. */
+export const isStacked = (space: Space) => stackedUnit({ ...space, more: 0 }) > halfUnit(space);
+
 const halfUnit = ({ width, height }: Space) =>
   tenth(Math.min((width / 2 - 24) / 26.2, (height - 294) / 27.3));
-const stackedUnit = ({ width, height }: Space) =>
-  tenth(Math.min(width / 32, (height - 268) / 52.5));
+/** What lies below the sentence makes the table higher, and they stand on it. */
+const stackedUnit = ({ width, height, more }: Space) => {
+  const unit = Math.min(width / 32, (height - 268 - more) / 52.5);
+  return more ? Math.floor(unit * 10) / 10 : tenth(unit);
+};
 
 /** The free height is shared. In a high room they stand on the floor, and it is above them. */
 function eyeBeside(space: Space): number {
@@ -200,9 +222,9 @@ function beside(name: string, index: number, space: Space): Place {
 
 /** In a narrow, high room the first two stand one above the other. */
 function above(name: string, index: number, space: Space): Place {
-  const { width, height } = space;
+  const { width, height, more } = space;
   const unit = stackedUnit(space);
-  const edge = Math.round(26.4 * unit + Math.max(0, height - 268 - 52.5 * unit) / 2);
+  const edge = Math.round(26.4 * unit + Math.max(0, height - 268 - more - 52.5 * unit) / 2);
   const toEye = width - 20 - reachOf(name) * unit;
   const isFirst = index === 0;
   return {
@@ -218,11 +240,15 @@ function above(name: string, index: number, space: Space): Place {
   };
 }
 
+/** On the phone there is so much of him below his eye: with less the table cuts off an open beak. */
+const UNDER_EYE = 8.6;
+const raisedOf = (name: string) => Math.max(crestOf(name), 19.3);
+
 /** The first two on the phone, one above the other. */
 function onPhone(name: string, index: number, { width, free, more }: Space): Place {
   const seen = (free - more - GAP) / 2;
   const reach = reachOf(name);
-  const unit = Math.min((width - 40) / (reach + 10.8), seen / 26.5);
+  const unit = Math.min((width - 40) / (reach + 10.8), seen / (raisedOf(name) + UNDER_EYE));
   const toEye = width - 20 - reach * unit - napeOf(name) * unit;
   const isFirst = index === 0;
   return {
@@ -233,7 +259,7 @@ function onPhone(name: string, index: number, { width, free, more }: Space): Pla
     radius: RADIUS,
     unit,
     eyeX: isFirst ? toEye : width - toEye,
-    eyeY: Math.min(seen - 7.2 * unit, 19.4 * unit),
+    eyeY: Math.min(seen - UNDER_EYE * unit, raisedOf(name) * unit),
     facing: isFirst ? 'right' : 'left',
   };
 }
@@ -266,3 +292,18 @@ export function looksOf(
 }
 
 const tenth = (pixels: number) => Math.round(pixels * 10) / 10;
+
+/** What lies on the table, in pixels of the room: its sides, and half its height. */
+export type Thing = { left: number; right: number; middle: number };
+
+/** Where a pupil goes that looks at it: from the middle of the white, and never out over it. It rests
+ * 0.4 in front of that. */
+export function lookAt(place: Place, thing: Thing, isPhone: boolean): [number, number] {
+  const inside = isPhone ? 30 : 40;
+  const [x, y] = [place.x + place.eyeX, place.y + place.eyeY];
+  const nearest = Math.max(thing.left + inside, Math.min(thing.right - inside, x));
+  const [across, down] = [nearest - x, thing.middle - y];
+  const far = Math.hypot(across, down) || 1;
+  const sign = place.facing === 'right' ? 1 : -1;
+  return [(0.95 * across * sign) / far - 0.4, (0.95 * down) / far];
+}

@@ -1,5 +1,6 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 
+import { changePassword } from './server';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
 const HELLO = { type: 'hello', version: examples.version, sign_in: { type: 'cookie' } };
@@ -145,6 +146,55 @@ base('with ten of her own it asks every five seconds while she looks', async ({ 
   await show('visible');
   await server.welcome(4);
 });
+
+base(
+  'with another password it waits until no page of this browser changes it, and tries once more',
+  async ({ page, server }) => {
+    const refused = { type: 'refused', id: null, refusal: { code: 'bad_credential' } };
+    const change = await changePassword(page, 'atlas');
+    server.say(refused);
+    const away = ['welcome dana', 'lost', 'sent away'];
+    await server.expectSaid(...away);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.runFor(120_000);
+    expect(server.lines).toHaveLength(1);
+
+    await change.end();
+    await server.welcome(2);
+    await server.expectSaid(...away, 'welcome dana');
+
+    // Nobody changes it now. A line that breaks on this one try is no refusal.
+    server.say(refused);
+    await expect.poll(() => server.lines[2]?.got).toEqual([HELLO]);
+    await server.lines[2]?.route.close();
+    await page.clock.runFor(1_000);
+    await expect.poll(() => server.lines[3]?.got).toEqual([HELLO]);
+    server.say(refused);
+    await server.expectSaid(...away, ...away, 'bad_credential');
+    await page.clock.runFor(120_000);
+    expect(server.lines).toHaveLength(4);
+  },
+);
+
+base(
+  'sent away again after there was no room, it tries once more again',
+  async ({ page, server }) => {
+    const refused = { type: 'refused', id: null, refusal: { code: 'bad_credential' } };
+    const refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    server.say(refused);
+    await expect.poll(() => server.lines[1]?.got).toEqual([HELLO]);
+    server.say({ type: 'refused', id: null, refusal });
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(1_000);
+        return server.lines[2]?.got;
+      })
+      .toEqual([HELLO]);
+    server.say(refused);
+    await server.welcome(4);
+    await server.expectSaid('welcome dana', 'lost', 'sent away', 'sent away', 'welcome dana');
+  },
+);
 
 for (const [what, message, said] of [
   ['a refusal', { type: 'refused', id: null, refusal: { code: 'key_changed' } }, 'key_changed'],

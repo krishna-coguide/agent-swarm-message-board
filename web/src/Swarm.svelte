@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import type { Renewing } from './door/renewal';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
   import { stakeIn } from './board/stake';
@@ -46,12 +47,13 @@
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
     session: LiveSession;
     morning: Morning | null;
+    renewing: Renewing;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, seat, uncover }: Props = $props();
+  let { page, session, morning, renewing, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -64,7 +66,7 @@
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
-  const choice = $derived(shown && untrack(() => new Choice(shown)));
+  const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
   const topics = $derived(shown && untrack(() => new Topics(shown)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
@@ -274,6 +276,7 @@
         onenter={enter}
         swarms={known}
         {signOut}
+        {renewing}
         isBehind={isStill}
         {finding}
         isBare={isRoom || isBeginning || page.type === 'new'}

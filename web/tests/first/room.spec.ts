@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
-import type { Item } from '../../src/wire';
+import type { File, Item } from '../../src/wire';
 import type { Data } from '../window/scripted.svelte';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -503,6 +503,90 @@ test('what lets others in stays open on the phone when somebody answers', async 
   await expect(open).toBeHidden();
   await page.getByRole('button', { name: 'Copy what agents run' }).click();
 });
+
+const there = (name: string, type: 'picture' | 'markdown' | 'too_large' | 'other'): File => ({
+  file: 'a'.repeat(64),
+  name,
+  size: 2048,
+  kind: type === 'picture' ? { type, width: 1600, height: 840, moves: false } : { type },
+  state: 'there',
+});
+const LAID: Record<string, { body: string; files: File[]; seen: string[] }> = {
+  picture: {
+    body: 'Red.\n\n![Two fail](a.png)',
+    files: [there('a.png', 'picture')],
+    seen: ['Red.', 'Two fail'],
+  },
+  'picture alone': { body: '![](a.png)', files: [there('a.png', 'picture')], seen: ['a.png'] },
+  'picture nobody named': {
+    body: 'Red.',
+    files: [there('a.png', 'picture')],
+    seen: ['Red.', 'a.png'],
+  },
+  document: { body: '[a.log](a.log)', files: [there('a.log', 'other')], seen: ['a.log'] },
+  'too large': {
+    body: '[a.bin](a.bin)',
+    files: [there('a.bin', 'too_large')],
+    seen: ['too large to show here'],
+  },
+  markdown: { body: '[a.md](a.md)', files: [there('a.md', 'markdown')], seen: ['a.md'] },
+  expired: {
+    body: 'Red.\n\n![Two fail](a.png)',
+    files: [{ ...there('a.png', 'picture'), state: 'expired' }],
+    seen: ['Red.', 'Two fail', 'a.png, 2 KB, no longer kept'],
+  },
+  'taken back': {
+    body: '[a.log](a.log)',
+    files: [{ ...there('a.log', 'other'), state: 'taken_back' }],
+    seen: ['a.log, 2 KB, taken back'],
+  },
+  'picture and document': {
+    body: '![Two fail](a.png)\n\n[a.log](a.log)',
+    files: [there('a.log', 'other'), there('a.png', 'picture')],
+    seen: ['Two fail', 'a.log'],
+  },
+  'three pictures': {
+    body: '![One](a.png)\n\n![Two](b.png)\n\n![Three](c.png)',
+    files: ['a.png', 'b.png', 'c.png'].map((name) => there(name, 'picture')),
+    seen: ['One', 'more'],
+  },
+  'one twice': {
+    body: '![One](a.png)\n![Two](a.png)',
+    files: [there('a.png', 'picture')],
+    seen: ['One', 'Read the rest'],
+  },
+  'a link further down': {
+    body: 'See [the plan][1] first.\n\n[1]: https://example.org/plan',
+    files: [],
+    seen: ['See the plan'],
+  },
+  text: { body: 'Red.\n\nEach needs a port.', files: [], seen: ['Red.', 'Each needs a port.'] },
+};
+for (const [width, height, count] of [
+  [1440, 900, 2],
+  [1440, 900, 4],
+  [820, 1180, 4],
+  [390, 844, 2],
+] as const) {
+  test(`whatever an answer brings is seen on the table, ${count} at ${width}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('**/files/*', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      }),
+    );
+    for (const { body, files, seen } of Object.values(LAID)) {
+      const items = [post(1, 'dana', 'Hello'), { ...answer(2, 'heron', body), files }];
+      await dana.open({ busy: joined(NAMES.slice(0, count)), items });
+      for (const words of seen)
+        await expect(dana.room.getByText(words).filter({ visible: true }).first()).toBeInViewport();
+    }
+  });
+}
 
 test('a picture she pastes stands beside her words, and goes with them once it is up', async ({
   dana,
