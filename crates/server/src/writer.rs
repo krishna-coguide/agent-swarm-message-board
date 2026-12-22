@@ -97,6 +97,8 @@ pub struct Stored {
     pub post: Option<u64>,
     /// A post's. A topic brings no comments.
     pub topics: Vec<String>,
+    /// Whose inbox has it. True if it names this agent or answers an item of its own.
+    pub addressed: BTreeMap<i64, bool>,
 }
 
 /// Hands a write to the writer. It finishes even if nobody waits for its answer any more.
@@ -144,26 +146,12 @@ pub async fn write(
                 post: new,
                 reply,
             } => {
-                let topics = new.topics.clone();
                 let board = boards
                     .get_mut(&member.swarm)
                     .expect("each swarm has a board");
                 let posted = post(&database, board, &member, new).await;
-                if let Ok(Posted {
-                    item, new: true, ..
-                }) = posted
-                {
-                    let stored = Stored {
-                        number: item,
-                        author: member.name.clone(),
-                        post: None,
-                        topics,
-                    };
-                    tell(&member.news, News::Stored(stored.into()));
-                }
                 answer(reply, posted)?;
             }
-            // No wait hears of it, because none reads the inbox yet.
             Write::Comment {
                 member,
                 to,
@@ -376,7 +364,7 @@ async fn post(
         title,
         body,
     };
-    let mentions = insert(&connection, member, item, &names, BTreeMap::new()).await?;
+    let (mentions, addressed) = insert(&connection, member, item, &names, BTreeMap::new()).await?;
     for topic in &topics {
         change(
             &connection,
@@ -392,6 +380,14 @@ async fn post(
     }
     commit(connection).await?;
     board.add_post(number, member.agent, posted_at, &topics);
+    let stored = Stored {
+        number,
+        author: member.name.clone(),
+        post: None,
+        topics,
+        addressed,
+    };
+    tell(&member.news, News::Stored(stored.into()));
     return Ok(Posted {
         item: number,
         posted_at,
@@ -453,9 +449,17 @@ async fn comment(
         title: String::new(),
         body,
     };
-    let mentions = insert(&connection, member, item, names, addressed).await?;
+    let (mentions, addressed) = insert(&connection, member, item, names, addressed).await?;
     commit(connection).await?;
     board.add_comment(number, member.agent, posted_at, on);
+    let stored = Stored {
+        number,
+        author: member.name.clone(),
+        post: Some(on),
+        topics: Vec::new(),
+        addressed,
+    };
+    tell(&member.news, News::Stored(stored.into()));
     return Ok(Commented {
         item: number,
         posted_at,
@@ -534,14 +538,14 @@ struct NewItem {
 }
 
 /// Stores an item and puts it into the inbox of everyone it names and of everyone in `addressed`,
-/// where true means directly. Returns the names that somebody has.
+/// where true means directly. Returns the names that somebody has, and whose inbox has it now.
 async fn insert(
     connection: &Connection,
     member: &Member,
     item: NewItem,
     names: &BTreeSet<String>,
     mut addressed: BTreeMap<i64, bool>,
-) -> Result<Vec<String>, Fault> {
+) -> Result<(Vec<String>, BTreeMap<i64, bool>), Fault> {
     let mut mentions = Vec::new();
     for name in names {
         if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
@@ -570,15 +574,15 @@ async fn insert(
         ),
     )
     .await?;
-    for (agent, direct) in addressed {
+    for (agent, direct) in &addressed {
         change(
             connection,
             "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, ?3)",
-            (agent, number, i64::from(direct)),
+            (*agent, number, i64::from(*direct)),
         )
         .await?;
     }
-    return Ok(mentions);
+    return Ok((mentions, addressed));
 }
 
 fn bad_subscription(problem: Problem) -> Fault {
@@ -606,12 +610,9 @@ async fn subscribe(
     }
     for post in &add.posts {
         // Nothing ever stands on a comment, so whoever follows one would wait for ever.
-        let sql = "SELECT number FROM items WHERE swarm = ?1 AND number = ?2 AND post IS NULL";
-        let there = one(&connection, sql, (swarm, to_sql(*post)), |row| {
-            number(row, 0)
-        })
-        .await?;
-        there.ok_or(Fault::Refused(Refusal::NotFound))?;
+        let Some((None, _)) = place_and_author(&connection, swarm, *post).await? else {
+            return Err(Fault::Refused(Refusal::NotFound));
+        };
     }
     let unused_topics = board.unused(&add.topics);
     let mut unknown_authors = Vec::new();

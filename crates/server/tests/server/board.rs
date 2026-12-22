@@ -705,16 +705,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let works = match call["type"].as_str()? {
-                "post" | "comment" | "subscribe" | "unsubscribe" | "subscriptions" => true,
-                "confirm" | "read" | "topics" => true,
-                "pull" => call["wait"] != "direct",
-                _ => false,
-            };
-            return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
+            let not_yet = matches!(
+                call["type"].as_str()?,
+                "again" | "look_back" | "feed" | "watch" | "unwatch"
+            );
+            return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 8);
+    assert_eq!(calls.len(), 7);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

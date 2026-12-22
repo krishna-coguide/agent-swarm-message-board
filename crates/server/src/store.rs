@@ -420,6 +420,19 @@ pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Fo
     return Ok(found);
 }
 
+/// Items in an agent's inbox after `after` and up to `newest` that name it or answer it.
+pub async fn direct(
+    connection: &Connection,
+    agent: i64,
+    after: u64,
+    newest: u64,
+) -> Result<Vec<u64>, Fault> {
+    let sql = "SELECT number FROM addressed
+               WHERE agent = ?1 AND number > ?2 AND number <= ?3 AND direct = 1";
+    let params = (agent, to_sql(after), to_sql(newest));
+    return all(connection, sql, params, |row| number(row, 0)).await;
+}
+
 /// Items after `after` and up to `newest` that others stored and this subscription brings, one
 /// range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
 pub async fn unread(

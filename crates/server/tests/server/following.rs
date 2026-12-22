@@ -236,3 +236,94 @@ async fn a_wait_hears_of_subscriptions_that_come_and_go() {
     assert_eq!(pulled(&mut heron, wait).await, refusal);
     server.stop().await;
 }
+
+async fn comment(peer: &mut Peer, to: u64, body: &str) -> u64 {
+    let body = body.into();
+    match peer.call(Call::Comment { to, body }).await {
+        Ok(Answer::Commented(commented)) => return commented.item,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_comment_comes_with_its_post_and_its_author_but_not_with_a_topic() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    moth.post("Which gift card provider?", "", &["leads"]).await;
+    comment(&mut wren, 1, "The current one.").await;
+    let post = |item| Follows {
+        posts: vec![item],
+        ..Follows::default()
+    };
+    for (name, add) in [
+        ("cards", post(1)),
+        ("leads", follows(&["leads"], &[])),
+        ("people", follows(&[], &["wren"])),
+    ] {
+        heron.call(subscribe(name, add)).await.unwrap();
+    }
+    // Nothing ever stands on a comment.
+    let answer = heron.call(subscribe("cards", post(2))).await;
+    assert_eq!(answer, Err(Refusal::NotFound));
+
+    let wait = heron.ask(pull(Wait::Unread)).await;
+    comment(&mut wren, 1, "@heron what do you think?").await;
+    let first = pulled(&mut heron, wait).await.unwrap();
+    assert_eq!(items(&first), [3]);
+    assert_eq!(
+        parts(&first),
+        [
+            ("inbox", 3, &[3][..]),
+            ("cards", 3, &[3]),
+            ("leads", 3, &[]),
+            ("people", 3, &[3]),
+        ]
+    );
+    heron.call(confirm(&first)).await.unwrap();
+    // Her own comment brings her nothing, but whoever takes part gets the next one.
+    comment(&mut heron, 3, "Take the current one.").await;
+    comment(&mut moth, 1, "Settled.").await;
+    let id = heron.ask(pull(Wait::No)).await;
+    let second = pulled(&mut heron, id).await.unwrap();
+    let expected = [
+        ("inbox", 5, &[5][..]),
+        ("cards", 5, &[5]),
+        ("leads", 5, &[]),
+        ("people", 5, &[]),
+    ];
+    assert_eq!(parts(&second), expected);
+    server.stop().await;
+}
+
+/// An answer that came too early would lack what ends the wait.
+#[tokio::test]
+async fn a_direct_wait_ends_with_what_is_meant_for_the_agent() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    moth.post("The lift is stuck", "", &["repairs"]).await;
+    let own = comment(&mut heron, 1, "Somebody is on the way.").await;
+    let add = subscribe("work", follows(&["repairs"], &[]));
+    heron.call(add).await.unwrap();
+    for (to, body) in [(1, "@heron it runs again."), (own, "Thank you.")] {
+        // In an old discussion of heron's, and on a topic that heron follows. Neither ends the
+        // wait, whether it is there before or comes later.
+        let old = comment(&mut moth, 1, &format!("Before {to}: still stuck.")).await;
+        let wait = heron.ask(pull(Wait::Direct)).await;
+        let title = format!("Door {to} is stuck too");
+        let topic = moth.post(&title, "", &["repairs"]).await.item;
+        let direct = comment(&mut moth, to, body).await;
+        let ended = pulled(&mut heron, wait).await.unwrap();
+        assert_eq!(ended.parts[0].items, [old, direct]);
+        assert_eq!(ended.parts[1].items, [topic]);
+        // It is there already.
+        let wait = heron.ask(pull(Wait::Direct)).await;
+        assert_eq!(pulled(&mut heron, wait).await.unwrap(), ended);
+        heron.call(confirm(&ended)).await.unwrap();
+    }
+    server.stop().await;
+}

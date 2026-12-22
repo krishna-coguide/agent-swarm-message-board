@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use qualm_wire::{Listed, Part, Pulled, Refusal, Subscription, Subscriptions};
+use qualm_wire::{INBOX, Listed, Part, Pulled, Refusal, Subscription, Subscriptions, Wait};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::task::yield_now;
 use turso::{Connection, Database};
@@ -8,7 +8,7 @@ use turso::{Connection, Database};
 use crate::fill::{Filling, add_body};
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, Followed, connect, listed, newest, subscriptions, unanswered, unread,
+    Fault, Follow, Followed, connect, direct, listed, newest, subscriptions, unanswered, unread,
 };
 use crate::writer::News;
 
@@ -18,7 +18,7 @@ pub struct Asked {
     /// Where each begins. One without a pin begins at its saved position, and stays there while a
     /// wait goes on, also when another program confirms past it.
     pub pins: BTreeMap<String, u64>,
-    pub waits: bool,
+    pub wait: Wait,
     /// Characters of JSON in `items`.
     pub room: u32,
 }
@@ -34,7 +34,23 @@ struct Unread {
     numbers: BTreeSet<u64>,
 }
 
-/// Lists what is unread. If it waits, it answers once there is something.
+impl Look {
+    /// Whether this is what the agent waits for.
+    async fn ends(&self, moment: &Connection, member: &Member, wait: Wait) -> Result<bool, Fault> {
+        return Ok(match wait {
+            Wait::No => true,
+            Wait::Unread => self.read.iter().any(|one| !one.numbers.is_empty()),
+            Wait::Direct => {
+                let first = self.read.iter().map(|one| one.from).min().unwrap_or(0);
+                let direct = direct(moment, member.agent, first, self.newest).await?;
+                let mut read = self.read.iter();
+                read.any(|one| direct.iter().any(|item| one.numbers.contains(item)))
+            }
+        });
+    }
+}
+
+/// Lists everything unread, at once or when there is what it waits for.
 pub async fn pull(
     database: &Database,
     member: &Member,
@@ -46,7 +62,7 @@ pub async fn pull(
     loop {
         let moment = one_moment(database).await?;
         let look = look(&moment, member, &mut asked).await?;
-        if !asked.waits || look.read.iter().any(|one| !one.numbers.is_empty()) {
+        if look.ends(&moment, member, asked.wait).await? {
             let parts = look.read.into_iter().map(|one| {
                 let nothing_unread = Part {
                     subscription: one.followed.name,
@@ -62,7 +78,7 @@ pub async fn pull(
         }
         // Its transaction must not last as long as the wait.
         drop(moment);
-        concerned(&mut news, member, &look).await?;
+        concerned(&mut news, member, &look, asked.wait).await?;
     }
 }
 
@@ -92,23 +108,31 @@ pub async fn overview(
 }
 
 /// Returns when something was stored or changed that the last look may not have seen.
-async fn concerned(news: &mut Receiver<News>, member: &Member, last: &Look) -> Result<(), Fault> {
+async fn concerned(
+    news: &mut Receiver<News>,
+    member: &Member,
+    last: &Look,
+    wait: Wait,
+) -> Result<(), Fault> {
     loop {
         match news.recv().await {
             Ok(News::Stored(stored)) => {
-                let brings = |part: &Follow| match part {
+                let addressed = stored.addressed.get(&member.agent);
+                let follows = |part: &Follow| match part {
                     Follow::Topic(topic) => stored.topics.contains(topic),
                     Follow::Author(name) => stored.author == *name,
                     Follow::Post(post) => stored.post == Some(*post),
                     Follow::Everything => true,
                 };
-                if stored.number > last.newest
-                    && stored.author != member.name
-                    && last
-                        .read
-                        .iter()
-                        .any(|one| one.followed.parts.iter().any(brings))
-                {
+                let brings = |one: &Unread| match one.followed.name.as_str() {
+                    INBOX => addressed.is_some(),
+                    _ => stored.author != member.name && one.followed.parts.iter().any(follows),
+                };
+                let concerns = match wait {
+                    Wait::Direct => addressed == Some(&true),
+                    Wait::No | Wait::Unread => last.read.iter().any(brings),
+                };
+                if stored.number > last.newest && concerns {
                     return Ok(());
                 }
             }
@@ -149,7 +173,7 @@ async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result
         let pin = asked.pins.entry(followed.name.clone());
         let from = *pin.or_insert(position);
         // A wait begins at the saved position, which only moves forward unless the server lost data.
-        if from > newest || (asked.waits && from > position) {
+        if from > newest || (asked.wait != Wait::No && from > position) {
             return Err(Fault::Refused(Refusal::PositionUnknown {
                 subscription: followed.name,
                 position,
@@ -217,52 +241,78 @@ mod tests {
             name: "heron".into(),
             news: news.clone(),
         };
+        let read = |name: &str, parts| Unread {
+            followed: Followed {
+                name: name.into(),
+                position: 0,
+                parts,
+            },
+            from: 0,
+            numbers: BTreeSet::new(),
+        };
         let last = Look {
             newest: 5,
-            read: vec![Unread {
-                followed: Followed {
-                    name: "helpdesk".into(),
-                    position: 0,
-                    parts: BTreeSet::from([
+            read: vec![
+                read(INBOX, BTreeSet::new()),
+                read(
+                    "helpdesk",
+                    BTreeSet::from([
                         Follow::Topic("paper".into()),
                         Follow::Topic("printers".into()),
                         Follow::Author("wren".into()),
                         Follow::Post(3),
                     ]),
-                },
-                from: 0,
-                numbers: BTreeSet::new(),
-            }],
+                ),
+            ],
         };
-        let stored = |number, author: &str, topics: &[&str], post| {
+        let news_of = |number, author: &str, topics: &[&str], post, addressed: &[(i64, bool)]| {
             let stored = Stored {
                 number,
                 author: author.into(),
                 post,
                 topics: topics.iter().copied().map(String::from).collect(),
+                addressed: addressed.iter().copied().collect(),
             };
             return News::Stored(stored.into());
         };
+        let stored = |number, author, topics, post| news_of(number, author, topics, post, &[]);
+        let sent_to = |agent, direct| news_of(6, "moth", &[], Some(4), &[(agent, direct)]);
         let printers = |number, author| stored(number, author, &["repairs", "printers"], None);
         let own = || printers(6, "heron");
-        for (messages, wakes) in [
-            (vec![printers(6, "moth")], true),
-            (vec![printers(5, "moth"), own()], false),
-            (vec![stored(6, "moth", &["phones"], None)], false),
-            (vec![stored(6, "wren", &["phones"], None)], true),
-            (vec![stored(6, "moth", &[], Some(3))], true),
-            (vec![stored(6, "moth", &[], Some(4))], false),
-            (vec![News::Followed { agent: 1 }], true),
-            (vec![News::Followed { agent: 2 }], false),
+        for (messages, wait, wakes) in [
+            (vec![printers(6, "moth")], Wait::Unread, true),
+            (vec![printers(5, "moth"), own()], Wait::Unread, false),
+            (
+                vec![stored(6, "moth", &["phones"], None)],
+                Wait::Unread,
+                false,
+            ),
+            (
+                vec![stored(6, "wren", &["phones"], None)],
+                Wait::Unread,
+                true,
+            ),
+            (vec![stored(6, "moth", &[], Some(3))], Wait::Unread, true),
+            (vec![stored(6, "moth", &[], Some(4))], Wait::Unread, false),
+            (vec![News::Followed { agent: 1 }], Wait::Unread, true),
+            (vec![News::Followed { agent: 2 }], Wait::Unread, false),
             // The first one no longer fits.
-            (vec![printers(6, "moth"), own(), own()], true),
+            (vec![printers(6, "moth"), own(), own()], Wait::Unread, true),
+            (vec![sent_to(1, false)], Wait::Unread, true),
+            (vec![sent_to(2, true)], Wait::Unread, false),
+            (vec![sent_to(1, true)], Wait::Direct, true),
+            (
+                vec![sent_to(1, false), printers(7, "moth")],
+                Wait::Direct,
+                false,
+            ),
         ] {
             let (sender, mut receiver) = broadcast::channel(2);
             for message in messages {
                 assert!(sender.send(message).is_ok());
             }
             drop(sender);
-            let woken = concerned(&mut receiver, &heron, &last).await;
+            let woken = concerned(&mut receiver, &heron, &last, wait).await;
             assert_eq!(woken.is_ok(), wakes);
         }
     }
@@ -274,11 +324,11 @@ mod tests {
         };
     }
 
-    fn asked(waits: bool) -> Asked {
+    fn asked(wait: Wait) -> Asked {
         return Asked {
             only: None,
             pins: BTreeMap::new(),
-            waits,
+            wait,
             room: ROOM_DEFAULT_CHARS,
         };
     }
@@ -339,7 +389,7 @@ mod tests {
                 reply,
             })
             .await?;
-            let now = pull(&database, &heron, 1, asked(false)).await?;
+            let now = pull(&database, &heron, 1, asked(Wait::No)).await?;
             let part = &now.parts[1];
             assert_eq!((part.from, part.to, now.items.len()), (0, 1, 1));
             written(&writes, |reply| Write::Confirm {
@@ -349,7 +399,7 @@ mod tests {
                 reply,
             })
             .await?;
-            let then = look(&moment, &heron, &mut asked(false)).await?;
+            let then = look(&moment, &heron, &mut asked(Wait::No)).await?;
             let helpdesk = &then.read[1];
             assert_eq!((helpdesk.from, then.newest), (0, 0));
             assert!(helpdesk.numbers.is_empty() && helpdesk.followed.parts.len() == 1);
@@ -405,7 +455,8 @@ mod tests {
                 let aged = "UPDATE items SET posted_at = unixepoch() - ?1 WHERE number = ?2";
                 let params = (ago, to_sql(stored.item));
                 connection.execute(aged, params).await.unwrap();
-                let both = async { join!(post(), pull(&database, &heron, 1, asked(new))) };
+                let wait = if new { Wait::Unread } else { Wait::No };
+                let both = async { join!(post(), pull(&database, &heron, 1, asked(wait))) };
                 let both = timeout(Duration::from_secs(5), both).await;
                 let (again, pulled) = both.expect("a new item wakes nobody");
                 let (again, pulled) = (again?, pulled?);

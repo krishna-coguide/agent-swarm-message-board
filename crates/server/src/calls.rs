@@ -1,4 +1,4 @@
-use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal, Wait};
+use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal};
 
 use crate::pull::{Asked, overview, pull};
 use crate::socket::{Context, Member};
@@ -70,14 +70,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::Pull {
             only,
             after,
-            wait: wait @ (Wait::No | Wait::Unread),
+            wait,
             room,
         } => {
             let pins = after.into_iter().map(|pin| (pin.subscription, pin.after));
             let asked = Asked {
                 only,
                 pins: pins.collect(),
-                waits: wait == Wait::Unread,
+                wait,
                 room: room.unwrap_or(ROOM_DEFAULT_CHARS),
             };
             pull(&context.database, member, context.run, asked)
@@ -111,8 +111,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .await
         .map(Answer::Topics),
         // What this server cannot do yet.
-        Call::Pull { .. }
-        | Call::Again
+        Call::Again
         | Call::LookBack { .. }
         | Call::Feed { .. }
         | Call::Watch { .. }
