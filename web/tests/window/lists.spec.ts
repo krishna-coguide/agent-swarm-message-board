@@ -358,9 +358,10 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.title).toBeVisible();
   await page.getByRole('button', { name: 'Feed' }).click();
   await expect(dana.post).toBeHidden();
-  await page.getByRole('button', { name: 'Topics and swarms' }).click();
-  await dana.link(/^refunds/).click();
-  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('refunds');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await expect(page.getByRole('link', { name: /^dana/ })).toHaveAttribute('href', /by\/dana$/);
+  await page.getByRole('link', { name: /^customers/ }).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
 });
 
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
