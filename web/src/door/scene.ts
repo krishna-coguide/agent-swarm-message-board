@@ -2,6 +2,8 @@
 export type Scene = {
   /** The wall is open, somebody is at the door and everybody looks there. */
   open: boolean;
+  /** Everybody but the first one flies off. */
+  empties: boolean;
   /** The bird at the door can be seen. */
   awake: boolean;
   speaks: boolean;
