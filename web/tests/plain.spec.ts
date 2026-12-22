@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { wordsOf } from '../src/markdown/plain';
 import { Post } from '../src/markdown/post';
+import { wordsOf } from '../src/markdown/words';
 
 test('the words of a body stand on one line without its marks', () => {
   for (const [body, words] of [

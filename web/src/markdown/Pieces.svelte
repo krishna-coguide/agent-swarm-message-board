@@ -2,10 +2,10 @@
   import Blocks from './Blocks.svelte';
   import Inlines from './Inlines.svelte';
   import type { Long } from './pieces';
-  import { wordsOf } from './plain';
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Cell } from './tree';
+  import { wordsOf } from './words';
 
   /** One long block, as far as it is there. */
   let { block, pieces }: { block: Long; pieces: Long[] } = $props();
