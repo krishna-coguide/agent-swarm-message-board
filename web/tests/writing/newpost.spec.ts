@@ -33,6 +33,20 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   ]);
 });
 
+test('a topic is called empty only if nobody has spoken in it', async ({ poster }) => {
+  const first = poster.page.getByText('You are the first.');
+  await poster.open(QUESTION);
+  await poster.page.evaluate(() => {
+    window.board.topics = { type: 'topics', topics: [], total: 0 };
+  });
+  await poster.button('Write about this').click();
+  await expect(poster.button('Take #accounts away')).toBeVisible();
+  await expect(first).toBeHidden();
+  await poster.open();
+  await poster.add('export-hours');
+  await expect(first).toBeVisible();
+});
+
 test('a post that asks her nothing only offers its topics', async ({ poster }) => {
   await poster.open(OTHER);
   await expect(poster.button('Write about this')).toBeHidden();

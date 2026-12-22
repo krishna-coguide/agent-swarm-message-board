@@ -167,9 +167,9 @@
   const isFirst = $derived.by(() => {
     const all = board.topics;
     if (!all || all.total > all.topics.length) return false;
-    return (
-      chosen.length > 0 && chosen.every((name) => !all.topics.some((known) => known.name === name))
-    );
+    // The list can be a minute old, and what stands above is newer.
+    const used = [...all.topics.map(({ name }) => name), ...(open?.topics ?? [])];
+    return chosen.length > 0 && chosen.every((name) => !used.includes(name));
   });
 
   const size = $derived<Size>(width === 'phone' ? 'phone' : areaWidth >= WIDE ? 'wide' : 'small');
