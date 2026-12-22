@@ -55,8 +55,13 @@
     };
   }
 
+  // On the phone nothing stands open beside it. Who has not come back finds its beginning there: a
+  // step back always leaves one ahead.
+  const isNew = untrack(() => isPhone && 'navigation' in window && !navigation.canGoForward);
+  if (isNew) untrack(() => (choice.places[place] = 0));
+
   /** The sentence whose two sides are shown. Whoever comes back finds the one she had opened. */
-  let held = $state(untrack(() => choice.lastOpen));
+  let held = $state(isNew ? null : untrack(() => choice.lastOpen));
   let isNameSeen = $state(true);
   let page = $state<HTMLElement>();
   let words = $state<HTMLElement>();

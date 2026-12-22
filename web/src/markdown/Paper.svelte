@@ -5,6 +5,7 @@
   import type { File } from '../wire';
   import { setAround } from './around';
   import Blocks from './Blocks.svelte';
+  import { countInTree, mayHide } from './hidden';
   import { type Cutter, cutterOf, type Long } from './pieces';
   import Pieces from './Pieces.svelte';
   import { wordsOf } from './plain';
@@ -20,8 +21,20 @@
     title?: string | null;
     /** It is past a bound, or nobody can read it here. */
     onfail: () => void;
+    /** What nobody sees is said where it stands. */
+    isOpened?: boolean;
+    /** How many characters stand in it that nobody sees and that do not belong there. */
+    onhidden?: (count: number) => void;
   };
-  let { text, swarm, files, title = $bindable(), onfail }: Props = $props();
+  let {
+    text,
+    swarm,
+    files,
+    title = $bindable(),
+    onfail,
+    isOpened = false,
+    onhidden,
+  }: Props = $props();
 
   setAround({
     get swarm() {
@@ -29,6 +42,9 @@
     },
     get files() {
       return files;
+    },
+    get isOpened() {
+      return isOpened;
     },
   });
   const names = $derived(files.map(({ name }) => name).join('\n'));
@@ -52,7 +68,6 @@
     const left = new AbortController();
     steps = [];
     isWhole = false;
-    title = undefined;
     const question = {
       body: withHiddenShown(text),
       mentions: [],
@@ -72,6 +87,7 @@
     if (!blocks) return onfail();
     const heading = blocks.find(({ kind }) => kind === 'heading');
     title = heading ? wordsOf([heading]) : null;
+    if (mayHide(text)) onhidden?.(countInTree({ blocks }));
     // Said already, as the title.
     const all = blocks[0] === heading ? blocks.slice(1) : blocks;
 
