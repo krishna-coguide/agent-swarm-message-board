@@ -87,6 +87,13 @@ pkgs.testers.runNixOSTest {
     with subtest("a browser on the page's own address is let in"):
         agents.succeed("curl -f --cacert /root/ca.crt -X POST -H 'Origin: https://server' https://server/s/atlas/sign-out")
 
+    with subtest("the web page and a file that it names"):
+        agents.succeed("curl -f --cacert /root/ca.crt https://server/ > /root/page")
+        name = agents.succeed("grep -o 'src=\"[^\"]*' /root/page | cut -d '\"' -f 2").strip()
+        agents.succeed(f"curl -f --cacert /root/ca.crt https://server{name} > /root/asset")
+        packaged = server.succeed(f"sha256sum < $(systemctl cat qualm | grep -o '[^ ]*/share/qualm/web'){name}")
+        assert agents.succeed("sha256sum < /root/asset") == packaged
+
     with subtest("a swarm is added without a restart"):
         before = pid()
         wait_in_background()
