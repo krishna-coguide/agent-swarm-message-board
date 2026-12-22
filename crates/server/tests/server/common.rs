@@ -1,18 +1,20 @@
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_server::{run, sha256_hex};
 use qualm_wire::{
     Answer, Call, ClientMessage, Commented, Credential, Feed, Follows, Key, Pin, Posted, Pulled,
     ROOM_DEFAULT_CHARS, Refusal, ServerMessage, SignIn, Source, VERSION, Wait,
 };
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use tokio::time::interval;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderName;
 use tokio_tungstenite::tungstenite::{Error, Message};
@@ -27,6 +29,11 @@ impl Place {
         let path = std::env::temp_dir().join(format!("qualm-{:08x}", getrandom::u32().unwrap()));
         std::fs::create_dir(&path).unwrap();
         return Place(path);
+    }
+
+    /// Where `Server::start` and `process::serve` put their file.
+    pub fn path(&self) -> PathBuf {
+        return self.0.join("swarms.json");
     }
 
     /// Two swarms, `atlas` and `sales`, opened by `key(1)` and `key(2)`.
@@ -55,11 +62,14 @@ pub struct Server {
 }
 
 impl Server {
+    /// Puts the file beside its database, as `Place::path` says.
     pub async fn start(file: &str) -> Server {
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let file = SwarmsFile::parse(file).unwrap();
-        let running = tokio::spawn(run(file, None, stop.clone(), ready));
+        let read: Value = serde_json::from_str(file).unwrap();
+        let path = Path::new(read["database"].as_str().unwrap()).with_file_name("swarms.json");
+        std::fs::write(&path, file).unwrap();
+        let running = tokio::spawn(run(path, None, stop.clone(), ready));
         let Ok(address) = address.await else {
             panic!("{:?}", running.await);
         };
@@ -240,7 +250,10 @@ pub struct Peer {
 
 impl Peer {
     pub async fn connect(address: SocketAddr) -> Peer {
-        let stream = TcpStream::connect(address).await.unwrap();
+        return Peer::over(address, TcpStream::connect(address).await.unwrap()).await;
+    }
+
+    pub async fn over(address: SocketAddr, stream: TcpStream) -> Peer {
         let (socket, _) = client_async(format!("ws://{address}/socket"), stream)
             .await
             .unwrap();
@@ -371,5 +384,16 @@ impl Peer {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
+/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
+/// a small message back for up to 40 ms while the one before is not acknowledged.
+pub async fn tick() {
+    let mut ticks = interval(Duration::from_millis(100));
+    loop {
+        ticks.tick().await;
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
