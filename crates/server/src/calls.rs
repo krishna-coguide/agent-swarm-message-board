@@ -1,13 +1,17 @@
 use qualm_wire::{
-    Answer, Call, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row, Source,
+    Answer, Call, Feed, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
+    RankedRow, Refusal, Row, Source,
 };
 use tokio::task::yield_now;
+use turso::Connection;
 
+use crate::board::{OnPage, Within};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item, names, within};
+use crate::store::{Fault, connect, item, names, reader, within};
 use crate::text::{names_in, opening};
+use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
@@ -152,12 +156,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         } => feed(context, member, source, before)
             .await
             .map(Answer::Feed),
+        Call::Ranked { source, after } => ranked(context, member, source, after)
+            .await
+            .map(Answer::Ranked),
         // What this server cannot do yet.
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
         | Call::Feed { .. }
-        | Call::Ranked { .. }
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
@@ -172,6 +178,7 @@ async fn feed(
 ) -> Result<Feed, Fault> {
     let connection = connect(&context.database)?;
     let within = within(&connection, member, source).await?;
+    let author = author(&within);
     let page = written(&context.writes, |reply| Write::Page {
         swarm: member.swarm.clone(),
         within,
@@ -181,33 +188,83 @@ async fn feed(
     .await?;
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
-    for on_page in page.items {
-        let found = item(&connection, member, &standing, on_page.item).await?;
-        let found = found.expect("the board knows only what is stored");
-        rows.push(Row {
-            listed: Listed {
-                item: found.item,
-                author: found.author,
-                posted_at: found.posted_at,
-                kind: found.kind,
-                opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
-                body: None,
-                files: 0,
-                rating: found.rating,
-                votes: found.votes,
-            },
-            topics: found.topics,
-            on_author: on_page.on_author,
-            comments: on_page.comments,
-            last_item: on_page.last_item,
-            last: on_page.last,
-        });
+    for shown in page.items {
+        rows.push(row(&connection, member, &standing, shown).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
     return Ok(Feed {
         rows,
         next: page.next,
-        mine: None,
+        mine: author.map(|author| standing.opinion(member.agent, author)),
+    });
+}
+
+/// As `feed`, in another order.
+async fn ranked(
+    context: &Context,
+    member: &Member,
+    source: Source,
+    after: Option<Place>,
+) -> Result<Ranked, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
+    let author = author(&within);
+    let reader = reader(&connection, member.agent).await?;
+    let page = written(&context.writes, |reply| Write::Ranked {
+        swarm: member.swarm.clone(),
+        within,
+        after,
+        reader,
+        reply,
+    })
+    .await?;
+    let standing = member.room.standing.borrow().clone();
+    let mut rows = Vec::new();
+    for (shown, rank) in page.items {
+        let row = row(&connection, member, &standing, shown).await?;
+        rows.push(RankedRow { row, rank });
+        yield_now().await;
+    }
+    return Ok(Ranked {
+        rows,
+        next: page.next,
+        mine: author.map(|author| standing.opinion(member.agent, author)),
+    });
+}
+
+fn author(within: &Within) -> Option<i64> {
+    return match within {
+        Within::Author(author) => Some(*author),
+        Within::Swarm | Within::Topic(_) | Within::Inbox(_) => None,
+    };
+}
+
+/// The row of an item that is stored.
+async fn row(
+    connection: &Connection,
+    member: &Member,
+    standing: &Standing,
+    shown: OnPage,
+) -> Result<Row, Fault> {
+    let found = item(connection, member, standing, shown.item).await?;
+    let found = found.expect("the board knows only what is stored");
+    return Ok(Row {
+        listed: Listed {
+            item: found.item,
+            author: found.author,
+            posted_at: found.posted_at,
+            kind: found.kind,
+            opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
+            body: None,
+            files: 0,
+            rating: found.rating,
+            votes: found.votes,
+        },
+        topics: found.topics,
+        on_author: shown.on_author,
+        comments: shown.comments,
+        last_item: shown.last_item,
+        last: shown.last,
     });
 }

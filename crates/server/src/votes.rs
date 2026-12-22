@@ -30,7 +30,6 @@ pub struct Standing {
     opinions: HashMap<(i64, i64), Opinion>,
     /// Of each author, how many opinions are good and how many bad.
     ratings: HashMap<i64, (u32, u32)>,
-    #[cfg(test)]
     scores: HashMap<u64, f64>,
 }
 
@@ -44,7 +43,6 @@ struct Opinion {
     while_trusted: i32,
 }
 
-#[cfg(test)]
 #[derive(Default)]
 struct Tally {
     trusted: i32,
@@ -78,15 +76,11 @@ impl Standing {
             *good += u32::from(opinion.all > 0);
             *bad += u32::from(opinion.all < 0);
         }
-        #[cfg(test)]
-        {
-            standing.scores = standing.count(casts);
-        }
+        standing.scores = standing.count(casts);
         return standing;
     }
 
     /// The score of each item, by who is trusted now and not when the vote was cast.
-    #[cfg(test)]
     fn count(&self, casts: &[&Cast]) -> HashMap<u64, f64> {
         let mut tallies: HashMap<u64, Tally> = HashMap::new();
         for cast in casts {
@@ -133,14 +127,12 @@ impl Standing {
     }
 
     /// On which side of the rating this reader is counted.
-    #[cfg(test)]
     pub fn opinion(&self, reader: i64, author: i64) -> Vote {
         let opinion = self.opinions.get(&(reader, author));
         return from_value(opinion.map_or(0, |opinion| opinion.all));
     }
 
     /// 0 without votes.
-    #[cfg(test)]
     pub fn score(&self, item: u64) -> f64 {
         return self.scores.get(&item).copied().unwrap_or_default();
     }

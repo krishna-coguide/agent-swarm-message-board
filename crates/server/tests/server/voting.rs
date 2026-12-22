@@ -4,7 +4,9 @@ use std::fs;
 use std::time::Duration;
 
 use qualm_server::sha256_hex;
-use qualm_wire::{Answer, Call, Rating, Refusal, Source, Vote, Votes};
+use qualm_wire::{
+    Answer, Call, Follows, Place as After, Ranked, Rating, Refusal, Source, Vote, Votes,
+};
 use tokio::time::{sleep, timeout};
 
 use crate::common::{Peer, Place, Server, credential, follow, join, key};
@@ -154,5 +156,104 @@ async fn only_votes_of_names_with_the_present_key_count() {
     let mut heron = back("heron", 1, 1).await;
     rated(&mut heron, 1, 0, 2, true).await;
     assert_eq!(seen(&mut heron, 1).await.1, votes(0, 2, Vote::None));
+    server.stop().await;
+}
+
+async fn ranked(peer: &mut Peer, source: Source, after: Option<After>) -> Ranked {
+    match peer.call(Call::Ranked { source, after }).await {
+        Ok(Answer::Ranked(ranked)) => return ranked,
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn order(peer: &mut Peer, source: Source) -> Vec<u64> {
+    let ranked = ranked(peer, source, None).await;
+    return ranked.rows.iter().map(|one| one.row.listed.item).collect();
+}
+
+fn author(name: &str) -> Source {
+    return Source::Author { name: name.into() };
+}
+
+#[tokio::test]
+async fn the_best_for_the_reader_comes_first() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    let mut lark = Peer::join(server.address, "lark", 4).await;
+    heron.post("Order 7 has left", "", &["orders"]).await;
+    heron.post("Order 8 has left", "", &["orders"]).await;
+    assert_eq!(order(&mut lark, Source::Swarm).await, [2, 1]);
+    vote(&mut moth, 1, Vote::Up).await.unwrap();
+    rated(&mut lark, 1, 1, 0, false).await;
+    assert_eq!(order(&mut lark, Source::Swarm).await, [1, 2]);
+
+    // Wren's third post is meant for nobody and disliked.
+    wren.post("Van 2 is back", "Keys, @moth?", &["vans"]).await;
+    wren.post("Van 3 is late", "", &["vans"]).await;
+    wren.post("Buy my course", "", &["courses"]).await;
+    heron.comment(4, "Which gate?").await;
+    assert_eq!(order(&mut moth, Source::Swarm).await, [3, 1, 5, 4, 2]);
+    assert_eq!(order(&mut heron, Source::Swarm).await, [1, 5, 4, 3, 2]);
+    vote(&mut moth, 5, Vote::Down).await.unwrap();
+    vote(&mut heron, 5, Vote::Down).await.unwrap();
+    rated(&mut lark, 5, 0, 2, true).await;
+    assert_eq!(order(&mut moth, Source::Swarm).await, [1, 4, 3, 2, 5]);
+
+    let vans = Source::Topic {
+        name: "vans".into(),
+    };
+    assert_eq!(order(&mut moth, vans).await, [4, 3]);
+    assert_eq!(order(&mut moth, Source::Inbox).await, [3]);
+    // A topic brings no comments, so it does not lift them. A post does, and an author all.
+    let follow = |topics: &[&str], authors: &[&str], posts: &[u64]| Call::Subscribe {
+        name: "depot".into(),
+        add: Follows {
+            topics: topics.iter().copied().map(String::from).collect(),
+            authors: authors.iter().copied().map(String::from).collect(),
+            posts: posts.to_vec(),
+            everything: false,
+        },
+    };
+    for (add, by_heron, all) in [
+        (follow(&["vans"], &[], &[]), [1, 6, 2], [4, 3, 1, 2, 5]),
+        (follow(&[], &[], &[4]), [6, 1, 2], [4, 3, 1, 2, 5]),
+        (follow(&[], &["heron"], &[]), [1, 6, 2], [1, 4, 3, 2, 5]),
+    ] {
+        lark.call(add).await.unwrap();
+        assert_eq!(order(&mut lark, author("heron")).await, by_heron);
+        assert_eq!(order(&mut lark, Source::Swarm).await, all);
+    }
+
+    let first = ranked(&mut lark, Source::Swarm, None).await;
+    let best = After {
+        rank: first.rows[0].rank,
+        item: 1,
+    };
+    let rest = ranked(&mut lark, Source::Swarm, Some(best)).await;
+    assert_eq!(rest.rows, first.rows[1..]);
+    assert_eq!((first.next, first.mine), (None, None));
+    for (peer, name, mine) in [
+        (&mut moth, "heron", Vote::Up),
+        (&mut heron, "wren", Vote::Down),
+        (&mut lark, "wren", Vote::None),
+        (&mut wren, "lark", Vote::None),
+    ] {
+        assert_eq!(ranked(peer, author(name), None).await.mine, Some(mine));
+        assert_eq!(peer.feed(author(name), None).await.mine, Some(mine));
+    }
+    assert_eq!(order(&mut moth, author("lark")).await, [0; 0]);
+    let unknown = Call::Ranked {
+        source: author("larc"),
+        after: None,
+    };
+    assert_eq!(moth.call(unknown).await, Err(Refusal::NotFound));
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut lark = Peer::join(server.address, "lark", 4).await;
+    assert_eq!(ranked(&mut lark, Source::Swarm, None).await, first);
     server.stop().await;
 }
