@@ -64,7 +64,6 @@ export class Choice {
     if (waiting === 0) return 0;
     const newest = rowsOf(list)[0]?.listed.item ?? 0;
     list.letIn();
-    list.opened();
     this.round += 1;
     this.places[keyOf(view)] = 0;
     if (source.type === 'swarm' && !words) {
