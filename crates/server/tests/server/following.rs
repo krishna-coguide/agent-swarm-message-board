@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use qualm_wire::{
-    Answer, Call, Field, Follows, Pin, Problem, Pulled, Refusal, Remove, Subscribed, UnusedTopic,
-    Wait,
+    Answer, Call, Field, Follows, Pin, Problem, Pulled, ROOM_MIN_CHARS, Refusal, Remove,
+    Subscribed, UnusedTopic, Wait,
 };
 use tokio::time::timeout;
 
@@ -400,5 +400,59 @@ async fn again_gives_the_last_return_that_had_items() {
     let run = second.run;
     heron.call(Call::Confirm { run, parts }).await.unwrap();
     assert_eq!(items(&again(&mut heron).await), [1, 4]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn looking_back_page_by_page_shows_each_item_once() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    for (name, topics) in [("days", &["shifts"][..]), ("work", &["repairs", "shifts"])] {
+        heron
+            .call(subscribe(name, follows(topics, &[])))
+            .await
+            .unwrap();
+    }
+    for floor in 1..=40 {
+        let title = format!("Floor {floor} is done, @heron");
+        let topic = ["shifts", "repairs", "keys"][floor % 3];
+        moth.post(&title, &"b".repeat(floor * 20), &[topic]).await;
+    }
+    heron.post("My own", "", &["shifts"]).await;
+    let id = heron.ask(pull(Wait::No)).await;
+    let first = pulled(&mut heron, id).await.unwrap();
+    heron.call(confirm(&first)).await.unwrap();
+
+    let look_back = |only: Option<&str>, from| Call::LookBack {
+        only: only.map(|name| vec![name.into()]),
+        from,
+        room: Some(ROOM_MIN_CHARS),
+    };
+    for (only, from, expected) in [
+        (None, 0, (1..=40).collect::<Vec<u64>>()),
+        (
+            Some("days"),
+            4,
+            (4..=40).filter(|item| item % 3 == 0).collect(),
+        ),
+        (None, 42, Vec::new()),
+    ] {
+        let mut seen: Vec<u64> = Vec::new();
+        let mut next = Some(from);
+        while let Some(from) = next {
+            let Ok(Answer::LookedBack(page)) = heron.call(look_back(only, from)).await else {
+                panic!("it cannot look back");
+            };
+            seen.extend(page.items.iter().map(|listed| listed.item));
+            assert_eq!(page.left, (expected.len() - seen.len()) as u64);
+            next = page.next;
+        }
+        assert_eq!(seen, expected);
+    }
+    let name = "sales".into();
+    let gone = Err(Refusal::SubscriptionGone { name });
+    assert_eq!(heron.call(look_back(Some("sales"), 1)).await, gone);
     server.stop().await;
 }

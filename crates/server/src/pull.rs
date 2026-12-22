@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use qualm_wire::{
-    INBOX, Listed, Part, Pulled, ROOM_DEFAULT_CHARS, Refusal, Subscription, Subscriptions, Wait,
+    INBOX, Listed, LookedBack, Part, Pulled, ROOM_DEFAULT_CHARS, Refusal, Subscription,
+    Subscriptions, Wait,
 };
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::task::yield_now;
@@ -102,6 +103,38 @@ pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pul
     return Ok(Pulled { run, parts, items });
 }
 
+/// Lists all items from a number on, read or not, in one order for all subscriptions together. With
+/// a cut for each of them no single number could say where to go on.
+pub async fn look_back(
+    database: &Database,
+    member: &Member,
+    only: Option<Vec<String>>,
+    from: u64,
+    room: u32,
+) -> Result<LookedBack, Fault> {
+    let moment = one_moment(database).await?;
+    let newest = newest(&moment, &member.swarm).await?;
+    let after = from.saturating_sub(1);
+    let mut numbers = BTreeSet::new();
+    for followed in chosen(&moment, member, only.as_deref(), &BTreeMap::new()).await? {
+        numbers.extend(unread(&moment, member, &followed, after, newest).await?);
+    }
+    let all_together = Part {
+        subscription: String::new(),
+        from: after,
+        to: newest,
+        left: 0,
+        items: Vec::new(),
+    };
+    let parts = vec![(all_together, numbers.clone())];
+    let (parts, items) = fill(&moment, member, parts, room).await?;
+    return Ok(LookedBack {
+        left: parts[0].left,
+        next: numbers.into_iter().nth(items.len()),
+        items,
+    });
+}
+
 /// What an agent follows, and how much of it is unread.
 pub async fn overview(
     database: &Database,
@@ -176,16 +209,27 @@ async fn one_moment(database: &Database) -> Result<Connection, Fault> {
     return Ok(connection);
 }
 
-async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result<Look, Fault> {
+/// The subscriptions in `only`, or all.
+async fn chosen(
+    moment: &Connection,
+    member: &Member,
+    only: Option<&[String]>,
+    pins: &BTreeMap<String, u64>,
+) -> Result<Vec<Followed>, Fault> {
     let mut present = subscriptions(moment, member.agent).await?;
-    let mut named = asked.only.iter().flatten().chain(asked.pins.keys());
+    let mut named = only.into_iter().flatten().chain(pins.keys());
     if let Some(gone) = named.find(|name| present.iter().all(|one| one.name != **name)) {
         let name = gone.clone();
         return Err(Fault::Refused(Refusal::SubscriptionGone { name }));
     }
-    if let Some(only) = &asked.only {
+    if let Some(only) = only {
         present.retain(|one| only.contains(&one.name));
     }
+    return Ok(present);
+}
+
+async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result<Look, Fault> {
+    let present = chosen(moment, member, asked.only.as_deref(), &asked.pins).await?;
     let newest = newest(moment, &member.swarm).await?;
     let mut read = Vec::new();
     for followed in present {
