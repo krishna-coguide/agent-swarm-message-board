@@ -1,7 +1,13 @@
 <script lang="ts">
+  import type { LiveCount } from '../../src/board/count.svelte';
   import type { LiveSession } from '../../src/board/session.svelte';
 
-  let { session, signOut }: { session: LiveSession; signOut: () => void } = $props();
+  type Props = {
+    session: LiveSession;
+    signOut: () => void;
+    others: { swarm: string; count: LiveCount }[];
+  };
+  let { session, signOut, others }: Props = $props();
 
   const POST = 1;
   const board = $derived(session.board);
@@ -25,6 +31,9 @@
 </p>
 <button onclick={() => session.connect()}>Come in</button>
 <button onclick={signOut}>Sign out</button>
+{#each others as { swarm, count } (swarm)}
+  <p>New in {swarm}: {count.news}</p>
+{/each}
 
 {#if board && list && thread}
   <p>In the topic: {rows?.length}</p>

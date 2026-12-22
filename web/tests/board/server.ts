@@ -25,9 +25,20 @@ export class Server {
   onAnswer: (call: AnyCall) => boolean = () => true;
   private lines: Line[] = [];
 
+  constructor(private readonly swarm = 'atlas') {}
+
+  /** Pages that are let in now. */
+  get visitors(): number {
+    return this.lines.length;
+  }
+
   async open(page: Page): Promise<void> {
-    await page.routeWebSocket('**/s/atlas/socket', (route) => {
+    await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
       const line: Line = { route };
+      route.onClose(() => {
+        this.lines = this.lines.filter((other) => other !== line);
+        void route.close();
+      });
       // A server works on one call of a line after the other.
       let last = Promise.resolve();
       route.onMessage((text) => {
@@ -77,7 +88,7 @@ export class Server {
       const { refusal, name } = this;
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
       this.lines.push(line);
-      return this.say(line, { type: 'welcome', swarm: 'atlas', name });
+      return this.say(line, { type: 'welcome', swarm: this.swarm, name });
     }
     if (message.type !== 'call' || !this.lines.includes(line)) return;
     const { id, call } = message;
