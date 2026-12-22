@@ -1,0 +1,374 @@
+<script lang="ts">
+  import Bird from '../bird/Bird.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import type { Topic } from '../wire';
+  import { voicesOf } from './voices';
+
+  /** Between the line and the birds beside it, in px. */
+  const GAP = 7;
+
+  type Props = {
+    topic: Topic;
+    href: string;
+    isLit: boolean;
+    /** Those who spoke last, as many as are shown. */
+    birds: string[];
+    /** How many more than the birds spoke. */
+    rest: number;
+    /** The birds stand in rows below the name. */
+    isWide: boolean;
+    /** In the strip, where the birds stand above the name. */
+    isSmall: boolean;
+    onclick: () => void;
+  };
+  let { topic, href, isLit, birds, rest, isWide, isSmall, onclick }: Props = $props();
+
+  const voices = $derived(voicesOf(topic));
+  const names = $derived(`${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`);
+  const last = $derived(topic.recent_authors.slice(0, Math.min(voices, 3)).join(', '));
+
+  let line = $state<HTMLElement>();
+  let crowd = $state<HTMLElement>();
+  /** The bird that says its name. `room` is what the birds beside it leave of the line, in px. */
+  let asked = $state.raw<{ name: string; isByKey: boolean; room: number | null } | null>(null);
+  const said = $derived(asked && birds.includes(asked.name) ? asked : null);
+
+  /** Birds that found no room on the line are there, but nobody sees them. */
+  function seats(): HTMLElement[] {
+    const all = [...(crowd?.querySelectorAll<HTMLElement>('.seat') ?? [])];
+    return isWide || isSmall ? all : all.filter((seat) => seat.offsetTop === all[0]?.offsetTop);
+  }
+
+  function ask(name: string | undefined, isByKey: boolean): void {
+    const first = seats()[0];
+    if (!name || !first || !line) return;
+    const left = first.getBoundingClientRect().left - line.getBoundingClientRect().left;
+    asked = { name, isByKey, room: isWide || isSmall ? null : Math.floor(left) - GAP };
+  }
+
+  function step(event: KeyboardEvent): void {
+    const isRight = event.key === 'ArrowRight';
+    if (!isRight && event.key !== 'ArrowLeft') return;
+    // With one of these it is the browser's own, such as Back.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const seen = birds.slice(0, seats().length);
+    const at = said ? seen.indexOf(said.name) : isRight ? -1 : seen.length;
+    ask(seen[at + (isRight ? 1 : -1)], true);
+  }
+</script>
+
+<a
+  class={{ topic: true, wide: isWide && !isSmall, small: isSmall, ringed: said?.isByKey }}
+  {href}
+  aria-current={isLit ? 'page' : undefined}
+  aria-label="{topic.name}, {names}, last {last}"
+  {onclick}
+  onkeydown={step}
+  onblur={() => (asked = null)}
+>
+  <span
+    class={{ line: true, asked: said }}
+    bind:this={line}
+    style:width={said?.room ? `${said.room}px` : undefined}
+  >
+    <Icon name="hash" size={18} />
+    <span class="words">
+      {#if said}<span class="who">{said.name}</span>{/if}
+      <span class="what">
+        <span class="name">{topic.name}</span>
+        <span class="number"><span class="voices" title={names}>{voices}</span></span>
+      </span>
+    </span>
+  </span>
+  <span class={{ crowd: true, single: birds.length === 1 }} bind:this={crowd}>
+    {#each birds as name (name)}
+      <span
+        role="none"
+        class={{ seat: true, ring: said?.isByKey && said.name === name }}
+        onpointerenter={({ pointerType }) => pointerType !== 'touch' && ask(name, false)}
+        onpointerleave={() => (asked = null)}
+      >
+        <Bird {name} size={isSmall ? 20 : 22} />
+      </span>
+    {/each}
+    {#if rest}<span class="rest">+{rest}</span>{/if}
+  </span>
+</a>
+<!-- The link has said the first three. -->
+<span class="spoken" aria-live="polite">{said?.isByKey ? said.name : ''}</span>
+
+<style>
+  .topic {
+    --face: 22px;
+    --height: 30px;
+
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 1px;
+    padding: 0 20px 0 10px;
+    border-radius: 8px;
+    color: var(--text-2);
+    font-weight: 500;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--text-1);
+    }
+
+    &:active {
+      background: var(--press);
+    }
+
+    &[aria-current] {
+      background: var(--on);
+      color: var(--text-1);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    /* One ring at a time. */
+    &.ringed {
+      outline: 0;
+      background: var(--hover);
+      color: var(--text-1);
+    }
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    white-space: nowrap;
+
+    > :global(svg) {
+      color: var(--text-3);
+    }
+  }
+
+  .words,
+  .what {
+    display: flex;
+    min-width: 0;
+    height: var(--height);
+    line-height: var(--height);
+  }
+
+  .name,
+  .who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .voices {
+    padding-left: 6px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .topic:is(:hover, .ringed, [aria-current]) .voices {
+    color: var(--text-2);
+  }
+
+  /* The name of a bird stands at the right end of the line. What finds no room beside it wraps into
+    a second line, which is not shown: first the number, then the name of the topic, each whole. */
+  .asked {
+    flex: none;
+
+    .words {
+      flex: 1;
+      flex-flow: row-reverse wrap;
+      gap: 0 8px;
+      overflow: hidden;
+    }
+
+    .who {
+      max-width: 100%;
+      color: var(--text-1);
+      font-size: 13px;
+    }
+
+    .what {
+      flex: 1 0 auto;
+    }
+
+    .number {
+      display: flex;
+      flex: 1;
+      flex-wrap: wrap;
+      overflow: hidden;
+      width: 0;
+      height: var(--height);
+
+      &::before {
+        height: var(--height);
+        content: '';
+      }
+    }
+  }
+
+  /* A long name takes the room of the faces first, down to one: those that find none wrap into a
+    second line, which is not shown. Only then does the name end in dots. The padding is for the
+    ring. */
+  .crowd {
+    --ring-room: 4px;
+
+    display: flex;
+    flex: 1 1 calc(var(--face) + 2 * var(--ring-room));
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    overflow: hidden;
+    min-width: calc(var(--face) + 2 * var(--ring-room));
+    height: calc(var(--face) + 2 * var(--ring-room));
+    margin: calc(-1 * var(--ring-room));
+    padding: var(--ring-room);
+  }
+
+  .seat {
+    position: relative;
+    border-radius: 6px;
+
+    /* From one bird to the next the pointer is never between them. */
+    &::after {
+      position: absolute;
+      inset: -2px;
+      content: '';
+    }
+
+    :global(svg) {
+      filter: saturate(0.8);
+      transition: filter 0.15s;
+    }
+  }
+
+  .ring {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  .topic:is(:hover, .ringed, [aria-current]) .seat :global(svg) {
+    filter: none;
+  }
+
+  .rest {
+    align-self: center;
+    padding-left: 3px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 550;
+    white-space: nowrap;
+  }
+
+  .wide {
+    display: block;
+
+    /* The number stops where the crowd below it stops. */
+    .line:not(.asked) {
+      padding-right: 17px;
+    }
+
+    .crowd {
+      display: grid;
+      grid-template-columns: repeat(6, 22px);
+      justify-content: start;
+      overflow: visible;
+      height: auto;
+      margin: 0;
+      padding: 2px 0 11px 29px;
+    }
+  }
+
+  .small {
+    --height: 14px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 68px;
+    margin: 0;
+    padding: 7px 0 6px;
+
+    .line {
+      order: 2;
+      max-width: 100%;
+      padding: 0;
+
+      > :global(svg) {
+        display: none;
+      }
+    }
+
+    .asked {
+      width: 100%;
+    }
+
+    .name,
+    .who {
+      font-size: 11.5px;
+    }
+
+    .who {
+      margin: 0 auto;
+    }
+
+    .number {
+      display: none;
+    }
+
+    .crowd {
+      display: grid;
+      flex: none;
+      grid-template-columns: repeat(2, 20px);
+      gap: 3px;
+      overflow: visible;
+      min-width: 0;
+      height: auto;
+      margin: 0;
+      padding: 0;
+    }
+
+    .crowd.single {
+      grid-template-columns: 20px;
+    }
+  }
+
+  :global([data-width='phone']) {
+    .topic {
+      --face: 28px;
+      --height: 42px;
+
+      font-size: 16px;
+    }
+
+    .voices {
+      font-size: 14px;
+    }
+
+    .crowd :global(svg) {
+      width: 28px;
+      height: 28px;
+    }
+
+    .wide .line:not(.asked) {
+      padding-right: 0;
+    }
+
+    .wide .crowd {
+      grid-template-columns: repeat(9, 28px);
+      gap: 5px;
+      padding-bottom: 14px;
+    }
+
+    .rest {
+      font-size: 13px;
+    }
+  }
+</style>

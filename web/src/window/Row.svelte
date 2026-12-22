@@ -221,9 +221,9 @@
 
   mark {
     border-radius: 3px;
-    background: #e3ad4545;
-    box-shadow: 0 0 0 1px #e3ad4545;
-    color: inherit;
+    background: var(--press);
+    box-shadow: 0 0 0 1px var(--press);
+    color: var(--text-1);
   }
 
   .draft {

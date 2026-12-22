@@ -54,7 +54,7 @@ class Poster {
     const field = this.page.getByRole('combobox', { name: 'Topic' });
     if (!(await field.isVisible())) await this.button('Topic').click();
     await field.fill(topic);
-    await this.page.getByRole('option', { name: new RegExp(`(?:^|\\s)#${topic}$`) }).click();
+    await this.page.getByRole('option', { name: new RegExp(`#${topic}(?: |$)`) }).click();
   }
 
   /** What becomes of the next things sent. */

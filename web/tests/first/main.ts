@@ -18,6 +18,7 @@ const EMPTY: Data = {
 };
 
 // What a test has put there before the page opens, and what it tells the board next.
-window.board = new ScriptedBoard({ ...EMPTY, ...window.start });
+const { from = null, ...start } = window.start ?? {};
+window.board = new ScriptedBoard({ ...EMPTY, ...start });
 window.board.answer();
-mount(Page, { target: document.body, props: { board: window.board } });
+mount(Page, { target: document.body, props: { board: window.board, from } });

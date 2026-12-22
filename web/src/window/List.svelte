@@ -24,6 +24,7 @@
   import type { Row as RowOf } from '../wire';
   import { type Choice, isUnread, rowsOf } from './choice.svelte';
   import Icon from '../parts/Icon.svelte';
+  import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
   import Follow from './Follow.svelte';
   import Row from './Row.svelte';
@@ -88,12 +89,11 @@
   }
 
   // Where each list was left. Going back to one finds the same place.
-  const places: Record<string, number> = {};
   const atItsPlace = (key: string): Attachment<HTMLElement> =>
     function place(box) {
-      box.scrollTop = places[key] ?? 0;
+      box.scrollTop = choice.places[key] ?? 0;
       const keep = () => {
-        places[key] = box.scrollTop;
+        choice.places[key] = box.scrollTop;
       };
       box.addEventListener('scroll', keep, { passive: true });
       return () => box.removeEventListener('scroll', keep);
@@ -151,9 +151,7 @@
       </button>
     {/if}
     <Offline {board} />
-    <button class="new" aria-label="New post" disabled={!groups}>
-      <Icon name="pen" /><span>New post</span>
-    </button>
+    <NewPostLink swarm={board.swarm} about={open} isPale={!groups} />
   </header>
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(key)}>
@@ -252,33 +250,6 @@
     background: var(--press);
   }
 
-  .new {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
-    margin-left: auto;
-    padding: 0 14px 0 11px;
-    border-radius: 9px;
-    background: var(--new);
-    color: var(--on-new);
-    font-weight: 600;
-  }
-
-  .new:enabled:hover {
-    filter: brightness(1.08);
-  }
-
-  .new:enabled:active {
-    transform: translateY(1px);
-  }
-
-  .new:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
   .rows {
     flex: 1;
     overflow: auto;
@@ -373,16 +344,6 @@
     h2 {
       padding-left: 10px;
     }
-
-    .new {
-      justify-content: center;
-      width: 34px;
-      padding: 0;
-
-      span {
-        display: none;
-      }
-    }
   }
 
   :global([data-width='phone']) {
@@ -399,10 +360,6 @@
     h1 {
       font-size: 24px;
       letter-spacing: -0.02em;
-    }
-
-    .new {
-      display: none;
     }
 
     .fresh {

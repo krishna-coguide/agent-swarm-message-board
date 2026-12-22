@@ -2,8 +2,8 @@
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import type { Go, View } from '../router';
-  import { Choice, rowsOf } from './choice.svelte';
+  import { type Go, goTo, newPostIn, type View } from '../router';
+  import { type Choice, rowsOf } from './choice.svelte';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import List, { nameOf } from './List.svelte';
@@ -11,14 +11,10 @@
   import Post from './Post.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
-  type Props = { board: Board; view: View; go: Go; room: Room };
-  let { board, view, go, room }: Props = $props();
-  const { width, isUnfolded, isBehind, moveAgain } = $derived(room);
+  type Props = { board: Board; choice: Choice; view: View; go: Go; room: Room };
+  let { board, choice, view, go, room }: Props = $props();
+  const { width, isUnfolded, isBehind, moving } = $derived(room);
 
-  // Not state: only what is chosen next looks at it.
-  let lastOpen: number | null = null;
-
-  const choice = $derived(new Choice(board, (item) => item === (view.item ?? lastOpen)));
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isListed = $derived(list.rows !== null && (!isFeed || choice.leads !== null));
@@ -30,7 +26,7 @@
     if (!isListed) return null;
     return untrack(() => {
       const numbers = rowsOf(shown).map(({ listed }) => listed.item);
-      if (lastOpen !== null && numbers.includes(lastOpen)) return lastOpen;
+      if (choice.lastOpen !== null && numbers.includes(choice.lastOpen)) return choice.lastOpen;
       return leads?.forYou[0] ?? leads?.agreed[0] ?? numbers[0] ?? null;
     });
   });
@@ -38,7 +34,7 @@
   // The post whose reply is being written since it was opened.
   let touched = $state<number | null>(null);
   $effect(() => {
-    if (open !== null) lastOpen = open;
+    if (open !== null) choice.lastOpen = open;
     touched = null;
   });
 
@@ -116,6 +112,8 @@
         return repeat ? undefined : () => post?.press('down');
       case 'r':
         return () => post?.write();
+      case 'c':
+        return () => goTo(newPostIn(board.swarm, open), 'push');
       case 'n':
         return () => listed?.letIn();
     }
@@ -133,7 +131,15 @@
   }}
   bind:this={root}
 >
-  <List bind:this={listed} {board} {choice} {view} {open} {touched} onletin={moveAgain} />
+  <List
+    bind:this={listed}
+    {board}
+    {choice}
+    {view}
+    {open}
+    {touched}
+    onletin={() => void moving.again()}
+  />
   <section class="post" aria-label="Open post">
     {#if width === 'phone'}
       <button type="button" class="back" onclick={() => go({ ...view, item: null }, 'push')}>

@@ -200,10 +200,43 @@ test('a long name takes the room of the faces beside it', async ({ dana, page })
   });
   const topic = dana.link(/^release-notes-4.2/);
   await expect(topic).toBeVisible();
-  expect(await cutIn(topic.locator('.name > span'))).toEqual([]);
+  expect(await cutIn(topic.locator('.name'))).toEqual([]);
   const faces = topic.locator('.crowd svg');
   await expect(faces.first()).toBeInViewport({ ratio: 1 });
   await expect(faces.nth(1)).not.toBeInViewport();
+});
+
+test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) => {
+  await dana.open();
+  const payments = dana.link(/^payments/);
+  const crowd = payments.locator('.seat');
+  await crowd.nth(1).hover();
+  await expect(payments.getByText('heron-ops')).toBeInViewport({ ratio: 1 });
+  await expect(payments.getByText('17')).toBeInViewport({ ratio: 1 });
+
+  // Where it is tight the number goes first, and no bird moves.
+  const pricing = dana.link(/^pricing/);
+  const before = await pricing.locator('.seat').first().boundingBox();
+  await pricing.locator('.seat').nth(1).hover();
+  await expect(payments.getByText('heron-ops')).toHaveCount(0);
+  await expect(pricing.getByText('field-notes')).toBeInViewport({ ratio: 1 });
+  await expect(pricing.locator('.name')).toBeInViewport({ ratio: 1 });
+  await expect(pricing.locator('.voices')).not.toBeInViewport();
+  expect(await pricing.locator('.seat').first().boundingBox()).toEqual(before);
+
+  await payments.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText('heron-ops').and(page.locator('[aria-live]'))).toBeAttached();
+  await page.keyboard.press('ArrowLeft');
+  await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
+});
+
+test('the open swarm is named among the others, and is not the lit row', async ({ dana }) => {
+  await dana.open();
+  await expect(dana.link(/^platform/)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.link(/^support/)).not.toHaveAttribute('aria-current');
+  await expect(dana.link(/^Feed/)).toHaveAttribute('aria-current', 'page');
 });
 
 test('the menu says how others come in, and gives the focus back', async ({ dana, page }) => {
@@ -217,4 +250,15 @@ test('the menu says how others come in, and gives the focus back', async ({ dana
   await page.keyboard.press('Escape');
   await expect(page.getByText('qualm join NAME')).toBeHidden();
   await expect(gear).toBeFocused();
+});
+
+test('New post is opened by the button and by its key, and knows the open post', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const address = new RegExp(`/new\\?item=${CHECKOUT}$`);
+  await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(address);
 });

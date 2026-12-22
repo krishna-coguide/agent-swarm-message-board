@@ -45,7 +45,7 @@ class Dana {
     this.window = page.getByRole('heading', { name: 'The window' });
   }
 
-  async open(start: Partial<Data> = {}): Promise<void> {
+  async open(start: Window['start'] = {}): Promise<void> {
     await this.page.addInitScript((start) => (window.start = start), start);
     await this.page.goto('/first/');
   }
@@ -195,6 +195,29 @@ test('of a long answer the table shows the beginning and the way to the rest', a
   const room = (await dana.room.boundingBox()) as Box;
   // Higher it would cut off the beaks.
   expect(room.y + room.height - top.y).toBeLessThan(320);
+});
+
+test('what is typed on the way from the door stands on the line', async ({ dana, page }) => {
+  const door = page.getByRole('heading', { name: 'The door' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await dana.open({ from: { x: 900, y: 360, size: 51 } });
+  await page.clock.runFor(800);
+  await expect(door).toBeVisible();
+  await expect(dana.line).toBeFocused();
+  await page.keyboard.type('Good');
+  await expect(dana.line).toHaveValue('Good');
+  // And she stands in the finished room at once.
+  await expect(door).toBeHidden();
+});
+
+test('with less motion she stands in the finished room at once', async ({ dana, page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await dana.open({ from: { x: 900, y: 360, size: 51 } });
+  await expect(dana.line).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'The door' })).toBeHidden();
 });
 
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {

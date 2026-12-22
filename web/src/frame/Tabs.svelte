@@ -1,11 +1,17 @@
 <script lang="ts">
   import type { Board } from '../board/board';
-  import { addressOf, type View } from '../router';
+  import { addressOf, newPostIn, type View } from '../router';
   import type { Source } from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
 
-  type Props = { board: Board; view: View | null; isUnfolded: boolean };
-  let { board, view, isUnfolded = $bindable() }: Props = $props();
+  type Props = {
+    board: Board;
+    view: View | null;
+    /** The page of all topics is open, with its field above the bar. */
+    isTopics: boolean;
+    isUnfolded: boolean;
+  };
+  let { board, view, isTopics, isUnfolded = $bindable() }: Props = $props();
 
   const news = $derived(board.list({ type: 'inbox' }, '').news);
   const isHere = (type: Source['type']) => !isUnfolded && view?.source.type === type;
@@ -23,13 +29,16 @@
   </a>
 {/snippet}
 
-<nav aria-label="Pages">
+<nav class={{ edged: !isTopics || isUnfolded }} aria-label="Pages">
   {@render tab({ type: 'swarm' }, 'Feed', 'feed', false)}
   {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', news !== 0)}
-  <button aria-label="New post"><Icon name="pen" size={23} /></button>
+  <a href={newPostIn(board.swarm, view?.item ?? null)} aria-label="New post">
+    <Icon name="pen" size={23} />
+  </a>
   <button
     aria-label="Topics and swarms"
     aria-expanded={isUnfolded}
+    aria-current={isTopics ? 'page' : undefined}
     onclick={() => (isUnfolded = !isUnfolded)}
   >
     <Icon name="hash" size={23} />
@@ -42,6 +51,9 @@
     flex: none;
     justify-content: space-around;
     padding: 5px 14px 12px;
+  }
+
+  .edged {
     border-top: 1px solid var(--edge);
   }
 
