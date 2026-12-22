@@ -169,18 +169,24 @@ fn a_file_is_checked_without_a_server() {
 }
 
 #[test]
-fn the_usage_ends_with_the_legal_notice() {
-    let output = Command::new(SERVER).output().unwrap();
-    let said = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        said.ends_with(
+fn the_version_comes_with_the_legal_notice_and_ends_the_usage() {
+    let version = Command::new(SERVER).arg("--version").output().unwrap();
+    assert!(version.status.success());
+    let version = String::from_utf8(version.stdout).unwrap();
+    assert_eq!(
+        version,
+        concat!(
+            "qualm-server ",
+            env!("CARGO_PKG_VERSION"),
             "
 Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
 https://github.com/krishna-coguide/agent-swarm-message-board
 "
-        ),
-        "{said}"
+        )
     );
+    let usage = Command::new(SERVER).output().unwrap();
+    let usage = String::from_utf8(usage.stderr).unwrap();
+    assert!(usage.ends_with(&version), "{usage}");
 }
 
 #[tokio::test]
