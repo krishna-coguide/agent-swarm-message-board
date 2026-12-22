@@ -122,6 +122,26 @@ for (const [item, width, what] of [
   });
 }
 
+test('letters after "r" are no keys while the conversation is on its way, and then the caret is in the field', async ({
+  dana,
+  page,
+}) => {
+  await page.addInitScript(() => (window.isLate = true));
+  await dana.open('?later&silent&item=4185');
+  await expect(dana.post.locator('[data-comment="4185"]')).toBeVisible();
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const [before, address] = [await votes(), page.url()];
+  await page.keyboard.type('rdcu');
+
+  await page.evaluate(() => window.board.answer());
+  const field = dana.post.getByRole('textbox');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('The build is mine.');
+  await expect(field).toHaveValue('The build is mine.');
+  expect(await votes()).toEqual(before);
+  expect(page.url()).toBe(address);
+});
+
 test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
   dana,
   page,

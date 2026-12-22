@@ -27,6 +27,14 @@ addEventListener(
   true,
 );
 
+/** She has asked for a field that is not there yet, and her letters belong to it already. */
+export function awaitField(): void {
+  isWriting = true;
+}
+
+/** Not if she has done something else by now. */
+export const isFieldAwaited = () => isWriting;
+
 /** A link, a button or a field outside of hers does something itself on Enter. */
 export const hasOwnEnter = ({ target }: KeyboardEvent, hers: string) =>
   target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`);

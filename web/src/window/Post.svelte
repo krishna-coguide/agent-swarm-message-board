@@ -20,6 +20,7 @@
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
   import Icon from '../parts/Icon.svelte';
+  import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
   import ShowHidden from './ShowHidden.svelte';
@@ -410,10 +411,19 @@
     return true;
   }
 
+  let isReplyAwaited = false;
   export function write(): void {
     use();
-    reply?.focus();
+    if (reply) reply.focus();
+    else {
+      isReplyAwaited = true;
+      awaitField();
+    }
   }
+  $effect(() => {
+    if (reply && isReplyAwaited && isFieldAwaited()) reply.focus();
+    if (reply) isReplyAwaited = false;
+  });
 
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
