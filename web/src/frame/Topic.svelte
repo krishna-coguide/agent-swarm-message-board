@@ -2,7 +2,6 @@
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { Topic } from '../wire';
-  import { voicesOf } from './voices';
 
   /** Between the line and the birds beside it, in px. */
   const GAP = 7;
@@ -13,6 +12,10 @@
     isLit: boolean;
     /** Those who spoke last, as many as are shown. */
     birds: string[];
+    /** Those among them who came while she looked on. */
+    joined: string[];
+    /** How many spoke in the last hour. */
+    voices: number;
     /** How many more than the birds spoke. */
     rest: number;
     /** The birds stand in rows below the name. */
@@ -21,9 +24,9 @@
     isSmall: boolean;
     onclick: () => void;
   };
-  let { topic, href, isLit, birds, rest, isWide, isSmall, onclick }: Props = $props();
+  let { topic, href, isLit, birds, joined, voices, rest, isWide, isSmall, onclick }: Props =
+    $props();
 
-  const voices = $derived(voicesOf(topic));
   const names = $derived(`${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`);
   const last = $derived(topic.recent_authors.slice(0, Math.min(voices, 3)).join(', '));
 
@@ -85,7 +88,11 @@
     {#each birds as name (name)}
       <span
         role="none"
-        class={{ seat: true, ring: said?.isByKey && said.name === name }}
+        class={{
+          seat: true,
+          new: joined.includes(name),
+          ring: said?.isByKey && said.name === name,
+        }}
         onpointerenter={({ pointerType }) => pointerType !== 'touch' && ask(name, false)}
         onpointerleave={() => (asked = null)}
       >
@@ -245,6 +252,23 @@
     :global(svg) {
       filter: saturate(0.8);
       transition: filter 0.15s;
+    }
+  }
+
+  .new {
+    animation: sit 0.44s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @keyframes sit {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .new {
+      animation: none;
     }
   }
 

@@ -139,6 +139,31 @@ test('what is being read stays while a search is typed', async ({ dana, page }) 
   await expect(dana.title).toHaveText(/^Refunds take/);
 });
 
+test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const [payments, incidents] = [dana.link(/^payments/), dana.link(/^incidents/)];
+  await expect(payments.locator('.voices')).toHaveText('17');
+  const below = page.getByRole('heading', { name: 'Following' });
+  const before = await below.boundingBox();
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('Then I wait for tonight.');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  const retry = dana.post.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await expect(payments.locator('.voices')).toHaveText('17');
+
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await retry.click();
+  await expect(payments.locator('.voices')).toHaveText('18');
+  await expect(payments.locator('.seat')).toHaveCount(11);
+  await expect(payments.locator('.rest')).toHaveText('+7');
+  await expect(incidents.locator('.voices')).toHaveText('2');
+  await incidents.locator('.seat').last().hover();
+  await expect(incidents.getByText('dana')).toBeVisible();
+  expect(await below.boundingBox()).toEqual(before);
+});
+
 test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
   await dana.open();
   const topics = page.locator('.moving a');
