@@ -4,6 +4,7 @@
 import type { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import type { carryOut } from '../../src/feeds/carryOut';
 import type { Press } from '../../src/feeds/press';
+import type { AtFeed } from './atFeed.svelte';
 import type { Listed } from './listed.svelte';
 import type { Shaped } from './shaped.svelte';
 import type { Visit } from './visit.svelte';
@@ -18,6 +19,8 @@ declare global {
     /** At what one of her feeds brings. Null: at the whole swarm. */
     lookAt(feed: string | null): Listed;
     listed: Listed;
+    readIn(feed: string): AtFeed;
+    atFeed: AtFeed;
     Shaped: typeof Shaped;
     shaped: Shaped;
     Visit: typeof Visit;

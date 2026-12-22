@@ -6,6 +6,8 @@ import type { LiveSession } from './board/session.svelte';
 
 const LIST: List = {
   rows: null,
+  loaded: null,
+  follows: null,
   talksWith: null,
   waiting: 0,
   hasMore: false,

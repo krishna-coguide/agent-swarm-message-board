@@ -68,7 +68,7 @@ export class LiveList implements List, Live {
 
   /** Of one of her feeds: what it held when the list was made. When it is changed the board has another
    * list for it, and this one goes on with these, or its rows would go under her eyes. */
-  private parts: Follows | null = null;
+  follows = $state.raw<Follows | null>(null);
 
   // A list that only gives a number stands behind one that somebody looks at.
   private lookers = 0;
@@ -311,15 +311,15 @@ export class LiveList implements List, Live {
   }
 
   private get isCurrent(): boolean {
-    const { parts, source } = this;
+    const { follows, source } = this;
     const now = source.type === 'subscription' ? this.shared.partsOf(source.name) : null;
-    return parts === null || now === null || (now !== 'gone' && isSame(parts, now));
+    return follows === null || now === null || (now !== 'gone' && isSame(follows, now));
   }
 
   private partsOf(feed: string): Follows | null {
     const now = this.shared.partsOf(feed);
-    if (now !== 'gone') this.parts ??= now;
-    return this.parts;
+    if (now !== 'gone') this.follows ??= now;
+    return this.follows;
   }
 
   /** By its name only while nobody has said what the feed holds. */
@@ -335,12 +335,13 @@ export class LiveList implements List, Live {
     const { source, held } = this;
     const isGone = source.type === 'subscription' && this.shared.partsOf(source.name) === 'gone';
     // What was announced before the end is still found.
-    return isGone && this.parts !== null && Array.isArray(held.shown) && !held.many;
+    return isGone && this.follows !== null && Array.isArray(held.shown) && !held.many;
   }
 
   private async ask(before: number | null): ReturnType<AskPage<Held>> {
     const { calls, items } = this.shared;
-    if (this.isEnded) return 'lost';
+    // Nothing comes above any more. As lost it would stay wanted, and older ones would wait for it.
+    if (this.isEnded && before === null) return { rows: this.all ?? [], next: this.held.next };
     // One that is heard of while the question is under way may be missing in the answer.
     const [newest, isSure] = [items.last, items.knowsLast];
     const answer = await calls

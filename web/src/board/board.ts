@@ -15,6 +15,7 @@ import type {
   TalksWith,
 } from '../wire';
 import type { Opened } from './kept';
+import type { Named } from './named';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
 import type { Stake } from './stake';
@@ -230,6 +231,10 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** All that is here, the newest first, also what waits. */
+  readonly loaded: readonly Named[] | null;
+  /** Of one of her feeds: the words that it is made of. It keeps them when the feed is changed. */
+  readonly follows: Follows | null;
   /** Of an author, null for every other source. It changes only when the list is opened and with
    * `letIn`. */
   readonly talksWith: TalksWith | null;

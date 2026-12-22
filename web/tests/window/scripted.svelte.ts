@@ -217,6 +217,8 @@ export class ScriptedBoard implements Board {
     const talksWith = () => this.talksWith;
     const { me } = this;
     const list: List = {
+      loaded: null,
+      follows: null,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';

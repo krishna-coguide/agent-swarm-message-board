@@ -4,6 +4,7 @@
 import { LiveSession } from '../../src/board/session.svelte';
 import { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import { carryOut } from '../../src/feeds/carryOut';
+import { AtFeed } from './atFeed.svelte';
 import { Listed } from './listed.svelte';
 import { Shaped } from './shaped.svelte';
 import { Visit } from './visit.svelte';
@@ -23,5 +24,9 @@ window.beginSentence = () => {
 window.lookAt = (feed) => {
   if (!session.board) throw new Error('nobody is let in yet');
   return new Listed(session.board, feed);
+};
+window.readIn = (feed) => {
+  if (!session.board) throw new Error('nobody is let in yet');
+  return new AtFeed(session.board, feed);
 };
 window.Visit = Visit;
