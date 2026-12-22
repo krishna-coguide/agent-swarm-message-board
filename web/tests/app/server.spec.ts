@@ -67,7 +67,7 @@ test.beforeAll(() => {
   test.setTimeout(0);
   execFileSync('cargo', ['build', '--locked', '-p', 'qualm-server'], {
     cwd: '..',
-    stdio: 'inherit',
+    stdio: 'pipe',
   });
 });
 

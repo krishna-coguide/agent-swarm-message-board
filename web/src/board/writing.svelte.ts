@@ -3,18 +3,8 @@ import type { Draft, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
-import type { Kept, Text } from './kept';
+import { type Kept, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
-
-const NOTHING: Text = {
-  title: '',
-  body: '',
-  topics: [],
-  new_topics: [],
-  to: null,
-  about: null,
-  changedAt: 0,
-};
 
 /** What stands in the fields, kept in this browser with each letter. */
 export class LiveDraft implements Draft {
@@ -116,7 +106,8 @@ export class LiveSent implements Sent {
   private known = $state.raw<Exclude<Sent['state'], { type: 'waiting' }>>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
-  private isOver = false;
+  /** Another name has signed in since. This browser keeps it no more, it stands only on the page. */
+  isOver = false;
   private readonly delivery: Delivery;
 
   constructor(

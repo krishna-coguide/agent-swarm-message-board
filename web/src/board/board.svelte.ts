@@ -1,9 +1,9 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import { apart } from './apart.svelte';
 import type { Board, Draft, List, Refused, Sent, Thread } from './board';
 import { Calls } from './calls';
-import { answerChecks, type ServerMessage } from './checks';
-import type { Connection } from './connection';
+import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
 import { Kept } from './kept';
 import { LiveList } from './list.svelte';
@@ -162,6 +162,10 @@ export class LiveBoard implements Board {
     return this.sents;
   }
 
+  get hasUnkept(): boolean {
+    return this.kept.hasUnkept || this.sents.some(({ isOver }) => isOver);
+  }
+
   // What the connection brings.
 
   connected(connection: Connection): void {
@@ -180,29 +184,8 @@ export class LiveBoard implements Board {
     this.clock ??= setInterval(() => this.askAgain(), ASK_EARLY_EVERY_MS);
   }
 
-  /** False if it is not what was asked for. */
-  heard(message: Exclude<ServerMessage, { type: 'welcome' | 'beat' }>): boolean {
-    const expected = message.id === null ? undefined : this.calls.expected(message.id);
-    switch (message.type) {
-      case 'answer':
-        if (!expected || !answerChecks[expected](message.answer)) return false;
-        this.calls.answered(message.id, message.answer);
-        return true;
-      case 'refused':
-        if (!expected || message.id === null) return false;
-        this.calls.answered(message.id, { type: 'refused', refusal: message.refusal });
-        return true;
-      case 'new': {
-        const { row } = message;
-        this.items.hearRow(row);
-        const isForInbox = this.calls.watched(message.id)?.type !== 'swarm';
-        for (const live of this.shared.live()) live.knock(row, isForInbox);
-        return true;
-      }
-      case 'missed':
-        for (const live of this.shared.live()) live.connected();
-        return true;
-    }
+  heard(message: Heard): boolean {
+    return this.shared.heard(message);
   }
 
   lost(): void {
@@ -280,15 +263,4 @@ export class LiveBoard implements Board {
   private draftAt(on: Mark | null): LiveDraft {
     return this.drafts.get(on ? keyOf(on) : 'new', () => apart(() => new LiveDraft(on, this.kept)));
   }
-}
-
-/** A `$derived` does not hear of state that is made while it runs, and a window may well ask for a
- * list and read it in the same one. A root is a place of its own. */
-function apart<Value>(make: () => Value): Value {
-  let made: { value: Value } | undefined;
-  $effect.root(() => {
-    made = { value: make() };
-  });
-  if (!made) throw new Error('a root runs at once');
-  return made.value;
 }

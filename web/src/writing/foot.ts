@@ -1,0 +1,71 @@
+import type { Sent } from '../board/board';
+import type { NearTopic, Refusal } from '../wire';
+
+/** What stands beside the button of a new post. One thing at a time, and first what stops her. */
+export type Foot =
+  | { says: 'posting'; told: string[] }
+  /** Nobody knows whether it is there. It goes again by itself unless `canRetry`. The refusal is
+   * one at sign-in. */
+  | { says: 'unconfirmed'; refusal: Refusal | null; canRetry: boolean }
+  /** `topic` was to be a new one and looks like `near`. */
+  | { says: 'near'; topic: string; near: NearTopic }
+  | { says: 'refused'; refusal: Refusal }
+  /** The words of a draft lie there from an earlier time. */
+  | { says: 'left' }
+  | { says: 'thrown away' }
+  | { says: 'offline' }
+  | { says: 'problem'; problem: string }
+  | { says: 'no topic' }
+  | { says: 'nobody'; names: string[] }
+  /** Null: nobody is named, and the page cannot know who is meant. */
+  | { says: 'may miss'; name: string | null }
+  | { says: 'told'; names: string[] };
+
+export type Facts = {
+  /** What became of the post, once it was sent. */
+  sent: Sent['state'] | null;
+  isLeft: boolean;
+  isThrownAway: boolean;
+  isOffline: boolean;
+  /** Of what is written: its first sentence says it. */
+  problem: string | null;
+  topics: number;
+  /** As in `Told`. */
+  told: string[];
+  nobody: string[];
+  /** Who wrote the post above, unless it was the reader. */
+  above: string | null;
+};
+
+export function footOf(facts: Facts): Foot {
+  const { sent, told, nobody, above } = facts;
+  switch (sent?.type) {
+    // The page of a stored post has no foot. Until it stands there, nothing changes.
+    case 'stored':
+    case 'sending':
+      return { says: 'posting', told };
+    case 'waiting':
+      return { says: 'unconfirmed', refusal: null, canRetry: false };
+    case 'unconfirmed':
+      return { says: 'unconfirmed', refusal: sent.refusal, canRetry: !facts.isOffline };
+    case 'refused': {
+      const { refusal } = sent;
+      return refusal.code === 'near_topic'
+        ? { says: 'near', topic: refusal.topic, near: refusal.near }
+        : { says: 'refused', refusal };
+    }
+  }
+  if (facts.isLeft) return { says: 'left' };
+  if (facts.isThrownAway) return { says: 'thrown away' };
+  if (facts.isOffline) return { says: 'offline' };
+  if (facts.problem) return { says: 'problem', problem: facts.problem };
+  if (facts.topics === 0) return { says: 'no topic' };
+  if (nobody.length > 0) return { says: 'nobody', names: nobody };
+  if (above && !told.includes(above)) return { says: 'may miss', name: above };
+  return told.length > 0 ? { says: 'told', names: told } : { says: 'may miss', name: null };
+}
+
+/** Whether the button posts. A name that nobody has stops no one. */
+export function canPost({ says }: Foot): boolean {
+  return says === 'nobody' || says === 'may miss' || says === 'told';
+}

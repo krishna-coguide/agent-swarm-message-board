@@ -140,6 +140,27 @@ test('another program on this host has set a cookie of its own: nobody goes in a
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
+test('the cookie of another program answers at the window: the door asks nobody to stay', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
+  server.cookie = welcome('moss');
+  await page.goto('/s/atlas/');
+  await expect(qualm(page)).toHaveText('You are not signed in as dana.');
+  await expect(nameField(page)).toHaveValue('dana');
+
+  // With two cookies the server refuses, and a script sees neither.
+  server.cookie = refused({ code: 'bad_credential' });
+  server.answers = [welcome('dana')];
+  await passwordField(page).fill(`qualm_agent_${'5f'.repeat(32)}`);
+  await passwordField(page).press('Enter');
+  await expect.poll(() => server.sent.map(({ path }) => path)).toEqual(['/s/atlas/sign-in']);
+  await expect(passwordField(page)).toBeEditable();
+  await expect(page.getByText(/Another program/)).toBeVisible();
+});
+
 test('somebody else is signed in here: nothing is sent before the answer, and nobody signed out', async ({
   page,
   server,
@@ -188,6 +209,9 @@ test('starting over without an answer: another name gets another password, the k
   await page.goto('/s/atlas/enter');
   server.answers = [{ status: 503 }, { status: 503 }, { status: 503 }];
   await join(page, 'dnaa');
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
+  await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(keyField(page)).toHaveValue(KEY);
   await keyField(page).press('Enter');

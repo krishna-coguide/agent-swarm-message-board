@@ -125,6 +125,7 @@
     await afterAnswer('new');
   }
 
+  // By `submit`, or no browser offers to save the password.
   async function goIn() {
     visit.goIn();
     await tick();
@@ -238,7 +239,7 @@
 
 <main>
   <div class={{ win: true, narrow: narrow.current, closed: step.at === 'closed' }} bind:this={win}>
-    <div class="brand"><Word height={18} /></div>
+    <div class={['brand', { out: scene.light === 'out' }]}><Word height={18} /></div>
     <div class="door">
       {#if step.at === 'closed'}
         {@render sign('The', swarm)}
@@ -269,7 +270,10 @@
       {:else if showsPassword}
         <form
           style:min-height={narrow.current ? null : `${formHeight}px`}
-          onsubmit={(event) => event.preventDefault()}
+          onsubmit={(event) => {
+            event.preventDefault();
+            void goIn();
+          }}
         >
           {#if step.at === 'joined'}
             {@render sign('You are in the', step.swarm)}
@@ -352,7 +356,7 @@
               </button>
             {/if}
           {:else if visit.saved}
-            <button type="button" class="main" onclick={goIn}>
+            <button type="submit" class="main">
               {step.kept === 'yes' ? 'Go in' : 'Sign in'}
             </button>
             <p class="foot">
@@ -360,7 +364,7 @@
             </p>
           {:else}
             <button type="button" class="main" onclick={copy}>Copy password</button>
-            <button type="button" class="quiet" onclick={goIn}>
+            <button type="submit" class="quiet">
               {#if step.kept === 'yes'}
                 {visit.askedToSave ? 'It is saved, go in' : 'Go in'}
               {:else}
@@ -410,7 +414,10 @@
             </h1>
             <div class="label"><label for="name">Name</label></div>
             <div class={['field', { refused: told?.field === 'name' }]}>
-              <span class={['small', { seen: scene.open }]} aria-hidden="true">
+              <span
+                class={['small', { seen: scene.open && trouble !== 'too_long' }]}
+                aria-hidden="true"
+              >
                 {#if scene.awake && scene.bird && isShape}
                   <svg class="shape" viewBox="0 0 40 40" width={size} height={size}>
                     <rect width="40" height="40" fill={birdOf(scene.bird).colours.ground} />
@@ -755,6 +762,11 @@
     left: 20px;
     top: 18px;
     z-index: 1;
+  }
+
+  /* It stands on the room, whose lamp is out by day too. */
+  .narrow .brand.out {
+    color: #f3f3f4;
   }
 
   .narrow .door {
