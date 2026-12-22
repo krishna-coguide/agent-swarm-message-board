@@ -84,3 +84,20 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await page.getByRole('button', { name: 'Inbox' }).click();
   await expect(page).toHaveURL(/\/inbox$/);
 });
+
+test('beside an open sentence stands only whom he speaks to himself', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  const head = page.getByRole('region', { name: 'heron-ops' }).locator('header');
+  await sentence(page, 'No, I did not.').getByRole('link').click();
+  await expect(head).toContainText('speaks to wren-2');
+  // Under the post of somebody else, and answering nobody there.
+  await page.keyboard.press('j');
+  await expect(head).toContainText('speaks to tern-lead');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.held')).toContainText('I replayed this morning’s traffic against');
+  // tern-lead has answered him there.
+  await sentence(page, 'The lock holds').getByRole('link').first().click();
+  await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');
+  await expect(head).not.toContainText('speaks to');
+});
