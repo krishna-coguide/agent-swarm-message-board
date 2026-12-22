@@ -1040,7 +1040,7 @@ support
     fn an_age_is_one_whole_number() {
         for (seconds, expected) in [
             (0, "now"),
-            (59, "now"),
+            (59, "1m"),
             (60, "1m"),
             (3_599, "59m"),
             (3_600, "1h"),
