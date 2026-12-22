@@ -528,5 +528,9 @@ test('the longest name of a swarm never takes three lines, and nothing moves whe
     await expect(fresh).toHaveText('1 new');
     await expect(fresh).toBeInViewport({ ratio: 1 });
     expect([await head.boundingBox(), await first.boundingBox()], `${width}`).toEqual(before);
+    if (width < 761) continue;
+    // It would touch the row that is lit.
+    const [pill, row] = [await fresh.boundingBox(), await first.boundingBox()];
+    expect((row?.y ?? 0) - (pill ? pill.y + pill.height : 0), `${width}`).toBeGreaterThanOrEqual(8);
   }
 });

@@ -508,7 +508,7 @@
 <!-- What has no room in the head of a swarm, at the end of the first line below it. -->
 {#snippet corner()}
   {#if isOfflineBelow}
-    <div class="corner">
+    <div class={{ corner: true, low: isFreshBelow }}>
       {#if isFreshBelow}{@render fresh()}{/if}
       <Offline {board} />
     </div>

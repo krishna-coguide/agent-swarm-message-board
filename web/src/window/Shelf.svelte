@@ -197,6 +197,11 @@
     padding-top: 2px;
   }
 
+  /* From the start, or the rows would move when something new stands beside it. */
+  .rows > :global(.low + :is(h2, .order)) {
+    padding-bottom: 13px;
+  }
+
   .rows > :global(p) {
     padding: 2px 14px 5px;
     color: var(--text-3);
@@ -343,6 +348,10 @@
 
     .rows > :global(h2) {
       padding-inline: 18px;
+    }
+
+    .rows > :global(.low + :is(h2, .order)) {
+      padding-bottom: 5px;
     }
 
     .rows > :global(p) {
