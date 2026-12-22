@@ -40,6 +40,12 @@ async fn a_new_credential_is_shown_once_and_ends_the_old_one() {
     let program = start(&place);
     let mut dana = Peer::join(program.address, "dana", 1).await;
     assert!(dana.post("Offer 12 is signed", "", &["offers"]).await.new);
+    // Whoever took the old one may keep as many open as an agent can have.
+    let mut taken = vec![dana];
+    while taken.len() < AGENT_MAX_CONNECTIONS {
+        let peer = Peer::sign_in(program.address, with(credential(1))).await;
+        taken.push(peer.ok().unwrap());
+    }
 
     let output = replace(&place, "atlas", "dana");
     let words = String::from_utf8(output.stderr).unwrap();

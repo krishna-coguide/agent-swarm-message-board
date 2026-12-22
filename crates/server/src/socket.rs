@@ -105,8 +105,9 @@ pub async fn dispatch(
     // Those that say `hello`, and those that hear why they are sent away.
     let mut opening = JoinSet::new();
     let mut connections = JoinSet::new();
-    // Whose each of `connections` is.
-    let mut agents: HashMap<Id, i64> = HashMap::new();
+    // What each of `connections` signed in with. Not whose it is: those of a credential that was
+    // replaced may stay open, and must not keep out whoever has the new one.
+    let mut credentials: HashMap<Id, String> = HashMap::new();
     loop {
         select! {
             () = stop.cancelled() => break,
@@ -123,11 +124,11 @@ pub async fn dispatch(
                 let Some((mut line, member)) = opened.unwrap_or_else(report) else {
                     continue;
                 };
-                let same = agents.values().filter(|agent| **agent == member.agent);
+                let credential = member.credential_sha256.clone();
+                let same = credentials.values().filter(|other| **other == credential);
                 if same.count() < AGENT_MAX_CONNECTIONS {
-                    let agent = member.agent;
                     let talk = connections.spawn(serve(line, member, context.clone()));
-                    agents.insert(talk.id(), agent);
+                    credentials.insert(talk.id(), credential);
                 } else {
                     opening.spawn(async move {
                         line.refuse(None, too_many(Limit::Connections)).await;
@@ -144,7 +145,7 @@ pub async fn dispatch(
                         id
                     }
                 };
-                agents.remove(&id);
+                credentials.remove(&id);
             }
         }
     }
