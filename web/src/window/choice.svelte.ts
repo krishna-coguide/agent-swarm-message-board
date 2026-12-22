@@ -23,6 +23,8 @@ export class Choice {
   /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
    * read by now. */
   lastOpen: number | null = null;
+  /** What was open when a search began. What is opened in a search does not outlast it. */
+  #before: { item: number | null } | null = null;
   /** How far each list was scrolled when it was left. */
   readonly places: Record<string, number> = {};
   /** The list whose row in the side was pressed, until it has let in what waits. */
@@ -54,6 +56,18 @@ export class Choice {
     this.#board = board;
     // What the board looks at while it asks must not make this anew.
     untrack(() => void this.again());
+  }
+
+  get beforeSearch(): number | null {
+    return this.#before?.item ?? null;
+  }
+
+  search(isGoingOn: boolean): void {
+    if (isGoingOn) this.#before ??= { item: this.lastOpen };
+    else if (this.#before) {
+      this.lastOpen = this.#before.item;
+      this.#before = null;
+    }
   }
 
   /** What waits in a list comes in, and the list is at its top again. Says how much that was. */

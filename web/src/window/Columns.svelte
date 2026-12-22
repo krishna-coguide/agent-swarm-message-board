@@ -104,6 +104,7 @@
     if (open && opened) goTo(placeOf(open.item), 'push');
     else if (width === 'phone' && (open || lost)) goTo(closed, 'push');
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
+    else if (isSearch || room.search.isAtHead) room.search.leave();
     else if (back !== null) goTo(back, 'push');
   }
 
