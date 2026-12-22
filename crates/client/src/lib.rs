@@ -16,7 +16,7 @@ use qualm_wire::{
     Answer, Call, ClientMessage, Credential, Item, Key, Part, Posted, Refusal, SignIn,
     Subscription, VERSION,
 };
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 /// One call with all its repeats.
@@ -184,22 +184,30 @@ impl Client {
         after: &mut Option<u64>,
         mut link: impl FnMut(Link),
     ) -> Result<Vec<Part>, Error> {
+        let mut lost = false;
         let mut failures = 0;
         loop {
             let result = match self.open().await {
                 Ok(connection) => {
-                    if failures > 0 {
-                        failures = 0;
+                    if lost {
+                        lost = false;
                         link(Link::Back);
                     }
-                    self.wait_on(connection, after).await
+                    let start = Instant::now();
+                    let result = self.wait_on(connection, after).await;
+                    // Not at once, or a server that lets us in and drops us is asked every second.
+                    if start.elapsed() > PAUSE_MAX {
+                        failures = 0;
+                    }
+                    result
                 }
                 Err(error) => Err(error),
             };
             let Err(Error::Unreachable(cause)) = result else {
                 return result;
             };
-            if failures == 0 {
+            if !lost {
+                lost = true;
                 link(Link::Lost(cause));
             }
             sleep(pause(failures)).await;
