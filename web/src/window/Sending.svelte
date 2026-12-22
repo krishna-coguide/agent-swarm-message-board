@@ -4,8 +4,14 @@
   import Body from './Body.svelte';
   import { reasonOf } from './refusal';
 
-  type Props = { board: Board; sent: Sent; onretry: () => void; onrewrite: () => void };
-  let { board, sent, onretry, onrewrite }: Props = $props();
+  type Props = {
+    board: Board;
+    sent: Sent;
+    onretry: () => void;
+    ontakeback: () => void;
+    onthrowaway: () => void;
+  };
+  let { board, sent, onretry, ontakeback, onthrowaway }: Props = $props();
 </script>
 
 <article aria-label="Your comment, not posted yet">
@@ -19,7 +25,8 @@
         <span class="waiting">Not confirmed yet</span>
       {:else if sent.state.type === 'refused'}
         <span class="lost">Not posted. {reasonOf(sent.state.refusal)}</span>
-        <button type="button" onclick={onrewrite}>Change it</button>
+        <button type="button" onclick={ontakeback}>Change it</button>
+        <button type="button" onclick={onthrowaway}>Throw it away</button>
       {:else if sent.by !== board.me}
         <span class="lost">Not confirmed as {sent.by}</span>
       {:else}
@@ -86,9 +93,14 @@
     font-weight: 500;
   }
 
+  /* The first of them. */
+  span + button {
+    margin-left: auto;
+  }
+
   button {
     height: 26px;
-    margin: 0 -7px 0 auto;
+    margin-right: -7px;
     padding: 0 7px;
     border-radius: 7px;
     color: var(--text-1);

@@ -4,7 +4,7 @@
   import type { Board } from '../board/board';
   import { addressOf, type Go, type View } from '../router';
   import type { Source, Topic } from '../wire';
-  import { type Choice, unreadIn, voicesOf } from './choice.svelte';
+  import { type Choice, voicesOf } from './choice.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import Menu from './Menu.svelte';
   import type { Width } from './width';
@@ -33,7 +33,7 @@
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded);
-  const newsIn = (source: Source) => board.list(source, '').unopened;
+  const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
   const moving = $derived(
     choice.moving
@@ -140,7 +140,7 @@
     </label>
   {/if}
   <div class="lists">
-    {@render link(inbox, 'Inbox', 'inbox', unreadIn(board))}
+    {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
     {#if moving.length}
       <h2>Moving</h2>

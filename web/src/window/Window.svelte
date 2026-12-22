@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Go, View } from '../router';
-  import { Choice, unreadIn } from './choice.svelte';
+  import { Choice, rowsOf } from './choice.svelte';
   import { followClock, setNow } from './clock.svelte';
   import Icon from './Icon.svelte';
   import { isTyping } from './keys';
@@ -43,7 +43,7 @@
     const [shown, leads] = [list, isFeed ? choice.leads : null];
     if (!isListed) return null;
     return untrack(() => {
-      const numbers = (shown.rows ?? []).map(({ listed }) => listed.item);
+      const numbers = rowsOf(shown).map(({ listed }) => listed.item);
       if (lastOpen !== null && numbers.includes(lastOpen)) return lastOpen;
       return leads?.forYou[0] ?? leads?.agreed[0] ?? numbers[0] ?? null;
     });
@@ -56,7 +56,7 @@
     touched = null;
   });
 
-  const unread = $derived(unreadIn(board));
+  const unread = $derived(board.list({ type: 'inbox' }, '').news);
 
   let isUnfolded = $state(false);
   let whole = $state.raw<number[]>([]);

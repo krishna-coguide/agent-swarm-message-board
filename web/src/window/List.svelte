@@ -22,7 +22,7 @@
   import type { Board } from '../board/board';
   import { addressOf } from '../router';
   import type { Row as RowOf } from '../wire';
-  import { type Choice, isUnread } from './choice.svelte';
+  import { type Choice, isUnread, rowsOf } from './choice.svelte';
   import Icon from './Icon.svelte';
   import Offline from './Offline.svelte';
   import Row from './Row.svelte';
@@ -46,27 +46,29 @@
   const isLoaded = $derived(list.rows !== null);
   // Changes when the list is opened and when new rows are let in, and only then.
   let round = $state(0);
-  const wasUnread = $derived.by((): number[] => {
+  const wasNew = $derived.by((): number[] => {
     void [key, round];
     if (!isLoaded) return [];
-    return untrack(() => list.rows ?? [])
-      .filter((row) => untrack(() => isUnread(board, row)))
-      .map(({ listed }) => listed.item);
+    return untrack(() =>
+      rowsOf(list)
+        .filter(list.isNew)
+        .map(({ listed }) => listed.item),
+    );
   });
 
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
-    const { rows } = list;
-    if (!rows) return null;
+    if (!list.rows) return null;
+    const rows = rowsOf(list);
     if (isInbox) return groupsOfInbox(rows);
     if (!isFeed) return rows.length ? [{ name: '', rows }] : [];
     const { leads } = choice;
     if (!leads) return null;
     const leading = [...leads.forYou, ...leads.agreed];
-    const rowsOf = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
+    const known = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
     const found = [
-      { name: 'For you', rows: rowsOf(leads.forYou) },
-      { name: 'Most agreed', rows: rowsOf(leads.agreed) },
+      { name: 'For you', rows: known(leads.forYou) },
+      { name: 'Most agreed', rows: known(leads.agreed) },
       { name: 'Newest', rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
     ].filter(({ rows }) => rows.length);
     // Alone, a heading divides nothing.
@@ -75,7 +77,7 @@
 
   /** A row that has been read meanwhile stays where it is. */
   function groupsOfInbox(rows: readonly RowOf[]): Group[] {
-    const isNew = ({ listed }: RowOf) => wasUnread.includes(listed.item);
+    const isNew = ({ listed }: RowOf) => wasNew.includes(listed.item);
     const found = [
       { name: 'New', rows: rows.filter(isNew) },
       { name: 'Earlier', rows: rows.filter((row) => !isNew(row)) },
@@ -162,13 +164,21 @@
               words={view.words}
               draft={row.listed.item === touched ? '' : board.draft(row.listed.item).body}
               isOpen={row.listed.item === open}
-              isUnread={isUnread(board, row)}
+              isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
               isLead={name === 'For you' || name === 'Most agreed'}
               hasTopic={view.source.type !== 'topic'}
             />
           {/each}
         {:else}
-          <p>{view.words ? `Nothing found for “${view.words}”` : 'Nothing here yet'}</p>
+          <p>
+            {#if view.words}
+              Nothing found for “{view.words}”
+            {:else if list.rows === 'gone'}
+              Nobody here is called {nameOf(view)}
+            {:else}
+              Nothing here yet
+            {/if}
+          </p>
         {/each}
         {#if list.hasMore}
           {#key list.rows?.length}

@@ -163,6 +163,10 @@
     content: '';
   }
 
+  .found .said :global(.body) {
+    color: var(--text-1);
+  }
+
   .found::after {
     position: absolute;
     inset: -10px -14px 10px;

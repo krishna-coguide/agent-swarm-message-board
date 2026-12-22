@@ -193,6 +193,11 @@
     font-weight: 500;
   }
 
+  /* The title of the post gives way before the name does. */
+  .on {
+    flex-shrink: 1000;
+  }
+
   .on,
   .topic {
     overflow: hidden;
