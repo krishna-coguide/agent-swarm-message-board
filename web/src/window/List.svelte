@@ -235,6 +235,20 @@
     }));
   }
 
+  /** The post that lies open, also where she came for a comment on it. Null until that is known. */
+  const openPost = $derived.by(() => {
+    if (open === null) return null;
+    const kind = board.row(open)?.listed.kind;
+    if (kind) return kind.type === 'comment' ? kind.on : open;
+    const { post } = board.thread(open);
+    return post && post !== 'gone' ? post.item : null;
+  });
+  /** One row at most: that of the comment, or else that of its post. */
+  const lit = $derived.by(() => {
+    const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
+    return [open, openPost].find((item) => item !== null && items.includes(item)) ?? null;
+  });
+
   let shelf = $state<Shelf>();
 
   /** Enter in the field opens the first of what is found, also if it is still on its way. */
@@ -428,8 +442,11 @@
         <h2>{name}</h2>
       {/if}
       {#each rows as row (row.listed.item)}
-        {const isOpen = $derived(row.listed.item === open)}
-        {const draft = $derived(isTouched && isOpen ? '' : begunIn(board.draft(row.listed.item)))}
+        {const { item } = $derived(row.listed)}
+        {const isOpen = $derived(item === lit)}
+        <!-- While she writes, her words stand in the field. -->
+        {const isInField = $derived(isTouched && (item === open || item === openPost))}
+        {const draft = $derived(isInField ? '' : begunIn(board.draft(item)))}
         {#if author}
           <Line
             {row}

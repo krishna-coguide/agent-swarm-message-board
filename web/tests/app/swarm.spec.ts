@@ -524,6 +524,28 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveTitle('Qualm');
 });
 
+test('where she came for a comment one row is lit: its own, or else that of its post', async ({
+  page,
+  server,
+}) => {
+  const other = server.store('moss', 20, 'At noon');
+  await page.goto(`/s/atlas/?item=${other.item}`);
+  const lit = page.locator('.rows a[aria-current]');
+  await expect(lit).toHaveText(/^\s*Night 19/);
+  // Her words are in the field, and not at the row as well.
+  await reply(page).fill('Half a line');
+  await expect(lit).not.toContainText('Half a line');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Night 18');
+  await expect(lit).toHaveText(/^\s*Night 18/);
+
+  // Under "For you" it has a row, and its post stands further down.
+  const { item } = server.store('moss', 20, '@dana at noon');
+  await page.goto(`/s/atlas/?item=${item}`);
+  await expect(lit).toHaveText(/@dana at noon/);
+});
+
 test('in a new browser new is what came to her after her own last word', async ({
   page,
   server,
