@@ -23,15 +23,16 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)'; free -m
           CI=1 nix develop -c bash -c 'bun install --frozen-lockfile && bunx vite build && bunx vite build --mode tests'
           (vmstat -t 5 > /tmp/load.txt &)
-      - name: The red test behind the two heaviest files
+      - name: The red test behind the two heaviest files, ten rounds
         if: always()
         run: CI=1 nix develop -c bash look.sh still
       - name: The same place, with the times, with and without the clock of the tests
         if: always()
         run: CI=1 nix develop -c bash look.sh times
-      - name: All that runs beside WebKit
-        if: always()
-        run: CI=1 nix develop -c bash look.sh all
+      # What the page showed when a web test failed. There is nothing if it failed before.
+      - if: failure()
+        working-directory: .
+        run: cat web/test-results/*/error-context.md || true
       - name: The load meanwhile
         if: always()
         run: cat /tmp/load.txt
