@@ -52,8 +52,8 @@
 
 <canvas
   style:background={ground}
-  bind:clientWidth={shownWidth}
-  bind:clientHeight={shownHeight}
+  bind:offsetWidth={shownWidth}
+  bind:offsetHeight={shownHeight}
   {@attach ask}
   {@attach draw}
 >
