@@ -8,8 +8,8 @@ use serde::Serialize;
 use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
-    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, on_brackets, plural,
-    quoted, ways_in, ways_on,
+    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, moment, on_brackets,
+    plural, quoted, ways_in, ways_on,
 };
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
@@ -102,7 +102,7 @@ impl Discussed {
     fn about(&self, flag: &str, now: u64) -> String {
         let id = self.id;
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
-        let age = age(self.at, now);
+        let (age, at) = (age(self.at, now), moment(self.at));
         let mut text = match (&self.what, &self.title) {
             (What::Comment { on, on_title, to }, _) => {
                 let mut text = format!("On {on} {}", barred(on_title));
@@ -112,13 +112,13 @@ impl Discussed {
                         plural(self.earlier, "comment")
                     );
                 }
-                text + &format!("\n{id} {age} {author}{}\n", answered(*on, *to))
+                text + &format!("\n{id} {age} {author}{}, {at}\n", answered(*on, *to))
             }
             (What::Post, title) => {
                 let topics = all_of(&self.topics);
                 let title = barred(title.as_deref().unwrap_or_default());
                 let space = if self.body.is_empty() { "" } else { "│\n" };
-                format!("{id} {age} {author}, in {topics}\n{title}{space}")
+                format!("{id} {age} {author}, in {topics}, {at}\n{title}{space}")
             }
         };
         if !self.body.is_empty() {
@@ -183,9 +183,10 @@ impl Comment {
             What::Post => String::new(),
             What::Comment { on, to, .. } => answered(on, to),
         };
-        let age = age(self.at, now);
+        let (age, at) = (age(self.at, now), moment(self.at));
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
-        return format!("{} {age} {author}{place}\n{}", self.id, barred(&self.body));
+        let body = barred(&self.body);
+        return format!("{} {age} {author}{place}, {at}\n{body}", self.id);
     }
 }
 
@@ -620,7 +621,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "58 2m moth (6 good), +7, in refunds and payments\n│ Double [2Jrefunds\n",
+                "58 2m moth (6 good), +7, in refunds and payments, 1970-01-01 00:00 UTC\n│ Double [2Jrefunds\n",
             ),
             (
                 post("Since Monday.\n3 comments"),
@@ -628,7 +629,7 @@ mod tests {
                 answers(),
                 12,
                 Some(112),
-                "58 2m moth (6 good), +7, in refunds and payments\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth (6 good), +7\n│ Partial ones?\n80 2m moth, +7, to 74\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNames without brackets are not rated yet. That is no warning.\nNext: qualm read 112 --as reviewer\n",
+                "58 2m moth (6 good), +7, in refunds and payments, 1970-01-01 00:00 UTC\n│ Double [2Jrefunds\n│\n│ Since Monday.\n│ 3 comments\n\n14 comments\n74 2m moth (6 good), +7, 1970-01-01 00:00 UTC\n│ Partial ones?\n80 2m moth, +7, to 74, 1970-01-01 00:00 UTC\n│ @moth yes\n│\n│ Next: x\n\n12 more comments.\nNames without brackets are not rated yet. That is no warning.\nNext: qualm read 112 --as reviewer\n",
             ),
             (
                 comment(74, 58, "Partial ones?"),
@@ -636,7 +637,7 @@ mod tests {
                 Vec::new(),
                 0,
                 None,
-                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth (6 good), +7\n│ Partial ones?\n",
+                "On 58 │ Double refunds\n│ 3 more comments.\n2 comments before this one: qualm read 58 --as reviewer\n\n74 2m moth (6 good), +7, 1970-01-01 00:00 UTC\n│ Partial ones?\n",
             ),
         ] {
             let discussion = Discussion {
@@ -681,7 +682,7 @@ mod tests {
             return Discussed::new(discussion, "").text("", 0);
         };
         // The text alone would fit, but not with the count and the command below it.
-        let long = "x".repeat(OUTPUT_MAX_CHARS - 90);
+        let long = "x".repeat(OUTPUT_MAX_CHARS - 110);
         let all = text(post(&long), vec![comment(59, 58, "Yes")], 7, Some(60));
         assert!(all.starts_with(
             "8 comments follow this long text. If it was cut: qualm read 59\n\n58 now moth (6 good), +7, in "

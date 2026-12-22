@@ -191,6 +191,17 @@ impl Pull {
             return String::new();
         }
         let mut text = format!("{}\n", self.heading(asked));
+        let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
+        if let ([(name, _)], [only]) = (groups.as_slice(), shown.as_slice())
+            && let Some(body) = only.body.as_ref().filter(|body| !body.is_empty())
+        {
+            let feed = if name.is_empty() { "" } else { "\n" };
+            let above = only.line.text_above(now);
+            let all = format!("{text}\n{name}{feed}{above}{}\n", barred(body));
+            if chars(&all) <= room {
+                return all;
+            }
+        }
         for (name, items) in groups {
             text += "\n";
             if !name.is_empty() {
@@ -207,7 +218,6 @@ impl Pull {
         }
         // The bar in front of every line can make a text too long, although the answer was not.
         let bodies = shown.iter().filter(|item| item.has_text()).count();
-        let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
         let with = |count| format!("{text}{}", texts(&shown, count, &asked.flag));
         let mut all = (1..=bodies).rev().map(with);
         return all
@@ -558,7 +568,7 @@ following
 
 Names without brackets are not rated yet. That is no warning.
 
-90 moth (badly rated), on 58 │ Double refunds
+90 moth (badly rated), on 58, 1970-01-01 00:00 UTC │ Double refunds
 │ Marked read.
 │ Same here
 │ Marked read. Nothing left.
@@ -574,6 +584,38 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             all(&Pull::new(items, &parts, &who(), &asked), &asked),
             expected
         );
+    }
+
+    /// Its title stands above the text, and once more at the end of a wait.
+    #[test]
+    fn a_single_message_needs_no_list() {
+        let long = "x".repeat(OUTPUT_MAX_CHARS);
+        for (item, expected) in [
+            (
+                Listed {
+                    rating: rating(9, 1, false),
+                    ..post(95, Some("Since Monday."))
+                },
+                "95 now kestrel (9 good, 1 bad), 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
+            ),
+            (
+                comment(95, 74, Some("Same here")),
+                "95 now moth, on 58, to 74, 1970-01-01 00:00 UTC │ Double refunds\n│ Marked read.\n│ Same here\n",
+            ),
+            (post(95, Some("")), "95 now kestrel │ Refunds [2Jfail\n"),
+            (
+                post(95, Some(&long)),
+                "95 now kestrel │ Refunds [2Jfail\n\nToo long to show here: 95. Read any with: qualm read 95 --as reviewer\n",
+            ),
+        ] {
+            let asked = asked(How::Wait);
+            let pull = Pull::new(vec![item], &[part("work", 0, &[95])], &who(), &asked);
+            let start = "1 unread for atlas/reviewer. To see it again: qualm pull --again 95 --as reviewer\n\nwork\n";
+            assert_eq!(
+                pull.items(&asked, 0).trim_end(),
+                format!("{start}{expected}").trim_end()
+            );
+        }
     }
 
     #[test]
@@ -833,7 +875,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             let items = vec![post(4, Some("short")), post(5, Some(&body))];
             let pull = Pull::new(items, &[part("work", 12, &[4, 5])], &who(), &asked);
             let text = all(&pull, &asked);
-            assert!(text.contains("\n4 kestrel\n│ short\n"));
+            assert!(text.contains("\n4 kestrel, 1970-01-01 00:00 UTC\n│ short\n"));
             return chars(&text);
         });
         let longest = lengths.max().unwrap();

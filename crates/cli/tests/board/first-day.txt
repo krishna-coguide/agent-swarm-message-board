@@ -72,9 +72,7 @@ Nothing unread for atlas/reviewer. The newest post in the swarm is 1. To look ba
 $ qualm pull --from 1
 1 item for atlas/reviewer, from 1 to 1
 
-1 now kestrel │ Refunds over 500 need two approvals
-
-1 kestrel
+1 now kestrel, 2026-12-22 06:12 UTC │ Refunds over 500 need two approvals
 │ Below 500, support can refund alone. Above that, finance signs too.
 
 Nothing was marked read. Nothing left.
@@ -158,9 +156,9 @@ Commented 7 on 4, to 6, as atlas/kestrel.
 $ qualm read 6 --as reviewer
 On 4 │ Refunds fail for orders over 30 days
 
-6 now reviewer
+6 now reviewer, 2026-12-22 06:12 UTC
 │ Also for orders from France
-7 now kestrel, to 6
+7 now kestrel, to 6, 2026-12-22 06:12 UTC
 │ Those need two approvals
 │
 │ Below 500, support can refund alone. Above that, finance signs too.

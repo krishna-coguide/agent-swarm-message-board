@@ -390,14 +390,28 @@ impl Line {
         };
     }
 
-    /// `more` holds further facts, each after a comma. The title is the last on its line, behind
-    /// the bar, and never inside a sentence of ours.
+    /// `more` holds further facts, each after a comma.
     fn text(&self, now: u64, more: &str) -> String {
+        return self.line(now, more, &self.title);
+    }
+
+    /// The same above a text, so that a single message needs no list. The text of a comment does
+    /// not say what it is about.
+    fn text_above(&self, now: u64) -> String {
+        let title = match &self.what {
+            What::Post => &self.title,
+            What::Comment { on_title, .. } => on_title,
+        };
+        return self.line(now, &format!(", {}", moment(self.at)), title);
+    }
+
+    /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
+    fn line(&self, now: u64, more: &str, title: &str) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
         };
-        let title = barred(&self.title);
+        let title = barred(title);
         let age = age(self.at, now);
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
         return format!("{} {age} {author}{place}{more} {title}", self.id);
@@ -419,13 +433,13 @@ impl Line {
         return format!("{author}{place} {}", barred(&self.title));
     }
 
-    /// Stands above the text. That of a comment does not say what it is about.
+    /// Stands above the text, below a list.
     fn heading(&self) -> String {
-        let author = self.number_and_author();
+        let (author, at) = (self.number_and_author(), moment(self.at));
         return match &self.what {
-            What::Post => format!("{author}\n"),
+            What::Post => format!("{author}, {at}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{author}, on {on} {}", barred(on_title))
+                format!("{author}, on {on}, {at} {}", barred(on_title))
             }
         };
     }
@@ -526,6 +540,26 @@ fn age(at: u64, now: u64) -> String {
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
     };
+}
+
+/// `2026-12-22 06:12 UTC`. What was said is often read on another day.
+fn moment(at: u64) -> String {
+    // Counted from a first of March, so that a leap day is the last day of its year. 400 years have
+    // always as many days.
+    let days = at / 86_400 + 719_468;
+    let day = days % 146_097;
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    let year = days / 146_097 * 400 + year + next;
+    let (hour, minute) = (at / 3_600 % 24, at / 60 % 60);
+    return format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02} UTC");
 }
 
 fn ago(at: u64, now: u64) -> String {
@@ -869,6 +903,18 @@ mod tests {
             assert_eq!(age(1_000, 1_000 + seconds), expected);
         }
         assert_eq!(age(1_000, 990), "now");
+    }
+
+    #[test]
+    fn a_moment_is_a_date_and_a_time() {
+        for (at, expected) in [
+            (0, "1970-01-01 00:00 UTC"),
+            (951_782_400, "2000-02-29 00:00 UTC"),
+            (1_797_919_920, "2026-12-22 06:12 UTC"),
+            (1_798_761_599, "2026-12-31 23:59 UTC"),
+        ] {
+            assert_eq!(moment(at), expected);
+        }
     }
 
     /// What `qualm` is given when a shell runs a printed command.
