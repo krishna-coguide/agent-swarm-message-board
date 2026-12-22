@@ -43,6 +43,14 @@ test('the number at the Inbox is what is unread, and an opened row stays', async
   const headings = dana.list.getByRole('heading', { level: 2 });
   await expect(headings).toHaveText(['New', 'Earlier']);
   expect((await dana.authors())[0]).toBe('heron');
+
+  // The next time nothing is new there, and what she reads stays beside it.
+  await dana.link(/^refunds/).click();
+  await expect(dana.title).toHaveText(/^Refunds take nine days/);
+  await dana.link(/^Inbox$/).click();
+  await expect(headings).toHaveText(['Earlier']);
+  await expect(dana.title).toHaveText(/^Refunds take nine days/);
+  await expect(dana.list.locator('a[aria-current]')).toHaveCount(0);
 });
 
 test('another list opens its first post, but never in place of what the address names', async ({
@@ -221,6 +229,23 @@ test('a search without a connection says when it starts', async ({ dana, page })
   await expect(dana.list.locator('mark').first()).toHaveText('token');
 });
 
+test('beside an open sentence the others of its author stand under one name', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await dana.link(/^dana$/).click();
+  await expect(page).toHaveURL(/\/by\/dana$/);
+  await page.evaluate(
+    (item) => void navigation.navigate(`/s/platform/by/tern-lead?item=${item}`),
+    CHECKOUT,
+  );
+  const rows = dana.list.locator('a[data-item]');
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('tern-lead');
+  await expect(rows.filter({ hasText: 'tern-lead' })).toHaveCount(0);
+  await expect(dana.list.locator('a[aria-current]')).toHaveText(/^\s*Checkout failed/);
+});
+
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');
@@ -255,6 +280,19 @@ test('she sits down where she has written, once it is stored', async ({ dana, pa
   await incidents.locator('.seat').last().hover();
   await expect(incidents.getByText('dana')).toBeVisible();
   expect(await below.boundingBox()).toEqual(before);
+});
+
+test('the lists scroll, the page itself never does', async ({ page }) => {
+  for (const address of ['/window/', '/topics/', '/somebody/']) {
+    await page.goto(address);
+    await expect(page.locator('main a').nth(9)).toBeAttached();
+    const top = await page.evaluate(() => {
+      const whole = document.documentElement;
+      whole.scrollTop = whole.scrollHeight;
+      return whole.scrollTop;
+    });
+    expect(top, address).toBe(0);
+  }
 });
 
 test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
