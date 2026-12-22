@@ -118,6 +118,26 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await expect(page).toHaveURL(/\/inbox$/);
 });
 
+test('out of a sentence is one step back, and the next leads to where she came from', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await page.evaluate(() => void navigation.navigate('/s/platform/?item=4146'));
+  await expect(page.getByRole('region', { name: 'Open post' })).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/s/platform/by/heron-ops'));
+  for (const leave of [
+    () => page.keyboard.press('Escape'),
+    () => page.getByRole('link', { name: 'Back to heron-ops' }).click(),
+  ]) {
+    await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
+    await expect(page).toHaveURL(/by\/heron-ops\?item=/);
+    await leave();
+    await expect(page).toHaveURL(/by\/heron-ops$/);
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(/platform\/\?item=4146$/);
+});
+
 test('beside an open sentence stands only whom he speaks to himself', async ({ page }) => {
   await open(page, '?name=heron-ops');
   const head = page.getByRole('region', { name: 'heron-ops' }).locator('header');
