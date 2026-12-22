@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { LiveCount } from './board/count.svelte';
   import { LiveSession } from './board/session.svelte';
   import Door from './door/Door.svelte';
   import First from './first/First.svelte';
@@ -51,11 +52,21 @@
   const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
   const isStill = $derived(!board || shutOut !== null);
 
-  const known = $derived.by(() => {
+  const remembered = $derived.by(() => {
     // Whoever is let in is remembered.
     void board;
-    return swarms().map((remembered) => remembered.swarm);
+    return swarms();
   });
+  let counts = $state.raw<Record<string, LiveCount>>({});
+  $effect(() => {
+    const others = board ? remembered.filter((other) => other.swarm !== swarm) : [];
+    const made = untrack(() => others.map((other) => [other.swarm, new LiveCount(other)] as const));
+    counts = Object.fromEntries(made);
+    return () => made.forEach(([, count]) => count.close());
+  });
+  const known = $derived(
+    remembered.map(({ swarm: name }) => ({ name, news: counts[name]?.news ?? 0 })),
+  );
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   const openInFeed = (item: number | null) =>

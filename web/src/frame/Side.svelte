@@ -23,6 +23,7 @@
   import Menu from './Menu.svelte';
   import { type Moving, voicesOf } from './moving.svelte';
   import Topic from './Topic.svelte';
+  import type { Swarm } from './swarm';
   import type { Width } from './width';
 
   type Props = {
@@ -33,7 +34,7 @@
     go: Go;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
-    swarms: string[];
+    swarms: Swarm[];
     signOut: () => Promise<boolean>;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
@@ -68,7 +69,7 @@
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarms, onnewpost];
+    void [height, moving.topics, followed, swarms.length, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -100,7 +101,9 @@
   const isLit = (source: Wire.Source) =>
     !(isLitInMoving && source.type === 'topic') && isHere(source);
 
-  const hasNews = $derived(followed.some((source) => newsIn(source) !== 0));
+  const hasNews = $derived(
+    followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
+  );
 
   const isHere = (source: Wire.Source) =>
     view !== null &&
@@ -237,15 +240,17 @@
         {/each}
       {/if}
       <h2>Swarms</h2>
-      {#each swarms as swarm (swarm)}
+      {#each swarms as { name, news } (name)}
         <a
           class="link"
-          aria-current={swarm === board.swarm && swarms.length > 1 ? 'true' : undefined}
-          href={addressOf(swarm, { source: { type: 'swarm' }, words: '', item: null })}
+          aria-current={name === board.swarm && swarms.length > 1 ? 'true' : undefined}
+          aria-label={news ? `${name}, ${amount(news)} new` : name}
+          href={addressOf(name, { source: { type: 'swarm' }, words: '', item: null })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
-          <span class="name">{swarm}</span>
+          <span class="name">{name}</span>
+          {#if news}<span class="count">{amount(news)}</span>{/if}
         </a>
       {/each}
     {/if}
