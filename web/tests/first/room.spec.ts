@@ -183,18 +183,25 @@ test('an answer goes to the sentence it was begun under, and that one stays', as
   // Hers stands long enough to be read, and then comes what waited.
   await page.clock.fastForward(2000);
   await expect(page.getByText('The build is red.')).toBeHidden();
+  // Another answer does not put that off, and the last one is heard.
+  await dana.arrive(answer(5, 'heron', 'Since six.', 3));
+  // With each answer the real board makes all of them anew.
+  await page.evaluate(() => {
+    window.board.items = window.board.items.map((item) => ({ ...item }));
+  });
+  await expect(page.getByRole('button', { name: 'heron has answered' })).toBeVisible();
   await page.clock.fastForward(2000);
-  await expect(page.getByText('The build is red.')).toBeVisible();
+  await expect(page.getByText('Since six.')).toBeVisible({ timeout: 1000 });
 
   // Whoever asks for the next one answers that.
-  await page.keyboard.type('Since when');
-  await dana.arrive(answer(5, 'heron', 'I look.', 3));
-  await page.getByRole('button', { name: 'heron has answered' }).click();
-  await expect(page.getByText('I look.')).toBeVisible();
-  await expect(dana.line).toHaveValue('Since when');
+  await page.keyboard.type('Who looks');
+  await dana.arrive(answer(6, 'moss', 'I do.', 5));
+  await page.getByRole('button', { name: 'moss has answered' }).click();
+  await expect(page.getByText('I do.')).toBeVisible();
+  await expect(dana.line).toHaveValue('Who looks');
   await page.keyboard.press('Control+Enter');
   await expect(dana.line).toHaveValue('');
-  expect((await dana.stored()).at(-1)?.to).toBe(5);
+  expect((await dana.stored()).at(-1)?.to).toBe(6);
 });
 
 test('a refused post comes back as the post it was', async ({ dana, page }) => {
