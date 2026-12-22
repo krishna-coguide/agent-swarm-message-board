@@ -183,8 +183,8 @@
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
-  let last = 0;
-  /** The field one writes in, or was writing in. */
+  let last = Infinity;
+  /** The field one writes in, or was writing in. The last one at first. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
     if (active >= 0) last = active;
@@ -403,7 +403,7 @@
   /** From one field into the next. Inside a field all keys are the browser's own. */
   function step(key: string, isShift: boolean): boolean {
     const [part, area] = [parts[current()], areas()[current()]];
-    if (!part || !area || parts.length === 1) return false;
+    if (!part || area !== document.activeElement || parts.length === 1) return false;
     const { selectionStart: start, selectionEnd: end } = area;
     const { index, isWords, text: own } = part;
     if (across && !isShift) {
@@ -731,7 +731,8 @@
       {#if part}
         <div
           class={{
-            empty: !own && pieces.files.length > 0,
+            // The note needs the whole of the line it stands in.
+            empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
