@@ -32,8 +32,13 @@
   const kind = $derived(listed.kind);
   const isOwn = $derived(listed.author === board.me);
   const balance = $derived(balanceOf(listed.votes));
+  // Asked when the list is made, or a vote would make the sentence small while somebody reads it.
+  const isRefused = $derived.by(() => {
+    void round;
+    return untrack(() => down > 0 && down >= up);
+  });
   // The newest one is what one reads, unless most disagree.
-  const isLarge = $derived(row === rows[0] && !(down && down >= up));
+  const isLarge = $derived(row === rows[0] && !isRefused);
   const sides = $derived([up && `${up} up`, down && `${down} down`].filter(Boolean).join(', '));
   const { words, isCut } = $derived(
     wordsIn(kind.type === 'post' ? (listed.opening ?? '') : saidIn(listed)),
