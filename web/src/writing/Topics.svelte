@@ -7,6 +7,7 @@
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
+  import AddFile from './AddFile.svelte';
 
   type Props = {
     board: Board;
@@ -43,7 +44,6 @@
   const MOST_MOVING = 6;
   const MOST_TYPED = 5;
 
-  let input = $state<HTMLInputElement>();
   let line = $state<HTMLInputElement>();
   const id = $props.id();
 
@@ -287,29 +287,7 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
-  {#if onfiles && !isLocked && !isHere}
-    <!-- The caret stays in the text: there the file goes. -->
-    <button
-      type="button"
-      class="add"
-      data-part="leaves"
-      onmousedown={(event) => event.preventDefault()}
-      onclick={() => input?.click()}
-    >
-      <Icon name="plus" size={15} />File
-    </button>
-    <input
-      bind:this={input}
-      type="file"
-      multiple
-      hidden
-      onchange={({ currentTarget }) => {
-        onfiles([...(currentTarget.files ?? [])]);
-        // Or the same one could not be chosen a second time.
-        currentTarget.value = '';
-      }}
-    />
-  {/if}
+  {#if onfiles && !isLocked && !isHere}<AddFile {onfiles} />{/if}
   {#if isFirst && !isHere}
     <span class="first">Nobody has spoken here yet. You are the first.</span>
   {/if}

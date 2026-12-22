@@ -6,6 +6,8 @@ import type { Uploads } from '../board/uploads.svelte';
 export type Desk = {
   readonly draft: Draft;
   readonly uploads: Uploads;
+  /** Where its place can be chosen. Null in a swarm. */
+  readonly together: Together | null;
   /** `draft` again, if it was begun while no swarm was open. */
   readonly placeless: Placeless | null;
   /** Of the swarm it goes to. Null without one, and until that has let her in. */
@@ -20,6 +22,7 @@ export type Desk = {
 export const inSwarm = (board: Board): Desk => ({
   board,
   me: board.me,
+  together: null,
   placeless: null,
   get draft() {
     return board.draft(null);
@@ -40,6 +43,7 @@ export const inSwarm = (board: Board): Desk => ({
 
 export const amongAll = (together: Together, me: string): Desk => ({
   me,
+  together,
   placeless: together.draft,
   draft: together.draft,
   uploads: together.uploads,

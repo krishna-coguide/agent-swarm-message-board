@@ -14,6 +14,13 @@ export function hearPress(hear: () => void): Attachment<HTMLElement> {
   };
 }
 
+/** A press in here leaves the caret where it is, also one on nothing or on the scrollbar. */
+export const keepFocus: Attachment<HTMLElement> = (frame) => {
+  const stay = (event: MouseEvent) => event.preventDefault();
+  frame.addEventListener('mousedown', stay);
+  return () => frame.removeEventListener('mousedown', stay);
+};
+
 /** A press beside the words, anywhere in their frame, leads into them. Or whoever believes to be in
  * the field types single keys, and some of them vote. A frame in another one goes first. */
 export function intoWords(focus: () => void): Attachment<HTMLElement> {

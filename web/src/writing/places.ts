@@ -32,6 +32,8 @@ export type Places = {
   readonly lit: Place | null;
   /** Nobody has spoken in such a topic, in none of her swarms. */
   readonly isNew: boolean;
+  /** No topic begins with her word, or she wants none of those: what stands there is her word itself. */
+  readonly isHers: boolean;
 };
 
 const MOST_SWARMS = 5;
@@ -59,7 +61,7 @@ export function placesFor(
     const groups = shown.map(({ swarm, word, near }) => {
       return { swarm, word, topics: word ? [] : cut(near) };
     });
-    return { groups, lit: null, isNew: false };
+    return { groups, lit: null, isNew: false, isHers: false };
   }
 
   const found = known.map((one) => {
@@ -74,7 +76,7 @@ export function placesFor(
       .filter(({ word }) => !word)
       .map(({ swarm }) => ({ swarm, word: null, topics: [typed] }));
     const isNew = found.every(({ isWhole, topics }) => isWhole && !topics.includes(typed));
-    return { groups, lit: null, isNew };
+    return { groups, lit: null, isNew, isHers: true };
   }
 
   const groups = found
@@ -83,7 +85,7 @@ export function placesFor(
       const others = isNamed ? topics.filter((topic) => !fits.includes(topic)) : [];
       return { swarm, word, topics: word ? [] : cut([...fits, ...others]) };
     });
-  return { groups, lit: litIn(found, typed), isNew: false };
+  return { groups, lit: litIn(found, typed), isNew: false, isHers: false };
 }
 
 type Found = Known & { isNamed: boolean; fits: readonly string[] };

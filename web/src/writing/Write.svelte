@@ -24,6 +24,7 @@
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
+  import Where from './Where.svelte';
 
   type Props = {
     desk: Desk;
@@ -54,6 +55,7 @@
   let title = $state<Title>();
   let field = $state<Text>();
   let topicRow = $state<Topics>();
+  let whereRow = $state<Where>();
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
@@ -236,7 +238,7 @@
         // Those of a draft she comes back to are only asked for, which is no way worth a word.
         (left && isComing && !uploads.isCrowdedOut ? null : filesProblem(uploads, board)),
       isFileRefused,
-      unfinished: topicRow?.unfinished() ?? null,
+      unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
       told: who.told.filter(isOther),
       nobody: who.nobody,
@@ -362,7 +364,7 @@
     stopped = null;
     if (reading) await write();
     else {
-      topicRow?.rest();
+      (topicRow ?? whereRow)?.rest();
       reading = true;
     }
   }
@@ -385,9 +387,9 @@
       if (foot.canRetry) sent?.retry();
     }
     // It cannot be added afterwards, so she says first whether it is one.
-    else if (topicRow?.leadsBack()) return;
+    else if ((topicRow ?? whereRow)?.leadsBack()) return;
     else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
-      topicRow?.focus();
+      (topicRow ?? whereRow)?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -572,7 +574,17 @@
       </div>
       <!-- Above the text, but Tab leads from the title into the text first. -->
       <div class="topics">
-        {#if board}
+        {#if desk.together && place === null}
+          <Where
+            bind:this={whereRow}
+            together={desk.together}
+            isOfferOutside={isPhone}
+            onchoose={({ swarm, topic }) => change({ place: swarm, topics: [topic] })}
+            onfiles={desk.takesFiles ? addFiles : undefined}
+            onenter={() => field?.focus()}
+            onsend={send}
+          />
+        {:else if board}
           <Topics
             bind:this={topicRow}
             {chosen}
