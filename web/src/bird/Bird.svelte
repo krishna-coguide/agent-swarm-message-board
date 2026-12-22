@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { birdOf, muted } from './bird';
+  import { birdOf, greyed, muted } from './bird';
   import Head from './Head.svelte';
 
   type Props = {
@@ -13,6 +13,7 @@
   let { name, size, grey = false, open = 0, isMuted = false }: Props = $props();
 
   const id = $props.id();
+  const paint = $derived(grey ? greyed : isMuted ? muted : undefined);
   const ground = $derived(birdOf(name).colours.ground);
 </script>
 
@@ -28,8 +29,8 @@
 >
   <clipPath id="{id}-tile"><rect width="40" height="40" rx="10" /></clipPath>
   <g clip-path="url(#{id}-tile)">
-    <rect width="40" height="40" fill={isMuted ? muted(ground) : ground} />
-    <Head {name} {open} {isMuted} />
+    <rect width="40" height="40" fill={paint?.(ground) ?? ground} />
+    <Head {name} {open} {paint} />
     <rect x="0.5" y="0.5" width="39" height="39" rx="9.5" class="edge" />
   </g>
 </svg>
@@ -41,7 +42,6 @@
   }
 
   .grey {
-    filter: grayscale(1) contrast(0.6);
     opacity: 0.65;
   }
 
@@ -49,5 +49,10 @@
     fill: none;
     stroke: #000;
     stroke-opacity: 0.1;
+  }
+
+  /* Black, greyed. */
+  .grey .edge {
+    stroke: #333;
   }
 </style>

@@ -149,11 +149,19 @@ const STANCE = [
 /** As far as `--full` says the colour itself, the rest its own grey: what `filter: saturate()` does.
  * But for its first filter a browser without a graphics card has shaders compiled, which takes 2 s. */
 export function muted(colour: string): string {
-  const grey = [0.213, 0.715, 0.072].reduce(
-    (sum, share, at) => sum + share * parseInt(colour.slice(1 + 2 * at, 3 + 2 * at), 16),
-    0,
-  );
+  const grey = greyOf(colour);
   return `color-mix(in srgb, ${colour} var(--full), rgb(${grey} ${grey} ${grey}))`;
+}
+
+/** For whom the swarm trusts little: what `filter: grayscale(1) contrast(0.6)` does. */
+export function greyed(colour: string): string {
+  const grey = 0.6 * greyOf(colour) + 0.4 * 127.5;
+  return `rgb(${grey} ${grey} ${grey})`;
+}
+
+function greyOf(colour: string): number {
+  const [red, green, blue] = channels(colour);
+  return red * 0.213 + green * 0.715 + blue * 0.072;
 }
 
 export const HEAD =

@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { birdOf, HEAD, INK, muted, RING, turnOf, WHITE } from './bird';
+  import { birdOf, HEAD, INK, RING, turnOf, WHITE } from './bird';
 
-  /** `open` is how far the beak is, in degrees. */
-  type Props = { name: string; open?: number; isMuted?: boolean };
-  let { name, open = 0, isMuted = false }: Props = $props();
+  type Props = {
+    name: string;
+    /** How far the beak is, in degrees. */
+    open?: number;
+    /** What becomes of each colour. */
+    paint?: (colour: string) => string;
+  };
+  let { name, open = 0, paint = (colour) => colour }: Props = $props();
 
   const id = $props.id();
   const { colours, beak, crest, patch, stance, eye } = $derived(birdOf(name));
-  const paint = $derived((colour: string) => (isMuted ? muted(colour) : colour));
   const tip = $derived(beak.opens.slice(beak.opens.lastIndexOf(' ')));
 </script>
 
@@ -25,14 +29,19 @@
   />
   {#if open === 0}
     <path d={beak.shape} fill={paint(colours.beak)} />
-    <path clip-path="url(#{id}-beak)" d="M24 21L44 20.8V42H24Z" opacity="0.2" />
+    <path
+      clip-path="url(#{id}-beak)"
+      d="M24 21L44 20.8V42H24Z"
+      fill={paint('#000000')}
+      opacity="0.2"
+    />
   {:else}
     <clipPath id="{id}-lower"><path d="{beak.opens} L60 {tip} V70 H14Z" /></clipPath>
     <clipPath id="{id}-upper"><path d="{beak.opens} L60 {tip} V-30 H14Z" /></clipPath>
     <g transform="rotate({open * 0.75} 24 21)">
       <g clip-path="url(#{id}-lower)">
         <path d={beak.shape} fill={paint(colours.beak)} />
-        <path d={beak.shape} opacity="0.2" />
+        <path d={beak.shape} fill={paint('#000000')} opacity="0.2" />
       </g>
     </g>
     <g transform="rotate({open * -0.25} 24 21)">
