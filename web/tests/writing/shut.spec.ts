@@ -112,6 +112,39 @@ for (const name of ['support', 'the-support-desk-of-the-platform'])
     expect(await rows()).toBe(1);
   });
 
+const WORDS: [string, Refusal][] = [
+  ['new key', { code: 'key_changed' }],
+  ['signed out', { code: 'bad_credential' }],
+  ['closed', { code: 'swarm_closed' }],
+  ['too many open', TEN],
+];
+for (const width of [360, 390])
+  for (const swarm of ['support', 'support-of-platform', 'the-support-desk-of-the-platform'])
+    test(`whatever word comes behind ${swarm} at ${width}, her text does not move`, async ({
+      page,
+    }) => {
+      const server = new Server(swarm);
+      await server.open(page);
+      await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+      await page.setViewportSize({ width, height: 640 });
+      await write(page, swarm);
+      const top = async () => (await text(page).boundingBox())?.y;
+      const before = await top();
+      const add = button(page, 'Topic');
+      for (const [word, refusal] of WORDS) {
+        await expect(add).toBeVisible();
+        expect(await top(), `before ${word}`).toBe(before);
+        server.refusal = refusal;
+        if (refusal === TEN) await server.cut();
+        else server.turnOut(refusal);
+        await page.clock.runFor(2_000);
+        await expect(add).toHaveCount(0);
+        expect(await top(), word).toBe(before);
+        server.refusal = null;
+        await page.evaluate((swarm) => void window.together.session(swarm).connect(), swarm);
+      }
+    });
+
 test('open too often: it says what to do, and no button can', async ({
   page,
   swarms: { support },

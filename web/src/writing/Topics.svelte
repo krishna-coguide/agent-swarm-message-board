@@ -115,18 +115,29 @@
     void [width, chosen, place, canAdd];
     return false;
   });
+  /** How high it was at this width while she was let in. */
+  let stood = { width: 0, height: 0 };
+  /** A swarm shuts by itself, and her text below may not move by it: what goes leaves its room, and the
+   * side's word stands here only if it makes no new line. The foot says it too. */
   const fit: Attachment<HTMLElement> = (line) => {
-    void [width, chosen, place, canAdd];
-    const all = [...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .spoken, input)')];
-    if (place?.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1) isApart = true;
+    void [chosen, canAdd, isFirst, isHere];
+    if (!place) return;
+    if (stood.width !== width) stood = { width, height: 0 };
+    line.style.minHeight = '';
+    const word = line.querySelector<HTMLElement>(':scope > .why');
+    if (word) word.hidden = true;
+    const room = Math.max(stood.height, line.clientHeight);
+    if (word) {
+      word.hidden = false;
+      word.hidden = line.clientHeight > room;
+    }
+    // Let in again, nobody knows at once whether she is the first.
+    if (word || !board?.topics) line.style.minHeight = `${room}px`;
+    else stood.height = line.clientHeight;
+    const all = [...line.querySelectorAll<HTMLElement>(':scope > :not(.first, .spoken, [hidden])')];
+    if (!isApart && place.as && new Set(all.map(({ offsetTop }) => offsetTop)).size > 1)
+      isApart = true;
   };
-
-  let known = false;
-  /** Once nobody is let in there, nobody knows it any more. Its line stays, or her text would jump. */
-  const wasFirst = $derived.by(() => {
-    if (!place?.word && board?.topics) known = isFirst;
-    return known;
-  });
 
   /** What was said there last tells whether it is the right one. */
   let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
@@ -248,7 +259,7 @@
   {/each}
   {#if place}
     <span class="place"><Icon name="swarm" size={12} />{place.swarm}</span>
-    {#if place.word}<span>{place.word}</span>{/if}
+    {#if place.word}<span class="why">{place.word}</span>{/if}
     {#if place.as}<span class={{ apart: isApart }}>as {place.as}</span>{/if}
   {/if}
   {#if isOpen && canAdd}
@@ -321,10 +332,8 @@
     </button>
   {/if}
   {#if onfiles && !isLocked && !isHere}<AddFile {onfiles} />{/if}
-  {#if wasFirst && !isHere}
-    <span class={{ first: true, unknown: !isFirst }}>
-      Nobody has spoken here yet. You are the first.
-    </span>
+  {#if isFirst && !isHere}
+    <span class="first">Nobody has spoken here yet. You are the first.</span>
   {/if}
 </div>
 
@@ -340,6 +349,7 @@
 
   /* So that what goes onto a line of its own stands where the other draft's sentence does. */
   .placed {
+    align-content: start;
     row-gap: 7px;
   }
 
@@ -352,10 +362,6 @@
   .apart {
     flex-basis: 100%;
     order: 1;
-  }
-
-  .unknown {
-    visibility: hidden;
   }
 
   .placed > .first {
