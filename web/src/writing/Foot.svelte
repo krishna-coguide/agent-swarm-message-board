@@ -70,7 +70,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class="says">
+  <div class={{ says: true, left: foot.says === 'left' }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {hasUnkept} />
@@ -200,6 +200,9 @@
       onclick={({ detail }) => {
         if (detail < 2) (isRetry ? onretry : onpost)();
       }}
+      onkeydown={(event) => {
+        if (event.repeat && event.key === 'Enter') event.preventDefault();
+      }}
     >
       <!-- It keeps its width whatever it says. -->
       <span>Post to {swarm}</span>
@@ -231,6 +234,11 @@
       grid-column: 1 / -1;
       min-height: 18px;
     }
+  }
+
+  /* It has no second line, so its button stands beside the others. */
+  .left > p:last-child {
+    display: none;
   }
 
   .first {
@@ -343,6 +351,10 @@
 
     .says {
       display: contents;
+
+      > p:last-child {
+        display: block;
+      }
     }
 
     p {

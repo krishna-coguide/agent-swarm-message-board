@@ -100,6 +100,7 @@
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
+    if (!opened && !isTyping(event) && post?.lookAway()) return;
     if (open && opened) goTo(placeOf(open.item), 'push');
     else if (width === 'phone' && (open || lost)) goTo(closed, 'push');
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
@@ -161,6 +162,8 @@
         return repeat || opened ? undefined : () => post?.press('up');
       case 'd':
         return repeat || opened ? undefined : () => post?.press('down');
+      case 'w':
+        return repeat || opened ? undefined : () => void post?.look();
       case 'r':
         return opened ? undefined : () => post?.write();
       case 'c':
