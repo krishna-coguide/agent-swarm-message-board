@@ -56,7 +56,7 @@
     () => new Visit(swarm, refusal, comesBack, wasIn, enter, joined, inside, renewal),
   );
   $effect(() => {
-    if (isAway) untrack(() => void visit.lineEnded());
+    if (isAway) untrack(() => void end(() => visit.lineEnded()));
   });
   const narrow = new MediaQuery('max-width: 1279px');
 
@@ -176,6 +176,13 @@
     await visit.makeNew();
     await tick();
     measure();
+  }
+
+  /** The key can have changed meanwhile, and then its field stands there. */
+  async function end(how: () => Promise<void>) {
+    const door = visit.as;
+    await how();
+    await afterAnswer(door);
   }
 
   async function comeIn() {
@@ -440,7 +447,7 @@
           class="renewed"
           onsubmit={(event) => {
             event.preventDefault();
-            void visit.endOld();
+            void end(() => visit.endOld());
           }}
         >
           {@render sign(stage === 'cut' ? 'The' : 'You are in the', swarm)}
