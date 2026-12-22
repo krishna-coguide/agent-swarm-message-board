@@ -162,6 +162,17 @@ test('the key changes while a post of it is open: only the row is left, and it l
   await expect(page.getByLabel('The new key')).toBeVisible();
 });
 
+test('the first swarm of the side refuses her from the start: its row stands first, and the first post is open', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.refusal = NEW_KEY;
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  await expect(row(page, /^Promises/)).toHaveAttribute('aria-current', 'true');
+  await expect(list(page)).toContainText(/platform has a new key.*Promises/s);
+});
+
 test('all refuse her: the rows stand there, each with its way', async ({
   page,
   swarms: { platform, support },
