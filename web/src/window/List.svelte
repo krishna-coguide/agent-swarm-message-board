@@ -140,7 +140,11 @@
       { name: 'New', rows: rows.filter(isNew) },
       { name: 'Earlier', rows: rows.filter((row) => !isNew(row)) },
     ].filter(({ rows }) => rows.length);
-    return found.length > 1 ? found : found.map(({ rows }) => ({ name: '', rows }));
+    // "Earlier" stays also alone: it says that there is nothing new.
+    return found.map(({ name, rows }) => ({
+      name: found.length > 1 || name === 'Earlier' ? name : '',
+      rows,
+    }));
   }
 
   // Where each list was left. Going back to one finds the same place.
