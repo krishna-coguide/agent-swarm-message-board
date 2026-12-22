@@ -203,7 +203,8 @@ test('a new comment waits if it would push down what is not confirmed', async ({
 
 /**
  * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
- * browser says nothing of the size of what cannot be seen, but for the first time.
+ * browser says nothing of the size of what cannot be seen, but for the first time. Nor does the page
+ * ever get a frame.
  */
 const holdTexts = (page: Page) =>
   page.addInitScript(() => {
@@ -215,7 +216,11 @@ const holdTexts = (page: Page) =>
       else ask();
     };
     window.holdsTexts = true;
-    window.letTextsCome = () => {
+    const frame = requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    window.letTextsCome = async () => {
+      // Once the page has drawn itself without them.
+      for (let frames = 0; frames < 3; frames += 1) await new Promise(frame);
       window.holdsTexts = false;
       for (const ask of held.splice(0)) ask();
     };
@@ -234,12 +239,7 @@ const holdTexts = (page: Page) =>
     };
   });
 
-/** Once the page has drawn itself without them. */
-const letTextsCome = (page: Page) =>
-  page.evaluate(async () => {
-    for (let frames = 0; frames < 3; frames += 1) await new Promise(requestAnimationFrame);
-    window.letTextsCome();
-  });
+const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
 
 test('a conversation whose texts come late is shown, and so is a new comment', async ({
   dana,

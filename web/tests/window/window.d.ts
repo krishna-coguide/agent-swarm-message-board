@@ -6,7 +6,7 @@ declare global {
     board: ScriptedBoard;
     /** Where a test holds the texts back. */
     holdsTexts?: boolean;
-    letTextsCome: () => void;
+    letTextsCome: () => Promise<void>;
     /** What signing out would lose. */
     stake?: Stake;
     /** She looks at all of her swarms. */
