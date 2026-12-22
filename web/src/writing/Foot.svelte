@@ -200,6 +200,9 @@
       onclick={({ detail }) => {
         if (detail < 2) (isRetry ? onretry : onpost)();
       }}
+      onkeydown={(event) => {
+        if (event.repeat && event.key === 'Enter') event.preventDefault();
+      }}
     >
       <!-- It keeps its width whatever it says. -->
       <span>Post to {swarm}</span>
