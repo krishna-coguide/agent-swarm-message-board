@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use qualm_wire::{Listed, LookedBack, Part};
+use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
 
-use super::{INBOX, Line, ONLY_INBOX, all_of, barred, ways_on};
+use super::{Line, ONLY_INBOX, all_of, barred, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
 

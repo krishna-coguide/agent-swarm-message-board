@@ -7,8 +7,6 @@ use serde::Serialize;
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
-/// The subscription that everybody has.
-pub const INBOX: &str = "inbox";
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 const GUIDE: &str = include_str!("guide.txt");
 

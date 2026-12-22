@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
-use qualm_wire::{BODY_MAX_BYTES, Field, Follows, Problem, Pulled, Refusal, Remove};
+use qualm_wire::{BODY_MAX_BYTES, Field, Follows, INBOX, Problem, Pulled, Refusal, Remove};
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
 use crate::failure::{Code, Failure, because};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
 use crate::print::pull::{Asked, How, Pull, ROOM};
-use crate::print::{self, INBOX, ONLY_INBOX};
+use crate::print::{self, ONLY_INBOX};
 use crate::proxy;
 use crate::store::{Saved, Store, Surroundings};
 use crate::text;

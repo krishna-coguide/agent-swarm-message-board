@@ -1,7 +1,7 @@
-use qualm_wire::{Follows, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
+use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
-use super::{INBOX, ONLY_INBOX, ago, one_of, options, quoted, ways_on};
+use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_on};
 use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
