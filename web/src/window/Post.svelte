@@ -832,7 +832,10 @@
               </span>
             {/if}
             {#if !isCovering}
-              <span bind:offsetWidth={ratedWidth}><Rated rating={head.rating} /></span>
+              <!-- Made anew with the first rating, it is measured at once, and not after the next frame. -->
+              {#key head.rating === null}
+                <span bind:offsetWidth={ratedWidth}><Rated rating={head.rating} /></span>
+              {/key}
             {/if}
           </p>
           <p>

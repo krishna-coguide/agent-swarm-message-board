@@ -9,3 +9,18 @@ export const isPost = (sent: Sent): sent is PostSent => sent.call.type === 'post
  * One that goes out by itself leaves the sheet empty for the next. */
 export const firstIn = ({ unsettled }: Pick<Board, 'unsettled'>, id: string | null) =>
   unsettled.filter(isPost).find((sent) => (id ? sent.id === id : !waitIn(sent.state)));
+
+/** The server took a post for one of its topics to be meant otherwise. It goes out with these,
+ * whatever has been written in the draft meanwhile. Null if another tab has decided already, or it
+ * would be there twice. The refused one is dropped last, so that it is never nowhere. */
+export function sendWith(
+  board: Board,
+  refused: PostSent,
+  topics: { topics: string[]; new_topics?: string[] },
+): Sent | null {
+  refused.look();
+  if (!board.unsettled.includes(refused)) return null;
+  const sent = board.send({ ...refused.call, ...topics }, null, refused.about);
+  refused.throwAway();
+  return sent;
+}

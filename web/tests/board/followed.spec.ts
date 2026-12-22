@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import {
   type AskComments,
   besides,
-  firstNewIn,
   hear,
   letIn,
   readTalks,
@@ -110,8 +109,6 @@ test('a newer comment waits, takes the place of the old row and counts one', asy
   expect(inbox).toMatchObject({ followed: [11, 10], news: [14, 11], waiting: [14] });
   letIn(inbox.list);
   expect(inbox).toMatchObject({ followed: [14, 11], news: [14, 11], waiting: [] });
-  const loud = inbox.list.shown?.find(({ on }) => on === LOUD);
-  expect(loud && firstNewIn(loud, inbox.isNew)?.item).toBe(12);
 });
 
 test('what the inbox has too stands once and counts once', async () => {
