@@ -98,11 +98,19 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(reply(page)).toHaveValue('Half a line');
 });
 
-test('without a cookie the door stands there at once', async ({ page, server }) => {
+test('without a cookie the door stands there at once, and says welcome back only to whom it knows', async ({
+  page,
+  server,
+}) => {
   server.refusal = { code: 'bad_credential' };
   await page.goto('/s/atlas/?item=1');
-  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading')).toHaveText(/^Welcome\.\s*What do we call you\?$/);
   await expect(title(page)).toHaveCount(0);
+
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
+  await page.reload();
+  await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
 });
 
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {

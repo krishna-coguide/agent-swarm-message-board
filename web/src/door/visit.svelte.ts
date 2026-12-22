@@ -99,7 +99,8 @@ export class Visit {
   ) {
     const meaning = refusal === 'foreign' ? 'in_the_way' : refusal && meaningOf(refusal);
     const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
-    if (meaning === null) return;
+    // Without a cookie, or with one that has expired. Whom this browser does not know is new here.
+    if (meaning === null || (meaning === 'bad_password' && known === '')) return;
     // Whoever the foreign cookie names cannot stay here, so there is nobody to ask about.
     if (refusal === 'foreign') this.#agreed = this.#keepsCookies = true;
     if (meaning === 'swarm_closed') {
