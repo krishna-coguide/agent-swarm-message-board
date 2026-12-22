@@ -37,6 +37,7 @@
     open={null}
     nobody={name}
     closed={here}
+    beside={here}
     back={addressOf(board.swarm, FEED)}
     isSearch={false}
     isUnasked={false}

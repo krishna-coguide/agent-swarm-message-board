@@ -34,6 +34,8 @@
     nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
+    /** That list with the swarm of the open post, to which the number of an item is added. */
+    beside: string;
     /** Where Escape leads. Null where there is nothing behind. */
     back: string | null;
     isSearch: boolean;
@@ -59,6 +61,7 @@
     lost,
     nobody,
     closed,
+    beside,
     back,
     isSearch,
     isUnasked,
@@ -71,10 +74,11 @@
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
+  const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
   /** What has come on a post she follows, as it was when she opened it: read, nothing of it is new. */
   const news = $derived.by(() => {
-    void key;
+    void [board, key];
     return untrack(() => open?.board.newsAround(open.item)) ?? [];
   });
   /** Then the post stands there with all of it, and not only the comment that the list shows. */
@@ -88,6 +92,7 @@
   );
   let isTouched = $state(false);
   $effect(() => {
+    void board;
     isTouched = false;
     fresh = null;
     if (start?.key !== key) start = null;
@@ -99,7 +104,7 @@
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   // Not state: only the next step looks at it.
-  let fresh: number | null = null;
+  let fresh: string | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -107,14 +112,14 @@
   /** The address of an item in this list, or of a file that goes with it. */
   function placeOf(item: number, file?: number): string {
     const query = new URLSearchParams({ item: String(item), ...(file && { file: String(file) }) });
-    return `${closed}${closed.includes('?') ? '&' : '?'}${query}`;
+    return `${beside}${beside.includes('?') ? '&' : '?'}${query}`;
   }
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
   /** It has just come in, and the next `j` leads to it. */
-  export function showFresh(item: number): void {
-    fresh = item;
+  export function showFresh(address: string): void {
+    fresh = address;
   }
 
   /** From the row with the focus, or else from the open one. A member among what was found is only
@@ -125,7 +130,8 @@
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
     let next = rows[at < 0 || isFromField ? 0 : at + by];
     if (by === 1 && !isFromField) {
-      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      // The number alone could be that of another swarm.
+      next = rows.find((row) => row.getAttribute('href') === fresh) ?? next;
       fresh = null;
     }
     if (!next) return;
@@ -267,26 +273,29 @@
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
     {:else if open && key !== null && item !== null}
-      {#key key}
-        <!-- It stays as it is while a file is read in its place. -->
-        <div class={{ whole: true, under: opened }} inert={opened !== null}>
-          <Post
-            bind:this={post}
-            board={open.board}
-            {item}
-            {news}
-            isWhole={whole.includes(key)}
-            {isUnasked}
-            isInInbox={isInbox}
-            besideAuthor={author}
-            isCovering={width === 'phone'}
-            {covered}
-            onunfold={unfold}
-            ontouch={() => (isTouched = true)}
-            top={start?.key === key ? start.top : 0}
-            onscrolled={(top) => Object.assign(kept, { key, top })}
-          />
-        </div>
+      <!-- Another name can have come in there meanwhile, and what is begun is not his. -->
+      {#key board}
+        {#key key}
+          <!-- It stays as it is while a file is read in its place. -->
+          <div class={{ whole: true, under: opened }} inert={opened !== null}>
+            <Post
+              bind:this={post}
+              board={open.board}
+              {item}
+              {news}
+              isWhole={whole.includes(key)}
+              {isUnasked}
+              isInInbox={isInbox}
+              besideAuthor={author}
+              isCovering={width === 'phone'}
+              {covered}
+              onunfold={unfold}
+              ontouch={() => (isTouched = true)}
+              top={start?.key === key ? start.top : 0}
+              onscrolled={(top) => Object.assign(kept, { key, top })}
+            />
+          </div>
+        {/key}
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
