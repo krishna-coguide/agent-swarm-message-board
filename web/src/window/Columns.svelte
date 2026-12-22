@@ -4,19 +4,20 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
   import { openedAt } from '../files/opened';
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
+  import { ROWS } from './rows';
 
   type Props = {
     room: Room;
@@ -43,7 +44,12 @@
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
+    /** Opens the first of what is found. */
+    enter?: () => void;
     letIn: () => void;
+    /** How the open post was left when another page came in between: what was unfolded, and how far
+     * it was scrolled. */
+    kept: { whole: string[]; key: string | null; top: number };
   };
   let {
     room,
@@ -59,7 +65,9 @@
     isInbox,
     author,
     newPost,
+    enter = () => {},
     letIn,
+    kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
@@ -67,11 +75,13 @@
   const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
-    void key;
     isTouched = false;
+    if (start?.key !== key) start = null;
   });
 
-  let whole = $state.raw<string[]>([]);
+  let whole = $state.raw(untrack(() => kept.whole));
+  // Only for the post that lay open then, until another one is opened.
+  let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
@@ -86,15 +96,18 @@
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
-  function step(by: 1 | -1) {
-    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>('a[data-item]') ?? [])];
-    const at = rows.findIndex((row) => row.ariaCurrent);
-    const next = rows[at < 0 ? 0 : at + by];
+  /** From the row with the focus, or else from the open one. A member among what was found is only
+   * reached: his page would take the place of the list. */
+  function step(by: 1 | -1, isFromField = false) {
+    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>(ROWS) ?? [])];
+    const focused = rows.findIndex((row) => row === document.activeElement);
+    const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
+    const next = rows[at < 0 || isFromField ? 0 : at + by];
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    goTo(next.href, 'replace');
+    if (next.dataset.item) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -109,7 +122,7 @@
   }
 
   function unfold() {
-    if (key !== null) whole = [...whole, key];
+    if (key !== null) whole = kept.whole = [...whole, key];
   }
 
   function press(event: KeyboardEvent) {
@@ -124,6 +137,14 @@
     )
       return;
     if (event.key === 'Escape') return goBack(event);
+    // On the phone Enter closes the keyboard, and the list is in sight.
+    if (isInSearch(event) && width !== 'phone') {
+      if (event.key === 'ArrowDown') step(1, true);
+      else if (event.key === 'Enter' && isSearch) enter();
+      else return;
+      event.preventDefault();
+      return;
+    }
     if (isTyping(event)) return;
     const does = actionOf(event);
     if (!does) return;
@@ -193,7 +214,7 @@
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} isApart /></p>
+        <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
     {/if}
     {#if nobody}
@@ -218,6 +239,8 @@
             {covered}
             onunfold={unfold}
             ontouch={() => (isTouched = true)}
+            top={start?.key === key ? start.top : 0}
+            onscrolled={(top) => Object.assign(kept, { key, top })}
           />
         </div>
       {/key}

@@ -26,16 +26,17 @@
     about: number | null;
     /** The topic she stood in. */
     topic: string | null;
-    /** It stands in that topic itself, where there is nothing to go back to. */
-    isInPlace?: boolean;
     width: Width;
-    onclose: () => void;
+    /** Back to where she came from. Null where it stands in the topic itself. */
+    onclose: (() => void) | null;
+    /** From the finished post. */
+    onfeed: () => void;
     /** Shows a post or a comment in the window. */
     onopen: (item: number) => void;
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, topic, isInPlace = false, width, onclose, onopen, onsit }: Props = $props();
+  let { board, about, topic, width, onclose, onfeed, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -133,19 +134,11 @@
       asker={lastAsker}
       arrive={stood && arrive}
       {onsit}
-      onfeed={onclose}
+      {onfeed}
       {onopen}
     />
   {:else}
-    <Write
-      {board}
-      {about}
-      {topic}
-      isPhone={size === 'phone'}
-      {outline}
-      onclose={isInPlace ? null : onclose}
-      onsent={follow}
-    />
+    <Write {board} {about} {topic} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
   {/if}
 </section>
 

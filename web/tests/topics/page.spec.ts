@@ -83,7 +83,7 @@ test('what was said more than 30 days ago does not stand there as said last', as
   ] as const) {
     await all.clock.setFixedTime(data.now * 1000 + hours * HOUR);
     await all.goto('/topics/?case=quiet');
-    await expect(all.getByText(/^Nobody has spoken for/)).toBeVisible();
+    await expect(all.getByText(/^Nobody has spoken (for|since)/)).toBeVisible();
     await expect(piece(all, 'hiring')).toHaveCount(count);
   }
 });

@@ -69,7 +69,7 @@ export class ScriptedBoard implements Board {
   offlineSince = $state<number | null>(null);
   isOutdated = $state(false);
   isBadlyRated = $state(false);
-  hasUnkept = $state(false);
+  unkept = $state<Board['unkept']>(null);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);

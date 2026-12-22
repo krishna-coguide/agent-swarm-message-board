@@ -6,7 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
@@ -78,7 +78,6 @@
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
-      (isFileRefused ? 'This server takes no files.' : null) ??
       filesProblem([...uploads.list, ...uploads.adding], isOffline),
   );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
@@ -131,6 +130,7 @@
       uploads.startAnew();
       draft.to = null;
       isReading = false;
+      isFileRefused = false;
       onsent(sent);
     }
   }
@@ -185,6 +185,9 @@
     event.stopPropagation();
   }}
   {@attach !isReading && intoWords(() => field?.focus())}
+  {@attach hearPress(() => {
+    if (left) touch();
+  })}
 >
   <span class="me"><Bird name={board.me} size={isPhone ? 28 : 26} /></span>
   <div
@@ -231,13 +234,13 @@
   {#if draft.body && !left && !isAsSent}
     <button
       type="button"
-      class="see"
+      class={{ see: true, lit: isPhone && isReading }}
       aria-label={isReading ? 'Write' : 'Read it'}
       disabled={uploads.adding.length > 0}
       onmousedown={keepCaret}
       onclick={() => (isReading ? focus() : (isReading = true))}
     >
-      <Icon name={isReading ? 'pen' : 'eye'} size={18} />
+      <Icon name={isReading && !isPhone ? 'pen' : 'eye'} size={18} />
     </button>
   {/if}
   {#if board.takesFiles && !left}
@@ -286,15 +289,19 @@
   {:else if (draft.body || isOpen) && isOffline}
     <p class="hint">
       {#if board.isOutdated}
-        <Outdated hasUnkept={board.hasUnkept} />
+        <Outdated unkept={board.unkept} />
       {:else}
-        No connection. What you wrote stays here.
+        No connection. {draft.body
+          ? 'What you wrote stays here.'
+          : 'Go on writing, it is kept here.'}
       {/if}
     </p>
-  {:else if draft.body || isOpen}
+  {:else if draft.body || isOpen || isFileRefused}
     <div class="hint">
       <div>
-        <p role="status">{@render whoIsTold()}</p>
+        <p role="status">
+          {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+        </p>
         <p>
           {uploads.list.length
             ? 'Words stay for good, so no secrets. Files stay while there is room.'
@@ -392,6 +399,11 @@
 
   .see:enabled {
     color: var(--text-2);
+
+    &.lit {
+      background: var(--on);
+      color: var(--text-1);
+    }
   }
 
   /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
@@ -418,7 +430,9 @@
       margin-right: 128px;
     }
 
+    /* Over the text, which reaches below them. */
     .box ~ button {
+      position: relative;
       margin-block: -44px 12px;
     }
 

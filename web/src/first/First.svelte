@@ -8,6 +8,7 @@
   import type { Seat } from './seat';
   import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
+  import { isOneLine } from './letters';
   import Table from './Table.svelte';
 
   type Props = {
@@ -22,8 +23,19 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
+    /** Somebody has spoken, on these topics. The side seats him there. */
+    onsit?: (name: string, topics: readonly string[]) => void;
   };
-  let { board, morning, isPhone, covered = 0, from = null, uncover, leave }: Props = $props();
+  let {
+    board,
+    morning,
+    isPhone,
+    covered = 0,
+    from = null,
+    uncover,
+    leave,
+    onsit,
+  }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
@@ -36,13 +48,9 @@
   /** Of what was said, on the table. */
   let above = $state(0);
 
-  const speakers = $derived([
-    ...(morning.on === null ? [] : morning.said.map(({ author }) => author)),
-    ...(morning.end ? [morning.end.author] : []),
-  ]);
   const taken = $derived.by(() => {
     if (isPhone) return TABLE.phone;
-    return speakers.length ? TABLE.said : TABLE.empty;
+    return morning.speakers.length ? TABLE.said : TABLE.empty;
   });
   const more = $derived(isPhone ? Math.max(0, above - SAID_HEIGHT) : 0);
   const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
@@ -129,6 +137,33 @@
   });
 
   $effect(() => morning.letIn());
+  // Who spoke before she came may have done so yesterday, and the side counts this hour.
+  let counted = untrack(() => morning.said.length);
+  $effect(() => {
+    const [post] = morning.said;
+    for (const { author } of morning.said.slice(counted)) {
+      untrack(() => onsit?.(author, post?.topics ?? []));
+    }
+    counted = morning.said.length;
+  });
+
+  // A sentence stands long enough to be read, from when it is there. And the one she answers stays
+  // as long as something stands in her line.
+  const APPEAR_MS = 450;
+  const READ_LINE_MS = 3000;
+  const latest = $derived(morning.said.at(-1));
+  // By its number: the board makes it anew with each answer, and its time goes on.
+  const latestItem = $derived(latest?.item);
+  let since = 0;
+  $effect(() => {
+    if (latestItem) since = performance.now() + APPEAR_MS;
+  });
+  $effect(() => {
+    if (!morning.waiting.length || morning.line || !latest) return;
+    const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
+    const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
+    return () => clearTimeout(timer);
+  });
   // It stands large before her, so it is no news in her inbox. Of a post with a text only the title
   // does, and once the room ends something else.
   $effect(() => {
@@ -165,7 +200,7 @@
       <Birds
         names={morning.birds}
         {space}
-        {speakers}
+        speakers={morning.speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
         {isAsleep}

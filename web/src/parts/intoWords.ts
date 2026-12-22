@@ -2,6 +2,17 @@ import type { Attachment } from 'svelte/attachments';
 
 const OWN = 'a, button, input, label, textarea, [role="option"], [popover]';
 
+/** Her own press into the words or beside them. The focus alone also comes without her. */
+export function hearPress(hear: () => void): Attachment<HTMLElement> {
+  return (frame) => {
+    const press = ({ target }: MouseEvent) => {
+      if (target instanceof Element && (target.closest('textarea') || !target.closest(OWN))) hear();
+    };
+    frame.addEventListener('click', press);
+    return () => frame.removeEventListener('click', press);
+  };
+}
+
 /** A press beside the words, anywhere in their frame, leads into them. Or whoever believes to be in
  * the field types single keys, and some of them vote. A frame in another one goes first. */
 export function intoWords(focus: () => void): Attachment<HTMLElement> {

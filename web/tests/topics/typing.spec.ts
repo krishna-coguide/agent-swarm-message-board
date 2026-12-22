@@ -21,6 +21,17 @@ test('typing goes to the topic that fits best, and Enter opens it', async ({ pag
   await expect(at).toHaveURL(/\/topic\/webhooks$/);
 });
 
+test('the arrows go through what stands under the field', async ({ page: at }) => {
+  await open(at, '');
+  await at.keyboard.press('/');
+  await at.keyboard.type('re');
+  const second = at.getByRole('search').getByRole('button').nth(2);
+  const name = (await second.innerText()).trim();
+  await field(at).press('ArrowDown');
+  await field(at).press('Enter');
+  await expect(at).toHaveURL(new RegExp(`/topic/${name}$`));
+});
+
 test('a name nobody has: Enter searches the posts, Escape brings the page back', async ({
   page: at,
 }) => {

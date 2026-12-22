@@ -1,7 +1,7 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
-import type { Board, Draft, DraftFile, List, Refused, Sent, Thread } from './board';
+import type { Board, Draft, DraftFile, List, Refused, Sent, Thread, Unkept } from './board';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
@@ -199,8 +199,10 @@ export class LiveBoard implements Board {
     return this.sents;
   }
 
-  get hasUnkept(): boolean {
-    return this.kept.hasUnkept || this.uplink.isBusy;
+  get unkept(): Unkept {
+    if (this.kept.hasUnkept) return 'words';
+    const { goingUp } = this.uplink;
+    return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }
 
   // What the connection brings.

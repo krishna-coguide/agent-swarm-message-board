@@ -5,6 +5,9 @@ import { found } from './places';
 /** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
 const REST_MS = 300;
 
+/** So many names stand under the field. */
+const SHOWN = 3;
+
 /** What the page shows while somebody types. */
 type Shown = {
   readonly topics: readonly Topic[];
@@ -33,8 +36,11 @@ export class Typing {
     );
     return this.older === null ? hits : [this.older, ...hits];
   });
-  /** The one that is lit, and that Enter opens. Null if nothing fits or nothing is typed. */
-  readonly best = $derived(this.hits[0] ?? null);
+  readonly under = $derived(this.hits.slice(0, SHOWN));
+  /** Which of those under the field is lit. One further is "Search posts". */
+  at = $state(0);
+  /** The name that is lit, and that Enter opens. Null if it is "Search posts", or nothing is typed. */
+  readonly best = $derived(this.under[this.at] ?? null);
   readonly canSearch = $derived.by(() => this.board.offlineSince === null);
 
   constructor(
@@ -45,6 +51,7 @@ export class Typing {
 
   hear(words: string): void {
     this.words = words;
+    this.at = 0;
     this.older = null;
     this.asking.abort();
     this.asking = new AbortController();
@@ -53,7 +60,12 @@ export class Typing {
 
   press(event: KeyboardEvent): void {
     if (event.isComposing) return;
-    if (event.key === 'Enter' && this.words.trim()) this.enter();
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (by) {
+      event.preventDefault();
+      const last = this.under.length - (this.canSearch ? 0 : 1);
+      this.at = Math.max(0, Math.min(this.at + by, last));
+    } else if (event.key === 'Enter' && this.words.trim()) this.enter();
     else if (event.key === 'Escape') {
       this.hear('');
       if (event.target instanceof HTMLElement) event.target.blur();

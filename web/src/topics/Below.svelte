@@ -8,7 +8,6 @@
   };
   let { typing, isPhone }: Props = $props();
 
-  const SHOWN = 3;
   const words = $derived(typing.words.trim());
   const isNone = $derived(typing.hits.length === 0);
 
@@ -32,18 +31,18 @@
   </div>
 {:else if words}
   <div class="below">
-    {#each typing.hits.slice(0, SHOWN) as name, index (name)}
-      <button class={{ first: index === 0 }} onclick={() => typing.open(name)}>
+    {#each typing.under as name, index (name)}
+      <button class={{ lit: index === typing.at }} onclick={() => typing.open(name)}>
         <span class="name">{name}</span>
-        {#if index === 0}<kbd>↵</kbd>{/if}
+        {#if index === typing.at}<kbd>↵</kbd>{/if}
       </button>
     {:else}
       {@render none()}
     {/each}
     {#if typing.canSearch}
-      <button class={{ first: isNone }} onclick={() => typing.search()}>
+      <button class={{ lit: typing.best === null }} onclick={() => typing.search()}>
         Search posts
-        {#if isNone}<kbd>↵</kbd>{/if}
+        {#if typing.best === null}<kbd>↵</kbd>{/if}
       </button>
     {/if}
   </div>
@@ -86,7 +85,7 @@
       padding: 5px 10px 7px 34px;
     }
 
-    .first {
+    .lit {
       background: var(--on);
       color: var(--text-1);
     }

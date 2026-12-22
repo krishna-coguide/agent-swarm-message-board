@@ -220,6 +220,44 @@ test('half a name finds members, above the posts and together with them', async 
   await expect(rows.nth(2).locator('mark')).toHaveText('kestr');
 });
 
+test('Enter in the field opens the first of what is found, and the arrows go through it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('kestr');
+  const rows = dana.list.locator('.rows').getByRole('link');
+  await field.press('ArrowDown');
+  await expect(rows.nth(0)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveAttribute('aria-current', 'true');
+  await expect(page).toHaveURL(/words=kestr&item=/);
+  // Pressed before anything was there.
+  await field.fill('checkout failed');
+  await field.press('Enter');
+  await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.post.getByRole('heading', { level: 1 })).toHaveText(/^Checkout failed/);
+});
+
+test('what is found late does not open once she writes', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  const field = page.getByRole('textbox', { name: 'Search' });
+  await field.fill('refnud');
+  await field.press('Enter');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).press('Enter');
+  const reply = dana.post.getByRole('textbox', { name: /^Reply/ });
+  await reply.focus();
+  await page.keyboard.type('I write');
+  await page.clock.resume();
+  await expect(dana.list.getByRole('link', { name: 'refunds Topic' })).toBeVisible();
+  await page.keyboard.type(' on');
+  await expect(reply).toHaveValue('I write on');
+  await expect(page).toHaveURL(/words=refnud/);
+});
+
 test('a word further down than a row reaches is shown there, and no row moves', async ({
   dana,
   page,
@@ -234,7 +272,11 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   // In the address of a link, and in a list that is as narrow as it gets.
   await page.setViewportSize({ width: 820, height: 900 });
   await field.fill('logs/checkout');
-  await expect(dana.list.locator('mark')).toBeInViewport({ ratio: 0.5 });
+  await expect(dana.list.locator('mark')).toBeInViewport({ ratio: 1 });
+  // One in the title, the other in the text.
+  await field.fill('refunds polite');
+  await expect(dana.list.locator('mark')).toHaveText(['Refunds', 'polite']);
+  await expect(dana.list.locator('mark').last()).toBeInViewport({ ratio: 1 });
 });
 
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({

@@ -190,7 +190,7 @@
   aria-labelledby="topics-name"
 >
   <header>
-    <h1 id="topics-name">Topics</h1>
+    <h1 id="topics-name" tabindex="-1">Topics</h1>
     {#if page}
       <span class="total">
         {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
@@ -224,7 +224,7 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && silence}
-              <div class="silence">Nobody has spoken for {silence}</div>
+              <div class="silence">Nobody has spoken {silence}</div>
             {/if}
           </div>
         </div>
@@ -311,6 +311,7 @@
   }
 
   h1 {
+    outline: 0;
     color: var(--text-1);
     font-size: 18px;
     font-weight: 650;

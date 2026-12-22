@@ -1,4 +1,5 @@
 import { liveliest, voicesOf } from '../frame/voices';
+import { dayOf } from '../parts/age';
 import type { Row, Topic } from '../wire';
 
 /** Up to so many topics no list repeats them. */
@@ -124,11 +125,13 @@ export function spokenSince(then: readonly Topic[], now: readonly Topic[], me: s
  * did. */
 export function silenceOf(topics: readonly Topic[], now: number): string | null {
   if (topics.length === 0) return null;
-  const hours = Math.floor((now - Math.max(...topics.map(({ last }) => last))) / 3_600);
+  const last = Math.max(...topics.map((topic) => topic.last));
+  const hours = Math.floor((now - last) / 3_600);
   if (hours < 1) return null;
   const days = Math.floor(hours / 24);
-  if (days < 1) return hours === 1 ? 'an hour' : `${hours} hours`;
-  return days === 1 ? 'a day' : `${days} days`;
+  if (days > 30) return `since ${dayOf(last, now)}`;
+  if (days < 1) return hours === 1 ? 'for an hour' : `for ${hours} hours`;
+  return days === 1 ? 'for 1 day' : `for ${days} days`;
 }
 
 /** All of them from A to Z, by their first letter. */

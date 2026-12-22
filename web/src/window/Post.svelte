@@ -50,6 +50,9 @@
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
+    /** How far it was scrolled when she left it. */
+    top: number;
+    onscrolled: (top: number) => void;
   };
   let {
     board,
@@ -62,6 +65,8 @@
     covered,
     onunfold,
     ontouch,
+    top,
+    onscrolled,
   }: Props = $props();
 
   // What stays in sight when a page is turned.
@@ -85,10 +90,17 @@
   });
   const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
-  // Whoever comes for a comment sees all of it if it has room. That is tried out of sight: first the
-  // post is folded, then what came later, then what came earlier.
-  const FOLDED = { post: 1, later: 2, earlier: 3 };
-  let folding = $state(0);
+  // Whoever comes for a comment sees all of it if it has room. That is tried out of sight, and the
+  // first that fits stands. Each side is there as a whole or not at all.
+  const TRIES = [
+    { post: true, earlier: true, later: true },
+    { post: false, earlier: true, later: true },
+    { post: false, earlier: true, later: false },
+    { post: false, earlier: false, later: true },
+  ];
+  const FOLDED = { post: false, earlier: false, later: false };
+  let tried = $state(0);
+  const shown = $derived(TRIES[tried] ?? FOLDED);
   let isTried = $state(false);
   /** The gaps that have room, until the board has opened them. */
   let opened = $state.raw<string[]>([]);
@@ -96,10 +108,8 @@
     const { parts } = thread;
     return parts.flatMap((part, index): readonly (Item | Unshown)[] => {
       if (!('type' in part) || !part.items) return [part];
-      const isTrying =
-        isComment &&
-        !isTried &&
-        folding < (index === parts.length - 1 ? FOLDED.later : FOLDED.earlier);
+      const isShown = index === parts.length - 1 ? shown.later : shown.earlier;
+      const isTrying = isComment && !isTried && isShown;
       return isTrying || opened.includes(part.id) ? part.items : [part];
     });
   });
@@ -131,7 +141,7 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
-  const isAllShown = $derived(isWhole || (answersPost && folding < FOLDED.post));
+  const isAllShown = $derived(isWhole || (answersPost && shown.post));
   const isLine = $derived(isComment && !answersPost && !isPostShown);
 
   const now = getNow();
@@ -373,12 +383,26 @@
     newest.focus({ preventScroll: true });
   });
 
+  /** Before its text is drawn it is too low to be scrolled there. */
+  const atItsPlace: Attachment = (comments) => {
+    const box = comments.parentElement;
+    const wanted = untrack(() => (isComment ? 0 : top));
+    if (!box || wanted === 0) return;
+    const watcher = new ResizeObserver(() => {
+      if (box.querySelector('.first, .markdown:empty')) return;
+      box.scrollTo({ top: wanted, behavior: 'instant' });
+      watcher.disconnect();
+    });
+    for (const child of box.children) if (child !== room) watcher.observe(child);
+    return () => watcher.disconnect();
+  };
+
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
     const settle = () => {
       if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      while (folding < FOLDED.earlier && scroll.scrollHeight > scroll.clientHeight) {
-        folding += 1;
+      while (tried < TRIES.length && scroll.scrollHeight > scroll.clientHeight) {
+        tried += 1;
         flushSync();
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
@@ -442,7 +466,10 @@
   data-key="Space"
   class={{ scroll: true, under: isLine, held: isHeld, trying: isComment && !isTried }}
   bind:this={scroll}
-  onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
+  onscroll={() => {
+    scrolled = scroll?.scrollTop ?? 0;
+    onscrolled(scrolled);
+  }}
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
@@ -510,6 +537,7 @@
     <div
       class="comments"
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
+      {@attach atItsPlace}
       {@attach isComment && triesRoom}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}
@@ -798,6 +826,17 @@
     padding-bottom: 18px;
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
+
+    /* Her own post, on which nobody has said anything yet. */
+    &:not(:has(> :not(.unfold))) {
+      min-height: 0;
+      margin-top: 20px;
+      padding-bottom: 0;
+
+      > .unfold {
+        padding-bottom: 18px;
+      }
+    }
   }
 
   .tally,

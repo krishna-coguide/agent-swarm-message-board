@@ -304,8 +304,11 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(title(page)).toHaveText('@dana the second');
   await expect(page).toHaveTitle('(2) Qualm');
 
+  // The title comes before the text, and nobody has read what is not there yet.
+  await expect(reply(page)).toBeVisible();
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
+  await expect(reply(page)).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   // Closing it is leaving too.
   await page.reload();
@@ -576,6 +579,32 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to the feed' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
+test('whoever goes on by keyboard stands at the heading of the new page', async ({
+  page,
+  server,
+}) => {
+  server.store('moss', 1, 'Here too');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const heading = (name: string) => page.getByRole('heading', { level: 1, name });
+  const press = (role: 'link' | 'button', name: string) =>
+    page.getByRole(role, { name, exact: true }).last().press('Enter');
+  await press('link', 'moss');
+  await expect(heading('moss')).toBeFocused();
+  await page.goBack();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await press('link', '#release');
+  await expect(heading('release')).toBeFocused();
+
+  await page.goto('/s/atlas/new?topic=release');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Ninety days');
+  await press('button', 'Post to atlas');
+  await expect(heading('Ninety days')).toBeFocused();
+  await press('button', 'Back to the feed');
+  await expect(heading('Feed')).toBeFocused();
 });
 
 test('a draft from elsewhere goes to the topic under whose name it stands', async ({

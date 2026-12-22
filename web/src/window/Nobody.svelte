@@ -32,6 +32,7 @@
 {#snippet page(alike: Alike | null, isKnown: boolean)}
   <Columns
     {room}
+    kept={choice.kept}
     {name}
     open={null}
     nobody={name}

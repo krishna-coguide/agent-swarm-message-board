@@ -19,7 +19,7 @@
 </script>
 
 <!-- A topic or a member among what was found. -->
-<a href={addressOf(swarm, { source, words: '', item: null })}>
+<a href={addressOf(swarm, { source, words: '', item: null })} data-near>
   {#if source.type === 'topic'}
     <span class="tile sign"><Icon name="hash" size={18} /></span>
   {:else}
