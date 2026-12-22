@@ -29,6 +29,7 @@ export class Shaped {
   feeds: ReadonlyMap<string, Follows>;
   isOffline = $state.raw(false);
   fitsNothing = $state.raw(false);
+  readonly lacksNames = false;
   readonly best = null;
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>(NOTHING);

@@ -43,7 +43,10 @@ const LINES: [string, Partial<Moment>][] = [
   // How much would have come.
   ['11 in the last 7 days, 8 of them today. These would have come.', {}],
   ['11 in the last 7 days, 8 of them today.', { name: 'morning' }],
-  ['11 in the last 7 days, 8 of them today.', { choosing: { fitsNothing: false } }],
+  [
+    '11 in the last 7 days, 8 of them today.',
+    { choosing: { fitsNothing: false, lacksNames: false } },
+  ],
   ['42 in the last 7 days.', { name: 'morning', counted: { counts: [42], today: 0, since: null } }],
   [
     '3 in the last 7 days, all of them today.',
@@ -64,7 +67,11 @@ const LINES: [string, Partial<Moment>][] = [
   // Her hand on a word.
   [
     '11 in the last 7 days with heron, 5 without.',
-    { hand: { type: 'adds', part: heron }, counted: both(11, 5), choosing: { fitsNothing: false } },
+    {
+      hand: { type: 'adds', part: heron },
+      counted: both(11, 5),
+      choosing: { fitsNothing: false, lacksNames: false },
+    },
   ],
   [
     '6 in the last 7 days without refunds, 11 with.',
@@ -129,7 +136,15 @@ const LINES: [string, Partial<Moment>][] = [
   ],
 
   // What does not go.
-  ['No topic or member has that name.', { choosing: { fitsNothing: true } }],
+  ['No topic or member has that name.', { choosing: { fitsNothing: true, lacksNames: false } }],
+  [
+    'The names come as soon as the connection is back.',
+    { choosing: { fitsNothing: false, lacksNames: true }, isOffline: true },
+  ],
+  [
+    '11 in the last 7 days, 8 of them today.',
+    { choosing: { fitsNothing: false, lacksNames: true } },
+  ],
   [
     'There is a morning already. It tells you about refunds.',
     {

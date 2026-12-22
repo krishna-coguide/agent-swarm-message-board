@@ -21,6 +21,8 @@ const isBegun = object<Begun>({ wants: isFollows, called: isString });
  * in whichever tab, stands in all of them. */
 export class BegunSentence {
   private begun = $state.raw(NONE);
+  /** What it says while nothing is begun: nothing, or what she follows if she goes on from that. */
+  private from = NONE;
   /** The browser has no room for it, so it would be lost with the page. Reactive. */
   isUnkept = $state.raw(false);
   private readonly key: string;
@@ -52,11 +54,21 @@ export class BegunSentence {
     return () => end.abort();
   }
 
-  /** Without any word in it there is none, and the name goes too. */
+  /** One that is begun already stays, unless it says the same. */
+  startFrom(wants: Follows): void {
+    this.look();
+    const isBegun = this.seen !== null || this.isUnkept;
+    this.from = { wants, called: '' };
+    if (!isBegun || this.isLikeFrom(this.begun)) this.drop(this.from);
+  }
+
+  /** Without any word in it there is none, and the name goes too. Nor is there one that says again what it
+   * started from. */
   change(change: Partial<Begun>): void {
     this.look();
     const begun = { ...this.begun, ...change };
     if (isNothing(begun.wants)) return this.drop();
+    if (this.isLikeFrom(begun)) return this.drop(begun);
     this.begun = begun;
     this.isUnkept = !this.keep(begun);
   }
@@ -68,11 +80,15 @@ export class BegunSentence {
     if (called === this.called && isSame(wants, this.wants)) this.drop();
   }
 
-  private drop(): void {
+  private isLikeFrom({ wants, called }: Begun): boolean {
+    return !called && isSame(wants, this.from.wants);
+  }
+
+  private drop(leaves = NONE): void {
     // One that had no room may have another beside it, which another tab has kept.
     if (localStorage.getItem(this.key) === this.seen) localStorage.removeItem(this.key);
     this.seen = null;
-    this.begun = NONE;
+    this.begun = leaves;
     this.isUnkept = false;
   }
 
@@ -84,7 +100,7 @@ export class BegunSentence {
     // Not put in again, or whatever hangs on her words would be asked for with every letter of the name.
     if (lies === this.seen) return;
     this.seen = lies;
-    const kept = lies === null ? NONE : parse(lies, isBegun);
+    const kept = lies === null ? this.from : parse(lies, isBegun);
     if (kept) this.begun = kept;
   }
 

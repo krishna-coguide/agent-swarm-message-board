@@ -111,6 +111,8 @@ export class Opened {
     this.shaping = new Shaping(this, this, called);
   }
 
+  readonly lacksNames = false;
+
   get fitsNothing(): boolean {
     return this.offered.fitsNothing;
   }
@@ -120,7 +122,8 @@ export class Opened {
   }
 
   get known() {
-    return { me: 'dana', topics: this.topics, hasOlder: this.holds, following: ALL, heard: [] };
+    const { topics, holds } = this;
+    return { me: 'dana', topics, hasTopics: true, hasOlder: holds, following: ALL, heard: [] };
   }
 
   membersFrom = async (start: string) =>

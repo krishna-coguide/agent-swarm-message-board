@@ -446,3 +446,48 @@ test('one that this page has never heard of has no sentence', async ({ page, ser
   await hearFeeds(page);
   expect(await isThere()).toBe(true);
 });
+
+test('without a line before any topic was heard of: what she follows stands there, the rest comes by itself', async ({
+  page,
+  server,
+}) => {
+  server.followedTopics = ['customers', 'payments'];
+  server.store('heron', null, 'About prices', ['pricing']);
+  server.onCall = ({ type }) => (type === 'topics' ? new Promise(() => {}) : true);
+  await page.reload();
+  await isOnline(page);
+  await visit(page, null);
+  const connect = await cut(page, server);
+  server.onCall = () => true;
+  const choose = (typed: string) =>
+    page.evaluate((typed) => window.visit.sentence.shaping.choose(typed), typed);
+  const offered = () =>
+    page.evaluate(() =>
+      window.visit.sentence.offered.groups.flatMap(({ parts }) => parts.flatMap((p) => p.topics)),
+    );
+  await choose('');
+  expect(await offered()).toEqual(['customers', 'payments']);
+  expect(await line(page)).toBe('The names come as soon as the connection is back.');
+  for (const typed of ['pri', 'what matters']) {
+    await choose(typed);
+    expect(await line(page)).toBe('The names come as soon as the connection is back.');
+    expect(await page.evaluate(() => window.visit.sentence.fitsNothing)).toBe(false);
+  }
+  await choose('pri');
+  connect();
+  await expect.poll(offered).toEqual(['pricing']);
+  expect(await page.evaluate(() => window.visit.sentence.shaping.choosing?.typed)).toBe('pri');
+});
+
+test('the words she follows under a name of their own: she is led to it, and nothing is begun any more', async ({
+  page,
+  server,
+}) => {
+  await page.evaluate((wants) => window.session.mine?.presses.startFrom(wants), about('refunds'));
+  await visit(page, null);
+  await page.evaluate(() => window.visit.sentence.shaping.type('evening', false));
+  await press(page, 'keep');
+  await expect.poll(() => kept(page)).toEqual(['evening']);
+  expect(topicsOf(server, 'evening')).toEqual(['refunds']);
+  expect(await page.evaluate(() => localStorage.getItem('of/atlas/dana/sentence'))).toBe(null);
+});

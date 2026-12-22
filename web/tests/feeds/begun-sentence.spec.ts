@@ -166,3 +166,58 @@ test('after signing out nothing is left behind', async ({ page }) => {
   });
   expect(await kept(page)).toBe(null);
 });
+
+const startFrom = (page: Page, ...topics: string[]) =>
+  page.evaluate((wants) => window.sentence.startFrom(wants), about(...topics));
+
+test('at what she follows it is begun once it says something else, and no longer once it says the same', async ({
+  page,
+}) => {
+  await startFrom(page, 'releases', 'pricing');
+  expect(await seen(page)).toMatchObject({ topics: ['releases', 'pricing'] });
+  expect(await kept(page)).toBe(null);
+  await change(page, { wants: about('releases') });
+  expect(await kept(page)).toContain('releases');
+  // In another order it is the same.
+  await change(page, { wants: about('pricing', 'releases') });
+  expect(await kept(page)).toBe(null);
+  expect(await seen(page)).toMatchObject({ topics: ['pricing', 'releases'] });
+});
+
+test('with a name typed it is begun, though it says the same', async ({ page }) => {
+  await startFrom(page, 'releases');
+  await change(page, { called: 'morn' });
+  expect(await kept(page)).toContain('morn');
+  await change(page, { called: '' });
+  expect(await kept(page)).toBe(null);
+});
+
+test('without the last word it is empty, and does not say again what she follows', async ({
+  page,
+}) => {
+  await startFrom(page, 'releases');
+  await change(page, { wants: NOTHING });
+  expect(await seen(page)).toMatchObject({ topics: [] });
+});
+
+test('what she has begun stands there again, whatever she follows by now', async ({ page }) => {
+  await change(page, { wants: about('refunds') });
+  await open(page);
+  await startFrom(page, 'releases');
+  expect(await seen(page)).toMatchObject({ topics: ['refunds'] });
+  // She follows by now just what she had begun.
+  await startFrom(page, 'refunds');
+  expect(await kept(page)).toBe(null);
+});
+
+test('made or turned back in another tab: here it says again what she follows', async ({
+  page,
+  second,
+}) => {
+  await startFrom(page, 'releases');
+  await startFrom(second, 'releases');
+  await change(page, { wants: about('releases', 'pricing') });
+  await expect.poll(async () => (await seen(second)).topics).toEqual(['releases', 'pricing']);
+  await change(page, { wants: about('releases') });
+  await expect.poll(async () => (await seen(second)).topics).toEqual(['releases']);
+});

@@ -15,6 +15,8 @@ type Known = {
   me: string;
   /** Those used last. */
   topics: readonly Topic[];
+  /** False: nobody has said yet which there are. */
+  hasTopics: boolean;
   /** There are more than these. */
   hasOlder: boolean;
   following: Follows;
@@ -54,13 +56,15 @@ export class Offered {
   }
 
   private readonly isKnown = $derived.by(() => this.swarm.known !== null);
+  private readonly hasTopics = $derived.by(() => this.swarm.known?.hasTopics ?? false);
 
   /** As it was at her last key or press. */
   private readonly asOf = $derived.by(() => {
     const { choosing, wants } = this.shaping();
     if (!choosing || !this.isKnown) return null;
     const known = untrack(() => this.swarm.known);
-    return known && { ...known, typed: choosing.typed, wants };
+    // Once the topics are heard of, they come in without a key.
+    return known && { ...known, hasTopics: this.hasTopics, typed: choosing.typed, wants };
   });
 
   /** Null: it is not known yet whether any name fits. */
@@ -96,6 +100,11 @@ export class Offered {
     return this.shown.groups;
   }
 
+  /** There are more than those that stand here, and nobody can say which. */
+  get lacksNames(): boolean {
+    return this.isKnown && !this.hasTopics;
+  }
+
   get fitsNothing(): boolean {
     return this.shown.fitsNothing;
   }
@@ -112,9 +121,9 @@ export class Offered {
 
   private look(): Look | null {
     if (!this.asOf) return null;
-    const { topics, hasOlder } = this.asOf;
+    const { topics, hasTopics, hasOlder } = this.asOf;
     const letters = lettersOf(this.asOf.typed);
-    if (!letters) return null;
+    if (!letters || !hasTopics) return null;
     // Nothing and nobody is called otherwise.
     const isName = /^[a-z0-9][a-z0-9-]*$/.test(letters) && letters.length <= LIMITS.name_max_chars;
     if (!isName) return { members: [], older: false };

@@ -47,6 +47,11 @@ export class Presses {
     );
   }
 
+  /** Before the one without a name is opened: the words it starts with, if she has not begun one. */
+  startFrom(wants: Follows): void {
+    this.begun.startFrom(wants);
+  }
+
   /** Something she has pressed would be lost with the page. What she makes anew is kept as begun. */
   get isOnItsWay(): boolean {
     return this.all.entries().some(([, { name, running }]) => {
@@ -163,20 +168,28 @@ export class OpenSentence {
     return this.offered.fitsNothing;
   }
 
+  get lacksNames(): boolean {
+    return this.offered.lacksNames;
+  }
+
   get best(): Follows | null {
     return this.offered.best;
   }
 
   get known() {
     const { me, topics: heard, following } = this.board;
-    if (!heard || !following) return null;
-    const { topics, total } = heard;
+    if (!following) return null;
     // The order hangs on it. Without a line it may never come, and names that stand there do not go again.
     const { rows } = this.board.list(FOLLOWING, '');
-    if (!rows && !this.isOffline && !this.hasNames) return null;
+    if (!(heard && rows) && !this.isOffline && !this.hasNames) return null;
     this.hasNames = true;
-    const hasOlder = total > topics.length;
-    return { me, topics, hasOlder, following, heard: Array.isArray(rows) ? [...rows] : [] };
+    const { topics, total } = heard ?? { topics: [], total: 0 };
+    return {
+      ...{ me, topics, following },
+      hasTopics: heard !== null,
+      hasOlder: total > topics.length,
+      heard: Array.isArray(rows) ? [...rows] : [],
+    };
   }
 
   readonly ask = async (parts: Follows, signal: AbortSignal): Promise<Rows | null> => {

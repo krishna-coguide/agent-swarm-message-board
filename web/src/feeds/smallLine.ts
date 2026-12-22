@@ -28,7 +28,7 @@ export type Moment = {
   /** Null until the answer is there. With a hand on a word: with it, and without it. */
   counted: Counted | null;
   /** While she chooses. */
-  choosing: { fitsNothing: boolean } | null;
+  choosing: { fitsNothing: boolean; lacksNames: boolean } | null;
   /** While the caret is in the name. */
   naming: Said | null;
   /** What stood in the feed and does not stand in the sentence. */
@@ -79,6 +79,8 @@ export function smallLineOf(moment: Moment, now: number): Small {
   const led = moment.last && ledTo(moment.last);
   if (led) return led;
   if (naming) return only(...(naming.problem ? [strong(naming.problem)] : []), quiet(naming.rest));
+  if (choosing?.lacksNames && moment.isOffline && !hand)
+    return only(strong('The names come as soon as the connection is back.'));
   if (choosing?.fitsNothing && !hand) return only(strong('No topic or member has that name.'));
   if (full !== null) return noRoom(full);
   const room = parts.most - parts.count;

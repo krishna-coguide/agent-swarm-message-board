@@ -22,6 +22,8 @@ export type Around = {
   readonly isOffline: boolean;
   /** No topic and nobody has a name like the one she looks for. */
   readonly fitsNothing: boolean;
+  /** Which topics there are has not been heard of yet. */
+  readonly lacksNames: boolean;
   /** What fits her letters best. Null: nothing does, or it is not known yet. */
   readonly best: Follows | null;
   /** Without an answer yet: from the moment of the press, or a second one would slip through. */
@@ -185,7 +187,10 @@ export class Shaping {
       // Without both answers the line speaks of the sentence as it stands.
       hand: hand?.type === 'ends' ? hand : isFirst ? null : (compared?.hand ?? null),
       counted: counts,
-      choosing: this.choosing && { fitsNothing: this.around.fitsNothing },
+      choosing: this.choosing && {
+        fitsNothing: this.around.fitsNothing,
+        lacksNames: this.around.lacksNames,
+      },
       naming: this.naming && this.said,
       takenOut,
       isChanged,
