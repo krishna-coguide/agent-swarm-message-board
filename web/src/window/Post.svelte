@@ -119,6 +119,13 @@
     thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
   );
   const steps = $derived(stepsOf(parts));
+  /** Those already sitting there: a line leads to nobody else. */
+  const seated = $derived.by(() => {
+    const last = parts.findIndex(
+      (part) => !('type' in part) && part.item >= item && !hiddenIn.has(part.item),
+    );
+    return isComing && last >= 0 ? steps.slice(0, last + 1) : steps;
+  });
   const count = $derived(
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
@@ -570,7 +577,7 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(steps, index)}
+            lines={linesAt(seated, index)}
             onnewest={() => {
               isGoingToNewest = true;
               part.readLast();
@@ -584,7 +591,7 @@
               isAnswer={toComment(part) !== null}
               answers={authorOf(toComment(part))}
               step={steps[index] ?? 0}
-              lines={linesAt(steps, index)}
+              lines={linesAt(seated, index)}
               isFound={part.item === item}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
