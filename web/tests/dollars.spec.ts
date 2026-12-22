@@ -211,6 +211,58 @@ test('no command puts a sign of its own between two numbers', () => {
   expect([...honest, '5\\sfrac{1}{2}', '5\u20443'].filter((tex) => !isDrawn(tex))).toEqual([]);
 });
 
+test('no line and no dot makes another sign of a dot or a minus', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const over = (names: string[], signs: string[]) =>
+    names.flatMap((name) => signs.map((sign) => `5\\${name}{${sign}}3`));
+  const lines = [
+    'sout',
+    'cancel',
+    'bcancel',
+    'xcancel',
+    'bar',
+    'overline',
+    'underline',
+    'underbar',
+    'tilde',
+  ];
+  const points = ['.', ',', ':', ';', "'", '\\cdot'];
+  const thin = [...points, '-', '\u2013', '=', '<', '+', '|', '/', '\\mid', '\\sim', '\\subset'];
+  const fractions = ['5\\frac{\\cdot}{\\cdot}3', '5\\frac{-}{}3', '5\\frac{-}{-}3'];
+  const slashes = ['5\\not.3', '5\\not\\cdot 3', '5\\not:3'];
+  const others = [...over(lines, thin), ...over(['dot', 'ddot'], points), ...fractions, ...slashes];
+  expect(others.filter(isDrawn)).toEqual([]);
+  const honest = [
+    ...over(lines.slice(0, 7), ['x', '12', '\\partial', '\\infty', '-x']),
+    '\\bar{\\otimes}',
+    '\\overline{\\cdots}',
+    '\\underbar{x}',
+    '\\bar{\\ell}',
+    '\\tilde{\\Box}',
+    '\\overline{AB}',
+    '\\dot{-}',
+    '\\dot{+}',
+    '\\hat{=}',
+    '\\hat{\\otimes}',
+    '\\vec{-}',
+    '\\boxed{-}',
+    '\\sqrt{-}',
+    '\\overset{!}{=}',
+    '\\stackrel{\\sim}{\\to}',
+    '\\overset{\\cdot}{=}',
+    '\\underset{\\sim}{A}',
+    '\\not=',
+    '\\frac{\\partial}{\\partial x}',
+    '\\frac{\\Delta}{\\nabla}',
+    '\\frac{\\cdots}{2}',
+    '\\frac{-1}{n}',
+    '\\binom{n}{k}',
+    ...['\\underbrace{+ \\cdots +}_{n\\text{ times}}', '\\overbrace{\\cdots}^{n}'],
+    '\\begin{array}{c|c}+ & - \\\\ \\hline - & +\\end{array}',
+  ];
+  expect(honest.filter((tex) => !isDrawn(tex))).toEqual([]);
+});
+
 test('what is not so never reads as if it were', () => {
   const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
   expect(

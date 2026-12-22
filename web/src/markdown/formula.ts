@@ -153,9 +153,6 @@ const AXIS_EM = 0.25;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
-const STROKE = '\u0338';
-// Of the last three Chromium draws only the stroke, and between 6 and 2 it would read 6/2.
-const LONE_STROKE = /(?:^|[\u23b0\u23b1\u24c8])\u0338/;
 const ABOVE_OR_BELOW = /^m(?:under|over|underover)$/;
 const SCRIPTS = /^(?:msu[bp]|msubsup|mover|munder|munderover|mmultiscripts|mroot)$/;
 // As in TeX: what stands above that which stands above is small, and nothing is smaller.
@@ -164,8 +161,19 @@ const LEAST = 2;
 const MAX_ROOM_EM = 2;
 // Of a length that somebody has written. Only Temml has longer ones, for its arrows.
 const MAX_LENGTH_EM = 2.5;
-// Temml puts signs that nobody sees behind the name of a function.
-const VISIBLE = new RegExp(`[^${BLANK}\\p{Default_Ignorable_Code_Point}]`, 'u');
+// Something to see beside these signs. Temml puts some that nobody sees behind a function's name.
+const seenBeside = (signs: string) =>
+  new RegExp(`[^${BLANK}\\p{Default_Ignorable_Code_Point}${signs}]`, 'u');
+const VISIBLE = seenBeside('');
+// With a point more, or with a line, each of these is another sign: `:`, `=`, `\u00f7`, `\u2264`.
+const POINTS = String.raw`.,:;'\u2019\u2032\u00b7\u22c5`;
+const THIN = String.raw`${POINTS}\p{Pd}\u2212=~\u223c<>+|\u2223/\u2282\u2283\u228f\u2290\u227a\u227b`;
+const MORE_THAN_POINTS = seenBeside(POINTS);
+const MORE_THAN_THIN = seenBeside(THIN);
+const LETTER = /[\p{L}\p{N}\u2202\u2207\u221e]/u;
+const STROKE = '\u0338';
+// Of the last three Chromium draws only the stroke. Between 6 and 2 it would read 6/2.
+const LONE_STROKE = new RegExp(`(?:^|[${POINTS}\\u23b0\\u23b1\\u24c8])\\u0338`);
 const BLANK_OR_WORD = new RegExp(`([${BLANK}])|[^${BLANK}]+`, 'gu');
 const EM: Record<string, number> = { em: 1, ex: 0.45, pt: 0.1, px: 0.07 };
 
@@ -227,16 +235,23 @@ class Signs {
           });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
-    // A sign that a command draws needs something it belongs to. Between 5 and 3 an accent of
-    // nothing would read 5.3, the stroke 5-3, the root 5,3 and the slash of `\sfrac` 5/3.
-    const isOnNothing =
-      // What somebody has put above nothing comes in a row of its own.
-      (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign)) ||
-      (isEmpty && (type === 'msqrt' || looksOf(node).some((look) => look.startsWith('strike')))) ||
-      (type === 'mroot' && !hasSign(drawn[0])) ||
-      // A slash that somebody has written stands by itself.
-      (type === 'mn' && drawn.some((part) => /^\u2044|\u2044$/.test(wordsOf([part]))));
-    if (isOnNothing) throw new RangeError('a sign of nothing');
+    // What a command draws by itself needs something it belongs to. Between 5 and 3 the dot of an
+    // accent would read 5.3, a stroke 5-3 and a root 5,3. With a line at it a minus reads "equals".
+    // What somebody has put above nothing comes in a row of its own.
+    const base = wordsOf(SCRIPTS.test(type) ? drawn.slice(0, 1) : drawn);
+    const isNothing =
+      (ABOVE_OR_BELOW.test(type) &&
+        drawn.slice(1).some((sign) => isOwnSign(sign) && !neededBy(sign).test(base))) ||
+      (/^m(?:sqrt|root)$/.test(type) && !VISIBLE.test(base)) ||
+      (type === 'mfrac' &&
+        !isEmpty &&
+        settings.linethickness !== '0px' &&
+        !MORE_THAN_THIN.test(base)) ||
+      (looksOf(node).some((look) => look.startsWith('strike')) && !LETTER.test(base));
+    if (isNothing) throw new RangeError('a sign of nothing');
+    // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
+    if (type === 'mn' && drawn.some((part) => /^\u2044|\u2044$/.test(wordsOf([part]))))
+      throw new RangeError('a fraction of nothing');
     if (isEmpty && type === 'mi') return [];
     if (isEmpty && isCounted) return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
@@ -322,6 +337,13 @@ const isLow = (part: Part): boolean =>
     (part.element === 'mo'
       ? canGrow(part) || (part.settings.stretchy !== 'true' && !LARGE.test(wordsOf([part])))
       : part.children.every(isLow)));
+
+/** What has to stand below or above such a sign, or both together would be another. */
+function neededBy(sign: Part): RegExp {
+  const words = wordsOf([sign]);
+  if (/^[\u203e\u00af_~]$/.test(words)) return MORE_THAN_THIN;
+  return /^[\u02d9\u00a8\u2026.]+$/.test(words) ? MORE_THAN_POINTS : VISIBLE;
+}
 
 const isOwnSign = (part: Part) =>
   typeof part === 'object' && part.element === 'mo' && hasSign(part);
