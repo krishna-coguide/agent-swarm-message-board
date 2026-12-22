@@ -4,7 +4,6 @@ mod admin;
 mod board;
 mod calls;
 mod file;
-#[cfg(test)]
 mod files;
 mod fill;
 mod pull;
@@ -40,6 +39,7 @@ use admin::Admin;
 pub use admin::{backup, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
+use files::Files;
 use rooms::{Room, Rooms, follow_file};
 use socket::{Context, dispatch, upgrade};
 use web::{doors, pages, read_pages, with_rules};
@@ -72,6 +72,9 @@ pub async fn run(
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
         boards.insert(swarm.clone(), board);
     }
+    let files = Files::open(&database, &file.database, file.files_gib)
+        .await
+        .map_err(|error| format!("cannot start with the files: {error}"))?;
     let listener = TcpListener::bind(file.listen)
         .await
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
@@ -126,6 +129,7 @@ pub async fn run(
             database,
             store::directory_of(&file.database),
             boards,
+            files,
             queued,
         )
         .await;
@@ -144,6 +148,9 @@ pub async fn run(
 
 /// 64 lowercase hex characters, as the swarms file has them.
 pub fn sha256_hex(text: &str) -> String {
-    let digest = Sha256::digest(text);
+    return hex(&Sha256::digest(text));
+}
+
+fn hex(digest: &[u8]) -> String {
     return digest.iter().map(|byte| format!("{byte:02x}")).collect();
 }

@@ -87,8 +87,9 @@ pub async fn follow_file(
             }
         };
         info!("the swarms file is good and has been read again");
-        if (new.listen, &new.database) != (started.listen, &started.database) {
-            warn!("another `listen` or `database` counts only after a restart");
+        let fixed = |file: &Swarms| (file.listen, file.database.clone(), file.files_gib);
+        if fixed(new) != fixed(started) {
+            warn!("another `listen`, `database` or `files_gib` counts only after a restart");
         }
 
         let mut open = Rooms::clone(&rooms.borrow());

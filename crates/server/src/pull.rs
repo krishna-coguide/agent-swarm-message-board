@@ -301,6 +301,7 @@ mod tests {
 
     use super::*;
     use crate::board::Board;
+    use crate::files::Files;
     use crate::rooms::Room;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, to_sql};
@@ -481,9 +482,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (looked, wrote) = join!(
             looking,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(looked.is_ok());
         wrote.unwrap();
@@ -554,9 +556,10 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
+        let files = Files::open(&database, &path, None).await.unwrap();
         let (posted, wrote) = join!(
             posting,
-            write(database.clone(), directory_of(&path), boards, queued)
+            write(database.clone(), directory_of(&path), boards, files, queued)
         );
         assert!(posted.is_ok());
         wrote.unwrap();

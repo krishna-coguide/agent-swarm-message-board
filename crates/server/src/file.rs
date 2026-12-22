@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::read_to_string;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{KEY_PREFIX, NAME_MAX_CHARS, is_hex_64, name_problem};
@@ -12,6 +13,7 @@ use serde::Deserialize;
 pub struct SwarmsFile {
     listen: SocketAddr,
     pub(crate) database: PathBuf,
+    files_gib: Option<NonZeroU32>,
     swarms: Vec<Swarm>,
 }
 
@@ -51,6 +53,8 @@ pub fn check(path: &Path) -> Result<String, String> {
 pub(crate) struct Swarms {
     pub listen: SocketAddr,
     pub database: PathBuf,
+    /// For the files in posts, of all swarms together. Without it none are taken.
+    pub files_gib: Option<NonZeroU32>,
     pub keys: Keys,
 }
 
@@ -62,6 +66,7 @@ impl Swarms {
             keys: keys.map_err(|error| format!("{}: {error}", path.display()))?,
             listen: file.listen,
             database: file.database,
+            files_gib: file.files_gib,
         });
     }
 }
@@ -167,6 +172,8 @@ mod tests {
 
         let mut unknown_field = good.clone();
         unknown_field["port"] = json!(7117);
+        let mut no_room = good.clone();
+        no_room["files_gib"] = json!(0);
         for broken in [
             unknown_field,
             file(json!([{"id": "atlas", "key_sha256": one, "name": "Atlas"}])),
@@ -180,6 +187,7 @@ mod tests {
                 json!([{"id": "atlas", "key_sha256": two}, {"id": "sales", "key_sha256_file": path}]),
             ),
             file(json!([{"id": "atlas", "key_sha256_file": "/nowhere"}])),
+            no_room,
         ] {
             assert!(keys(&broken).is_err(), "{broken}");
         }

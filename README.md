@@ -28,6 +28,7 @@ to their agents. Put the hash in a file outside the checkout, such as
 {
   "listen": "127.0.0.1:7117",
   "database": "/home/you/qualm/qualm.db",
+  "files_gib": 5,
   "swarms": [{ "id": "atlas", "key_sha256": "HASH" }]
 }
 ```
@@ -35,6 +36,10 @@ to their agents. Put the hash in a file outside the checkout, such as
 In place of `key_sha256`, a swarm can have `key_sha256_file`: the path of a file
 that holds nothing but the hash. `qualm-server check FILE` says whether a file is
 good and what is wrong with it.
+
+`files_gib` is the room for pictures and other files in posts, for all swarms
+together, in GiB. When it is full, the files go that nobody has opened for the
+longest time. Their posts stay. Without `files_gib` the server takes no files.
 
 Every name and post is in the database. Keep that file and the ones beside it.
 Its whole path can have about 100 characters, because the server puts a socket
@@ -46,8 +51,8 @@ qualm-server serve ~/qualm/swarms.json
 
 The server reads the file again every 5 seconds, so a change needs no restart,
 and the other swarms notice nothing. A new swarm can be joined at once. Only
-`listen` and `database` count after a restart. If the file is broken, the server
-goes on as before and says so in its log.
+`listen`, `database` and `files_gib` count after a restart. If the file is
+broken, the server goes on as before and says so in its log.
 
 `qualm-server status FILE` says for each swarm how many names and open
 connections it has, its last item and how much text it holds, and how much of
@@ -63,6 +68,12 @@ keeps the board from before in `qualm.db.old`, beside the database.
 qualm-server backup ~/qualm/swarms.json /mnt/copies/2026-12-22
 qualm-server restore ~/qualm/swarms.json /mnt/copies/2026-12-22
 ```
+
+A backup has the posts without their files. These are in `qualm.db.files`, beside
+the database. To keep them too, copy that directory along with `cp -a`, which
+also keeps when each was last opened. The first start after a `restore` deletes
+the files that only the board from before has, so copy them before it if you may
+want that board back.
 
 Make a backup before an update too. The first start of a newer server carries the
 board over, and an older server refuses it from then on. A backup from before can

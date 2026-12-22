@@ -3,6 +3,7 @@ use qualm_wire::{
 };
 use tokio::task::yield_now;
 
+use crate::files::{FilePart, Has, sync};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
@@ -130,9 +131,23 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         } => feed(context, member, source, before)
             .await
             .map(Answer::Feed),
+        Call::SendPart {
+            file,
+            size,
+            from,
+            bytes,
+        } => {
+            let part = FilePart {
+                sha256: file,
+                size,
+                from,
+                bytes,
+            };
+            let has = send_part(context, member, part).await?;
+            Ok(Answer::Has { has })
+        }
         // What this server cannot do yet.
-        Call::SendPart { .. }
-        | Call::FetchPart { .. }
+        Call::FetchPart { .. }
         | Call::TakeBack { .. }
         | Call::Feed { .. }
         | Call::Ranked { .. }
@@ -142,6 +157,30 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
+}
+
+/// How much of the file is there now. The sync is done here, because it can take as long as many
+/// writes. Whoever asks again after it was cut off does the same again.
+async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result<u32, Fault> {
+    let sha256 = part.sha256.clone();
+    let has = written(&context.writes, |reply| Write::FilePart {
+        member: member.clone(),
+        part,
+        reply,
+    })
+    .await?;
+    let path = match has {
+        Has::Bytes(has) => return Ok(has),
+        Has::Unsynced(path) => path,
+    };
+    let synced = sync(&path).await;
+    return written(&context.writes, |reply| Write::KeepFile {
+        member: member.clone(),
+        sha256,
+        synced,
+        reply,
+    })
+    .await;
 }
 
 /// The board says which posts, and the texts are read here, where they hold up no write.

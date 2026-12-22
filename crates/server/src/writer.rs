@@ -15,6 +15,7 @@ use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::board::{Board, Page};
+use crate::files::{FilePart, Files, Has};
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
@@ -69,6 +70,20 @@ pub enum Write {
         reply: Reply<Option<Follows>>,
     },
     Confirm(Confirm),
+    FilePart {
+        member: Member,
+        part: FilePart,
+        reply: Reply<Has>,
+    },
+    /// All of a file has come.
+    KeepFile {
+        member: Member,
+        sha256: String,
+        /// False if the disk refused.
+        synced: bool,
+        /// Answers with the bytes that are there.
+        reply: Reply<u32>,
+    },
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
@@ -105,6 +120,8 @@ impl Write {
             | Write::Comment { member, .. }
             | Write::Subscribe { member, .. }
             | Write::Unsubscribe { member, .. }
+            | Write::FilePart { member, .. }
+            | Write::KeepFile { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
             Write::Moment { .. }
             | Write::Topics { .. }
@@ -181,6 +198,7 @@ pub async fn write(
     database: Database,
     directory: &Path,
     mut boards: HashMap<String, Board>,
+    mut files: Files,
     mut writes: mpsc::Receiver<Write>,
 ) -> Result<(), String> {
     // Taken out of the queue behind confirmations, so it is the very next.
@@ -287,6 +305,23 @@ pub async fn write(
                     }
                 }
                 confirm_all(&database, confirms).await?;
+            }
+            Write::FilePart {
+                member,
+                part,
+                reply,
+            } => {
+                let has = files.add(&member, part).await;
+                answer(reply, has.map_err(Fault::Refused))?;
+            }
+            Write::KeepFile {
+                member,
+                sha256,
+                synced,
+                reply,
+            } => {
+                let has = files.keep(&member, &sha256, synced);
+                answer(reply, has.map_err(Fault::Refused))?;
             }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {
@@ -1051,7 +1086,9 @@ mod tests {
             assert!(writes.send(Write::End).await.is_ok());
             return Ok::<(), Fault>(());
         };
-        let (asked, written) = join!(asking, write(database, directory_of(&path), boards, queued));
+        let files = Files::open(&database, &path, None).await.unwrap();
+        let writing = write(database, directory_of(&path), boards, files, queued);
+        let (asked, written) = join!(asking, writing);
         assert!(asked.is_ok());
         assert_eq!(written, Ok(()));
     }
@@ -1386,7 +1423,8 @@ mod tests {
             }
             let boards = HashMap::from([("atlas".into(), Board::default())]);
             let directory = directory_of(&path);
-            write(database.clone(), directory, boards, queued)
+            let files = Files::open(&database, &path, None).await.unwrap();
+            write(database.clone(), directory, boards, files, queued)
                 .await
                 .unwrap();
 
