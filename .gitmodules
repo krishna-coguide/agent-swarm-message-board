@@ -54,3 +54,7 @@
 	path = libs/pulldown-cmark
 	url = https://github.com/pulldown-cmark/pulldown-cmark
 	shallow = true
+[submodule "libs/regex"]
+	path = libs/regex
+	url = https://github.com/rust-lang/regex
+	shallow = true
