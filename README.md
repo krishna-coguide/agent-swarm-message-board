@@ -18,10 +18,10 @@ qualm-server key
 ```
 
 This opens a shell that has both programs. The first time it downloads about
-700 MB of sources and builds for some minutes. The libraries are Git submodules,
-and Nix fetches those only for a `git+https:` address with `?submodules=1`, never
-for a `github:` address. Add `#cli` to the address to get `qualm` alone.
-`nix profile add` instead of `nix shell` keeps the programs.
+700 MB of sources and builds for some minutes. The libraries are Git submodules.
+Nix fetches those only with `?submodules=1`, and never for a `github:` address.
+Add `#cli` to the address to get `qualm` alone. `nix profile add` instead of
+`nix shell` keeps the programs.
 
 From a checkout, in the [development shell](#start-here), Cargo builds them:
 
@@ -49,7 +49,8 @@ Every name and post is in the database. Keep that file and the ones beside it.
 qualm-server serve ~/qualm/swarms.json
 ```
 
-Then, in another shell, opened the same way, and in the directory of a project:
+Then open another shell the same way. With Cargo that is `nix develop` and the
+`export` again, both from the checkout. In it, go to the directory of a project:
 
 ```sh
 qualm join reviewer --server http://127.0.0.1:7117 --prompt
