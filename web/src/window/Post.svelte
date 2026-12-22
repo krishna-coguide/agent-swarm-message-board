@@ -825,7 +825,9 @@
   {/if}
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={unturned(title)} />{/if}
+      {#if isOpened}<Opened text={title} />{:else}<bdi>
+          <WholeNames text={unturned(title)} />
+        </bdi>{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}

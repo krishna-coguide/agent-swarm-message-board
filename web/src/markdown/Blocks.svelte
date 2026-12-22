@@ -12,13 +12,24 @@
   import Picture from './Picture.svelte';
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
-  import type { Block, Cell } from './tree';
-  import { inLine, isLoose } from './words';
+  import type { Block, Cell, Inline } from './tree';
+  import { inLine, isLoose, isWordy } from './words';
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
 
   const owner = getOwner();
+
+  /** It begins with a box, ticked or not, and needs no bullet before it. */
+  const isTask = ([first]: Block[]) =>
+    (first?.kind === 'line' || first?.kind === 'paragraph') &&
+    /^[\u2610\u2611] /.test(inLine(first.children.slice(0, 1)));
+
+  /** WebKit sets the bullet of an item too low if no letter stands before it. */
+  function isLed([first]: Inline[]): boolean {
+    if (first && 'children' in first) return isLed(first.children);
+    return first?.kind === 'formula';
+  }
 
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   function isShort({ children }: Cell): boolean {
@@ -37,7 +48,11 @@
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
   <tr class={{ roomy: isRoomy(row) }}>
     {#each row as cell (cell)}
-      <svelte:element this={tag} class={{ short: isShort(cell) }} style:text-align={cell.align}>
+      <svelte:element
+        this={tag}
+        class={{ short: isShort(cell), wordy: isWordy(inLine(cell.children)) }}
+        style:text-align={cell.align}
+      >
         <Inlines inlines={cell.children} />
       </svelte:element>
     {/each}
@@ -46,7 +61,7 @@
 
 {#each blocks as block (block)}
   {#if block.kind === 'paragraph'}
-    <p class={{ loose: isLoose(inLine(block.children, true)) }}>
+    <p class={{ loose: isLoose(inLine(block.children, true)), led: isLed(block.children) }}>
       <Inlines inlines={block.children} />
     </p>
   {:else if block.kind === 'pictures'}
@@ -66,13 +81,17 @@
   {:else if block.kind === 'list'}
     <ul class={{ flat: depth > 2 }}>
       {#each block.items as item (item)}
-        <li><Blocks blocks={item} depth={depth + 1} /></li>
+        <li
+          class={{ task: isTask(item), led: item[0]?.kind === 'line' && isLed(item[0].children) }}
+        >
+          <Blocks blocks={item} depth={depth + 1} />
+        </li>
       {/each}
     </ul>
   {:else if block.kind === 'numbered'}
     <!-- Numbers of the browser's own are cut off beyond the margin. Without its marks WebKit
          takes a list for none: hence the role. -->
-    <ol role="list" class={{ flat: depth > 2 || block.items.some(({ number }) => number > 99) }}>
+    <ol role="list" class={{ flat: depth > 2 }} style:--digits={Math.max(block.digits, 2)}>
       {#each block.items as item (item)}
         <li>
           <span class="number">{item.number}.</span>
@@ -137,6 +156,16 @@
     padding-inline-start: calc(0.5rem - 2px) !important;
   }
 
+  /* Unseen and still there, or WebKit takes the list for none. */
+  .task::marker {
+    color: transparent;
+  }
+
+  /* Nothing that one sees, hears or copies, and no place to end a line. */
+  .led::before {
+    content: '\2060' / '';
+  }
+
   ol {
     list-style: none;
 
@@ -146,13 +175,10 @@
     }
   }
 
-  /* In the margin of the list, which has room for two digits. */
+  /* In the margin of the list, which Prose.svelte makes as wide as the longest needs. */
   .number {
     float: inline-start;
     box-sizing: border-box;
-    width: 40px;
-    margin-inline-start: -40px;
-    padding-inline-end: 0.5em;
     text-align: end;
   }
 
