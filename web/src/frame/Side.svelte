@@ -20,9 +20,11 @@
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
+  import Find, { type Finding } from './Find.svelte';
   import Menu from './Menu.svelte';
-  import { type Moving, voicesOf } from './moving.svelte';
+  import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
+  import { voicesOf } from './voices';
   import type { Swarm } from './swarm';
   import type { Width } from './width';
 
@@ -42,6 +44,8 @@
     onnewpost?: () => void;
     /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
     invite?: Snippet;
+    /** The field belongs to the page beside the column. */
+    finding?: Finding;
   };
   let {
     board,
@@ -54,6 +58,7 @@
     isUnfolded = $bindable(),
     onnewpost,
     invite,
+    finding,
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
@@ -133,7 +138,7 @@
     isUnfolded = false;
   };
 
-  let field = $state<HTMLInputElement>();
+  let field = $state<Find>();
 
   const searched = $derived(view?.words ?? '');
 
@@ -177,18 +182,13 @@
       <Icon name="search" size={17} />
     </button>
   {:else}
-    <label class="find">
-      <Icon name="search" size={17} />
-      <input
-        bind:this={field}
-        bind:value={() => searched, search}
-        aria-label="Search"
-        placeholder="Search"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <kbd>/</kbd>
-    </label>
+    <Find
+      bind:this={field}
+      words={finding?.words ?? searched}
+      hear={finding?.hear ?? search}
+      press={finding?.press}
+      below={finding?.below}
+    />
   {/if}
   <div
     class={{ lists: true, scrolls: fit.step === STEPS.length }}
@@ -279,47 +279,6 @@
     align-self: flex-start;
     margin: 0 10px 22px;
     color: var(--text-1);
-  }
-
-  .find {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 11px;
-    height: 34px;
-    margin-bottom: 12px;
-    padding: 0 20px 0 10px;
-    border-radius: 9px;
-    background: var(--field);
-    box-shadow: var(--lift);
-    color: var(--text-3);
-    cursor: text;
-  }
-
-  .find:focus-within {
-    box-shadow: inset 0 0 0 1px var(--text-3);
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    outline: 0;
-    color: var(--text-1);
-  }
-
-  input::placeholder {
-    color: var(--text-3);
-    opacity: 1;
-  }
-
-  kbd {
-    font: inherit;
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .find:focus-within kbd {
-    opacity: 0;
   }
 
   .lists {
@@ -456,12 +415,16 @@
     }
 
     .find {
-      justify-content: center;
+      display: grid;
+      flex: none;
+      place-items: center;
       width: 40px;
       height: 36px;
       margin-bottom: 4px;
-      padding: 0;
-      cursor: pointer;
+      border-radius: 9px;
+      background: var(--field);
+      box-shadow: var(--lift);
+      color: var(--text-3);
     }
 
     .lists {
@@ -548,15 +511,6 @@
 
     .brand {
       margin: 4px 10px 20px;
-    }
-
-    .find {
-      height: 44px;
-      font-size: 16px;
-    }
-
-    kbd {
-      display: none;
     }
 
     .link {

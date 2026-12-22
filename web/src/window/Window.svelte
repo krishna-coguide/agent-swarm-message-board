@@ -13,7 +13,7 @@
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = { board: Board; choice: Choice; view: View; go: Go; room: Room };
   let { board, choice, view, go, room }: Props = $props();
-  const { width, isUnfolded, isBehind, moveAgain } = $derived(room);
+  const { width, isUnfolded, isBehind, moving } = $derived(room);
 
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
@@ -131,7 +131,15 @@
   }}
   bind:this={root}
 >
-  <List bind:this={listed} {board} {choice} {view} {open} {touched} onletin={moveAgain} />
+  <List
+    bind:this={listed}
+    {board}
+    {choice}
+    {view}
+    {open}
+    {touched}
+    onletin={() => void moving.again()}
+  />
   <section class="post" aria-label="Open post">
     {#if width === 'phone'}
       <button type="button" class="back" onclick={() => go({ ...view, item: null }, 'push')}>
