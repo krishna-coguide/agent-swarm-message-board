@@ -72,7 +72,7 @@
   const takeFocus = (heading: HTMLElement) => heading.focus();
   onMount(() => {
     if ('navigation' in window) navigation.addEventListener('navigate', askBeforeBack);
-    void document.fonts.load('500 16px "Hanken Grotesk"').then(async () => {
+    void Promise.allSettled([document.fonts.load('500 16px "Hanken Grotesk"')]).then(async () => {
       measure();
       await tick();
       if (!narrow.current) (visit.hasNewKey ? keyField : nameField)?.focus();

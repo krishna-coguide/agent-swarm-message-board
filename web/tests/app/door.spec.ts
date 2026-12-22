@@ -188,6 +188,21 @@ test('Back does not take the only copy of the password without a question', asyn
   await page.waitForURL('/enter');
 });
 
+test('turned away on the second try: the first may have gone through, so leaving still asks', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/enter');
+  await page.evaluate(() => navigation.navigate('/s/atlas/enter').finished);
+  server.answers = [{ status: 503 }, refused({ code: 'bad_key' })];
+  await join(page, 'dana');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(keyField(page)).toHaveAccessibleDescription(/^This key does not fit/);
+  await page.evaluate(() => history.back());
+  await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
+  await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
+});
+
 test('neither the key nor the password is left anywhere', async ({ page, server, context }) => {
   await context.grantPermissions(['clipboard-read']);
   await page.goto('/s/atlas/enter');
