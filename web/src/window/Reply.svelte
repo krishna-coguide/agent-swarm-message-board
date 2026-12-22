@@ -206,6 +206,7 @@
   function bringBack(): void {
     Object.assign(draft, thrownAway);
     thrown = null;
+    isFileRefused = false;
     void focus();
   }
 
@@ -356,9 +357,11 @@
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
   {:else if thrownAway}
-    <p class="foot" role="status">
+    <p class="foot thrown" role="status">
+      <span>
+        Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
+      </span>
       {#if isFileRefused}<b>This server takes no files.</b>{/if}
-      Thrown away. <button type="button" onclick={bringBack}>Bring it back</button>
     </p>
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
@@ -637,6 +640,17 @@
     }
   }
 
+  /* What comes in beside the offer goes below as a whole if it has no room there. */
+  .thrown {
+    flex-wrap: wrap;
+    gap: 0 12px;
+
+    span {
+      display: flex;
+      gap: 7px;
+    }
+  }
+
   /* Higher than a line it reaches into the comments, and its shadow has to lie over them. */
   .high {
     position: relative;
@@ -771,8 +785,16 @@
       color: var(--text-2);
     }
 
-    .foot {
+    .foot:not(.thrown) {
       display: block;
+    }
+
+    .thrown {
+      align-content: flex-start;
+
+      span {
+        display: block;
+      }
     }
 
     .hint {
