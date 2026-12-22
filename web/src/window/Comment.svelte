@@ -24,6 +24,8 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** Until its text is drawn. */
+    opening?: string | null;
     /** What nobody sees in it is said where it stands. */
     isOpened?: boolean;
     onhidden?: (count: number) => void;
@@ -39,6 +41,7 @@
     step,
     lines,
     isFound,
+    opening = '',
     isOpened = false,
     onhidden,
     note = null,
@@ -126,6 +129,7 @@
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
+      {opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}

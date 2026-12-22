@@ -40,7 +40,8 @@ test('the number at the Inbox is what is unread, and an opened row stays', async
   await expect(dana.title).toHaveText(/^@dana the customer/);
   // As long as it lies open it is new, also when its row is pressed.
   await dana.list.locator('a[aria-current]').click();
-  await expect(dana.post.locator('.markdown').first()).not.toBeEmpty();
+  // Not only its first words.
+  await expect(dana.post.locator('.markdown > :not(.first)').first()).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   await page.keyboard.press('j');
   await expect(dana.link(/^Inbox$/)).toBeVisible();

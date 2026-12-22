@@ -417,11 +417,30 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
 });
 
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open();
+  await dana.goTo(4159);
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open();
+  await dana.goTo(4159);
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
+});
+
 test('further answers to the comment somebody came for come in at their places', async ({
   dana,
   page,
 }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
   const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
   await expect(gaps).toHaveText(['9 earlier', '162 later']);
@@ -623,7 +642,8 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
 });
 
 test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
   const newest = dana.post.getByRole('article').last();
   await expect(newest).toBeInViewport({ ratio: 1 });

@@ -20,6 +20,9 @@ const WELCOME = { type: 'welcome', swarm: 'atlas', name: 'dana', takes_files: tr
 
 const title = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
+/** The title, the reply field and the first words are there before it. */
+const text = (page: Page) =>
+  page.getByRole('region', { name: 'Open post' }).locator('.markdown > :not(.first)').first();
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 
 async function askToSignOut(page: Page): Promise<void> {
@@ -487,11 +490,11 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(title(page)).toHaveText('@dana the second');
   await expect(page).toHaveTitle('(2) Qualm');
 
-  // The title comes before the text, and nobody has read what is not there yet.
-  await expect(reply(page)).toBeVisible();
+  // Nobody has read what is not there yet.
+  await expect(text(page)).toBeVisible();
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
-  await expect(reply(page)).toBeVisible();
+  await expect(text(page)).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   // Closing it is leaving too.
   await page.reload();
