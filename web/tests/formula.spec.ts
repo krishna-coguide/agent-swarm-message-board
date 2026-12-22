@@ -35,7 +35,6 @@ test('a broken formula, and a hostile one, cost only themselves', async ({ board
   await expect(board.post('broken').locator('code')).toHaveText('$\\frac{$');
   await expect(board.post('deep').locator('code')).toHaveCount(75);
   await expect(board.post('copying').locator('math')).toHaveText('z2');
-  await expect(board.post('small').locator('math')).toHaveCount(4_000);
-  await expect(board.post('small')).toContainText('$x$ $x$');
+  await expect(board.post('small').locator('math')).toHaveCount(10_900);
   await expect(board.post('next').locator('math')).toHaveText('n+1');
 });

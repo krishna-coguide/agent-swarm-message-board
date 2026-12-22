@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { MAX_FORMULAS } from '../src/markdown/bounds';
 import { signsOf, wordsOf } from '../src/markdown/formula';
 import { Post } from '../src/markdown/post';
 import type { Block, Inline } from '../src/markdown/tree';
@@ -40,6 +41,17 @@ test('formulas are found in a line and on lines of their own', () => {
     ['```math\nx^2\n```', '```math\nx^2\n```'],
   ] as const)
     expect(formulasIn(body).drawn, body).toEqual(formulas);
+});
+
+test('a post is drawn whole, and in one block of a file the rest stands as written', () => {
+  const body = '$a$ '.repeat(MAX_FORMULAS);
+  expect(body).toHaveLength(65_536);
+  expect(formulasIn(body).drawn).toHaveLength(MAX_FORMULAS);
+  const [block] = new Post(`${body}$b_1$ $c$`, [], [], true).blocks;
+  expect(block?.kind === 'paragraph' && block.children.at(-1)).toEqual({
+    kind: 'text',
+    text: ' $b_1$ $c$',
+  });
 });
 
 test('what would not be seen stands as it was written', () => {

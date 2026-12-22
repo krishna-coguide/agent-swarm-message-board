@@ -37,6 +37,6 @@ export const MAX_ELEMENTS = 12_000;
 export const MAX_LEVELS = 12;
 // Commands in it that build their content more than once.
 export const MAX_COPIES = 3;
-// `$a$` sixteen thousand times stops a browser for more than a second. So many of a post, or of one
-// block of a Markdown file, are drawn.
-export const MAX_FORMULAS = 4_000;
+// 64 KB hold no more of them, `$a$` and a space each, so a post is always drawn whole. In one block
+// of a Markdown file the rest stand as they were written: a browser gets all of it at once.
+export const MAX_FORMULAS = 16_384;
