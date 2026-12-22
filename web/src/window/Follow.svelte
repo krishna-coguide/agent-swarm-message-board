@@ -3,10 +3,14 @@
   import Icon from '../parts/Icon.svelte';
   import type { Source } from '../wire';
 
-  type Props = { board: Board; source: Extract<Source, { name: string }> };
-  let { board, source }: Props = $props();
+  type Props = {
+    board: Board;
+    source: Extract<Source, { name: string }>;
+    /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself. */
+    look?: 'word' | 'button' | 'named';
+  };
+  let { board, source, look = 'button' }: Props = $props();
 
-  // Beside the name of a topic it is only a word.
   const isTopic = $derived(source.type === 'topic');
   const isFollowed = $derived(
     board.following?.[isTopic ? 'topics' : 'authors'].includes(source.name) ?? false,
@@ -33,19 +37,25 @@
 
 <button
   type="button"
-  class={{ quiet: isTopic }}
-  aria-label={isTopic ? `Follow ${source.name}` : undefined}
+  class={{ quiet: look === 'word' }}
+  aria-label={look === 'named' ? undefined : `Follow ${source.name}`}
   aria-pressed={isFollowed}
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}
 >
-  {#if !isTopic}<Icon name={isFollowed ? 'check' : 'bell'} />{/if}{isFollowed
-    ? 'Following'
-    : 'Follow'}
+  {#if look !== 'word'}<Icon name={isFollowed ? 'check' : 'bell'} />{/if}
+  {isFollowed ? 'Following' : 'Follow'}
+  {#if look === 'named'}{source.name}{/if}
 </button>
+{#if look === 'named'}
+  <!-- As wide as it gets. Whoever places it by its width counts on that, or it would move away when
+       it is pressed. -->
+  <span class="widest" aria-hidden="true"><Icon name="check" />Following {source.name}</span>
+{/if}
 
 <style>
-  button {
+  button,
+  .widest {
     display: flex;
     flex: none;
     align-items: center;
@@ -56,7 +66,15 @@
     box-shadow: inset 0 0 0 1px var(--edge-strong);
     color: var(--text-1);
     font-weight: 500;
+    white-space: nowrap;
+  }
 
+  .widest {
+    height: 0;
+    visibility: hidden;
+  }
+
+  button {
     &:hover {
       background: var(--hover);
     }

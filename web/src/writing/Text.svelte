@@ -1,0 +1,621 @@
+<script lang="ts">
+  import { flushSync, type Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import Body from '../parts/Body.svelte';
+  import type { FileLine, Pieces } from '../parts/fileLine';
+  import { endOf, placeNear, pointIn } from './copy';
+  import Field from './Field.svelte';
+  import { History, type Kind } from './history';
+  import { type Piece, readText } from './marks';
+  import {
+    changed,
+    enclosed,
+    joinPieces,
+    type Part,
+    partsOf,
+    placeOf,
+    replaced,
+    splitPieces,
+    type Spot,
+    spotAt,
+    without,
+  } from './pieces';
+
+  type Props = {
+    /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
+    text: string;
+    /** The files that a line can name. */
+    files?: readonly string[];
+    label: string;
+    /** The label, if it is not said. */
+    placeholder?: string;
+    /** Stands behind the last word of a text that was left here. It lies there pale meanwhile. */
+    note: string | null;
+    /** False if there is no room for the note. */
+    isNoteBehind: boolean;
+    /** Offered after a bare `@`, and before all others. */
+    people: string[];
+    /** Rejects if nobody can say. */
+    find: (start: string, signal: AbortSignal) => Promise<string[]>;
+    known: (name: string) => boolean;
+    /** Stands after the last name that is allowed. */
+    isTooMany?: (name: string) => boolean;
+    /** Shows the text as others will see it. */
+    reading: boolean;
+    /** It is on its way, or may be. */
+    isLocked?: boolean;
+    /** Whoever is around it shows the offer: see `offered`. */
+    isOfferOutside?: boolean;
+    ontouch: () => void;
+    onsend: () => void;
+    /** Draws a file, with the field for its words if it is a picture. */
+    enclosure?: Snippet<[FileLine, { isMarked: boolean; words: Snippet; takeOut: () => void }]>;
+  };
+  let {
+    text = $bindable(),
+    files = [],
+    label,
+    placeholder = label,
+    note,
+    isNoteBehind = $bindable(true),
+    people,
+    find,
+    known,
+    isTooMany,
+    reading,
+    isLocked = false,
+    isOfferOutside,
+    ontouch,
+    onsend,
+    enclosure,
+  }: Props = $props();
+
+  let box: HTMLElement;
+  let fields = $state<(Field | undefined)[]>([]);
+  let isComposing = false;
+
+  const pieces = $derived(splitPieces(text, files));
+  const parts = $derived(partsOf(pieces));
+  const read = $derived(readText(text));
+
+  /** A selection that goes from one field into another, as places in the text. A field knows only
+   * its own. The caret stands at `head`, and was put at `put`: from there the browser goes on. */
+  let across = $state.raw<{ anchor: number; head: number; put: number } | null>(null);
+
+  /** The lines of this part, with what the whole text makes of them. */
+  function looksOf({ text: own, isWords, start }: Part): Piece[][] {
+    if (isWords || !own) return [own ? [{ text: own, look: undefined, name: undefined }] : []];
+    const row = text.slice(0, start).split('\n').length - 1;
+    return read.lines.slice(row, row + own.split('\n').length);
+  }
+
+  /** Every name in the text once. */
+  export function named(): string[] {
+    return read.names;
+  }
+
+  /** The name at the caret, as far as it is written. It may be going on. */
+  export function unfinished(): string | null {
+    return fields.map((field) => field?.unfinished() ?? null).find((name) => name !== null) ?? null;
+  }
+
+  /** The name that Tab would take. */
+  export function offered(): string | undefined {
+    return fields.map((field) => field?.offered()).find((name) => name !== undefined);
+  }
+
+  export function takeOffer(): void {
+    fields.find((field) => field?.offered())?.takeOffer();
+  }
+
+  export function focus(): void {
+    areas()[current()]?.focus({ preventScroll: true });
+  }
+
+  /** Puts words into the text, but not while it is only read: a hidden field takes none. What is
+   * being written goes on where it was. */
+  export function insert(at: number, words: string): void {
+    const spot = spotAt(parts, at);
+    const { start } = moment();
+    const caret = spotAt(parts, start);
+    const isMoved =
+      caret.index === spot.index && !caret.isWords && !spot.isWords && caret.offset >= spot.offset;
+    const [next] = replaced(pieces, spot, spot, words, files);
+    put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
+  }
+
+  /** Puts files where the caret is, and leads to where one goes on. */
+  export function enclose(lines: FileLine[]): void {
+    const { end } = moment();
+    put(...enclosed(pieces, spotAt(parts, end), lines));
+  }
+
+  // The fields stand in the page in the order of the parts.
+  const areas = () => [...box.querySelectorAll('textarea')];
+  const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
+
+  let last = 0;
+  /** The field one writes in, or was writing in. */
+  function current(): number {
+    const active = areas().findIndex((area) => area === document.activeElement);
+    if (active >= 0) last = active;
+    return Math.min(last, parts.length - 1);
+  }
+
+  /** The text, and in it the selection. */
+  type Moment = { text: string; start: number; end: number };
+  function moment(): Moment {
+    followSelection();
+    if (across) {
+      const { anchor, head } = across;
+      return { text, start: Math.min(anchor, head), end: Math.max(anchor, head) };
+    }
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!part || !area) return { text, start: 0, end: 0 };
+    const at = (offset: number) => placeOf(parts, { ...part, offset });
+    return { text, start: at(area.selectionStart), end: at(area.selectionEnd) };
+  }
+
+  function select(anchor: number, head: number): void {
+    const [from, to] = [spotAt(parts, anchor), spotAt(parts, head)];
+    const isOne = from.index === to.index && from.isWords === to.isWords;
+    const area = areas()[parts.findIndex((part) => isIn(to, part))];
+    if (!area) return;
+    // Firefox and WebKit would take the next press on what stays marked for dragging it.
+    for (const other of areas()) if (other !== area) other.setSelectionRange(0, 0);
+    across = isOne ? null : { anchor, head, put: head };
+    area.focus({ preventScroll: true });
+    const start = isOne ? from.offset : to.offset;
+    const isBack = to.offset < start;
+    area.setSelectionRange(
+      Math.min(start, to.offset),
+      Math.max(start, to.offset),
+      isBack ? 'backward' : 'forward',
+    );
+  }
+
+  const isIn = (spot: Pick<Spot, 'index' | 'isWords'>, part: Part) =>
+    part.index === spot.index && part.isWords === spot.isWords;
+
+  function put(next: Pieces, spot: Spot, as: Kind = 'other'): void {
+    if (reading || isLocked) return;
+    remember();
+    kind = as;
+    const place = placeOf(partsOf(next), spot);
+    text = joinPieces(next);
+    record({ text, start: place, end: place });
+    show(place, place);
+  }
+
+  function show(anchor: number, head: number): void {
+    ontouch();
+    flushSync();
+    select(anchor, head);
+  }
+
+  function replaceMarked(words: string, as?: Kind): void {
+    const { start, end } = moment();
+    const [from, to] = [spotAt(parts, start), spotAt(parts, end)];
+    put(...replaced(pieces, from, to, words, files), as);
+  }
+
+  function takeOut(index: number): void {
+    put(...without(pieces, index));
+  }
+
+  /** A field has changed by itself. */
+  function typed(part: Part, words: string): void {
+    const area = areas()[parts.findIndex((other) => isIn(part, other))];
+    const next = changed(pieces, part, words);
+    const nextParts = partsOf(next);
+    const at = (offset = 0) => placeOf(nextParts, { ...part, offset });
+    const now = { start: at(area?.selectionStart), end: at(area?.selectionEnd) };
+    const { length } = parts;
+    text = joinPieces(next);
+    if (!isComposing) record({ text, ...now });
+    else if (performance.now() - typedAt < REST_MS) typedAt = performance.now();
+    // A line of a file was put in, or a new line became a space.
+    if (parts.length !== length || (part.isWords && words.includes('\n'))) show(now.start, now.end);
+    else ontouch();
+  }
+
+  // Undo is our own from the first letter on: the browser's forgets everything as soon as the text is
+  // changed by anybody but its keyboard.
+  let steps = new History<Moment>({ text: '', start: 0, end: 0 });
+  // After a rest one goes on with another thought.
+  const REST_MS = 1000;
+  let typedAt = 0;
+  let kind: Kind = 'other';
+  let isNewLine = false;
+
+  /** Just before something changes: where the caret stands now, and whether the text is still the one
+   * that is known. If it was sent, thrown away or brought back, there is no way behind that. */
+  function remember(): void {
+    const now = moment();
+    const { text, start, end } = steps.now;
+    if (now.text !== text) steps = new History(now);
+    else if (now.start !== start || now.end !== end) steps.moved(now);
+    kind = 'other';
+    isNewLine = false;
+  }
+
+  function record(now: Moment): void {
+    if (now.text === steps.now.text) return;
+    const at = performance.now();
+    steps.did(now, kind, isNewLine || at - typedAt > REST_MS);
+    typedAt = at;
+  }
+
+  function go(way: 'back' | 'forth'): void {
+    if (isLocked || isComposing || text !== steps.now.text) return;
+    const there = steps[way]();
+    if (!there) return;
+    text = there.text;
+    show(there.start, there.end);
+  }
+
+  function onbeforeinput(event: InputEvent): void {
+    const { inputType, isComposing, data } = event;
+    if (inputType === 'historyUndo' || inputType === 'historyRedo') {
+      event.preventDefault();
+      go(inputType === 'historyUndo' ? 'back' : 'forth');
+      return;
+    }
+    if (isComposing) return;
+    if (across) {
+      event.preventDefault();
+      const isLine = inputType === 'insertLineBreak';
+      replaceMarked(isLine ? '\n' : (data ?? ''), 'typed');
+      return;
+    }
+    remember();
+    isNewLine = inputType === 'insertLineBreak';
+    if (isNewLine || inputType === 'insertText') kind = 'typed';
+    else if (/^delete(Content|Word)/.test(inputType)) kind = 'deleted';
+  }
+
+  /** On a keyboard without Latin letters the one that a Latin keyboard has in that place. */
+  function letterOf({ key, code }: KeyboardEvent): string {
+    return /^[a-z]$/i.test(key) ? key.toLowerCase() : code.replace(/^Key/, '').toLowerCase();
+  }
+
+  function onkeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
+    const isCommand = event.ctrlKey || event.metaKey;
+    if (across && !event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) {
+      if (unmark(event.key, isCommand)) event.preventDefault();
+      return;
+    }
+    const isDone =
+      isCommand && !event.altKey
+        ? command(letterOf(event), event.shiftKey)
+        : step(event.key, event.shiftKey);
+    if (isDone) event.preventDefault();
+  }
+
+  /** The caret goes to the end of what is marked, and from there a key does what it always does. */
+  function unmark(key: string, isCommand: boolean): boolean {
+    const { start, end } = moment();
+    const isBack = /Up|Left|Home/.test(key);
+    const isWhole = isCommand && !/Left|Right/.test(key);
+    const [first, last] = isWhole ? [0, text.length] : [start, end];
+    const edge = isBack ? first : last;
+    select(edge, edge);
+    return isWhole || key.startsWith('Arrow');
+  }
+
+  function command(letter: string, isShift: boolean): boolean {
+    if (letter === 'z' || letter === 'y') {
+      go(isShift || letter === 'y' ? 'forth' : 'back');
+      return true;
+    }
+    if (letter !== 'a' || parts.length === 1) return false;
+    const [part, area] = [parts[current()], areas()[current()]];
+    const isAll = area?.selectionStart === 0 && area.selectionEnd === area.value.length;
+    // The words beside a picture first, then everything.
+    if (part?.isWords && part.text && !isAll) return false;
+    select(0, text.length);
+    return true;
+  }
+
+  /** From one field into the next. Inside a field all keys are the browser's own. */
+  function step(key: string, isShift: boolean): boolean {
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!part || !area || parts.length === 1) return false;
+    const { selectionStart: start, selectionEnd: end } = area;
+    const { index, isWords, text: own } = part;
+    if (across && !isShift) {
+      if (key === 'Backspace' || key === 'Delete') {
+        replaceMarked('');
+        return true;
+      }
+      return false;
+    }
+    if (key === 'Enter' && isWords) {
+      goTo({ index: index + 1, isWords: false, offset: 0 });
+      return true;
+    }
+    if (start === end && key === 'Backspace' && start === 0) {
+      if (isWords ? own : index === 0) return false;
+      takeOut(isWords ? index : index - 1);
+      return true;
+    }
+    if (start === end && key === 'Delete' && end === own.length && !isWords) {
+      if (index === pieces.files.length) return false;
+      takeOut(index);
+      return true;
+    }
+    if (!/^Arrow/.test(key)) return false;
+    const isOn = key === 'ArrowDown' || key === 'ArrowRight';
+    const isAside = key === 'ArrowLeft' || key === 'ArrowRight';
+    if (start !== end && !isShift) return false;
+    const at = headOf(area);
+    const { x, y } = endOf(copyOf(area), own, at);
+    const farthest = isOn ? own.length : 0;
+    const isEdge = isAside
+      ? at === farthest
+      : Math.abs(endOf(copyOf(area), own, farthest).y - y) < 1;
+    if (!isEdge) return false;
+    const next = isShift
+      ? parts.find((other) => !other.isWords && other.index === beyond(part, isOn))
+      : parts[current() + (isOn ? 1 : -1)];
+    if (!next) return false;
+    const there = areas()[parts.indexOf(next)];
+    if (!there) return false;
+    const nearest = isOn ? 0 : next.text.length;
+    const row = endOf(copyOf(there), next.text, nearest).y;
+    const offset = isAside ? nearest : placeNear(copyOf(there), next.text, { x, y: row });
+    const spot = { ...next, offset };
+    if (isShift) selectTo({ ...part, offset: anchorOf(area) }, spot);
+    else goTo(spot);
+    return true;
+  }
+
+  const headOf = (area: HTMLTextAreaElement) =>
+    area.selectionDirection === 'backward' ? area.selectionStart : area.selectionEnd;
+  const anchorOf = (area: HTMLTextAreaElement) =>
+    area.selectionDirection === 'backward' ? area.selectionEnd : area.selectionStart;
+
+  /** The next text beyond a file. A selection that leaves the words of a picture takes all of it. */
+  const beyond = ({ index, isWords }: Part, isOn: boolean) =>
+    isOn ? index + 1 : isWords ? index : index - 1;
+
+  function goTo(spot: Spot): void {
+    const place = placeOf(parts, spot);
+    select(place, place);
+  }
+
+  /** `from` counts only if nothing is marked yet. */
+  function selectTo(from: Spot, to: Spot): void {
+    const head = placeOf(parts, to);
+    let anchor = across?.anchor ?? placeOf(parts, from);
+    if (!across && from.isWords) {
+      const isOn = head > anchor;
+      const beside = parts.find(
+        ({ index, isWords }) => !isWords && index === from.index + (isOn ? 0 : 1),
+      );
+      if (beside) anchor = placeOf(parts, { ...beside, offset: isOn ? beside.text.length : 0 });
+    }
+    select(anchor, head);
+  }
+
+  /** In the field with the caret the browser goes on marking, and may say so late. */
+  function followSelection(): void {
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!across || !part || !area || area !== document.activeElement) return;
+    const head = placeOf(parts, { ...part, offset: headOf(area) });
+    // The caret has gone somewhere without marking anything, by whatever key: nothing is marked any
+    // more, or the next letter would take the place of it all.
+    if (area.selectionStart === area.selectionEnd && head !== across.put) across = null;
+    else if (head !== across.head) across = { ...across, head };
+  }
+
+  function oncopy(event: ClipboardEvent): void {
+    if (!across) return;
+    event.preventDefault();
+    const { start, end } = moment();
+    event.clipboardData?.setData('text/plain', text.slice(start, end));
+    if (event.type === 'cut') replaceMarked('');
+  }
+
+  function onpaste(event: ClipboardEvent): void {
+    const words = event.clipboardData?.getData('text/plain') ?? '';
+    const hasFile = files.length > 0 && words.includes('](<');
+    if (!words || parts[current()]?.isWords || (!across && !hasFile)) return;
+    event.preventDefault();
+    replaceMarked(words.replaceAll(/\r\n?/g, '\n'));
+  }
+
+  /** Where a press began that may go on into another field. */
+  let pressed: Spot | null = null;
+
+  function onpointerdown({ target, pointerType, button }: PointerEvent): void {
+    across = null;
+    pressed = null;
+    const part = parts[areas().findIndex((area) => area === target)];
+    if (part && parts.length > 1 && pointerType === 'mouse' && button === 0)
+      pressed = { ...part, offset: -1 };
+  }
+
+  function onpointermove({ clientX: x, clientY: y, buttons }: PointerEvent): void {
+    if (!pressed || !(buttons & 1)) return;
+    const own = areas()[parts.findIndex((part) => pressed && isIn(pressed, part))];
+    if (!own) return;
+    if (pressed.offset < 0) pressed.offset = anchorOf(own);
+    const all = parts.filter(({ isWords }) => !isWords);
+    const areaOf = (part: Part) => areas()[parts.indexOf(part)];
+    const over =
+      all.find((part) => y < (areaOf(part)?.getBoundingClientRect().bottom ?? 0)) ?? all.at(-1);
+    const area = over && areaOf(over);
+    if (!area) return;
+    const { top, bottom } = own.getBoundingClientRect();
+    if (area === own || (pressed.isWords && y >= top && y < bottom)) {
+      if (!across) return;
+      across = null;
+    }
+    const offset = placeNear(copyOf(area), over.text, { x, y });
+    selectTo(pressed, { ...over, offset });
+  }
+
+  const listen: Attachment<HTMLElement> = (box) => {
+    const leaving = new AbortController();
+    const { signal } = leaving;
+    box.addEventListener('beforeinput', onbeforeinput, { signal });
+    box.addEventListener('keydown', onkeydown, { signal });
+    box.addEventListener('copy', oncopy, { signal });
+    box.addEventListener('cut', oncopy, { signal });
+    box.addEventListener('paste', onpaste, { signal });
+    box.addEventListener('pointerdown', onpointerdown, { signal });
+    box.addEventListener(
+      'compositionstart',
+      () => {
+        if (across) replaceMarked('', 'typed');
+        remember();
+        isComposing = true;
+      },
+      { signal },
+    );
+    box.addEventListener(
+      'compositionend',
+      () => {
+        isComposing = false;
+        kind = 'typed';
+        record(moment());
+      },
+      { signal },
+    );
+    return () => leaving.abort();
+  };
+
+  // The browser draws a selection only in the field that has the focus.
+  $effect(() => {
+    if (!across) return;
+    const [start = 0, end = 0] = [across.anchor, across.head].sort((a, b) => a - b);
+    const marked = new Highlight();
+    for (const [index, part] of parts.entries()) {
+      const area = areas()[index];
+      const [from, to] = [0, part.text.length].map((offset) => placeOf(parts, { ...part, offset }));
+      if (!area || from === undefined || to === undefined || to < start || from > end) continue;
+      const copy = copyOf(area);
+      const first = from < start ? spotAt(parts, start).offset : 0;
+      const until = to > end ? spotAt(parts, end).offset : part.text.length;
+      const range = new Range();
+      range.setStart(...pointIn(copy, part.text, first));
+      range.setEnd(...pointIn(copy, part.text, until));
+      marked.add(range);
+    }
+    CSS.highlights.set('across', marked);
+    return () => CSS.highlights.delete('across');
+  });
+
+  function isMarked(index: number): boolean {
+    if (!across) return false;
+    const [from, to] = [across.anchor, across.head].map((place) => spotAt(parts, place).index);
+    return from !== undefined && to !== undefined && (index - from + 0.5) * (index - to + 0.5) < 0;
+  }
+
+  const partOf = (index: number, isWords: boolean) =>
+    parts.find((part) => part.index === index && part.isWords === isWords);
+</script>
+
+<svelte:document onselectionchange={followSelection} />
+<svelte:window {onpointermove} onpointerup={() => (pressed = null)} />
+
+<div class={{ text: true, reading }} data-part="text">
+  <div class={{ parts: true, across }} bind:this={box} {@attach listen}>
+    {#each pieces.texts as own, index (pieces.files[index - 1]?.name ?? '')}
+      {const part = $derived(partOf(index, false))}
+      {const file = $derived(pieces.files[index - 1])}
+      {#if file}
+        {#snippet words()}
+          {const part = $derived(partOf(index - 1, true))}
+          {#if part}
+            <Field
+              text={part.text}
+              looks={looksOf(part)}
+              label="What {file.name} shows"
+              placeholder="What does it show?"
+              note={null}
+              people={[]}
+              find={null}
+              known={() => false}
+              {isLocked}
+              onwrite={(words) => typed(part, words)}
+              ontake={() => {}}
+              {onsend}
+            />
+          {/if}
+        {/snippet}
+        {@render enclosure?.(file, {
+          isMarked: isMarked(index - 1),
+          words,
+          takeOut: () => takeOut(index - 1),
+        })}
+      {/if}
+      {#if part}
+        <div class={{ one: true, empty: !own && pieces.files.length > 0 }}>
+          <Field
+            bind:this={fields[index]}
+            text={own}
+            looks={looksOf(part)}
+            label={file ? `${label} below ${file.name}` : label}
+            placeholder={pieces.files.length ? '' : placeholder}
+            note={index === pieces.files.length ? note : null}
+            bind:isNoteBehind={
+              () => isNoteBehind,
+              (isBehind) => {
+                if (index === pieces.files.length) isNoteBehind = isBehind;
+              }
+            }
+            {people}
+            {find}
+            {known}
+            {isTooMany}
+            {isLocked}
+            {isOfferOutside}
+            onwrite={(words) => typed(part, words)}
+            ontake={(from, to, name) => {
+              const spot = (offset: number) => ({ index, isWords: false, offset });
+              put(...replaced(pieces, spot(from), spot(to), name, files));
+            }}
+            {onsend}
+          />
+        </div>
+      {/if}
+    {/each}
+  </div>
+  {#if reading}
+    <div class="read"><Body body={text} mentions={read.names.filter(known)} /></div>
+  {/if}
+</div>
+
+<style>
+  .text {
+    display: grid;
+  }
+
+  .parts,
+  .read {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .reading .parts {
+    visibility: hidden;
+  }
+
+  .read {
+    --body-size: 1em;
+    --body-line: 1lh;
+  }
+
+  .across :global {
+    textarea::selection {
+      background: transparent;
+    }
+
+    ::highlight(across) {
+      background: color-mix(in srgb, var(--ring) 35%, transparent);
+    }
+  }
+</style>

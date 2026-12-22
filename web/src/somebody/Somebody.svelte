@@ -3,15 +3,16 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
-  import { type Choice, rowsOf } from '../window/choice.svelte';
+  import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
   import type { Row } from '../wire';
-  import Head from './Head.svelte';
+  import { type Around, NOBODY, speakingWith } from './company';
+  import Portrait from './Portrait.svelte';
   import { Heard } from './heard.svelte';
   import Said from './Said.svelte';
+  import Way from './Way.svelte';
 
   type Props = {
     board: Board;
@@ -22,7 +23,6 @@
   };
   let { board, choice, name, room }: Props = $props();
 
-  const openedAt = untrack(getNow());
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
   const rows = $derived(rowsOf(list));
@@ -33,8 +33,25 @@
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
+  let round = $state(0);
+  const isKnown = $derived(isLoaded && room.moving.answer !== null);
+  // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
+  const around = $derived.by(() => {
+    void round;
+    return isKnown ? untrack(gather) : null;
+  });
+
+  function gather(): Around {
+    return {
+      talksWith: list.talksWith ?? NOBODY,
+      speaking: speakingWith(name, rows, room.moving.answer?.topics ?? []),
+      rating: rows[0]?.listed.rating ?? null,
+    };
+  }
+
   /** The sentence whose two sides are shown. Whoever comes back finds the one she had opened. */
   let held = $state(untrack(() => choice.lastOpen));
+  let isNameSeen = $state(true);
   let page = $state<HTMLElement>();
   let words = $state<HTMLElement>();
   /** On the phone all of the page scrolls, else the sentences alone. */
@@ -88,8 +105,17 @@
     if (list.waiting === 0) return;
     list.letIn();
     list.opened();
+    round += 1;
+    choice.places[place] = 0;
     box?.scrollTo(0, 0);
   }
+
+  // As in the window.
+  $effect.pre(() => {
+    if (choice.pressed !== keyOf({ source, words: '', item: null })) return;
+    untrack(letIn);
+    choice.pressed = null;
+  });
 
   function step(by: 1 | -1): void {
     const all = sentences();
@@ -156,7 +182,18 @@
 <svelte:window onkeydown={press} />
 
 <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
-  <div class="wall"><Head {board} {name} /></div>
+  {#if isPhone}
+    <Way
+      {board}
+      {name}
+      isBadly={rows[0]?.listed.rating?.badly ?? false}
+      isNamed={!isNameSeen}
+      onup={() => page?.scrollTo(0, 0)}
+    />
+  {/if}
+  <div class="wall">
+    <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+  </div>
   {#if !isSilent}
     <section
       class="words"
@@ -176,7 +213,7 @@
     >
       {#if list.waiting && board.offlineSince === null}
         <button type="button" class="fresh" data-key="n" onclick={letIn}>
-          <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
+          <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
         </button>
       {/if}
       {#each rows as row (row.listed.item)}
@@ -187,7 +224,6 @@
           {rows}
           href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
           isHeld={held === row.listed.item}
-          {openedAt}
           {vote}
         />
       {/each}
@@ -209,6 +245,7 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: var(--wall);
+    overflow: hidden;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
   }
@@ -279,11 +316,9 @@
     }
 
     .wall {
-      position: sticky;
-      z-index: 2;
-      top: 0;
+      position: static;
       width: 100%;
-      box-shadow: inset 0 -1px var(--edge);
+      box-shadow: none;
     }
 
     .words {
@@ -294,7 +329,7 @@
     }
 
     .fresh {
-      top: 108px;
+      top: 56px;
       height: 34px;
       margin: 8px auto -42px;
       padding: 0 14px 0 10px;

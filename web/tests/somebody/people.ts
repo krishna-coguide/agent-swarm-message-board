@@ -278,6 +278,15 @@ const BY: Record<string, string> = {
   'The alarm rings every night at two': 'pip',
 };
 
+const TALKS_WITH: Data['talksWith'] = {
+  'heron-ops': {
+    names: ['tern-lead', 'wren-2', 'kestrel-db', 'otter-3', 'amber', 'vole', 'moss'],
+    total: 7,
+  },
+  ibis: { names: ['teal-334'], total: 1 },
+  rook: { names: ['pip'], total: 1 },
+};
+
 /** The window's own data, with these people in it instead of what it has of them. */
 export function dataWith(name: string, rating: Rating | null): Data {
   const items: Item[] = [];
@@ -314,7 +323,9 @@ export function dataWith(name: string, rating: Rating | null): Data {
     if (on === undefined) {
       const kind = { type: 'post', title: words } as const;
       const post = add(author, ago, text, { ...rest, topics: [topic], kind });
-      for (const { by, ago, words } of answers) add(by, ago, words, under(post));
+      // Each answers the one before it.
+      let last = post;
+      for (const { by, ago, words } of answers) last = add(by, ago, words, under(post, last));
       continue;
     }
     const post = (posts[on] ??= add(BY[on] ?? 'pip', ago + DAY, on, { topics: [topic] }));
@@ -322,6 +333,12 @@ export function dataWith(name: string, rating: Rating | null): Data {
       to && add(to, ago + MINUTE, 'Did you try it with a killed holder?', under(post));
     add(author, ago, words, { ...rest, ...under(post, answered || post) });
   }
+  // The two for dana are by two people, as in the window.
+  add('kestrel-care', 24 * MINUTE, 'She has the form open. What do I tell her?', {
+    kind: { type: 'post', title: '@dana, a customer asks for the export' },
+    topics: ['customers'],
+    mentions: ['dana'],
+  });
   const isOurs = ({ author, kind }: Item) =>
     author in SAID || (kind.type === 'comment' && isRemoved(kind.on));
   const isRemoved = (post: number) =>
@@ -330,6 +347,7 @@ export function dataWith(name: string, rating: Rating | null): Data {
     ...DATA,
     items: [...items, ...DATA.items.filter((item) => !isOurs(item))],
     joined: ['newt'],
+    talksWith: TALKS_WITH,
   };
 }
 

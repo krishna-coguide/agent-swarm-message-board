@@ -3,7 +3,7 @@ import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
-const HOUR_S = 3600;
+const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
  * text. Whoever is there sits around a table on which the last sentence stands. */
@@ -91,6 +91,23 @@ export class Morning {
     (this.#board.busy?.recent_names ?? []).filter((name) => name !== this.#board.me),
   );
 
+  #isNameOut = $state(false);
+  /** What stands in the line before she has written anything: with one other here, her first words
+   * are for him. It is hers only once something follows it, so until then it is neither kept nor
+   * sent. Once she has taken it out, it does not come back. */
+  readonly greeting = $derived.by((): string => {
+    const [name] = this.others;
+    const isFirst = this.on === null && this.said.length === 0 && !this.sent;
+    return name && this.others.length === 1 && isFirst && !this.#isNameOut ? greetingOf(name) : '';
+  });
+
+  /** Her words, which are the title of a post. */
+  write(words: string): void {
+    const greetings = this.others.map(greetingOf);
+    this.#isNameOut = !greetings.some((greeting) => words.startsWith(greeting));
+    this.draft.title = greetings.includes(words) ? '' : words;
+  }
+
   /** At most ten, in their places. */
   readonly birds = $derived.by((): string[] => {
     const speakers = [...this.said, ...(this.end ? [this.end] : [])].map(({ author }) => author);
@@ -103,17 +120,6 @@ export class Morning {
     return once([first, ...inOrder]).slice(0, MOST_BIRDS);
   });
 
-  /** Who stays at the table when the room becomes the window with `post` open: whoever spoke last
-   * here, at most three, all within the hour before it. They sit as they sat, so nobody crosses
-   * anybody. */
-  stayAt(post: Listed): string[] {
-    const recent = this.said.filter(({ posted_at }) => post.posted_at - posted_at <= HOUR_S);
-    const names = once(recent.map(({ author }) => author).toReversed())
-      .filter((name) => name !== post.author && name !== this.#board.me)
-      .slice(0, 3);
-    return this.birds.filter((name) => names.includes(name));
-  }
-
   constructor(board: Board) {
     this.#board = board;
     this.#newPost = board.draft(null);
@@ -122,13 +128,19 @@ export class Morning {
   /** Nobody has to ask for what is new here: an empty chair says nothing. */
   letIn(): void {
     if (this.#list.waiting) this.#list.letIn();
-    if (this.#thread?.waiting) this.#thread.letIn();
+    if (this.#thread?.waiting.length) this.#thread.letIn();
   }
 
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
-    // A text begun under New post would be sent without anybody seeing it here.
-    if (this.#rows.length === 0) return this.#newPost.body === '';
+    // A text begun under New post would be sent without anybody seeing it here, and one that was not
+    // stored would be forgotten.
+    if (this.#rows.length === 0) {
+      const isUnstored = this.#board.unsettled.some(
+        ({ call }) => call.type === 'post' && call.body,
+      );
+      return this.#newPost.body === '' && !isUnstored;
+    }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;
     const [post] = this.said;

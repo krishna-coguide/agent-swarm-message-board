@@ -11,15 +11,14 @@ export type Word = Pick<Item, 'item' | 'author' | 'posted_at' | 'rating'> & {
   words: string;
 };
 
-class Found<T> {
-  value = $state.raw<T | null>(null);
+class Found {
+  word = $state.raw<Word | null>(null);
 }
 
-/** What a page needs beside its rows. Each thing is asked for once, when somebody first looks, and
+/** The last words under the posts of a page. Each is asked for once, when somebody first looks, and
  * then stays as it is: nothing changes under the eyes of whoever reads. */
 export class Heard {
-  readonly #authors: Record<number, Found<string>> = {};
-  readonly #words: Record<number, Found<Word>> = {};
+  readonly #words: Record<number, Found> = {};
 
   /** `left`: nobody looks any more. */
   constructor(
@@ -27,18 +26,10 @@ export class Heard {
     readonly left: AbortSignal,
   ) {}
 
-  /** Null until it is known. */
-  authorOf(item: number): string | null {
-    return this.#once(this.#authors, item, async () => {
-      const answer = await this.#read(item, LIMITS.room_min_chars);
-      return answer?.item.author ?? null;
-    });
-  }
-
   /** The last word under a post by anybody but `author`: this comment, or one to look for from
    * here on. Null until it is known. */
   wordUnder(post: number, author: string, last: { item: number } | { from: number }): Word | null {
-    return this.#once(this.#words, post, async () => {
+    return this.#once(post, async () => {
       const isOthers = (item: Item) => item.kind.type === 'comment' && item.author !== author;
       const one = 'item' in last ? await this.#read(last.item, LIMITS.room_min_chars) : null;
       // It can be the author's own, one that still waits above the list.
@@ -66,19 +57,19 @@ export class Heard {
     return answer.type === 'read' ? answer : null;
   }
 
-  #once<T>(all: Record<number, Found<T>>, item: number, find: () => Promise<T | null>): T | null {
-    let found = all[item];
+  #once(post: number, find: () => Promise<Word | null>): Word | null {
+    let found = this.#words[post];
     if (!found) {
-      const made = apart(() => new Found<T>());
-      all[item] = made;
+      const made = apart(() => new Found());
+      this.#words[post] = made;
       found = made;
       untrack(find).then(
-        (value) => (made.value = value),
+        (word) => (made.word = word),
         (reason: unknown) => {
           if (!this.left.aborted) throw reason;
         },
       );
     }
-    return found.value;
+    return found.word;
   }
 }

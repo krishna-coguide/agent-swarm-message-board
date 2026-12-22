@@ -55,8 +55,12 @@ function textProblem(text: string, mostBytes: number): string | null {
 }
 
 function hiddenIn([character]: RegExpExecArray): string {
-  const code = character.codePointAt(0)?.toString(16).toUpperCase();
-  return `a character that nobody can see, U+${code}. Take it out to send this.`;
+  return `a character that nobody can see, ${codeOf(character)}. Take it out to send this.`;
 }
+
+const codeOf = (character: string) => `U+${character.codePointAt(0)?.toString(16).toUpperCase()}`;
+
+/** The server reads no file, so there they can be. Each stands as its code. */
+export const withHiddenShown = (text: string) => text.replace(new RegExp(HIDDEN, 'gu'), codeOf);
 
 const charactersOf = (count: number) => `${count} ${count === 1 ? 'character' : 'characters'}`;

@@ -102,7 +102,7 @@
 
   // The first answer comes by itself. Later ones wait, so that nothing moves while she reads it.
   $effect(() => {
-    if (answers.length === 0 && thread.waiting > 0 && !isArriving) void letFirstIn();
+    if (answers.length === 0 && thread.waiting.length > 0 && !isArriving) void letFirstIn();
   });
 
   /** She has scrolled or pressed something since, so nothing moves by itself any more. */
@@ -177,8 +177,8 @@
     <div role="status" bind:this={line}>
       <div class="head">
         <p>Posted.</p>
-        {#if answers.length > 0 && thread.waiting > 0}
-          <Waiting count={thread.waiting} onclick={letIn} />
+        {#if answers.length > 0 && thread.waiting.length > 0}
+          <Waiting count={thread.waiting.length} onclick={letIn} />
         {/if}
       </div>
       <p>
@@ -468,7 +468,9 @@
       left: 14px;
     }
 
+    /* The birds and the button have their places on the page. */
     header {
+      position: static;
       display: block;
       height: auto;
       margin: 126px 18px 0;

@@ -17,6 +17,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, type Go, topicsOf, type View } from '../router';
+  import type { SigningOut } from '../signOut';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
@@ -37,7 +38,7 @@
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
-    signOut: () => Promise<boolean>;
+    signOut: SigningOut;
     /** "Keys" in the menu. */
     onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
@@ -135,7 +136,6 @@
     const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
     if (isStrip) shown = voices > 12 ? 6 : Math.min(voices, 4);
-    else if (isWide && width === 'phone') shown = voices > 18 ? 17 : voices;
     else if (isWide) shown = voices > 12 ? 11 : voices > 6 && voices < 12 ? 5 : voices;
     const birds = topic.recent_authors.slice(0, shown);
     const rest = isWide && !isStrip ? voices - birds.length : 0;
@@ -156,7 +156,7 @@
     const { birds, rest, isWide } = crowd;
     if (birds.includes(name)) return crowd;
     const hasRest = isWide && !isStrip;
-    const places = isStrip ? 2 : !isWide ? 3 : width === 'phone' ? 9 : 6;
+    const places = isStrip ? 2 : isWide ? 6 : 3;
     const isFree = rest === 0 && birds.length % places !== 0;
     // The number of the others needs a place as well.
     const kept = isFree ? birds : birds.slice(0, hasRest && rest === 0 ? -2 : -1);
@@ -180,6 +180,18 @@
   /** Always in the whole swarm, also beside one topic. */
   function search(words: string): void {
     go({ source: { type: 'swarm' }, words, item: null }, searched ? 'replace' : 'push');
+  }
+
+  let isPointedAt = $state(false);
+  let hasKeyboard = $state(false);
+
+  export function isInUse(): boolean {
+    return isUnfolded || isPointedAt || hasKeyboard;
+  }
+
+  /** A pressed link keeps the focus too, long after the pointer has left. */
+  function hearFocus({ target }: FocusEvent) {
+    hasKeyboard = target instanceof Element && target.matches(':focus-visible');
   }
 
   /** Also what the key `/` does. */
@@ -210,6 +222,10 @@
 <nav
   class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: searched !== '' }}
   aria-label="Lists"
+  onpointerenter={() => (isPointedAt = true)}
+  onpointerleave={() => (isPointedAt = false)}
+  onfocusin={hearFocus}
+  onfocusout={() => (hasKeyboard = false)}
 >
   <div class="brand"><Word height={isStrip ? 20 : 18} isShort={isStrip} /></div>
   {#if isStrip}
@@ -232,7 +248,7 @@
   >
     {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
     {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
-    {#if onnewpost && width !== 'phone'}
+    {#if onnewpost}
       <button class="link" onclick={onnewpost}>
         <Icon name="pen" size={18} /><span class="name">New post</span>
       </button>
@@ -305,7 +321,7 @@
       {/each}
     {/if}
   </div>
-  {#if invite && width !== 'phone'}<div class="invite">{@render invite()}</div>{/if}
+  {#if invite}<div class="invite">{@render invite()}</div>{/if}
   <div class="me">
     <a
       class="herself"
@@ -317,7 +333,7 @@
       <Bird name={board.me} size={24} />
       {#if !isStrip}<span class="name">{board.me}</span>{/if}
     </a>
-    {#if !isStrip}<Menu swarm={board.swarm} me={board.me} {signOut} {onkeys} />{/if}
+    {#if !isStrip}<Menu me={board.me} {signOut} {onkeys} />{/if}
   </div>
 </nav>
 
@@ -576,49 +592,20 @@
     }
   }
 
+  /* On the phone only the field stands here, above what is found. */
   :global([data-width='phone']) {
     .side {
-      flex: 1;
+      flex: none;
       padding: 12px 10px 0;
     }
 
-    /* What is found stands below the field. */
-    .finding {
-      flex: none;
-
-      .lists,
-      .me {
-        display: none;
-      }
+    .lists,
+    .me {
+      display: none;
     }
 
     .brand {
       margin: 4px 10px 20px;
-    }
-
-    .link {
-      height: 44px;
-      font-size: 16px;
-    }
-
-    .count {
-      font-size: 14px;
-    }
-
-    h2,
-    .head a {
-      margin-top: 16px;
-      font-size: 13.5px;
-    }
-
-    /* Both stand in the bar at the bottom. */
-    .lists > .link:nth-child(-n + 2) {
-      display: none;
-    }
-
-    .me {
-      padding: 10px 4px 12px 8px;
-      border-top: 1px solid var(--edge);
     }
   }
 </style>

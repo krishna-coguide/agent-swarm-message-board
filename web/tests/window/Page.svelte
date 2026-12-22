@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
+  import type { SigningOut } from '../../src/signOut';
   import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
@@ -22,11 +23,24 @@
     navigation.navigate(addressOf(DATA.swarm, view), { history });
   };
 
-  const SWARMS = [
+  let swarms = $state([
     { name: 'platform', news: 0 },
     { name: 'support', news: 5 },
     { name: 'office', news: 1 },
-  ];
+  ]);
+
+  // The line drops at the last one.
+  const names = $derived(swarms.map(({ name }) => name));
+  const signOut = $derived<SigningOut>({
+    swarms: window.isAll ? names : ['platform'],
+    isSeveral: swarms.length > 1,
+    stake: () => window.stake ?? 'nothing',
+    out: async (swarm) => {
+      if (swarm === 'office') return false;
+      swarms = swarms.filter(({ name }) => name !== swarm);
+      return true;
+    },
+  });
 </script>
 
 {#if page.type === 'window'}
@@ -34,8 +48,8 @@
     {board}
     view={page.view}
     {go}
-    swarms={SWARMS}
-    signOut={async () => false}
+    {swarms}
+    {signOut}
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >

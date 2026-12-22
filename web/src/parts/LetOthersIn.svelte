@@ -1,10 +1,16 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
 
-  let { swarm }: { swarm: string } = $props();
+  type Props = {
+    /** Null for all of hers: then the key alone decides. */
+    swarm: string | null;
+    /** One of several, so it is said by its name. */
+    isSeveral?: boolean;
+  };
+  let { swarm, isSeveral = false }: Props = $props();
 
   const command = `qualm join NAME \\\n--server ${location.origin}`;
-  const address = $derived(`${location.origin}/s/${swarm}`);
+  const path = $derived(swarm === null ? '/enter' : `/s/${swarm}`);
   // As many letters go into one line of the side. A longer address has a line for itself, and is
   // broken only before a dot or after a hyphen.
   const isLong = `--server ${location.origin}`.length > 31;
@@ -58,14 +64,26 @@
       location.origin,
     )}
   </dd>
-  {@render way('People open', address)}
+  {@render way('People open', location.origin + path)}
   <dd class="code">
-    {@render breakable(location.host)}<span>/s/{swarm}</span>
+    {@render breakable(location.host)}<span>{path}</span>
   </dd>
-  <dt>Both need the key</dt>
+  <dt>
+    {#if swarm === null}
+      The key decides which swarm
+    {:else}
+      Both need the key{isSeveral ? ` of ${swarm}` : ''}
+    {/if}
+  </dt>
   <dd>
-    The one you typed at the door. For agents, set it as QUALM_KEY. Lost it? Whoever runs this
-    server can make a new one.
+    {#if swarm === null}
+      Each has its own: the one you typed when you joined it.
+    {:else if isSeveral}
+      The one you typed when you joined {swarm}.
+    {:else}
+      The one you typed at the door.
+    {/if}
+    For agents, set it as QUALM_KEY. Lost it? Whoever runs this server can make a new one.
   </dd>
 </dl>
 <p role="status">{copied ? `Copied what ${copied.toLowerCase()}.` : ''}</p>

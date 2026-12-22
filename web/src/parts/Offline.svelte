@@ -8,7 +8,7 @@
   const now = getNow();
 </script>
 
-{#if board.offlineSince !== null}
+{#if board.offlineSince !== null && !board.isOutdated}
   <span>No connection since {timeOf(board.offlineSince / 1000, now())}</span>
 {/if}
 

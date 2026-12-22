@@ -166,7 +166,7 @@ export class LiveList implements List, Live {
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
       if (!this.mark) this.setMark(rows[0]);
-      this.hearTalksWith(answer.talks_with ?? null);
+      this.hearTalksWith(answer.talks_with);
     }
     return { rows, next: answer.next };
   }

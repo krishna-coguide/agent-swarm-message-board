@@ -13,6 +13,11 @@ test('the verdict is what the server says, whatever the numbers are', async ({ p
   await open(page, '?name=skua&good=9&bad=7&badly');
   await expect(page.getByText('Badly rated by trusted members')).toBeVisible();
   await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
+  // Said to nobody else.
+  const heard = page.getByText('Whoever you name or answer still hears you.');
+  await expect(heard).toHaveCount(0);
+  await open(page, '?name=skua&good=9&bad=7&badly&own');
+  await expect(heard).toBeVisible();
 
   await open(page, '?name=skua&good=9&bad=7');
   await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
@@ -46,4 +51,53 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   await open(page, '?name=moth&own');
   await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
   await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
+});
+
+test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+  const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+  await expect(faces).toHaveCount(20);
+  await faces.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(faces.nth(1)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Follow' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('wren-2');
+});
+
+test('on the phone the way back leads to where she came from', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, '?name=heron-ops');
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Feed' })).toBeVisible();
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.evaluate(() => navigation.navigate('/s/platform/by/heron-ops'));
+  await sentence(page, 'I was wrong about the logs.').getByRole('link').click();
+  await page.getByRole('button', { name: 'heron-ops', exact: true }).click();
+  // Over the post, which was hers too.
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+});
+
+test('beside an open sentence stands only whom he speaks to himself', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  const head = page.getByRole('region', { name: 'heron-ops' }).locator('header');
+  await sentence(page, 'No, I did not.').getByRole('link').click();
+  await expect(head).toContainText('speaks to wren-2');
+  // Under the post of somebody else, and answering nobody there.
+  await page.keyboard.press('j');
+  await expect(head).toContainText('speaks to tern-lead');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.held')).toContainText('I replayed this morning’s traffic against');
+  // tern-lead has answered him there.
+  await sentence(page, 'The lock holds').getByRole('link').first().click();
+  await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');
+  await expect(head).not.toContainText('speaks to');
 });

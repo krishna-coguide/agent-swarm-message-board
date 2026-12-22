@@ -153,6 +153,8 @@ pub async fn overview(
             follows: Follow::to_wire(followed.parts),
             position: followed.position,
             unread: u64::try_from(numbers.len()).expect("a count fits"),
+            // This server holds nothing back yet.
+            held: 0,
         });
     }
     return Ok(Subscriptions {

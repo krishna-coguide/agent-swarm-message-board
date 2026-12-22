@@ -4,6 +4,7 @@
   import type { Item } from '../wire';
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
+  import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import Unfold from './Unfold.svelte';
@@ -36,6 +37,11 @@
     note = null,
     onreply,
   }: Props = $props();
+
+  ownFiles(
+    () => board,
+    () => comment,
+  );
 
   // A short one is shown whole, however many blocks it has.
   const LONG_CHARS = 400;
@@ -102,6 +108,8 @@
     <Body
       body={comment.body}
       mentions={comment.mentions}
+      swarm={board.swarm}
+      files={comment.files}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       onfound={() => (isOpen = true)}
     />

@@ -6,9 +6,9 @@
   export type Traveller = {
     name: string;
     from: Pose;
-    /** `seat`: he stays behind what is left of the table. `head`: the author, at his post. `face`: a
-     * small face elsewhere. Without a place he goes with the wall. */
-    to: { as: 'seat' | 'head' | 'face'; pose: Pose } | null;
+    /** `head`: the author, at his post. `face`: a small face elsewhere. Without a place he goes with
+     * the wall. */
+    to: { as: 'head' | 'face'; pose: Pose } | null;
   };
 
   /** Until everybody is there, in ms. */
@@ -20,7 +20,6 @@
   import { Tween } from 'svelte/motion';
   import { birdOf } from '../bird/bird';
   import LargeBird from '../bird/LargeBird.svelte';
-  import { lookAt } from './look';
 
   type Props = {
     travellers: Traveller[];
@@ -56,44 +55,6 @@
 
   type Drawn = Pose & { radius: number; look: [number, number]; ground: string; isRaised: boolean };
 
-  /** Down with the table, and always behind it. */
-  function seated({ from }: Traveller, to: Pose, author: Pose | undefined): Drawn {
-    const by = step(0, 640);
-    const across = step(80, 560);
-    const unit = from.unit * (to.unit / from.unit) ** by;
-    // Measured on the table itself, so that it takes them along.
-    const place = (to.eyeX - table.to.x) / table.to.width;
-    // The one at the right stays further in until the table is there, or his neck would show beside it.
-    const inwards = place > 0.8 ? 0.05 * (1 - step(500, 500)) : 0;
-    const at = mix((from.eyeX - table.from.x) / table.from.width, place - inwards, across);
-    const eyeX = field.x + field.width * at;
-    const eyeY = mix(from.eyeY, field.y - (table.to.y - to.eyeY), by);
-    const y = eyeY - mix(from.eyeY - from.y, to.eyeY - to.y, by);
-    const seen = lookAt(
-      { x: to.eyeX, y: to.eyeY },
-      {
-        x: (author?.x ?? 0) + (author?.width ?? 0) / 2,
-        y: (author?.y ?? 0) + (author?.height ?? 0) / 2,
-      },
-    );
-    const turned = step(500, 700);
-    return {
-      x: eyeX - mix(from.eyeX - from.x, to.eyeX - to.x, by),
-      y,
-      width: mix(from.width, to.width, by),
-      // Until he sits behind the table the neck reaches the floor and never ends in the air.
-      height: (passed.current < 500 ? field.y + field.height : field.y + 30 * (1 - field.by)) - y,
-      unit,
-      eyeX,
-      eyeY,
-      facing: passed.current < 450 ? from.facing : to.facing,
-      radius: 12 * (1 - by),
-      look: [mix(0.45, seen[0], turned), mix(0, seen[1], turned)],
-      ground: `color-mix(in srgb, var(--sheet) ${100 * (1 - step(120, 300))}%, transparent)`,
-      isRaised: true,
-    };
-  }
-
   /** The tile gets square first and then small, and the eye keeps its place in it. */
   function shrinking({ name, from }: Traveller, to: Pose, isAuthor: boolean): Drawn {
     const start = isAuthor ? 300 : 80;
@@ -126,11 +87,8 @@
     };
   }
 
-  const author = $derived(travellers.find(({ to }) => to?.as === 'head')?.to?.pose);
-
   function drawn(traveller: Traveller): Drawn {
     const { from, to } = traveller;
-    if (to?.as === 'seat') return seated(traveller, to.pose, author);
     if (to) return shrinking(traveller, to.pose, to.as === 'head');
     return { ...from, radius: 12, look: [0.45, 0], ground: 'var(--sheet)', isRaised: true };
   }
@@ -151,7 +109,7 @@
 <div class="passage" aria-hidden="true">
   {#each birds as { name, as, bird } (name)}
     <svg
-      class={{ flies: passed.current > 500 && as && as !== 'seat' }}
+      class={{ flies: passed.current > 500 && as }}
       width={bird.width}
       height={Math.max(0, bird.height)}
       style:left="{bird.x}px"

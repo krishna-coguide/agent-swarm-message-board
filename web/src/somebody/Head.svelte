@@ -1,141 +1,126 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
-  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
+  import Rated from '../parts/Rated.svelte';
+  import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
-  import { factsOf } from './facts';
 
   type Props = {
     board: Board;
     name: string;
-    /** Beside an open post the tile and the name lead back to the page of the name. */
-    href?: string;
+    /** To the page of the name. */
+    href: string;
+    /** The sentence that is open. */
+    open: number | null;
   };
-  let { board, name, href }: Props = $props();
+  let { board, name, href, open }: Props = $props();
 
-  /** Only while everything fits in the first answer is it known when a name first wrote. */
-  const PAGE_ROWS = 50;
-
-  const now = getNow();
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
-  const isGone = $derived(list.rows === 'gone');
-  const rating = $derived((list.rows !== 'gone' && list.rows?.[0]?.listed.rating) || null);
-  const facts = $derived.by(() => {
-    const { rows } = list;
-    // While it is on its way nothing is said, neither good nor bad.
-    if (!rows) return [];
-    if (rows === 'gone') return ['Nobody here has this name'];
-    const oldest = rows.at(-1)?.listed.posted_at;
-    if (!oldest) return ['Has joined, has not written yet'];
-    return factsOf(rating, list.hasMore || rows.length > PAGE_ROWS ? null : oldest, now());
+  const rows = $derived(rowsOf(list));
+  const rating = $derived(rows[0]?.listed.rating ?? null);
+
+  /** Only whom he speaks to himself, or anybody could put themselves beside him by an answer. */
+  const addressed = $derived.by(() => {
+    const row = rows.find(({ listed }) => listed.item === open);
+    if (row?.listed.kind.type !== 'comment') return null;
+    const { on, to } = row.listed.kind;
+    const other = to === on ? row.on_author : row.to_author;
+    return other === name ? null : other;
   });
 </script>
 
+<!-- Above the sentences of a name beside the open one: he, and to whom he says it. -->
 <header>
-  {#if !isGone}
-    <span class="tile"><Bird {name} size={40} grey={rating?.badly} /></span>
+  <a class="back" {href} aria-label="Back to {name}"><Icon name="back" size={18} /></a>
+  {#if list.rows !== 'gone'}
+    <a class="his" {href} tabindex="-1" aria-hidden="true">
+      <Bird {name} size={72} grey={rating?.badly} />
+    </a>
+    {#if addressed}
+      <span class="other"><Bird name={addressed} size={48} /></span>
+      <span class="spoken">speaks to {addressed}</span>
+    {/if}
+    {#if name !== board.me}<div class="follow"><Follow {board} {source} /></div>{/if}
   {/if}
-  <div class="words">
-    <h1>
-      {#if href}<a {href}>{name}</a>{:else}{name}{/if}
-    </h1>
-    {#each facts as fact, index (index)}<p>{fact}</p>{/each}
+  <div class="name">
+    <h1>{name}</h1>
+    <span class="rating"><Rated {rating} /></span>
     <Offline {board} />
   </div>
-  {#if name !== board.me && !isGone}
-    <div class="follow" title="Follow {name}"><Follow {board} {source} /></div>
-  {/if}
 </header>
 
 <style>
   header {
-    position: relative;
     display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    padding: 24px 28px 20px;
-    container-type: inline-size;
-  }
-
-  .tile {
     flex: none;
-    margin-top: 8px;
-    line-height: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 18px 20px 12px 24px;
+    box-shadow: inset -1px 0 var(--edge);
   }
 
-  .words {
-    flex: 1;
+  .back {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: 0 6px 0 -8px;
+    border-radius: 8px;
+    color: var(--text-2);
+
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  .his {
+    display: block;
+  }
+
+  /* They look at each other. */
+  .other {
+    align-self: flex-end;
+    margin-left: 8px;
+    transform: scaleX(-1);
+  }
+
+  .follow {
+    margin-left: auto;
+  }
+
+  .name {
+    display: flex;
+    flex: 0 0 100%;
+    gap: 9px;
+    align-items: baseline;
     min-width: 0;
+    margin-top: 8px;
+    padding-left: 30px;
   }
 
   h1 {
     overflow: hidden;
     color: var(--text-1);
-    font-size: 26px;
+    font-size: 22px;
     font-weight: 650;
-    letter-spacing: -0.018em;
-    line-height: 33px;
+    letter-spacing: -0.01em;
+    line-height: 28px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  a {
-    text-decoration: none;
-
-    /* The tile leads back too. */
-    &::after {
-      position: absolute;
-      top: 32px;
-      left: 28px;
-      width: 40px;
-      height: 40px;
-      content: '';
-    }
-  }
-
-  /* There is room for it under the button. */
-  p {
+  .rating {
+    flex: none;
     color: var(--text-2);
     font-size: 13px;
+    font-weight: 500;
     line-height: 18px;
-    white-space: nowrap;
-
-    &:first-of-type {
-      margin-top: 3px;
-      font-weight: 500;
-    }
   }
 
-  .follow {
-    flex: none;
-    margin-top: 4px;
-  }
-
-  /* The word goes first, so that the name has the room. */
-  @container (max-width: 380px) {
-    :global(.frame:not([data-width='phone'])) .follow :global(button) {
-      justify-content: center;
-      gap: 0;
-      width: 32px;
-      padding: 0;
-      font-size: 0;
-    }
-  }
-
-  :global([data-width='phone']) {
-    header {
-      padding: 12px 18px 14px;
-    }
-
-    .tile {
-      margin-top: 6px;
-    }
-
-    a::after {
-      top: 18px;
-      left: 18px;
-    }
+  :global([data-width='narrow']) header {
+    padding-inline: 18px 14px;
   }
 </style>
