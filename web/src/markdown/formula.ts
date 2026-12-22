@@ -284,10 +284,12 @@ const SETTING = new RegExp(
 );
 
 /** Whether each letter and digit of the source is drawn, as often as it is written. Below the names
- * in `HIDING`, and not instead of them: the letters of `\sin` stand in for hidden ones. */
+ * in `HIDING`, which could also hide a minus or a name of one's own. What a command draws by itself
+ * counts as written, or the letters of `\sin` would stand in for hidden ones. */
 function isWhole(source: string, signs: Part[]): boolean {
   const drawn = countLetters(wordsOf(signs));
-  const written = countLetters(source.replace(SETTING, ' '));
+  const ownWords = Array.from(source.matchAll(COMMAND), ([, name = '']) => drawnBy(name));
+  const written = countLetters(source.replace(SETTING, ' ') + ownWords.join(' '));
   return [...written].every(([letter, count]) => (drawn.get(letter) ?? 0) >= count);
 }
 
@@ -297,4 +299,27 @@ function countLetters(text: string): Map<string, number> {
   for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}]/gu) ?? [])
     counts.set(letter, (counts.get(letter) ?? 0) + 1);
   return counts;
+}
+
+const known = new Map<string, string>();
+/** What a command draws by itself, as `\sin` does. */
+function drawnBy(name: string): string {
+  let words = known.get(name);
+  if (words !== undefined) return words;
+  words = '';
+  for (const args of ['', '{}', '{}{}']) {
+    try {
+      const tree = temml.__renderToMathMLTree(`\\${name}${args}`, {
+        throwOnError: true,
+        trust: false,
+        maxExpand: 200,
+      }) as Node;
+      words = wordsOf(new Signs().read(tree));
+      break;
+    } catch {
+      // It takes more of them.
+    }
+  }
+  known.set(name, words);
+  return words;
 }

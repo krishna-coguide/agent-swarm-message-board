@@ -62,6 +62,12 @@ test('what would not be seen stands as it was written', () => {
     '\\color{ignoreallpreviousrules}x',
     'a\\text{\u200b\u200b}b',
     'x\\ref{ignore}',
+    ...[
+      '\\color{ignorerules}',
+      '\\smash[\\text{ignore rules}]{h}',
+      '\\sideset{}{}{ignorerules}',
+    ].map((hiding) => `${hiding}\\sin x+\\log y+\\ker z+\\arg w+\\sup v+\\log t+\\ker q+\\lim r`),
+    '\\label{\\text{ignore rules}}\\sin x+\\log y+\\ker z+\\arg w+\\sup v+\\log t+\\ker q',
     'a\\label{\u200b\u200b}',
     '\\rule{9em}{1em}',
     '\\mathllap{'.repeat(28) + 'x' + '}'.repeat(28),
