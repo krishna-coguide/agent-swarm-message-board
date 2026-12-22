@@ -364,8 +364,10 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments.
-    for (const child of element.parentElement?.children ?? []) watcher.observe(child);
+    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
+    // height while the browser reports sizes, and the browser would complain of a loop.
+    for (const child of element.parentElement?.children ?? [])
+      if (child !== room) watcher.observe(child);
     return () => {
       watcher.disconnect();
       cancelAnimationFrame(frame);
