@@ -19,11 +19,11 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
-use tracing::error;
+use tracing::{error, info};
 
 pub use file::SwarmsFile;
 use socket::{Context, Room, dispatch, upgrade};
-use writer::write;
+use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
 const QUEUE: usize = 64;
@@ -64,7 +64,7 @@ pub async fn run(
         database: database.clone(),
         run,
         rooms: Arc::new(rooms),
-        writes,
+        writes: writes.clone(),
     };
     let router = Router::new()
         .route("/socket", any(upgrade))
@@ -83,13 +83,20 @@ pub async fn run(
             }
         }
     };
-    // Ends after the connections, because each of them holds a sender.
+    // Ends after the connections, so that what they wrote is answered. It has to be told, because a
+    // request that never ends holds a sender.
+    let connections = async {
+        dispatch(opened, context, stop.clone()).await;
+        if writes.send(Write::End).await.is_err() {
+            info!("the writer has ended already");
+        }
+    };
     let write = async {
         let result = write(database, queued).await;
         stop.cancel();
         return result;
     };
-    let (accepted, (), written) = join!(accept, dispatch(opened, context, stop.clone()), write);
+    let (accepted, (), written) = join!(accept, connections, write);
     return written.and(accepted);
 }
 

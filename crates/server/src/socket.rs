@@ -91,8 +91,6 @@ pub async fn dispatch(
             Some(ended) = connections.join_next() => report(ended),
         }
     }
-    // The writer ends when no context is left.
-    drop(context);
     let all_ended = async {
         while let Some(ended) = connections.join_next().await {
             report(ended);

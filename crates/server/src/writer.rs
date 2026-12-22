@@ -47,6 +47,8 @@ pub enum Write {
         parts: Vec<Part>,
         reply: Reply<()>,
     },
+    /// The last one. Whatever comes after it is dropped without an answer.
+    End,
 }
 
 /// What waits have to hear of. Told after the commit, so whoever looks then finds it.
@@ -76,8 +78,8 @@ pub async fn written<T>(
     };
 }
 
-/// The only one that writes. Ends when the last sender is gone, or with an error when the disk may
-/// hold something other than what the server shows.
+/// The only one that writes. Ends when it is told to, when the last sender is gone, or with an error
+/// when the disk may hold something other than what the server shows.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
 pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Result<(), String> {
     while let Some(write) = writes.recv().await {
@@ -135,6 +137,7 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
             }
+            Write::End => return Ok(()),
         }
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;
