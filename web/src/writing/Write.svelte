@@ -16,7 +16,6 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
@@ -31,12 +30,14 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
+    /** She has begun it on another page a moment ago. */
+    goesOn: () => boolean;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
+  let { board, about, topic, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -79,7 +80,7 @@
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let left = $state.raw(
     untrack(() =>
-      !sent && draft.changedAt && (draft.title || draft.body)
+      !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
         : null,
     ),
@@ -285,12 +286,9 @@
     field?.focus();
   }
 
-  /** Where the name stands in the text already, only the `@` is missing. */
   async function tell(name: string): Promise<void> {
     if (reading) await write();
-    const place = findUnheard(text.body, [name]);
-    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
-    else field?.insert(0, `@${name}, `);
+    field?.tell(name);
   }
 
   function send(): void {

@@ -201,6 +201,102 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
 
+/**
+ * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
+ * browser says nothing of the size of what cannot be seen, but for the first time.
+ */
+const holdTexts = (page: Page) =>
+  page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, question: unknown) {
+      const ask = () => postMessage.call(this, question);
+      if (window.holdsTexts) held.push(ask);
+      else ask();
+    };
+    window.holdsTexts = true;
+    window.letTextsCome = () => {
+      window.holdsTexts = false;
+      for (const ask of held.splice(0)) ask();
+    };
+    window.ResizeObserver = class extends ResizeObserver {
+      constructor(then: ResizeObserverCallback) {
+        const known = new WeakSet<Element>();
+        super((entries, observer) => {
+          const told = entries.filter(({ target }) => {
+            const isFirst = !known.has(target);
+            known.add(target);
+            return isFirst || target.checkVisibility({ visibilityProperty: true });
+          });
+          if (told.length > 0) then(told, observer);
+        });
+      }
+    };
+  });
+
+/** Once the page has drawn itself without them. */
+const letTextsCome = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frames = 0; frames < 3; frames += 1) await new Promise(requestAnimationFrame);
+    window.letTextsCome();
+  });
+
+test('a conversation whose texts come late is shown, and so is a new comment', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const undrawn = dana.post.locator('.markdown:empty');
+  await dana.open('?later&item=4185');
+  await expect(undrawn).not.toHaveCount(0);
+  await letTextsCome(page);
+  await expect(
+    page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' }),
+  ).toBeInViewport({ ratio: 0.9 });
+
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('article')).not.toHaveCount(0);
+  await expect(undrawn).toHaveCount(0);
+  await page.evaluate(() => (window.holdsTexts = true));
+  await arrive(page, 'I have it too.');
+  await expect(undrawn).toHaveCount(1);
+  await letTextsCome(page);
+  await expect(dana.post.getByText('I have it too.')).toBeVisible();
+});
+
+test('once she scrolls up, nothing takes her to the end of what she has sent', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 480 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('article')).not.toHaveCount(0);
+  const undrawn = dana.post.locator('.markdown:empty');
+  await expect(undrawn).toHaveCount(0);
+  await page.evaluate(() => {
+    window.holdsTexts = true;
+    window.board.fate = 'silence';
+  });
+  await dana.post.getByRole('textbox').fill('I ask him.\n\nThen I write to her.');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(undrawn).toHaveCount(1);
+  const place = () => dana.post.locator('.scroll').evaluate((box) => box.scrollTop);
+  await expect.poll(place).toBeGreaterThan(60);
+  const end = await place();
+  await dana.post.getByRole('article').last().hover();
+  await page.mouse.wheel(0, -60);
+  await expect.poll(place).toBe(end - 60);
+  await letTextsCome(page);
+  await expect(undrawn).toHaveCount(0);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  expect(await place()).toBe(end - 60);
+});
+
 test('nothing below a post falls when its text is drawn', async ({ dana, page }) => {
   await dana.open(`?item=${numberOf('@dana the customer')}`);
   await expect(dana.post.locator('.acts').first()).toBeVisible();

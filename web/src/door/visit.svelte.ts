@@ -112,7 +112,7 @@ export class Visit {
   #timers: ReturnType<typeof setTimeout>[] = [];
   #looking: Promise<void> | null = null;
   #gone = false;
-  #cut = new AbortController();
+  readonly #cut = new AbortController();
   /** The key or password on its way. */
   #sent = '';
   /** Once there is a connection, what stands in the form is sent again by itself. */
@@ -479,7 +479,6 @@ export class Visit {
     const wasUnsaved = isMarked({ swarm, name }, 'unsaved');
     if (!this.saved) mark({ swarm, name }, 'unsaved', true);
     for (;;) {
-      this.#cut = new AbortController();
       const reply = await knock(swarm, 'sign-in', { name, credential }, this.#cut.signal);
       if (this.#gone) return;
       if (reply.type === 'welcome') return this.#letIn(reply);
@@ -586,8 +585,6 @@ export class Visit {
     while (!this.#gone && !(await isReachable())) {
       this.dark = true;
       this.#lightIsBack = false;
-      // No answer is coming any more.
-      this.#cut.abort();
       await this.#sleep(ASK_AGAIN_MS);
     }
     this.#lightIsBack ||= this.dark;
@@ -648,7 +645,6 @@ export class Visit {
     this.#sendAgain = false;
     if (this.step.at !== 'sending') this.#startSending();
     if (this.step.at === 'sending') this.step = { ...this.step, sent: true };
-    this.#cut = new AbortController();
     this.#sent ||= this.secret;
     // Out of its field while it is on its way, or browsers offer to keep the key as a password.
     if (this.as !== 'back') this.secret = '';

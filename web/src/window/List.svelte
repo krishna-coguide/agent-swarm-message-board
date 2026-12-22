@@ -65,10 +65,11 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    isPhone: boolean;
     search: Search;
     letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, search, letIn }: Props = $props();
+  let { board, choice, view, open, isTouched, isPhone, search, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -84,30 +85,59 @@
   const isLoaded = $derived(list.rows !== null);
 
   // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
-  // and Best, then New post becomes its sign, then the name takes two lines, then the word of Follow
-  // goes. Each with the gap before it; "Following" also while she does not follow, or a press on it
-  // would move the others.
+  // and Best, then New post becomes its sign, then the name takes two lines if it has a hyphen, then
+  // the word of Follow goes, and last the word of what is new. On the phone, where New post stands at
+  // the bottom, the word of Follow goes before anything else. Each with the gap before it;
+  // "Following" also while she does not follow, or a press on it would move the others.
   const FOLLOW_PX = 100;
-  const NEW_POST_PX = 112;
-  const SIGN_PX = 37;
-  const freshPx = $derived(list.waiting === 'many' ? 92 : 80);
+  const BELL_PX = 39;
+  const newPostPx = $derived(isPhone ? 0 : 112);
+  const signPx = $derived(isPhone ? 0 : 37);
+  const morePx = $derived(isPhone ? 8 : 0);
+  const arrowPx = $derived(56 + morePx);
+  const newPx = $derived(80 + morePx);
+  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
   const isTopic = $derived(view.source.type === 'topic' && !view.words);
-  // Nothing is measured on the phone, where New post stands at the bottom.
-  const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - FOLLOW_PX : Infinity);
-  const isFreshBelow = $derived(hasOrders && left < NEW_POST_PX + freshPx);
+  const left = $derived(
+    isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
+  );
+  const isFreshBelow = $derived(hasOrders && left < newPostPx + freshPx);
   // Never because something new came: without the line of Newest and Best its place is kept.
-  const isSign = $derived(left < NEW_POST_PX + (isLoaded && !hasOrders ? 80 : 0));
-  const isBroken = $derived(left < SIGN_PX);
-  const hasWord = $derived(!isBroken || roomWidth - brokenWidth - FOLLOW_PX >= SIGN_PX);
+  const isFreshKept = $derived(isLoaded && !hasOrders);
+  const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
+  const needed = $derived(signPx + (isFreshKept ? newPx : 0));
+  const least = $derived(signPx + (isFreshKept ? arrowPx : 0));
+  const isBroken = $derived.by(() => {
+    if (view.source.type !== 'topic' || left >= needed) return false;
+    const isTooLong = !isPhone && roomWidth - nameWidth - BELL_PX < least;
+    return hyphensIn(view.source.name).length > 0 || isTooLong;
+  });
+  // Not wider than what stands beside it leaves, also before something new is there.
+  const titleWidth = $derived(
+    left >= needed
+      ? null
+      : Math.min(isBroken ? brokenWidth : nameWidth, roomWidth - BELL_PX - least),
+  );
+  /** Beside the name, on as many lines as it takes. */
+  const beyond = $derived(
+    left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
+  );
+  const hasWord = $derived(beyond - FOLLOW_PX >= (isPhone ? newPx : needed));
+  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
 
-  /** The hyphen nearest to the middle, or the middle. No line ends before a digit. */
+  /** Where a name may break. No line ends before a digit. */
+  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
+
+  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
+   * the middle itself, and on the phone it ends in dots. */
   function halvesOf(name: string): [string, string] {
     const middle = Math.ceil(name.length / 2);
-    const hyphens = [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
-    const [at = middle] = hyphens.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    const [at = middle] = hyphensIn(name).sort(
+      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
+    );
     return [name.slice(0, at), name.slice(at)];
   }
   // Changes when the list is opened and when new rows are let in, and only then.
@@ -281,7 +311,7 @@
 
 {#snippet fresh()}
   {#if groups && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} />
+    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
   {/if}
 {/snippet}
 
@@ -289,7 +319,9 @@
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
-    <span class={{ bell: !hasWord }}><Follow {board} source={view.source} look="word" /></span>
+    <span class={{ bell: !hasWord }}>
+      <Follow {board} source={view.source} look="word" />
+    </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
       <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
@@ -331,7 +363,7 @@
 <Shelf
   bind:this={shelf}
   name={author ?? head}
-  nameWidth={isBroken ? brokenWidth : null}
+  nameWidth={titleWidth}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   isSearch={view.words !== ''}
@@ -490,7 +522,12 @@
   }
 
   :global([data-width='phone']) .room {
-    display: none;
+    inset-inline: 18px;
+
+    b {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
   }
 
   /* Its right edge stands under that of New post. The line keeps its height. */
@@ -540,5 +577,9 @@
 
   :global([data-width='phone']) .order {
     padding-inline: 18px;
+
+    > :global(.fresh) {
+      margin-block: -9px;
+    }
   }
 </style>

@@ -1,4 +1,4 @@
-import type { Board, Draft, Sent } from '../board/board';
+import type { Board, Draft, DraftFile, Sent } from '../board/board';
 import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
@@ -109,6 +109,9 @@ export class Morning {
     return this.on === null ? this.draft.title : this.draft.body;
   });
 
+  /** Files stand in the line. */
+  readonly holdsFiles = $derived.by(() => (this.sent?.call ?? this.draft).files.length > 0);
+
   /** Whom the line answers once there are words in it, whoever says something meanwhile. */
   readonly addressee = $derived.by((): string | null => {
     if (!this.line) return null;
@@ -209,12 +212,12 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    // The line shows none that was begun or sent in the window.
-    const written = this.sent?.call ?? this.draft;
-    const answers = [...this.said.slice(1), ...this.waiting].flatMap(({ files }) => files);
+    const answers = [...this.said.slice(1), ...this.waiting];
+    const isPicture = ({ kind }: Pick<DraftFile, 'kind'>) => kind?.type === 'picture';
     const hasFile =
-      [post, written].some((one) => one?.files.length) ||
-      answers.some(({ kind }) => kind.type !== 'picture');
+      post?.files.length ||
+      !answers.every(({ files }) => files.every(isPicture)) ||
+      !(this.sent?.call ?? this.draft).files.every(isPicture);
     return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
   }
 

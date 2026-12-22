@@ -163,6 +163,19 @@
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
+  let goesOn = false;
+  /** From the first line, which has no room for what she has put in. */
+  function goOnInNewPost(): void {
+    goesOn = true;
+    openNewPost(null);
+  }
+  /** Once: whoever comes back later finds what lies there from an earlier time. */
+  function takeGoesOn(): boolean {
+    const was = goesOn;
+    goesOn = false;
+    return was;
+  }
+
   /** The room has said what it had to say. */
   let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
   // Asked for while the last sentence of the room is read. Without them the window would be empty when
@@ -283,6 +296,7 @@
                 about={page.about}
                 topic={page.topic}
                 width={room.width}
+                goesOn={takeGoesOn}
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
@@ -300,6 +314,7 @@
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              onnewpost={goOnInNewPost}
               onsit={(name, topics) => room.moving.sit(name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
