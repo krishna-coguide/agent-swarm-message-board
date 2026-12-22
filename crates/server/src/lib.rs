@@ -6,10 +6,14 @@ mod calls;
 mod file;
 mod fill;
 mod pull;
+#[cfg(test)]
+mod rank;
 mod read;
 mod socket;
 mod store;
 mod text;
+#[cfg(test)]
+mod votes;
 mod web;
 mod writer;
 
@@ -31,7 +35,7 @@ use tracing::{error, info};
 
 use admin::Admin;
 pub use admin::{backup, restore};
-pub use file::SwarmsFile;
+pub use file::{SwarmsFile, check};
 use socket::{Context, Room, dispatch, upgrade};
 use web::{doors, pages, read_pages, with_rules};
 use writer::{Write, write};
@@ -49,6 +53,7 @@ pub async fn run(
     stop: CancellationToken,
     ready: oneshot::Sender<SocketAddr>,
 ) -> Result<(), String> {
+    let keys = file.keys()?;
     let page = web.as_deref().map(read_pages).transpose()?;
     let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
@@ -57,11 +62,11 @@ pub async fn run(
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
     let mut boards = HashMap::new();
-    for swarm in &file.swarms {
-        let board = store::board(&database, &swarm.id)
+    for swarm in keys.keys() {
+        let board = store::board(&database, swarm)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
-        boards.insert(swarm.id.clone(), board);
+        boards.insert(swarm.clone(), board);
     }
     let listener = TcpListener::bind(file.listen)
         .await
@@ -71,16 +76,11 @@ pub async fn run(
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
     let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
-    let rooms: HashMap<String, Room> = file
-        .swarms
+    let rooms: HashMap<String, Room> = keys
         .into_iter()
-        .map(|swarm| {
+        .map(|(swarm, key_sha256)| {
             let (news, _) = broadcast::channel(NEWS_KEPT);
-            let room = Room {
-                key_sha256: swarm.key_sha256,
-                news,
-            };
-            return (swarm.id, room);
+            return (swarm, Room { key_sha256, news });
         })
         .collect();
     let (writes, queued) = mpsc::channel(QUEUE);
@@ -121,7 +121,13 @@ pub async fn run(
         }
     };
     let write = async {
-        let result = write(database, boards, queued).await;
+        let result = write(
+            database,
+            store::directory_of(&file.database),
+            boards,
+            queued,
+        )
+        .await;
         stop.cancel();
         return result;
     };

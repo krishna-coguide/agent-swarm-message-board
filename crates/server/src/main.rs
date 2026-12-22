@@ -2,7 +2,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use qualm_server::{SwarmsFile, backup, restore, run, sha256_hex};
+use qualm_server::{SwarmsFile, backup, check, restore, run, sha256_hex};
 use qualm_wire::{CREDENTIAL_PREFIX, KEY_PREFIX, Key};
 use rustix::fs::Mode;
 use rustix::process::umask;
@@ -14,6 +14,7 @@ use tracing::{Level, info};
 
 const USAGE: &str =
     "qualm-server key                     make a swarm's key and print it with its hash
+qualm-server check FILE              say whether FILE can be served, and what is wrong with it
 qualm-server serve FILE [--web DIR]  serve the swarms in FILE, and the web page built in DIR
 qualm-server backup FILE TARGET      copy the board of the running server to TARGET
 qualm-server restore FILE BACKUP     put a copy in the place of the board, with no server running";
@@ -30,6 +31,7 @@ async fn main() -> ExitCode {
             Err("a key or a credential does not belong in a command".into())
         }
         ["key"] => key(),
+        ["check", path] => look_at(path),
         ["serve", path] => serve(path, None).await,
         ["serve", path, "--web", web] => serve(path, Some(web.into())).await,
         ["backup", path, target] => copy(path, target).await,
@@ -44,18 +46,12 @@ async fn main() -> ExitCode {
 }
 
 async fn copy(path: &str, target: &str) -> Result<(), String> {
-    backup(&read(path)?, Path::new(target)).await?;
+    backup(&SwarmsFile::read(Path::new(path))?, Path::new(target)).await?;
     return say(&format!("{target} is a whole copy of the board."));
 }
 
 async fn put_back(path: &str, backup: &str) -> Result<(), String> {
-    return say(&restore(&read(path)?, Path::new(backup)).await?);
-}
-
-fn read(path: &str) -> Result<SwarmsFile, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
-    return SwarmsFile::parse(&text).map_err(|error| format!("{path}: {error}"));
+    return say(&restore(&SwarmsFile::read(Path::new(path))?, Path::new(backup)).await?);
 }
 
 /// Only after the work is done, so an error here is none of the work.
@@ -77,6 +73,10 @@ fn key() -> Result<(), String> {
     return Ok(());
 }
 
+fn look_at(path: &str) -> Result<(), String> {
+    return say(&check(Path::new(path))?);
+}
+
 async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
@@ -84,7 +84,7 @@ async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
         .with_writer(io::stderr)
         .with_ansi(false)
         .init();
-    let file = read(path)?;
+    let file = SwarmsFile::read(Path::new(path))?;
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(failed)?;
