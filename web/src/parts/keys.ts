@@ -27,6 +27,10 @@ addEventListener(
   true,
 );
 
+/** A link, a button or a field outside of hers does something itself on Enter. */
+export const hasOwnEnter = ({ target }: KeyboardEvent, hers: string) =>
+  target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`);
+
 /** Under 'Read it' stands what she has not sent yet, and she may think that she still writes. Space
  * and the keys with longer names go on turning pages and leading out. */
 const isLetterOverHers = (key: string) =>

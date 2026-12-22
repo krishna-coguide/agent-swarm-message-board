@@ -329,7 +329,12 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
+  const DOUBLE_MS = 500;
+  /** When she last pressed a button beside a text that is not posted. */
+  let pressedAt = -DOUBLE_MS;
+
   function retry(sent: Sent) {
+    pressedAt = performance.now();
     if (sent.state.type !== 'refused') {
       own = [...own, sent];
       sent.retry();
@@ -343,9 +348,19 @@
   }
 
   function takeBack(sent: Sent) {
+    pressedAt = performance.now();
     sent.takeBack();
     reply?.touch();
     reply?.focus();
+  }
+
+  /** After a press this button can come under her hand, of the same text or of the next one, and the
+   * second press of a double one would throw away what she never meant. */
+  function throwAway(sent: Sent) {
+    const at = performance.now();
+    if (at - pressedAt < DOUBLE_MS) return;
+    pressedAt = at;
+    sent.throwAway();
   }
 
   export function press(vote: 'up' | 'down'): void {
@@ -661,7 +676,7 @@
       lines={linesAt(steps, end + index)}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
-      onthrowaway={() => sent.throwAway()}
+      onthrowaway={() => throwAway(sent)}
     />
   {/each}
 {/snippet}

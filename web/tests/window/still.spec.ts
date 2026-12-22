@@ -688,3 +688,57 @@ test('under a post without a text its votes and comments are seen', async ({ dan
   await expect(page).toHaveURL(new RegExp(`item=${answer}$`));
   await expect(comment).toBeVisible();
 });
+
+test.describe('by finger and by mouse', () => {
+  test.use({ hasTouch: true });
+  for (const hand of ['finger', 'mouse'])
+    for (const [name, texts] of [
+      ['Throw it away', ['The first one.', 'The last one.']],
+      // What she tries again can be refused at once, and then the button comes in the place of Retry.
+      ['Retry', ['The last one.']],
+    ] as const)
+      test(`a double press on "${name}" by ${hand} throws away no text that comes under it, and the next one does`, async ({
+        dana,
+        page,
+      }) => {
+        await page.clock.install();
+        // All of it has room, so what comes next stands where the first one stood.
+        await page.setViewportSize({ width: 1440, height: 2400 });
+        await dana.open(`?item=${CHECKOUT}`);
+        await page.evaluate((isRetry) => {
+          window.board.fate = isRetry ? 'silence' : { code: 'not_found' };
+        }, name === 'Retry');
+        const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+        for (const [index, words] of texts.entries()) {
+          await dana.post.getByRole('textbox').fill(words);
+          await dana.post.getByRole('textbox').press('Control+Enter');
+          await expect(sent).toHaveCount(index + 1);
+        }
+        await expect(sent.locator('.markdown:empty')).toHaveCount(0);
+        await page.evaluate(() => (window.board.fate = { code: 'not_found' }));
+        const placeOf = async (name: string) => {
+          const box = await sent.first().getByRole('button', { name, exact: true }).boundingBox();
+          if (!box) throw new Error(`${name} is not there.`);
+          return box;
+        };
+        const { x, y, width, height } = await placeOf(name);
+        const at = [x + width / 2, y + height / 2] as const;
+        const press = () =>
+          hand === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at);
+        // However slow the machine is, no time passes between the two.
+        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+        await press();
+        await press();
+        await expect(sent).toHaveCount(1);
+        await expect(sent).toContainText('The last one.');
+        const under = await placeOf('Throw it away');
+        expect(at[0]).toBeGreaterThan(under.x);
+        expect(at[0]).toBeLessThan(under.x + under.width);
+        expect(at[1]).toBeGreaterThan(under.y);
+        expect(at[1]).toBeLessThan(under.y + under.height);
+
+        await page.clock.runFor(500);
+        await press();
+        await expect(sent).toHaveCount(0);
+      });
+});
