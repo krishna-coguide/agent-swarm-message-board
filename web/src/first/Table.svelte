@@ -18,7 +18,7 @@
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { laidIn, shortened } from './laid';
-  import { edgeOf, lettersFor } from './letters';
+  import { edgeOf, lettersFor, linesOf } from './letters';
   import type { Morning } from './morning.svelte';
   import Said from './Said.svelte';
   import WithFiles from './WithFiles.svelte';
@@ -59,7 +59,7 @@
   }: Props = $props();
 
   let field = $state<HTMLTextAreaElement>();
-  let topicField = $state<HTMLInputElement>();
+  let topicField = $state<HTMLTextAreaElement>();
   let button = $state<HTMLButtonElement>();
   // The birds on the phone end at this height, so what is not needed stays free below.
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
@@ -117,12 +117,20 @@
       : [why, `Keep this page open. It posts after ${until}.`];
   });
   const isEmpty = $derived(line === '');
-  /** So many lines under hers keep their place when nothing is said there any more: what she has in
+  /** So high is the place under her words, also when nothing is said there any more: what she has in
    * her hands stays where it is. Until her line is empty. */
   let kept = $derived.by(() => {
     void isEmpty;
     return 0;
   });
+  const LINE_PX = 20;
+  const TELL_PX = 40;
+  /** While it waits and after it: the longest sentence says how high. */
+  const keepHeight: Attachment<HTMLElement> = (status) => {
+    const watch = new ResizeObserver(() => (kept = Math.max(kept, status.offsetHeight)));
+    watch.observe(status);
+    return () => watch.disconnect();
+  };
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
@@ -241,16 +249,19 @@
         (!isApart && (isFileRefused || problem))),
   );
   let topicWidth = $state(0);
-  // The sides of the table, the button, the gaps, and the longest sentence of a wait.
-  const BESIDE_PX = 58 + 100 + 32 + 270;
-  /** The two lines of a wait have no room between the topic and the button. */
-  const isTight = $derived(isPost && Math.min(width, 640) - topicWidth < BESIDE_PX);
+  // The sides of the table, the gaps, and the button.
+  const AROUND_PX = 58 + 32 + 100;
+  /** What the longest of the sentences needs that can stand between the topic and the button. */
+  const wordsPx = $derived(unheard ? 150 + 15 * unheard.name.length : 270);
+  const isTight = $derived(
+    isPost && (mine ?? Math.min(width, 640)) - topicWidth < AROUND_PX + wordsPx,
+  );
   /** On the phone it does not fit beside what else stands there. */
   const isWordy = $derived(
     !isOutdated &&
       (isPhone
         ? unheard || wait || kept > 0 || (isPost && (problem || (refusal && !isFull)))
-        : isTight && (wait || kept > 1)),
+        : (isTight && (unheard || wait)) || (isPost && kept > LINE_PX)),
   );
   const LONG_LINE = 500;
   /** Only the short words fit beside the button. */
@@ -313,7 +324,6 @@
   /** With the first change what has waited is a draft again. */
   function regain(): void {
     if (!sent || !isLate) return;
-    kept = 2;
     sent.takeBack();
   }
 
@@ -381,7 +391,6 @@
 
   /** The same words once more, where there is nothing to change. */
   function retry(): void {
-    if (isLate) kept = 2;
     sent?.retry();
     focus();
   }
@@ -398,10 +407,10 @@
   function send(event: Event): void {
     event.preventDefault();
     if (canGoAgain) return retry();
-    if (sent) return;
+    if (sent || draft.look()) return;
     if (canSend) isFileRefused = false;
     else withFiles?.showBlocking();
-    if (canSend && isWordy) kept ||= 1;
+    if (canSend && isWordy) kept ||= unheard && isPost ? TELL_PX : LINE_PX;
     if (!line.trim()) focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
@@ -608,28 +617,35 @@
               bind:offsetWidth={topicWidth}
             >
               <Icon name="hash" />
-              <!-- The copy makes the field as wide as the name. -->
-              <span aria-hidden="true">{topic || 'Name a topic'}</span>
-              <input
+              <!-- The copy makes the field as wide and as high as the name, and is seen while she writes
+                   elsewhere: a field has no dots. -->
+              <span aria-hidden="true">
+                {#each isPhone ? linesOf(topic, width) : [topic] as part, at (at)}
+                  <span>{part || 'Name a topic'}</span>
+                {/each}
+              </span>
+              <textarea
+                rows="1"
+                cols="1"
+                enterkeyhint="next"
                 aria-label="Topic"
                 placeholder="Name a topic"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                size="1"
                 readonly={isLocked}
                 value={topic}
                 onkeydown={press}
                 onfocus={({ currentTarget }) => currentTarget.select()}
                 bind:this={topicField}
-                {@attach topicOnly}
-              />
+                {@attach topicOnly}></textarea>
             </label>
           {/if}
           <p
-            class={{ status: true, two: wait }}
+            class={{ status: true, two: wait, below: !isPost && (wait || kept > LINE_PX) }}
             role="status"
-            style:min-height={kept && (isWordy || isHeld) ? `${kept}lh` : null}
+            style:min-height={kept && (isWordy || isHeld) ? `${kept}px` : null}
+            {@attach wait && (isWordy || isHeld) ? keepHeight : null}
           >
             {#if isOutdated}
               <Outdated unkept={board.unkept} kept={isPhone ? 'It is kept here.' : undefined} />
@@ -657,8 +673,10 @@
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
             {:else if holds !== null}
-              <span class="keeps">Words stay for good, so no secrets.</span>
-              <span class="keeps">Files stay while there is room.</span>
+              <span class="keeps">
+                <span>Words stay for good, so no secrets.</span>
+                <span>Files stay while there is room.</span>
+              </span>
             {:else if isPost && !shown && !others.length}
               <span class="hint">
                 <span>A hello is enough.</span> <span>The next one will find it.</span>
@@ -852,7 +870,7 @@
   }
 
   .copy,
-  textarea {
+  .line textarea {
     grid-area: 1 / 1;
     min-height: 54px;
     color: var(--text-1);
@@ -864,7 +882,7 @@
   }
 
   /* It is out of her hands for now. */
-  .quiet .own textarea {
+  .quiet .line textarea {
     color: var(--text-3);
   }
 
@@ -936,12 +954,24 @@
     margin-top: 13px;
   }
 
+  /* What is said has a line of its own above the topic and the button, with what helps at its right. */
   .wordy .foot {
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px 8px;
+
+    &::before {
+      flex-basis: 100%;
+      content: '';
+    }
 
     .status {
-      flex: 1 0 100%;
+      flex: 1;
+      /* In the middle of the place it keeps, as the button beside it. */
+      align-content: center;
+      order: -2;
+    }
+
+    .tell {
       order: -1;
     }
   }
@@ -966,7 +996,8 @@
     }
 
     /* Breaks between the two sentences if at all. */
-    > span {
+    > span,
+    .keeps > span {
       display: inline-block;
     }
 
@@ -988,14 +1019,17 @@
     display: grid;
     flex: none;
     grid-template-columns: 16px auto;
-    align-items: center;
     gap: 7px;
-    height: 40px;
-    padding: 0 16px 0 12px;
+    padding: 10px 16px 10px 12px;
     border-radius: 10px;
     box-shadow: inset 0 0 0 1px var(--edge-strong);
     font-weight: 500;
+    line-height: 20px;
     cursor: text;
+
+    > :global(svg) {
+      margin-top: 2px;
+    }
 
     &.named {
       color: var(--text-1);
@@ -1005,25 +1039,38 @@
       opacity: 0.6;
     }
 
-    span,
-    input {
+    > span,
+    textarea {
       grid-area: 1 / 2;
       min-width: 0;
     }
 
-    span {
-      visibility: hidden;
+    > span > span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: pre;
     }
 
-    input {
+    &:focus-within > span {
+      visibility: hidden;
+    }
+
+    textarea {
       width: 100%;
       outline: 0;
       caret-color: var(--text-1);
+      overflow-wrap: normal;
+      text-wrap: balance;
 
       &::placeholder {
         color: var(--text-2);
         opacity: 1;
+      }
+
+      &:not(:focus),
+      &:not(:focus)::placeholder {
+        color: transparent;
       }
     }
   }
@@ -1212,7 +1259,9 @@
         display: none;
       }
 
-      &:not(.held) .status {
+      /* After a wait its place in the line is kept, and this stands below the picture all the same. */
+      &:not(.held) .status,
+      &.held .keeps {
         position: absolute;
         top: var(--below-hers);
         left: var(--hers);
@@ -1283,11 +1332,23 @@
         margin-bottom: 0;
       }
 
+      /* Two sentences keep off her words. */
+      .below {
+        margin-top: 8px;
+      }
+
       .tell,
       .send,
       .status > :global(button) {
         grid-row: 1 / span 2;
       }
+    }
+  }
+
+  /* There the sentence and both buttons have no room in one line. */
+  @container (max-width: 560px) {
+    .near .status {
+      flex-basis: 100%;
     }
   }
 
@@ -1345,13 +1406,18 @@
       }
 
       .copy,
-      textarea {
+      .line textarea {
         min-height: 46px;
       }
 
       .foot {
         min-height: 44px;
         margin-top: 12px;
+      }
+
+      /* Nobody loses his beak to a line more. */
+      &.wordy .foot {
+        margin-top: 4px;
       }
     }
 
@@ -1367,11 +1433,17 @@
 
     .topic,
     .send {
-      height: 44px;
       border-radius: 11px;
     }
 
+    .send {
+      height: 44px;
+    }
+
     .topic {
+      /* Beside it there is always room for the widest button. */
+      max-width: calc(100% - 117px);
+      padding-block: 12px;
       font-size: 16px;
     }
 
@@ -1425,6 +1497,10 @@
           }
         }
 
+        .below {
+          margin-top: 4px;
+        }
+
         .send,
         .status > :global(button) {
           height: 44px;
@@ -1441,10 +1517,14 @@
           display: flex;
           flex-wrap: nowrap;
           margin-top: 2px;
+
+          &::before {
+            content: none;
+          }
         }
 
-        .status {
-          flex: 1;
+        .status,
+        .tell {
           order: 0;
         }
       }
