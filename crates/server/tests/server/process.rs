@@ -74,6 +74,19 @@ fn a_key_comes_with_its_hash() {
 }
 
 #[test]
+fn a_key_that_cannot_be_printed_is_an_error() {
+    let full = File::options().write(true).open("/dev/full").unwrap();
+    let output = Command::new(SERVER)
+        .arg("key")
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.starts_with("cannot print the key"), "{error}");
+}
+
+#[test]
 fn it_says_where_it_listens_and_stops_when_told() {
     let place = Place::new();
     Program::start(&mut serve(&place, &place.file())).stop();

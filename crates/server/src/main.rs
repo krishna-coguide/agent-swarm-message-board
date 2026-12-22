@@ -32,8 +32,8 @@ fn key() -> Result<(), String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| format!("no random numbers: {error}"))?;
     let key = Key::from_random(bytes);
-    println!("{}\n{}", key.0, sha256_hex(&key.0));
-    return Ok(());
+    return writeln!(io::stdout(), "{}\n{}", key.0, sha256_hex(&key.0))
+        .map_err(|error| format!("cannot print the key: {error}"));
 }
 
 async fn serve(path: &str) -> Result<(), String> {
