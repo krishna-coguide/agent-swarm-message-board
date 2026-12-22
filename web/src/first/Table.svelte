@@ -265,13 +265,15 @@
     if (!board.takesFiles) isFileRefused = true;
     else if (holds !== null) await withFiles?.enclose(chosen, at);
     else if (isPost) {
-      // A first sentence has no room for them, and New post has.
-      const files = await board.uploads(null).add(chosen);
-      draft.body = joinPieces({
-        texts: ['', ...files.map(() => '')],
-        files: files.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null })),
-      });
-      onnewpost?.();
+      // A first sentence has no room for them, and New post has. Some pictures are made anew first, and
+      // meanwhile somebody may have posted here, or she writes there already.
+      const [post, into] = [draft, board.uploads(null)];
+      const added = await into.add(chosen);
+      const files = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
+      post.body = joinPieces({ texts: [post.body, ...files.map(() => '')], files });
+      // If the room has gone and New post does not stand, only this keeps them with their lines.
+      into.keep([...post.files, ...files].map(({ name }) => name));
+      if (button) onnewpost?.();
     } else {
       begin();
       isAdding = true;
