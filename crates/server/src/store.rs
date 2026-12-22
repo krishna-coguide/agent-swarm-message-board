@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Kind, Listed, Refusal};
+use qualm_wire::{Follows, INBOX, Item, Kind, Listed, Refusal};
 use tokio::task::yield_now;
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
@@ -65,8 +65,67 @@ pub struct Agent {
 /// A subscription as it is stored. What is unread in it has to be counted.
 pub struct Followed {
     pub name: String,
-    pub topics: Vec<String>,
     pub position: u64,
+    /// The inbox has none.
+    pub parts: BTreeSet<Follow>,
+}
+
+/// One thing that a subscription follows.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Follow {
+    Topic(String),
+    Author(String),
+    Post(u64),
+    Everything,
+}
+
+impl Follow {
+    /// Its `kind` and `value` in `subscription_parts`.
+    pub fn row(&self) -> (&'static str, String) {
+        return match self {
+            Follow::Topic(name) => ("topic", name.clone()),
+            Follow::Author(name) => ("author", name.clone()),
+            Follow::Post(item) => ("post", item.to_string()),
+            Follow::Everything => ("everything", String::new()),
+        };
+    }
+
+    fn from_row(kind: &str, value: &str) -> Option<Follow> {
+        let any = [
+            Follow::Topic(value.into()),
+            Follow::Author(value.into()),
+            Follow::Post(value.parse().unwrap_or(0)),
+            Follow::Everything,
+        ];
+        return any
+            .into_iter()
+            .find(|follow| follow.row() == (kind, value.into()));
+    }
+
+    pub fn from_wire(follows: Follows) -> BTreeSet<Follow> {
+        let topics = follows.topics.into_iter().map(Follow::Topic);
+        let authors = follows.authors.into_iter().map(Follow::Author);
+        let posts = follows.posts.into_iter().map(Follow::Post);
+        let everything = follows.everything.then_some(Follow::Everything);
+        return topics
+            .chain(authors)
+            .chain(posts)
+            .chain(everything)
+            .collect();
+    }
+
+    pub fn to_wire(parts: BTreeSet<Follow>) -> Follows {
+        let mut follows = Follows::default();
+        for part in parts {
+            match part {
+                Follow::Topic(name) => follows.topics.push(name),
+                Follow::Author(name) => follows.authors.push(name),
+                Follow::Post(item) => follows.posts.push(item),
+                Follow::Everything => follows.everything = true,
+            }
+        }
+        return follows;
+    }
 }
 
 /// Opens the database, or makes it. Turso can lose what follows an interrupted first write, so a
@@ -235,6 +294,15 @@ pub async fn agent(
     .await;
 }
 
+pub async fn agent_named(
+    connection: &Connection,
+    swarm: &str,
+    name: &str,
+) -> Result<Option<i64>, Fault> {
+    let sql = "SELECT id FROM agents WHERE swarm = ?1 AND name = ?2";
+    return one(connection, sql, (swarm, name), |row| row.get(0)).await;
+}
+
 /// The swarm's last item, or 0.
 pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> {
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
@@ -242,59 +310,91 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
-/// Without the inbox, which no call can read yet.
+/// The inbox first, then the others by name.
 pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Followed>, Fault> {
     let mut found = all(
         connection,
-        "SELECT name, position FROM subscriptions WHERE agent = ?1 AND name <> 'inbox'",
+        "SELECT name, position FROM subscriptions WHERE agent = ?1",
         (agent,),
         |row| {
             return Ok(Followed {
                 name: row.get(0)?,
-                topics: Vec::new(),
                 position: number(row, 1)?,
+                parts: BTreeSet::new(),
             });
         },
     )
     .await?;
-    for subscription in &mut found {
-        subscription.topics = all(
-            connection,
-            "SELECT value FROM subscription_parts WHERE agent = ?1 AND name = ?2 AND kind = 'topic'
-             ORDER BY value",
-            (agent, subscription.name.as_str()),
-            |row| row.get(0),
-        )
-        .await?;
+    let parts = all(
+        connection,
+        "SELECT name, kind, value FROM subscription_parts WHERE agent = ?1",
+        (agent,),
+        |row| {
+            let (kind, value): (String, String) = (row.get(1)?, row.get(2)?);
+            let part = Follow::from_row(&kind, &value);
+            let unknown = || Error::ConversionFailure(format!("nobody follows a {kind}"));
+            return Ok((row.get::<String>(0)?, part.ok_or_else(unknown)?));
+        },
+    )
+    .await?;
+    for (name, part) in parts {
+        if let Some(one) = found.iter_mut().find(|one| one.name == name) {
+            one.parts.insert(part);
+        }
     }
+    found.sort_by_key(|one| (one.name != INBOX, one.name.clone()));
     return Ok(found);
 }
 
-/// Items after `after` and up to `newest` that others posted on these topics, one range for each
-/// topic. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items after `after` and up to `newest` that others stored and this subscription brings, one
+/// range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
-    topics: &[String],
+    followed: &Followed,
     after: u64,
     newest: u64,
 ) -> Result<BTreeSet<u64>, Fault> {
+    let (swarm, me) = (member.swarm.as_str(), member.agent);
+    let (after, newest) = (to_sql(after), to_sql(newest));
+    let first = |row: &Row| number(row, 0);
+    if followed.name == INBOX {
+        let sql = "SELECT number FROM addressed
+                   WHERE agent = ?1 AND number > ?2 AND number <= ?3";
+        let found = all(connection, sql, (me, after, newest), first).await?;
+        return Ok(BTreeSet::from_iter(found));
+    }
     let mut numbers = BTreeSet::new();
-    for topic in topics {
-        let on_topic = all(
-            connection,
-            "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
-             AND number > ?3 AND number <= ?4 AND agent <> ?5",
-            (
-                member.swarm.as_str(),
-                topic.as_str(),
-                to_sql(after),
-                to_sql(newest),
-                member.agent,
-            ),
-            |row| number(row, 0),
-        );
-        numbers.extend(on_topic.await?);
+    for part in &followed.parts {
+        // Hundreds of short reads in a row are one long one.
+        yield_now().await;
+        numbers.extend(match part {
+            Follow::Topic(topic) => {
+                let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
+                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
+                let params = (swarm, topic.as_str(), after, newest, me);
+                all(connection, sql, params, first).await?
+            }
+            Follow::Author(name) => match agent_named(connection, swarm, name).await? {
+                Some(author) if author != me => {
+                    let sql = "SELECT number FROM items
+                               WHERE agent = ?1 AND number > ?2 AND number <= ?3";
+                    all(connection, sql, (author, after, newest), first).await?
+                }
+                _ => Vec::new(),
+            },
+            Follow::Post(post) => {
+                let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2
+                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
+                let params = (swarm, to_sql(*post), after, newest, me);
+                all(connection, sql, params, first).await?
+            }
+            Follow::Everything => {
+                let sql = "SELECT number FROM items
+                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent <> ?4";
+                all(connection, sql, (swarm, after, newest, me), first).await?
+            }
+        });
     }
     return Ok(numbers);
 }

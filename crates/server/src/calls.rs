@@ -1,4 +1,4 @@
-use qualm_wire::{Answer, Call, Discussion, Follows, ROOM_DEFAULT_CHARS, Refusal, Wait};
+use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal, Wait};
 
 use crate::pull::{Asked, overview, pull};
 use crate::socket::{Context, Member};
@@ -26,25 +26,24 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Subscribe {
+        Call::Subscribe { name, add } => written(&context.writes, |reply| Write::Subscribe {
+            member: member.clone(),
             name,
-            add:
-                Follows {
-                    topics,
-                    authors,
-                    posts,
-                    everything: false,
-                },
-        } if authors.is_empty() && posts.is_empty() => {
-            written(&context.writes, |reply| Write::Subscribe {
+            add,
+            reply,
+        })
+        .await
+        .map(Answer::Subscribed),
+        Call::Unsubscribe { name, remove } => written(&context.writes, |reply| {
+            return Write::Unsubscribe {
                 member: member.clone(),
                 name,
-                topics,
+                remove,
                 reply,
-            })
-            .await
-            .map(Answer::Subscribed)
-        }
+            };
+        })
+        .await
+        .map(|holds| Answer::Unsubscribed { holds }),
         Call::Subscriptions => overview(&context.database, member, context.run)
             .await
             .map(Answer::Subscriptions),
@@ -54,14 +53,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             wait: wait @ (Wait::No | Wait::Unread),
             room,
         } => {
-            let names = after.iter().map(|pin| pin.subscription.clone());
+            let pins = after.into_iter().map(|pin| (pin.subscription, pin.after));
             let asked = Asked {
-                names: only.into_iter().flatten().chain(names).collect(),
-                after: after.first().map(|pin| pin.after),
+                only,
+                pins: pins.collect(),
                 waits: wait == Wait::Unread,
                 room: room.unwrap_or(ROOM_DEFAULT_CHARS),
             };
-            pull(&context.database, member, context.run, &asked)
+            pull(&context.database, member, context.run, asked)
                 .await
                 .map(Answer::Pulled)
         }
@@ -87,8 +86,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         }
         // What this server cannot do yet.
         Call::Comment { .. }
-        | Call::Subscribe { .. }
-        | Call::Unsubscribe { .. }
         | Call::Pull { .. }
         | Call::Again
         | Call::LookBack { .. }

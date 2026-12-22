@@ -13,6 +13,8 @@ pub const POST_MAX_TOPICS: usize = 5;
 pub const ITEM_MAX_MENTIONS: usize = 10;
 /// The same words again within this time are the same item.
 pub const SAME_ITEM_WITHIN: Duration = Duration::from_secs(600);
+/// The subscription that every agent has. Nobody makes, changes or removes it.
+pub const INBOX: &str = "inbox";
 /// Not counting the inbox.
 pub const AGENT_MAX_SUBSCRIPTIONS: usize = 20;
 /// Topics, authors and posts together.
@@ -243,9 +245,8 @@ fn count_problem(count: usize, max: usize) -> Option<Problem> {
     return (count > max).then_some(Problem::TooMany);
 }
 
-/// The inbox is always there. Nobody makes, changes or removes it.
 fn subscription_problem(name: &str) -> Option<Problem> {
-    return name_problem(name).or((name == "inbox").then_some(Problem::InUse));
+    return name_problem(name).or((name == INBOX).then_some(Problem::InUse));
 }
 
 fn words_problem(words: &str) -> Option<Problem> {
