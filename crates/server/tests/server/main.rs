@@ -7,3 +7,4 @@ mod doors;
 mod following;
 mod process;
 mod reading;
+mod watching;
