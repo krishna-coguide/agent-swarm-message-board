@@ -1,9 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Stake } from '../board/stake';
+  import Icon from '../parts/Icon.svelte';
   import { allOf, type SigningOut } from '../signOut';
 
-  let { me, signOut }: { me: string; signOut: SigningOut } = $props();
+  /** `hasSign`: as the rows around it. */
+  type Props = { me: string; signOut: SigningOut; hasSign?: boolean };
+  let { me, signOut, hasSign = false }: Props = $props();
 
   const CLEARED: Record<Stake, string | null> = {
     nothing: null,
@@ -57,6 +60,7 @@
 
 {#if stage === 'row'}
   <button bind:this={row} onclick={ask}>
+    {#if hasSign}<Icon name="out" />{/if}
     Sign out{isNamed ? ` of ${which}` : ''}
   </button>
 {:else}

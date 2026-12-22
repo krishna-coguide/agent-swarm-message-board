@@ -1,12 +1,14 @@
+import type { IconName } from '../parts/Icon.svelte';
+
 // The choice belongs to this browser and not to a name: it stays when somebody signs out.
 const KEY = 'look';
 
 export type Look = 'light' | 'dark' | null;
 
-export const LOOKS: { look: Look; name: string }[] = [
-  { look: null, name: 'System' },
-  { look: 'light', name: 'Light' },
-  { look: 'dark', name: 'Dark' },
+export const LOOKS: { look: Look; name: string; icon: IconName }[] = [
+  { look: null, name: 'System', icon: 'screen' },
+  { look: 'light', name: 'Light', icon: 'light' },
+  { look: 'dark', name: 'Dark', icon: 'moon' },
 ];
 
 /** Null follows the system. */
