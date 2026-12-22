@@ -128,7 +128,7 @@ export type Sign = {
     | 'mtable'
     | 'mtr'
     | 'mtd';
-  settings: Partial<Record<Setting | 'width' | 'height', string>>;
+  settings: Partial<Record<Setting | 'width' | 'height' | 'columnspan', string>>;
   styles: Partial<Record<SignStyle, string>>;
   looks: Look[];
   children: Part[];

@@ -174,6 +174,7 @@ const LETTER = /[\p{L}\p{N}\u2202\u2207\u221e]/u;
 const STROKE = '\u0338';
 // Of the last three Chromium draws only the stroke. Between 6 and 2 it would read 6/2.
 const LONE_STROKE = new RegExp(`(?:^|[${POINTS}\\u23b0\\u23b1\\u24c8])\\u0338`);
+const NO_PADDING = { paddingLeft: '0em', paddingRight: '0em' };
 const BLANK_OR_WORD = new RegExp(`([${BLANK}])|[^${BLANK}]+`, 'gu');
 const EM: Record<string, number> = { em: 1, ex: 0.45, pt: 0.1, px: 0.07 };
 
@@ -233,9 +234,15 @@ class Signs {
               ? [rowOf(parts)]
               : parts;
           });
-    // Temml fills short rows with cells that hold nothing at all. At the end of a row they draw
-    // nothing, but by the hundred thousand they hold up WebKit for ten seconds.
-    if (type === 'mtr') while (isFiller(drawn.at(-1))) drawn.pop();
+    // Temml fills short rows with cells that hold nothing at all, and by the hundred thousand they
+    // hold up WebKit for ten seconds. If there is a level line, one in their place carries it on.
+    // Whether there is one, only a written cell tells: below the last row Temml adds one.
+    if (type === 'mtr') {
+      const missing = drawn.splice(drawn.findLastIndex((cell) => !isFiller(cell)) + 1);
+      const last = drawn.at(-1);
+      if (missing.length && typeof last === 'object')
+        drawn.push(...levelLines(last, missing.length));
+    }
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
     // What a command draws by itself needs something it belongs to. Between 5 and 3 the dot of an
@@ -271,13 +278,13 @@ class Signs {
     const sign: Sign = {
       element: elementOf(type, drawn.length),
       settings,
-      styles:
-        isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
+      styles: { ...stylesOf(node), ...(type === 'mtd' && isEmpty && NO_PADDING) },
       looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
-      // One empty row parts two others. Many would carry the rest out of sight.
+      // One empty row parts two others, or begins a table. Many would carry the rest out of sight,
+      // and the frame of nothing would make 5|3 of 5 and 3.
       children:
         type === 'mtable'
-          ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
+          ? drawn.filter((row, at) => hasSign(row) || (at ? hasSign(drawn[at - 1]) : !isEmpty))
           : drawn,
     };
     return [type === 'mo' && settings.minsize ? besideItsSize(sign, settings.minsize) : sign];
@@ -348,7 +355,22 @@ function neededBy(sign: Part): RegExp {
   return /^[\u02d9\u00a8\u2026.]+$/.test(words) ? MORE_THAN_POINTS : VISIBLE;
 }
 
-const isFiller = (cell?: Part) => typeof cell === 'object' && cell.children.length === 0;
+const isFiller = (cell: Part) => typeof cell === 'object' && cell.children.length === 0;
+
+/** An empty cell as wide as so many columns, if the one before it has lines above or below. */
+function levelLines({ styles: { borderTop, borderBottom } }: Sign, columns: number): Sign[] {
+  if (!borderTop && !borderBottom) return [];
+  const lines = { ...(borderTop && { borderTop }), ...(borderBottom && { borderBottom }) };
+  return [
+    {
+      element: 'mtd',
+      settings: { columnspan: String(columns) },
+      styles: { ...lines, ...NO_PADDING },
+      looks: [],
+      children: [],
+    },
+  ];
+}
 
 const isOwnSign = (part: Part) =>
   typeof part === 'object' && part.element === 'mo' && hasSign(part);

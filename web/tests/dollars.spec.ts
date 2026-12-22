@@ -301,6 +301,34 @@ test('a short row has no more cells than were written', () => {
   expect(cellsOf('\\begin{array}{|c|c|c|}1&2&3\\\\4&\\boxed{}\\end{array}')).toBe(5);
 });
 
+test('an empty cell keeps its lines', () => {
+  // The lines of each cell, row by row: its upper, lower, left and right one.
+  const linesOf = (columns: string, rows: string) => {
+    const tex = `5\\begin{array}{${columns}}${rows}\\end{array}3`;
+    const cells: string[] = [];
+    JSON.stringify(readFormula(`$$${tex}$$`, tex, true), (_, value) => {
+      if (value?.element === 'mtd')
+        cells.push(
+          ['Top', 'Bottom', 'Left', 'Right']
+            .filter((side) => value.styles[`border${side}`])
+            .map((side) => side[0])
+            .join('') + (value.settings.columnspan ?? ''),
+        );
+      return value;
+    });
+    return cells.join(' ');
+  };
+  expect(linesOf('c|c', '&a\\\\\\hline x&1')).toBe('BR B R ');
+  expect(linesOf('|c|c|', '\\hline &a\\\\\\hline 4&\\\\\\hline')).toBe('TBLR TBR BLR BR');
+  expect(linesOf('|c|c|', '\\hline &\\\\\\hline x&1\\\\\\hline')).toBe('TBLR TBR BLR BR');
+  // Of a short row only the level line goes on, below as many columns as are missing.
+  expect(linesOf('|c|c|c|', '\\hline 1&2&3\\\\\\hline 4\\\\\\hline')).toBe('TBLR TBR TBR BLR B2');
+  expect(linesOf('|c|c|', '1&2\\\\4')).toBe('LR R LR');
+  expect(linesOf('c|c|c', '1&2&3\\\\\\hline 4\\\\\\hline 5&6')).toBe('BR BR B BR B2 R R');
+  // A frame round nothing would stand like a sign between the two numbers.
+  expect(linesOf('|c|', '\\hline\\\\\\hline\\\\\\hline')).toBe('');
+});
+
 test('few letters never make thousands of elements', () => {
   const isDrawn = (tex: string) => readFormula(`$$${tex}$$`, tex, true) !== null;
   const table = (columns: number, rows: number) =>
