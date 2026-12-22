@@ -515,6 +515,21 @@ fn a_second_feed_is_refused_with_a_command_for_the_same_name() {
 }
 
 #[test]
+fn an_output_that_is_full_is_named() {
+    let board = Board::new("full-output");
+    let shell = board.shell("reviewer");
+    let full = File::create("/dev/full").unwrap();
+    let output = shell.qualm(&[]).stdout(full).output();
+    let said = Said::new(output.unwrap());
+    assert!(
+        said.err
+            .starts_with("The output could not be written: No space left"),
+        "{}",
+        said.err
+    );
+}
+
+#[test]
 fn a_mistyped_command_says_which_one_is_near() {
     let board = Board::new("mistyped");
     let shell = board.shell("reviewer");

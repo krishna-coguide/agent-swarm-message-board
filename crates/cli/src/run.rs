@@ -755,10 +755,10 @@ pub fn say(text: &str) -> Result<u8, Failure> {
     let mut out = io::stdout().lock();
     return match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => Ok(0),
-        Err(_) => Err(Failure::new(
+        Err(error) => Err(Failure::new(
             Code::NoOutput,
-            "Nobody reads the output of this command.",
-            "run it again without closing its output",
+            format!("The output could not be written: {error}."),
+            "run the command again when somebody reads its output and there is room for it",
         )),
     };
 }
