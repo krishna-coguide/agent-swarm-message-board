@@ -91,13 +91,17 @@ fn misused(error: &clap::Error, typed: &[String]) -> Failure {
     let command = typed.iter().find(|word| !word.starts_with('-'));
     let command = command.filter(|word| commands.find_subcommand(word).is_some());
     let next = match command.map(String::as_str) {
-        Some("post") => {
+        Some(command @ ("post" | "comment")) => {
             if is_one_word_too_many(error) {
                 message += ". An apostrophe may have ended the quotes.";
             }
             // The first is also right for a title that starts with a dash.
-            return Failure::new(Code::Usage, message, "qualm post --topic TOPIC -- 'TITLE'")
-                .or("for any text, qualm post - --topic TOPIC <<'QUALM'");
+            let (plain, any) = match command {
+                "post" => ("post --topic TOPIC -- 'TITLE'", "post - --topic TOPIC"),
+                _ => ("comment ID -- 'WORDS'", "comment ID -"),
+            };
+            return Failure::new(Code::Usage, message, format!("qualm {plain}"))
+                .or(format!("for any text, qualm {any} <<'QUALM'"));
         }
         Some(name) => format!("qualm {name} --help"),
         None => "qualm --help".into(),

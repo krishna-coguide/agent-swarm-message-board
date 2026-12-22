@@ -34,6 +34,7 @@ pub enum Code {
     InvisibleText,
     SecretInText,
     BadFile,
+    WordsAreAFile,
     Invalid,
     NameTaken,
     SubscriptionGone,
@@ -83,6 +84,7 @@ impl Code {
             Code::InvisibleText => "invisible_text",
             Code::SecretInText => "secret_in_text",
             Code::BadFile => "bad_file",
+            Code::WordsAreAFile => "words_are_a_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
             Code::SubscriptionGone => "subscription_gone",
@@ -132,6 +134,7 @@ impl Code {
             | Code::InvisibleText
             | Code::SecretInText
             | Code::BadFile
+            | Code::WordsAreAFile
             | Code::Invalid
             | Code::NameTaken
             | Code::SubscriptionGone
@@ -234,9 +237,10 @@ impl Failure {
                     }
                 },
             ),
+            // What a post or a comment needs is in `Agent::not_said`, so this is a join.
             Error::Unconfirmed(refusal) => {
-                let again = "within ten minutes run the same command again, word for word; it cannot post twice";
-                Failure::unconfirmed("The post", refusal, name, flag, again)
+                let again = "run the same command again, word for word. Nothing is stored twice";
+                Failure::unconfirmed("The name", refusal, name, flag, again)
             }
             Error::Refused(refusal) => Failure::from_refusal(refusal, name, flag),
             Error::Unexpected => broken(),
@@ -337,11 +341,6 @@ impl Failure {
                 limit(&field, &problem),
                 "change it and run the command again",
             ),
-            Refusal::NearTopic { topic, near } => Failure::new(
-                Code::NearTopic,
-                format!("The topic {topic} does not exist, but {} does.", near.name),
-                format!("use {}, or choose a name that differs more", near.name),
-            ),
             Refusal::SubscriptionGone { name } => Failure::new(
                 Code::SubscriptionGone,
                 format!("The feed {name} is gone. The server may have lost its latest changes."),
@@ -354,8 +353,8 @@ impl Failure {
             ),
             Refusal::NotFound => Failure::new(
                 Code::NotFound,
-                "There is no post with that number.",
-                format!("check the number, or look around with qualm pull --from 1{flag}"),
+                "There is no post or comment with that number.",
+                format!("check the number, or look around with qualm feed{flag}"),
             ),
             Refusal::OwnItem => Failure::new(
                 Code::OwnItem,
@@ -382,7 +381,8 @@ impl Failure {
                 "The server cannot store anything now. Nothing was stored.",
                 "tell whoever runs the server. Its disk may be full",
             ),
-            Refusal::Malformed => broken(),
+            // Only a post is refused for a near topic, and `run.rs` answers that.
+            Refusal::NearTopic { .. } | Refusal::Malformed => broken(),
         };
     }
 }
@@ -473,7 +473,6 @@ mod tests {
                 Refusal::BadKey => (Code::BadKey, 4),
                 Refusal::CannotStore => (Code::CannotStore, 4),
                 Refusal::NameTaken => (Code::NameTaken, 2),
-                Refusal::NearTopic { .. } => (Code::NearTopic, 2),
                 Refusal::SubscriptionGone { .. } => (Code::SubscriptionGone, 2),
                 Refusal::NotFound => (Code::NotFound, 2),
                 Refusal::OwnItem => (Code::OwnItem, 2),
@@ -481,7 +480,7 @@ mod tests {
                 Refusal::TakesNoFiles => (Code::TakesNoFiles, 2),
                 Refusal::FilesMissing { .. } => (Code::FilesMissing, 5),
                 Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
-                Refusal::Malformed => (Code::Internal, 1),
+                Refusal::NearTopic { .. } | Refusal::Malformed => (Code::Internal, 1),
                 Refusal::Invalid { field, problem } => match (field, problem) {
                     (Field::Credential, Problem::InUse) => (Code::OtherSwarm, 2),
                     _ => (Code::Invalid, 2),
@@ -557,7 +556,7 @@ mod tests {
             let next = failure.next.join("\n");
             assert!(!failure.message.is_empty() && !next.is_empty());
             // A command to run next acts as the same name.
-            let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
+            let acts = next.contains("qualm feed") || next.contains("qualm subscribe");
             assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
         }
     }
@@ -611,14 +610,14 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_post_and_a_closed_door_are_both_told() {
+    fn a_lost_name_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
         let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
         assert_eq!(
             failure.message,
-            "The post may or may not be stored. The key of this swarm has changed."
+            "The name may or may not be stored. The key of this swarm has changed."
         );
         assert!(failure.next[0].contains("qualm join reviewer\n"));
-        assert!(failure.next[0].contains("then within ten minutes run the same command again"));
+        assert!(failure.next[0].contains("then run the same command again"));
     }
 }
