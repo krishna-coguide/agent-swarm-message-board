@@ -107,19 +107,27 @@
   figure {
     display: flow-root;
     min-width: 0;
+
+    &:not(.few) {
+      container-type: inline-size;
+    }
   }
 
   /* The sentence stands beside it, and a long one runs on below. Never larger than it is. */
   .print {
-    float: left;
-    width: min(
+    --print: min(
       var(--wide) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide) / var(--high)
     );
+
+    float: left;
+    width: var(--print);
     max-width: 100%;
     aspect-ratio: var(--wide) / var(--high);
     margin: 4px 20px 10px 0;
+    /* With less than 200 beside it nothing stands there, and the sentence begins below. */
+    margin-right: clamp(20px, (220px + var(--print) - 100cqw) * 999, 100cqw - var(--print));
     border-radius: 8px;
     box-shadow: 0 0 0 1px var(--edge-strong);
     cursor: zoom-in;
