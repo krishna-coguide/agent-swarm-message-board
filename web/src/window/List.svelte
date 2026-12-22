@@ -232,7 +232,7 @@
     <header>
       <h1 id="list-name" tabindex="-1">{head}</h1>
       {#if view.source.type === 'topic' && !view.words}
-        <Follow {board} source={view.source} />
+        <Follow {board} source={view.source} look="word" />
       {/if}
       {@render fresh()}
       <Offline {board} />

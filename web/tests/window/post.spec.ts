@@ -265,6 +265,25 @@ test('further answers to the comment somebody came for come in at their places',
   expect(await comment.boundingBox()).toEqual(before);
 });
 
+test('whom the button follows is said in it, or read aloud, and a press does not move it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const follow = dana.post.getByRole('button', { name: /^Follow(ing)? tern-lead$/ });
+  await expect(follow).toHaveText('Follow tern-lead');
+  await follow.click();
+  await expect(follow).toHaveText('Following tern-lead');
+
+  // Here "Follow tern-lead" would just have room, but not what it says once it is pressed.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(follow).toHaveText('Following');
+  const before = await follow.boundingBox();
+  await follow.click();
+  await expect(follow).toHaveText('Follow');
+  expect((await follow.boundingBox())?.x).toBe(before?.x);
+});
+
 test('a topic is followed at its name, and only the row she came by is lit', async ({
   dana,
   page,
