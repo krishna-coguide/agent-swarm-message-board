@@ -122,9 +122,9 @@
 
   const searched = $derived(view?.words ?? '');
 
+  /** Always in the whole swarm, also beside one topic. */
   function search(words: string): void {
-    const source = view?.source ?? { type: 'swarm' };
-    go({ source, words, item: null }, searched ? 'replace' : 'push');
+    go({ source: { type: 'swarm' }, words, item: null }, searched ? 'replace' : 'push');
   }
 
   /** Also what the key `/` does. */

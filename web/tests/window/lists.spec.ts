@@ -71,6 +71,13 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await expect(dana.title).toBeVisible();
 });
 
+test('a search covers the whole swarm, also beside one topic', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await dana.link(/^refunds/).click();
+  await page.getByRole('textbox', { name: 'Search' }).fill('Checkout failed');
+  await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
+});
+
 test('going back to a list finds the same place', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const rows = dana.list.locator('.rows');
