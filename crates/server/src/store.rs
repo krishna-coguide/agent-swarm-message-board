@@ -799,6 +799,8 @@ pub async fn body(
 
 /// The votes on an item, by those who hold the present key, and this member's own. One read for
 /// each item: with `IN`, Turso reads every vote of the swarm.
+// ponytail: counted on disk, 0.6 ms for an item with 500 votes, so 30 ms for a page of 50 such. The
+// board has every vote in memory if pages get slower than that.
 pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
     let counted = one(
         connection,
