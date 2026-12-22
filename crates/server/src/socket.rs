@@ -277,7 +277,6 @@ async fn show(
             let connection = connect(&context.database).ok()?;
             let just_stored = OnPage {
                 item: stored.number,
-                on_author: None,
                 comments: 0,
                 last_item: 0,
                 last: 0,

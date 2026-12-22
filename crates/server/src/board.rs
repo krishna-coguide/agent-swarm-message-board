@@ -89,8 +89,7 @@ pub struct Page {
 
 pub struct OnPage {
     pub item: u64,
-    /// On a comment, who wrote its post. The numbers are 0 there.
-    pub on_author: Option<String>,
+    /// This and the next two are 0 on a comment.
     pub comments: u32,
     pub last_item: u64,
     pub last: u64,
@@ -271,10 +270,8 @@ impl Board {
 
     fn on_page(&self, item: u64) -> OnPage {
         let Some(post) = self.posts.get(&item) else {
-            let author = self.item(self.item(item).post).agent;
             return OnPage {
                 item,
-                on_author: Some(self.agents[&author].name.clone()),
                 comments: 0,
                 last_item: 0,
                 last: 0,
@@ -282,7 +279,6 @@ impl Board {
         };
         return OnPage {
             item,
-            on_author: None,
             comments: post.comments,
             last_item: post.last_item,
             last: self.posted_at(post.last_item),
@@ -537,9 +533,6 @@ pub mod tests {
                         assert_eq!(found.comments as usize, comments.len());
                         let last = comments.last().copied().unwrap_or((0, 0));
                         assert_eq!((found.last_item, found.last), last);
-                        let on = items[found.item as usize - 1].post;
-                        let author = format!("till-{}", items[on as usize - 1].agent);
-                        assert_eq!(found.on_author, (on != found.item).then_some(author));
                         paged.push(found.item);
                     }
                     assert_eq!(page.next.is_some(), paged.len() < expected.len());

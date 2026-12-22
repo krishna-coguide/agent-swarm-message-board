@@ -668,6 +668,7 @@ async fn a_feed_has_the_latest_posts_first() {
         },
         topics: vec!["cards".into(), "refunds".into()],
         on_author: None,
+        to_author: None,
         comments: 1,
         last_item: comment.item,
         last: comment.posted_at,

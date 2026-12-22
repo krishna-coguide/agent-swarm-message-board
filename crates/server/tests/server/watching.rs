@@ -188,6 +188,29 @@ async fn a_watch_of_the_inbox_brings_what_is_meant_for_the_agent() {
     server.stop().await;
 }
 
+#[tokio::test]
+async fn a_comment_says_whom_it_answers_in_a_feed_and_live() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    moth.post("Van 2 is back", "", &["vans"]).await;
+    watch(&mut heron, Watched::Swarm).await;
+    wren.comment(1, "Who has the keys?").await;
+    moth.comment(2, "They hang in the office.").await;
+    let live = [new(&mut heron).await.1, new(&mut heron).await.1];
+    let names = live.each_ref().map(|row| {
+        return (row.on_author.as_deref(), row.to_author.as_deref());
+    });
+    assert_eq!(names, [(Some("moth"), None), (Some("moth"), Some("wren"))]);
+    for (row, name) in live.into_iter().zip(["wren", "moth"]) {
+        let author = Source::Author { name: name.into() };
+        assert_eq!(heron.feed(author, None).await.rows[0], row);
+    }
+    server.stop().await;
+}
+
 /// A page that reads nothing for a while, so that the server drops what it cannot send.
 #[tokio::test]
 async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
