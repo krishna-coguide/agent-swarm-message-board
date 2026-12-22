@@ -27,6 +27,14 @@ addEventListener(
   true,
 );
 
+/** She has asked for a field that is not there yet, and her letters belong to it already. */
+export function awaitField(): void {
+  isWriting = true;
+}
+
+/** Not if she has done something else by now, or writes elsewhere. */
+export const isFieldAwaited = () => isWriting && !isField(document.activeElement);
+
 /** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
 const READ = '[data-part="text"].reading:not([inert] *)';
 
