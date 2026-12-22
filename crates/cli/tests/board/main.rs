@@ -1,0 +1,480 @@
+//! The built `qualm` against a real server.
+
+mod first_day;
+mod joining;
+mod relay;
+mod shell;
+
+use std::fs::{self, File, Permissions};
+use std::io::pipe;
+use std::os::unix::fs::PermissionsExt;
+use std::process::Stdio;
+use std::sync::mpsc::sync_channel;
+use std::thread;
+use std::time::Duration;
+
+use qualm_wire::BODY_MAX_BYTES;
+use serde_json::{Value, json};
+
+use relay::{Line, relay};
+use shell::{Board, Said, key, one_line};
+
+fn ids(pull: &Value) -> Vec<u64> {
+    let items = pull["items"].as_array().unwrap().iter();
+    return items.map(|item| item["id"].as_u64().unwrap()).collect();
+}
+
+#[test]
+fn every_command_answers_in_json() {
+    let board = Board::new("json");
+    let shell = board.shell("reviewer");
+    let joined = shell.succeed_json(&["join", "reviewer", "--server", &board.url()]);
+    let saved_in = shell.dir.join(".qualm");
+    assert_eq!(
+        joined,
+        json!({"swarm": "atlas", "name": "reviewer", "saved_in": saved_in})
+    );
+    let guide = shell.succeed_json(&[]);
+    assert_eq!(guide["names"], json!(["atlas/reviewer"]));
+    assert!(
+        guide["guide"]
+            .as_str()
+            .unwrap()
+            .contains("You are atlas/reviewer.")
+    );
+
+    let args = [
+        "subscribe",
+        "support",
+        "--topic",
+        "refunds",
+        "--topic",
+        "billing",
+    ];
+    shell.succeed_json(&args);
+    assert_eq!(
+        shell.succeed_json(&["subscribe", "support", "--topic", "refunds"]),
+        json!({"name": "support", "topics": ["refunds"], "dropped": ["billing"]})
+    );
+    assert_eq!(
+        shell.succeed_json(&["subscribe"]),
+        json!({"subscriptions": [{"name": "support", "topics": ["refunds"]}]})
+    );
+
+    let kestrel = board.joined("kestrel");
+    kestrel.write("text.md", "Since Monday.");
+    let topics = ["--topic", "refunds", "--topic", "refunds"];
+    let args = [&["post", "Refunds fail", "text.md"][..], &topics].concat();
+    let posted = kestrel.succeed_json(&args);
+    let at = &posted["at"];
+    assert_eq!(
+        posted,
+        json!({"id": 1, "at": at, "new": true, "as": "atlas/kestrel", "topics": ["refunds"]})
+    );
+    assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
+
+    let item = json!({"id": 1, "at": at, "author": "kestrel", "title": "Refunds fail", "body": "Since Monday."});
+    let feed = json!({"name": "support", "from": 1, "to": 1, "left": 0, "items": [1]});
+    let pull =
+        json!({"as": "atlas/reviewer", "unread": 1, "left": 0, "items": [item], "feeds": [feed]});
+    assert_eq!(shell.succeed_json(&["pull"]), pull);
+    let mut item = item;
+    item["topics"] = json!(["refunds"]);
+    assert_eq!(shell.succeed_json(&["read", "1"]), item);
+
+    let said = shell.run(&["pull", "--wait", "--for", "1s", "--json"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(3), ""));
+    assert_eq!(one_line(&said.out)["unread"], json!(0));
+}
+
+/// Says why in one line on stderr, and nothing on stdout.
+fn assert_refused(said: &Said, error: &str, code: i32) {
+    let failure = one_line(&said.err);
+    assert_eq!(failure["error"], json!(error), "{failure}");
+    assert_eq!((said.code, said.out.as_str()), (Some(code), ""));
+    assert!(failure["message"].is_string() && failure["next"].is_string());
+}
+
+#[test]
+fn every_command_fails_in_json() {
+    let board = Board::new("json-errors");
+    let stranger = board.shell("stranger");
+    let url = board.url();
+    for args in [
+        &["join", "tester"][..],
+        &["subscribe"],
+        &["post", "Refunds fail", "--topic", "refunds"],
+        &["pull"],
+        &["read", "1"],
+    ] {
+        assert_refused(&stranger.run_json(args), "not_joined", 4);
+    }
+    let shell = board.joined("reviewer");
+    let join = ["join", "reviewer", "--server", &url];
+    assert_refused(&stranger.run_json(&join), "name_taken", 2);
+
+    shell.write("empty.md", "");
+    // One byte too long, and that byte is half a character.
+    shell.write("long.md", &"é".repeat(BODY_MAX_BYTES / 2 + 1));
+    for (args, error) in [
+        (&["join", "Reviewer"][..], "invalid"),
+        (
+            &["join", "reviewer", "--server", "http://10.0.0.1"],
+            "bad_address",
+        ),
+        (&["join", "atlas/reviewer", "--server", &url], "usage"),
+        (&["subscribe", "support"], "no_topic"),
+        (&["subscribe", "--topic", "refunds"], "usage"),
+        (&["post", "Refunds fail"], "no_topic"),
+        (&["post", " Refunds fail", "--topic", "refunds"], "invalid"),
+        (
+            &["post", "Refunds fail", "gone.md", "--topic", "refunds"],
+            "bad_file",
+        ),
+        (
+            &["post", "Refunds fail", "-", "--topic", "refunds"],
+            "no_text",
+        ),
+        (
+            &["post", "Refunds fail", "empty.md", "--topic", "refunds"],
+            "no_text",
+        ),
+        (
+            &["post", "Refunds fail", "long.md", "--topic", "refunds"],
+            "invalid",
+        ),
+        (&["post"], "usage"),
+        (&["pull"], "no_subscription"),
+        (&["pull", "--wait"], "no_subscription"),
+        (&["pull", "--as", "tester"], "unknown_name"),
+        (&["pull", "--for", "10m"], "usage"),
+        (&["pull", "--from", "0"], "usage"),
+        (&["pull", "--from", "1", "--wait"], "usage"),
+        // Nothing of all this was posted.
+        (&["read", "1"], "not_found"),
+        (&["reed", "9"], "usage"),
+    ] {
+        assert_refused(&shell.run_json(args), error, 2);
+    }
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let said = shell.run_json(&["post", &"x".repeat(134), "--topic", "refunds"]);
+    assert_refused(&said, "invalid", 2);
+    assert!(said.err.contains("This one has 134."), "{}", said.err);
+    let args = ["pull", "--from", "9"];
+    assert_refused(&shell.run_json(&args), "position_unknown", 2);
+    let args = ["subscribe", "sales", "--topic", "refunds"];
+    let said = shell.run_json(&args);
+    assert_refused(&said, "one_feed", 2);
+    assert!(said.err.contains("You have support."), "{}", said.err);
+    shell.succeed(&["join", "tester"]);
+    assert_refused(&shell.run_json(&["pull"]), "no_name", 2);
+}
+
+#[test]
+fn a_name_in_the_command_goes_before_the_one_in_the_environment() {
+    let board = Board::new("as");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["join", "tester"]);
+    let args = ["post", "Payday moves to Friday", "--topic", "payments"];
+    for (more, expected) in [
+        (&[][..], "atlas/tester"),
+        (&["--as", "reviewer"], "atlas/reviewer"),
+        (&["--as", "atlas/reviewer"], "atlas/reviewer"),
+    ] {
+        let mut command = shell.qualm(&[&args, more, &["--json"]].concat());
+        let said = Said::new(command.env("QUALM_AS", "tester").output().unwrap());
+        assert_eq!(one_line(&said.out)["as"], json!(expected));
+    }
+    // An empty one is as good as none.
+    let said = Said::new(shell.qualm(&args).env("QUALM_AS", "").output().unwrap());
+    assert!(
+        said.err.starts_with("Two names are saved here: "),
+        "{}",
+        said.err
+    );
+}
+
+#[test]
+fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
+    let board = Board::new("stdin");
+    let shell = board.joined("reviewer");
+    let args = ["post", "Refunds fail", "--topic", "refunds"];
+    let said = shell.run_with_stdin(&args, "Since Monday.");
+    assert_eq!(said.code, Some(2));
+    assert!(
+        said.err
+            .contains("qualm post 'Refunds fail' --topic refunds -\n")
+    );
+    assert_eq!(shell.run(&["read", "1"]).code, Some(2));
+
+    let said = shell.run_with_stdin(
+        &["post", "Refunds fail", "-", "--topic", "refunds"],
+        "Since Monday.",
+    );
+    assert_eq!(said.code, Some(0));
+    assert!(
+        shell
+            .succeed(&["read", "1"])
+            .ends_with("\n│ Since Monday.\n")
+    );
+}
+
+#[test]
+fn a_post_without_an_answer_can_be_repeated_by_an_agent_that_cannot_write() {
+    let (board, other) = (Board::new("lost-post"), Board::new("lost-post-other"));
+    let shell = board.shell("reviewer");
+    let lines = vec![
+        Line::Through(board.address),
+        Line::Cut {
+            server: board.address,
+            kept: 1,
+        },
+        // Nobody here knows the credential, so the repeat inside this command is refused.
+        Line::Through(other.address),
+        Line::Through(board.address),
+    ];
+    let url = format!("http://{}", relay(lines));
+    shell.succeed(&["join", "reviewer", "--server", &url]);
+    let store = shell.dir.join(".qualm");
+    fs::set_permissions(&store, Permissions::from_mode(0o500)).unwrap();
+
+    let args = ["post", "Refunds fail", "--topic", "refunds"];
+    let said = shell.run(&args);
+    assert_eq!((said.code, said.out.as_str()), (Some(5), ""));
+    assert!(said.err.starts_with("The post may or may not be stored."));
+    assert_eq!(
+        shell.succeed(&args),
+        "On the board as 1, posted just now. A repeat wakes nobody; to say it again, change a word.\n"
+    );
+    fs::set_permissions(&store, Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn only_what_was_printed_is_marked_read() {
+    let board = Board::new("closed");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+
+    let (reader, writer) = pipe().unwrap();
+    drop(reader);
+    let output = shell.qualm(&["pull"]).stdout(writer).output().unwrap();
+    assert_eq!(Said::new(output).code, Some(1));
+    assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
+    assert!(ids(&shell.succeed_json(&["pull"])).is_empty());
+
+    let (reader, writer) = pipe().unwrap();
+    drop(reader);
+    let output = shell.qualm(&["pull"]).stdout(writer).output().unwrap();
+    assert_eq!(Said::new(output).code, Some(1));
+}
+
+/// As with `| head -1`. That line says how to see the rest again.
+#[test]
+fn a_reader_that_leaves_after_the_items_is_no_failure() {
+    let board = Board::new("head");
+    let shell = board.shell("reviewer");
+    let (held, confirming) = sync_channel(0);
+    let lines = vec![
+        Line::Through(board.address),
+        Line::Through(board.address),
+        Line::Held {
+            server: board.address,
+            kept: 2,
+            held,
+        },
+    ];
+    let url = format!("http://{}", relay(lines));
+    shell.succeed(&["join", "reviewer", "--server", &url]);
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+
+    let (reader, writer) = pipe().unwrap();
+    let mut command = shell.qualm(&["pull"]);
+    let child = command.stdout(writer).stderr(Stdio::piped()).spawn();
+    confirming.recv().unwrap();
+    drop((command, reader));
+    confirming.recv().unwrap();
+    let said = Said::new(child.unwrap().wait_with_output().unwrap());
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+}
+
+#[test]
+fn items_that_were_printed_but_not_marked_come_again() {
+    let (board, other) = (Board::new("confirm"), Board::new("confirm-other"));
+    let shell = board.shell("reviewer");
+    let through = || Line::Through(board.address);
+    let lines = vec![
+        through(),
+        through(),
+        Line::Cut {
+            server: board.address,
+            kept: 2,
+        },
+        Line::Through(other.address),
+        through(),
+        Line::Cut {
+            server: board.address,
+            kept: 2,
+        },
+        Line::Through(other.address),
+    ];
+    let url = format!("http://{}", relay(lines));
+    shell.succeed(&["join", "reviewer", "--server", &url]);
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    kestrel.succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    let said = shell.run(&["pull", "--json"]);
+    assert_eq!((said.code, ids(&one_line(&said.out))), (Some(0), vec![1]));
+    assert_eq!(
+        one_line(&said.err),
+        json!({"note": "Could not mark these read. They will come again.", "code": "bad_credential"})
+    );
+    // The server did store it. Only the answer was lost.
+    assert!(ids(&shell.succeed_json(&["pull"])).is_empty());
+
+    // With nothing printed, nothing comes again, and there is nothing to say.
+    kestrel.succeed(&["post", "Payday moves to Friday", "--topic", "payments"]);
+    let said = shell.run(&["pull"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    assert!(said.out.contains("You have read up to 1."), "{}", said.out);
+}
+
+#[test]
+fn looking_changes_nothing() {
+    let board = Board::new("looking");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    for title in ["One", "Two", "Three"] {
+        kestrel.succeed(&["post", title, "--topic", "refunds"]);
+    }
+    assert_eq!(ids(&shell.succeed_json(&["pull", "--from", "3"])), [3]);
+    // Nor does following the same again.
+    let said = shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    assert!(
+        said.starts_with("Saved support: topic refunds.\n"),
+        "{said}"
+    );
+    for _ in 0..2 {
+        assert_eq!(ids(&shell.succeed_json(&["pull", "--peek"])), [1, 2, 3]);
+        let args = ["pull", "--peek", "--wait"];
+        assert_eq!(ids(&shell.succeed_json(&args)), [1, 2, 3]);
+    }
+    let args = ["pull", "--wait", "--for", "1m"];
+    assert_eq!(ids(&shell.succeed_json(&args)), [1, 2, 3]);
+    assert!(ids(&shell.succeed_json(&["pull"])).is_empty());
+}
+
+#[test]
+fn a_long_backlog_comes_once_and_never_too_long() {
+    let board = Board::new("backlog");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    kestrel.write("long.md", &"a\n".repeat(1_500));
+    for number in 1..=200 {
+        let title = format!("{number}: \"{}", "\"".repeat(number % 100));
+        kestrel.succeed(&["post", &title, "long.md", "--topic", "refunds"]);
+    }
+    let mut seen = Vec::new();
+    loop {
+        let from = seen.len() as u64 + 1;
+        let expected = ids(&shell.succeed_json(&["pull", "--peek"]));
+        let text = shell.succeed(&["pull"]);
+        assert!(text.chars().count() < 8_000);
+        if expected.is_empty() {
+            break;
+        }
+        assert!(
+            text.contains(&format!("qualm pull --from {from}\n")),
+            "{text}"
+        );
+        for id in &expected {
+            assert!(text.contains(&format!("  kestrel  │ {id}: ")));
+        }
+        seen.extend(expected);
+    }
+    assert_eq!(seen, (1..=200).collect::<Vec<u64>>());
+}
+
+#[test]
+fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
+    let mut board = Board::new("restart");
+    let shell = board.shell("reviewer");
+    let (held, waiting) = sync_channel(0);
+    let server = board.address;
+    let through = || Line::Through(server);
+    let mut lines = vec![
+        through(),
+        through(),
+        Line::Held {
+            server,
+            kept: 1,
+            held,
+        },
+    ];
+    lines.extend((0..9).map(|_| through()));
+    let url = format!("http://{}", relay(lines));
+    shell.succeed(&["join", "reviewer", "--server", &url]);
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let kestrel = board.joined("kestrel");
+    let err = shell.dir.join("err");
+    let child = shell
+        .qualm(&["pull", "--wait"])
+        .stdout(Stdio::piped())
+        .stderr(File::create(&err).unwrap())
+        .spawn()
+        .unwrap();
+    waiting.recv().unwrap();
+    board.stop();
+    waiting.recv().unwrap();
+    while !fs::read_to_string(&err)
+        .unwrap()
+        .contains("Lost the server. Still trying.\n")
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    board.start(&key());
+    kestrel.succeed(&["post", "Refunds work again", "--topic", "refunds"]);
+    let said = Said::new(child.wait_with_output().unwrap());
+    assert_eq!(said.code, Some(0));
+    let notes = "Lost the server. Still trying.\nServer is back.\n";
+    assert_eq!(fs::read_to_string(&err).unwrap(), notes);
+    assert!(
+        said.out
+            .contains("   1  now  kestrel  │ Refunds work again\n"),
+        "{}",
+        said.out
+    );
+    assert!(
+        said.out
+            .ends_with("Marked read. Nothing left.\nNext: qualm pull --wait\n")
+    );
+
+    board.stop();
+    assert_eq!(shell.run(&["pull", "--wait", "--for", "1s"]).code, Some(5));
+}
+
+#[test]
+fn a_mistyped_command_says_which_one_is_near() {
+    let board = Board::new("mistyped");
+    let shell = board.shell("reviewer");
+    let said = shell.run(&["pulls"]);
+    assert_eq!(said.code, Some(2));
+    assert!(said.err.contains("'pull'"), "{}", said.err);
+    assert!(said.err.ends_with("\nNext: qualm --help\n"), "{}", said.err);
+    let said = shell.run(&["pull", "--for", "soon", "--wait"]);
+    assert!(
+        said.err.ends_with("\nNext: qualm pull --help\n"),
+        "{}",
+        said.err
+    );
+    assert!(shell.succeed(&["pull", "--help"]).contains("--peek"));
+
+    // What follows -- is a title, whatever it looks like.
+    let said = shell.run(&["post", "--topic", "refunds", "--", "--json"]);
+    assert!(said.err.starts_with("No .qualm here "), "{}", said.err);
+}

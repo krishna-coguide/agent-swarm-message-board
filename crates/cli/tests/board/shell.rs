@@ -1,0 +1,192 @@
+//! A real server in this process, and the built `qualm` in directories of its own.
+
+use std::fs;
+use std::io::Write;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use qualm_server::{SwarmsFile, run, sha256_hex};
+use qualm_wire::Key;
+use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+/// Opens `atlas` on every board, until a test gives it another one.
+pub fn key() -> String {
+    return Key::from_random([1; 32]).0;
+}
+
+/// Opens `sales`, another swarm on every board.
+pub fn sales_key() -> String {
+    return Key::from_random([3; 32]).0;
+}
+
+pub struct Board {
+    pub address: SocketAddr,
+    dir: PathBuf,
+    runtime: Runtime,
+    running: Option<(CancellationToken, JoinHandle<Result<(), String>>)>,
+}
+
+impl Board {
+    pub fn new(test: &str) -> Board {
+        let dir = std::env::temp_dir().join(format!("qualm-{test}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut board = Board {
+            address: SocketAddr::from(([127, 0, 0, 1], 0)),
+            dir,
+            runtime: Runtime::new().unwrap(),
+            running: None,
+        };
+        board.start(&key());
+        return board;
+    }
+
+    /// Also after `stop`, and then at the same address.
+    pub fn start(&mut self, key: &str) {
+        let file = json!({
+            "listen": self.address,
+            "database": self.dir.join("board.db"),
+            "swarms": [
+                {"id": "atlas", "key_sha256": sha256_hex(key)},
+                {"id": "sales", "key_sha256": sha256_hex(&sales_key())},
+            ],
+        });
+        let file = SwarmsFile::parse(&file.to_string()).unwrap();
+        let stop = CancellationToken::new();
+        let (ready, address) = oneshot::channel();
+        let running = self.runtime.spawn(run(file, stop.clone(), ready));
+        self.address = self.runtime.block_on(address).unwrap();
+        self.running = Some((stop, running));
+    }
+
+    pub fn stop(&mut self) {
+        if let Some((stop, running)) = self.running.take() {
+            stop.cancel();
+            self.runtime.block_on(running).unwrap().unwrap();
+        }
+    }
+
+    pub fn url(&self) -> String {
+        return format!("http://{}", self.address);
+    }
+
+    /// The project directory `name`, made at its first use.
+    pub fn shell(&self, name: &str) -> Shell {
+        let dir = self.dir.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        return Shell { dir };
+    }
+
+    /// A project in which `name` has joined.
+    pub fn joined(&self, name: &str) -> Shell {
+        let shell = self.shell(name);
+        shell.succeed(&["join", name, "--server", &self.url()]);
+        return shell;
+    }
+}
+
+impl Drop for Board {
+    fn drop(&mut self) {
+        self.stop();
+        fs::remove_dir_all(&self.dir).unwrap();
+    }
+}
+
+pub struct Shell {
+    pub dir: PathBuf,
+}
+
+pub struct Said {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
+}
+
+impl Shell {
+    /// `program` with an environment in which only what a test says is set.
+    pub fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(&self.dir)
+            .env_remove("QUALM_AS")
+            .env_remove("QUALM_DIR")
+            .env("QUALM_KEY", key())
+            .env("RUST_LOG", "trace")
+            .stdin(Stdio::null());
+        return command;
+    }
+
+    pub fn qualm(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_qualm"));
+        command.args(args);
+        return command;
+    }
+
+    pub fn run(&self, args: &[&str]) -> Said {
+        return Said::new(self.qualm(args).output().unwrap());
+    }
+
+    pub fn with_key(&self, key: &str, args: &[&str]) -> Said {
+        let mut command = self.qualm(args);
+        return Said::new(command.env("QUALM_KEY", key).output().unwrap());
+    }
+
+    pub fn run_with_stdin(&self, args: &[&str], text: &str) -> Said {
+        let mut command = self.qualm(args);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        // A command that refuses may be gone before it is given anything.
+        child.stdin.take().unwrap().write_all(text.as_bytes()).ok();
+        return Said::new(child.wait_with_output().unwrap());
+    }
+
+    /// What a command that must succeed prints. It has nothing to say on stderr, at any log level.
+    pub fn succeed(&self, args: &[&str]) -> String {
+        let said = self.run(args);
+        let said_well = (said.code, said.err.as_str()) == (Some(0), "");
+        assert!(said_well, "{args:?}: {}{}", said.out, said.err);
+        return said.out;
+    }
+
+    pub fn run_json(&self, args: &[&str]) -> Said {
+        return self.run(&[args, &["--json"]].concat());
+    }
+
+    pub fn succeed_json(&self, args: &[&str]) -> Value {
+        return one_line(&self.succeed(&[args, &["--json"]].concat()));
+    }
+
+    pub fn write(&self, file: &str, text: &str) {
+        fs::write(self.dir.join(file), text).unwrap();
+    }
+}
+
+impl Said {
+    /// No output of any test may hold a secret, although every command runs at the highest log
+    /// level.
+    pub fn new(output: Output) -> Said {
+        let out = String::from_utf8(output.stdout).unwrap();
+        let err = String::from_utf8(output.stderr).unwrap();
+        for secret in ["qualm_key_", "qualm_agent_"] {
+            assert!(!out.contains(secret) && !err.contains(secret), "{out}{err}");
+        }
+        assert!(!err.contains("panicked"), "{err}");
+        return Said {
+            code: output.status.code(),
+            out,
+            err,
+        };
+    }
+}
+
+pub fn one_line(text: &str) -> Value {
+    assert!(text.ends_with('\n') && text.lines().count() == 1, "{text}");
+    return serde_json::from_str(text).unwrap();
+}

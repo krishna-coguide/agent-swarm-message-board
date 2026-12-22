@@ -1,0 +1,300 @@
+//! Joining: which key, which swarm and which credential.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::process::Stdio;
+use std::sync::mpsc::sync_channel;
+use std::thread;
+
+use qualm_wire::Key;
+use serde_json::json;
+
+use crate::ids;
+use crate::relay::{Line, relay};
+use crate::shell::{Board, Said, key, one_line, sales_key};
+
+#[test]
+fn a_join_that_was_killed_is_finished_under_another_spelling() {
+    let board = Board::new("lost-join");
+    let shell = board.shell("reviewer");
+    let (held, joined) = sync_channel(0);
+    let lines = vec![
+        Line::Held {
+            server: board.address,
+            kept: 0,
+            held,
+        },
+        Line::Through(board.address),
+    ];
+    let address = relay(lines);
+    let url = format!("http://{address}");
+    let mut command = shell.qualm(&["join", "reviewer", "--server", &url]);
+    let mut child = command.stderr(Stdio::null()).spawn().unwrap();
+    // The server has stored the name, and nobody here knows.
+    joined.recv().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let url = format!("HTTP://{address}/");
+    let said = shell.succeed(&["join", "reviewer", "--server", &url]);
+    assert!(said.starts_with("Joined atlas as reviewer."), "{said}");
+}
+
+#[test]
+fn two_first_joins_at_once_get_one_name() {
+    let board = Board::new("two-joins");
+    let shell = board.shell("reviewer");
+    let url = board.url();
+    let join = || shell.run(&["join", "reviewer", "--server", &url]);
+    let codes = thread::scope(|scope| {
+        let shells = [(); 8].map(|()| scope.spawn(join));
+        return shells.map(|shell| shell.join().unwrap().code);
+    });
+    assert_eq!(codes, [Some(0); 8]);
+    assert_eq!(shell.succeed_json(&[])["names"], json!(["atlas/reviewer"]));
+    // Joining once more changes nothing, with or without the address.
+    for more in [&[][..], &["--server", &url]] {
+        let said = shell.succeed(&[&["join", "reviewer"], more].concat());
+        assert!(
+            said.starts_with("You are already in atlas as reviewer."),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_new_key_keeps_the_name_and_its_place() {
+    let mut board = Board::new("new-key");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    board
+        .joined("kestrel")
+        .succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    board.stop();
+    let new = Key::from_random([2; 32]).0;
+    board.start(&new);
+
+    let said = shell.run(&["pull"]);
+    assert_eq!(said.code, Some(4));
+    assert!(
+        said.err.starts_with("The key of this swarm has changed.\n"),
+        "{}",
+        said.err
+    );
+    assert_eq!(shell.with_key(&new, &["join", "reviewer"]).code, Some(0));
+    assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
+    // The new key is saved by now.
+    assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
+}
+
+#[test]
+fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
+    let mut board = Board::new("wrong-room");
+    let shell = board.joined("reviewer");
+    let (url, sales) = (board.url(), sales_key());
+    // While the saved key opens atlas, no other key is looked at.
+    for name in ["reviewer", "tester"] {
+        let said = shell.with_key(&sales, &["join", name]);
+        assert!(
+            said.out.contains(&format!(" atlas as {name}.")),
+            "{}",
+            said.err
+        );
+    }
+    board.stop();
+    board.start(&Key::from_random([2; 32]).0);
+
+    for args in [&["join", "writer"], &["join", "atlas/writer"]] {
+        let said = shell.with_key(&sales, args);
+        assert_eq!(said.code, Some(4));
+        assert!(said.err.contains("no longer opens atlas"), "{}", said.err);
+    }
+    // A name that is saved for atlas does not get into sales either.
+    let said = shell.with_key(&sales, &["join", "reviewer"]);
+    assert_eq!(said.code, Some(2));
+    assert!(said.err.contains("opens another swarm"), "{}", said.err);
+
+    // With --server the key chooses. Both names are still free there.
+    for name in ["writer", "reviewer"] {
+        let said = shell.with_key(&sales, &["join", name, "--server", &url]);
+        assert!(
+            said.out.starts_with(&format!("Joined sales as {name}.\n")),
+            "{}",
+            said.err
+        );
+    }
+    let said = shell.run(&["pull", "--as", "reviewer"]);
+    assert_eq!(said.code, Some(2));
+    assert!(said.err.contains("--as atlas/reviewer"), "{}", said.err);
+    let said = shell.run(&["pull", "--as", "sales/reviewer"]);
+    assert!(
+        said.err.starts_with("You follow nothing yet"),
+        "{}",
+        said.err
+    );
+}
+
+#[test]
+fn a_plain_server_behind_https_is_named_and_nothing_breaks() {
+    let board = Board::new("https");
+    let url = format!("https://{}", board.address);
+    let said = board
+        .shell("reviewer")
+        .run(&["join", "reviewer", "--server", &url]);
+    assert_eq!(said.code, Some(5));
+    assert!(
+        said.err
+            .starts_with("Something answers there, but it is not a QUALM server.\n")
+    );
+}
+
+#[test]
+fn a_private_authority_is_trusted_once_it_is_named() {
+    let board = Board::new("authority");
+    let shell = board.shell("reviewer");
+    let lines = vec![
+        Line::Encrypted(board.address),
+        Line::Encrypted(board.address),
+    ];
+    let url = format!("https://{}", relay(lines));
+    let args = ["join", "reviewer", "--server", &url];
+    let said = shell.run(&args);
+    assert_eq!(said.code, Some(5));
+    assert!(said.err.contains("set SSL_CERT_FILE"), "{}", said.err);
+
+    let authority = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/board/testdata/test-only-authority.crt"
+    );
+    let mut command = shell.qualm(&args);
+    let output = command.env("SSL_CERT_FILE", authority).output();
+    let said = Said::new(output.unwrap());
+    assert_eq!(said.code, Some(0), "{}", said.err);
+}
+
+#[test]
+fn secrets_stay_in_a_directory_that_git_does_not_see() {
+    let board = Board::new("git");
+    let shell = board.shell("reviewer");
+    let git = |args: &[&str]| Said::new(shell.command("git").args(args).output().unwrap());
+    assert_eq!(git(&["init", "-q"]).code, Some(0));
+    shell.succeed(&["join", "reviewer", "--server", &board.url()]);
+    assert_eq!(
+        git(&["status", "--porcelain", "--untracked-files=all"]).out,
+        ""
+    );
+    let args = ["-rlE", "qualm_(key|agent)_", "."];
+    let files = Said::new(shell.command("grep").args(args).output().unwrap()).out;
+    assert!(files.lines().count() > 0);
+    assert!(
+        files.lines().all(|file| file.starts_with("./.qualm/")),
+        "{files}"
+    );
+}
+
+#[test]
+fn a_refused_join_leaves_nothing_behind() {
+    let board = Board::new("refused-join");
+    let shell = board.shell("reviewer");
+    let url = board.url();
+    let join = ["join", "reviewer", "--server", &url];
+    assert_eq!(shell.with_key("", &join).code, Some(4));
+    assert_eq!(
+        shell.run(&["join", "Reviewer", "--server", &url]).code,
+        Some(2)
+    );
+    assert!(!shell.dir.join(".qualm").exists());
+
+    board.shell("other").succeed(&join);
+    let unfinished = || fs::read_to_string(shell.dir.join(".qualm/joining.json")).unwrap();
+    let unknown = Key::from_random([9; 32]).0;
+    assert_eq!(shell.with_key(&unknown, &join).code, Some(4));
+    assert!(unfinished().contains(&unknown));
+    // Only this answer says that the name will never be ours.
+    assert_eq!(shell.run(&join).code, Some(2));
+    assert!(!unfinished().contains(&key()));
+}
+
+#[test]
+fn a_saved_name_moves_with_its_server_and_goes_to_no_other() {
+    let (board, other) = (Board::new("moved"), Board::new("moved-other"));
+    let shell = board.joined("reviewer");
+    let moved = format!("http://{}", relay(vec![Line::Through(board.address)]));
+    let said = shell.succeed(&["join", "reviewer", "--server", &moved]);
+    assert!(
+        said.starts_with("You are already in atlas as reviewer."),
+        "{said}"
+    );
+
+    let args = ["join", "reviewer", "--server", &other.url()];
+    let said = shell.with_key(&sales_key(), &args);
+    assert_eq!(said.out.lines().next(), Some("Joined sales as reviewer."));
+    let saved = |swarm| {
+        let path = format!(".qualm/swarms/{swarm}/agents/reviewer.json");
+        return fs::read_to_string(shell.dir.join(path)).unwrap();
+    };
+    // Whoever runs one server could else act as this agent on the other.
+    assert_ne!(saved("atlas"), saved("sales"));
+}
+
+#[test]
+fn a_missing_key_is_asked_for_only_if_none_is_saved_or_several_are() {
+    let board = Board::new("which-key");
+    let shell = board.joined("reviewer");
+    let url = board.url();
+    let join = |name: &str| shell.with_key("", &["join", name, "--server", &url]);
+    assert_eq!(join("tester").code, Some(0));
+    let args = ["join", "reviewer", "--server", &url];
+    assert_eq!(shell.with_key(&sales_key(), &args).code, Some(0));
+    let said = join("writer");
+    assert_eq!(said.code, Some(4));
+    assert!(said.err.starts_with("No key."), "{}", said.err);
+}
+
+#[test]
+fn a_key_can_come_from_stdin() {
+    let board = Board::new("prompt");
+    let shell = board.shell("reviewer");
+    let args = ["join", "reviewer", "--server", &board.url(), "--prompt"];
+    let said = shell.run(&args);
+    assert_eq!(said.code, Some(4));
+    assert!(said.err.starts_with("No key was typed."), "{}", said.err);
+    let said = shell.run_with_stdin(&args, &format!("{}\n", key()));
+    assert_eq!(said.code, Some(0), "{}", said.err);
+}
+
+/// The ID of the swarm becomes the name of a directory.
+#[test]
+fn a_server_cannot_choose_where_its_swarm_is_saved() {
+    let board = Board::new("forged");
+    let shell = board.shell("reviewer");
+    let url = format!("http://{}", relay(vec![Line::Forged(board.address)]));
+    let said = shell.run(&["join", "reviewer", "--server", &url]);
+    assert_eq!(said.code, Some(1), "{}", said.out);
+    assert!(!shell.dir.join(".qualm/up").exists());
+}
+
+#[test]
+fn a_directory_is_found_as_the_environment_means_it() {
+    let board = Board::new("environment");
+    let shell = board.joined("reviewer");
+    let link = board.shell("links").dir.join("link");
+    symlink(&shell.dir, &link).unwrap();
+    let qualm = link.join(".qualm");
+    symlink(
+        shell.dir.join(".qualm"),
+        board.shell("links").dir.join("qualm"),
+    )
+    .unwrap();
+    let slash = format!("{}/", board.shell("links").dir.join("qualm").display());
+    for (name, value, error) in [
+        ("QUALM_DIR", "", "no_subscription"),
+        ("QUALM_DIR", qualm.to_str().unwrap(), "no_subscription"),
+        ("QUALM_DIR", &slash, "not_trusted"),
+        // Nothing in a home directory is looked at.
+        ("HOME", link.to_str().unwrap(), "not_joined"),
+    ] {
+        let output = shell.qualm(&["pull", "--json"]).env(name, value).output();
+        let said = Said::new(output.unwrap());
+        assert_eq!(one_line(&said.err)["error"], json!(error), "{name}={value}");
+    }
+}
