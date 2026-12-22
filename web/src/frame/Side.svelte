@@ -57,9 +57,6 @@
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
   const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
-  const lively = $derived(
-    moving.names.flatMap((name) => board.topics?.topics.find((topic) => topic.name === name) ?? []),
-  );
   const followed = $derived([
     ...(board.following?.topics ?? []).map((name): Source => ({ type: 'topic', name })),
     ...(board.following?.authors ?? []).map((name): Source => ({ type: 'author', name })),
@@ -70,7 +67,7 @@
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits.
   let fit = $derived.by(() => {
-    void [height, lively, followed, swarms, onnewpost];
+    void [height, moving.topics, followed, swarms, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -79,7 +76,7 @@
   });
   const topics = $derived.by(() => {
     const [most, crowds] = STEPS[fit.step] ?? [2, 0];
-    return lively.slice(0, most).map((topic, index) => ({
+    return moving.topics.slice(0, most).map((topic, index) => ({
       topic,
       voices: voicesOf(topic),
       ...crowdOf(topic, index < crowds),
@@ -113,6 +110,8 @@
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
   const namesIn = (voices: number) =>
     `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
+  const lastIn = (topic: Topic) =>
+    topic.recent_authors.slice(0, Math.min(voicesOf(topic), 3)).join(', ');
 
   const fold = () => {
     isUnfolded = false;
@@ -195,7 +194,7 @@
             class={{ topic: true, wide: isWide }}
             href={hrefOf({ type: 'topic', name: topic.name })}
             aria-current={isHere({ type: 'topic', name: topic.name }) ? 'page' : undefined}
-            aria-label="{topic.name}, {namesIn(voices)}"
+            aria-label="{topic.name}, {namesIn(voices)}, last {lastIn(topic)}"
             title={namesIn(voices)}
             onclick={fold}
           >

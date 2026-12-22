@@ -4,37 +4,30 @@ import type { Topic } from '../wire';
 
 const MOST = 6;
 
-/** Which topics move, the liveliest first. Chosen when the page opens and when new posts are let
- * in, never by itself: nothing may move under the hand of somebody who reads. */
+/** The topics that move, the liveliest first, with the faces in them. Asked for when the feed is
+ * opened, when new posts are let in and when the reader comes back to the page, and still in
+ * between: nothing may move under the hand of somebody who reads. */
 export class Moving {
   readonly #board: Board;
-  #round = $state(0);
-  readonly #hasTopics = $derived.by(() => this.#board.topics !== null);
-  readonly names = $derived.by(() => {
-    void this.#round;
-    return this.#hasTopics ? untrack(() => this.#choose()) : [];
-  });
+  topics = $state.raw<Topic[]>([]);
 
   constructor(board: Board) {
     this.#board = board;
+    // What the board looks at while it asks must not make this anew.
+    untrack(() => void this.again());
   }
 
-  again(): void {
-    this.#round += 1;
-  }
-
-  #choose(): string[] {
-    return (
-      (this.#board.topics?.topics ?? [])
-        .filter((topic) => voicesOf(topic) > 0)
-        // One item can be the last of several topics. The name makes the order the same each time.
-        .sort(
-          (a, b) =>
-            voicesOf(b) - voicesOf(a) || b.last_item - a.last_item || a.name.localeCompare(b.name),
-        )
-        .slice(0, MOST)
-        .map(({ name }) => name)
-    );
+  async again(): Promise<void> {
+    const answer = await this.#board.ask({ type: 'topics' });
+    if (answer.type !== 'topics') return;
+    this.topics = answer.topics
+      .filter((topic) => voicesOf(topic) > 0)
+      // One item can be the last of several topics. The name makes the order the same each time.
+      .sort(
+        (a, b) =>
+          voicesOf(b) - voicesOf(a) || b.last_item - a.last_item || a.name.localeCompare(b.name),
+      )
+      .slice(0, MOST);
   }
 }
 

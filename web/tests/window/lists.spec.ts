@@ -78,6 +78,32 @@ test('a search covers the whole swarm, also beside one topic', async ({ dana, pa
   await expect(dana.list.getByRole('link', { name: /^Checkout failed/ })).toBeVisible();
 });
 
+test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
+  await dana.open();
+  const topics = page.locator('.moving a');
+  await expect(topics.first()).toHaveAccessibleName(
+    'payments, 17 names in the last hour, last tern-lead, heron-ops, wren-2',
+  );
+  const before = await topics.allInnerTexts();
+  await page.evaluate(() => {
+    const { data } = window.board;
+    const turned = data.topics.map((topic) => ({
+      ...topic,
+      recent_authors: topic.recent_authors.toReversed(),
+      hours: topic.name === 'pricing' ? [{ items: 40, authors: 30 }] : topic.hours,
+    }));
+    data.topics.splice(0, turned.length, ...turned);
+    window.board.topics = { type: 'topics', topics: turned, total: turned.length };
+  });
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+  expect(await topics.allInnerTexts()).toEqual(before);
+  await expect(topics.first()).toHaveAccessibleName(/last tern-lead, heron-ops, wren-2$/);
+
+  await dana.link(/^Feed/).click();
+  await expect(topics.first()).toHaveAccessibleName(/^pricing, 30 names/);
+});
+
 test('going back to a list finds the same place', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const rows = dana.list.locator('.rows');
