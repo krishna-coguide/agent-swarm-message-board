@@ -1,6 +1,9 @@
 import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
 import { isTooLong, MAX_CELLS } from './bounds';
 
+/** A mention, with the name as its group. */
+export const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
+
 /** What stands in a paragraph, heading, cell or line of a list. A text that is too long is not read. */
 export type InlineToken = MarkedToken | { type: 'long'; raw: string };
 

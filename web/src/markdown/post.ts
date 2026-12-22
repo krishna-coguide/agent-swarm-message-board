@@ -2,10 +2,9 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
-import { type InlineToken, lex } from './lex';
+import { type InlineToken, lex, NAME } from './lex';
 import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
-const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
