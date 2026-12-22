@@ -1,6 +1,6 @@
 use qualm_wire::{Answer, Call, Discussion, ROOM_DEFAULT_CHARS, Refusal};
 
-use crate::pull::{Asked, overview, pull};
+use crate::pull::{Asked, again, overview, pull};
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
 use crate::text::names_in;
@@ -84,6 +84,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::Pulled)
         }
+        Call::Again => again(&context.database, member, context.run)
+            .await
+            .map(Answer::Pulled),
         Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
             member: member.clone(),
             same_run: run == context.run,
@@ -111,10 +114,8 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .await
         .map(Answer::Topics),
         // What this server cannot do yet.
-        Call::Again
-        | Call::LookBack { .. }
-        | Call::Feed { .. }
-        | Call::Watch { .. }
-        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::LookBack { .. } | Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
+            Err(Fault::Refused(Refusal::Malformed))
+        }
     };
 }
