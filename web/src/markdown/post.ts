@@ -157,19 +157,19 @@ export class Post {
     if (!url) return this.text(token.raw);
     const isLong = token.text.length > LONG_LINK;
     this.addCharacters(url.href.length + url.host.length);
+    // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
+    const title = token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '';
+    const place = { address: url.href, site: url.host, isLong, title };
+    if (token.type === 'image' && url.protocol === 'https:') {
+      // As it was written, marks and all: what stands there is also what is read aloud.
+      const description = this.text(withoutGaps(decode(token.text)).trim()).text;
+      return { kind: 'picture', ...place, description };
+    }
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
     if (token.type === 'image') children.unshift(this.text('image: '));
-    return {
-      kind: 'link',
-      address: url.href,
-      site: url.host,
-      isLong,
-      // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
-      title: token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '',
-      children,
-    };
+    return { kind: 'link', ...place, children };
   }
 
   // Nothing in it may part the link from the site behind it.
