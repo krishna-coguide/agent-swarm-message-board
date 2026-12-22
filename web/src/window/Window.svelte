@@ -21,6 +21,7 @@
   };
   let { board, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
+  let columns = $state<Columns>();
   let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
@@ -82,6 +83,7 @@
     const count = choice.letIn(view);
     if (count === 0) return;
     listed?.toTop();
+    columns?.showFresh();
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -92,6 +94,7 @@
 </script>
 
 <Columns
+  bind:this={columns}
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open, file }}

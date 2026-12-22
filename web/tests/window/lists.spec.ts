@@ -802,3 +802,23 @@ test('without room for the beginning of the post, her comment still stands whole
   await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
 });
+
+test('after she has let in what is new, `j` leads to it', async ({ dana, page }) => {
+  await dana.open();
+  await dana.link(/^Inbox/).click();
+  await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+  const rows = dana.list.locator('a[data-item]');
+  await rows.last().click();
+  const item = await page.evaluate(() => {
+    const { board } = window;
+    const known = board.items.find(({ mentions }) => mentions.includes('dana'));
+    if (!known) throw new Error('Nobody has named her.');
+    board.arrive({ ...known, item: board.newest + 1, author: 'pip' });
+    return board.newest;
+  });
+  await expect(dana.list.getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('j');
+  await expect(dana.list.locator(`a[data-item="${item}"]`)).toHaveAttribute('aria-current', 'true');
+});
