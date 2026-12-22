@@ -648,9 +648,11 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
     for part in &unread {
         if let Err(error) = agent.client.confirm(part).await {
             confirmed = false;
-            let text = "Could not mark these read. They will come again.";
-            let code = agent.failed(error).code;
-            tell(&print::note(text, Some(code), agent.json));
+            if !pull.is_empty() {
+                let text = "Could not mark these read. They will come again.";
+                let code = agent.failed(error).code;
+                tell(&print::note(text, Some(code), agent.json));
+            }
         }
     }
     if !agent.json {
