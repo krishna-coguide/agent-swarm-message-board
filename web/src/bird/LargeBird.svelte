@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { birdOf, FRONT_LARGE, HEAD_LARGE, HELMET_LARGE, INK, RING, WHITE } from './bird';
+  import { birdOf, HEAD_LARGE, HELMET_LARGE, INK, onPage, PATCH_LARGE, RING, WHITE } from './bird';
 
   type Pose = {
     /** Pixels for one unit of the grid. */
@@ -15,7 +15,8 @@
     /** 1 is an open eye, 0 a shut one. */
     lid?: number;
     asleep?: boolean;
-    /** Units of head to be seen behind the eye. With too few for an ear it stays away. */
+    /** Units of head to be seen behind the eye. With too few an ear or a nape stays away, or a
+     * scrap of it would stand at the edge. */
     room?: number;
   };
 
@@ -35,7 +36,16 @@
   const id = $props.id();
   const { colours, beak, crest, patch, eye } = $derived(birdOf(name));
   const crestShape = $derived(crest.name === 'helmet' ? HELMET_LARGE : crest.shape);
-  const patchShape = $derived(patch.name === 'front' ? FRONT_LARGE : patch.shape);
+  const patchShape = $derived(PATCH_LARGE[patch.name] ?? patch.shape);
+  const patchRoom = $derived(patch.name === 'ear' ? 16 : patch.name === 'nape' ? 12 : 0);
+  const head = $derived(onPage(colours.head));
+  const beakColour = $derived(onPage(colours.beak));
+  // A mark inside the head keeps its colour: it does not touch the ground.
+  const mark = $derived(
+    ['cap', 'bib', 'nape', 'front', 'hood'].includes(patch.name)
+      ? onPage(colours.patch)
+      : colours.patch,
+  );
   const tip = $derived(beak.opens.slice(beak.opens.lastIndexOf(' ')));
   const reach = $derived(eye === 'white' ? 1 : 0.4);
 </script>
@@ -50,24 +60,24 @@
   <clipPath id="{id}-head"><path d={HEAD_LARGE} /></clipPath>
   <clipPath id="{id}-lower"><path d="{beak.opens} L60 {tip} V70 H14Z" /></clipPath>
   <clipPath id="{id}-upper"><path d="{beak.opens} L60 {tip} V-30 H14Z" /></clipPath>
-  <path d={crestShape} fill={patch.name === 'cap' ? colours.patch : colours.head} />
+  <path d={crestShape} style:fill={patch.name === 'cap' ? mark : head} />
   <g transform="rotate({open * 0.75} 24 21)">
     <g clip-path="url(#{id}-lower)">
-      <path d={beak.shape} fill={colours.beak} />
+      <path d={beak.shape} style:fill={beakColour} />
       <path d={beak.shape} fill="#7a2a00" opacity="0.28" />
     </g>
   </g>
   <g transform="rotate({open * -0.25} 24 21)">
-    <path clip-path="url(#{id}-upper)" d={beak.shape} fill={colours.beak} />
+    <path clip-path="url(#{id}-upper)" d={beak.shape} style:fill={beakColour} />
   </g>
-  <path d={HEAD_LARGE} fill={colours.head} />
-  {#if patch.name !== 'ear' || room >= 16}
-    <g clip-path="url(#{id}-head)" fill={colours.patch}>
+  <path d={HEAD_LARGE} style:fill={head} />
+  {#if room >= patchRoom}
+    <g clip-path="url(#{id}-head)" style:fill={mark}>
       {#if patch.name === 'ring'}<circle {...RING} />{:else}<path d={patchShape} />{/if}
     </g>
   {/if}
   {#if patch.name === 'cap'}
-    <path d={crestShape} fill={colours.patch} />
+    <path d={crestShape} style:fill={mark} />
   {/if}
   {#if !asleep}
     <g transform="translate(0 {19.5 * (1 - lid)}) scale(1 {lid})">
