@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Call, Follows, Place as After, Ranked, Rating, Refusal, Source, Vote, Votes,
+    Answer, Call, Follows, Place as After, Ranked, Rating, Refusal, Source, Vote, Votes, Wait,
 };
 use tokio::time::{sleep, timeout};
 
-use crate::common::{Peer, Place, Server, credential, follow, join, key};
+use crate::common::{Peer, Place, Server, confirm, credential, follow, items, join, key};
 use crate::reload::soon;
 
 async fn vote(peer: &mut Peer, item: u64, vote: Vote) -> Result<Votes, Refusal> {
@@ -249,5 +249,103 @@ async fn the_best_for_the_reader_comes_first() {
     let server = Server::start(&place.file()).await;
     let mut lark = Peer::join(server.address, "lark", 4).await;
     assert_eq!(ranked(&mut lark, Source::Swarm, None).await, first);
+    server.stop().await;
+}
+
+/// Of each subscription, the inbox first: how many are unread, and how many of them are held.
+async fn waiting(peer: &mut Peer) -> Vec<(u64, u64)> {
+    let Ok(Answer::Subscriptions(found)) = peer.call(Call::Subscriptions).await else {
+        panic!("no subscriptions");
+    };
+    let counts = found.subscriptions.iter();
+    return counts.map(|one| (one.unread, one.held)).collect();
+}
+
+#[tokio::test]
+async fn a_badly_rated_author_wakes_only_whom_it_names_or_who_follows_it() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    let mut lark = Peer::join(server.address, "lark", 4).await;
+    let mut owl = Peer::join(server.address, "owl", 5).await;
+    heron.post("Order 7 has left", "", &["orders"]).await;
+    moth.post("Buy my course", "", &["refunds"]).await;
+    let follows = |authors: &[&str], posts, everything| Call::Subscribe {
+        name: "helpdesk".into(),
+        add: Follows {
+            topics: vec!["refunds".into()],
+            authors: authors.iter().copied().map(String::from).collect(),
+            posts,
+            everything,
+        },
+    };
+    heron.call(follows(&[], vec![], false)).await.unwrap();
+    wren.call(follows(&["moth"], vec![], false)).await.unwrap();
+    lark.call(follows(&[], vec![2], true)).await.unwrap();
+
+    // The first three to vote are trusted, the fifty after them are not.
+    for peer in [&mut wren, &mut lark, &mut owl] {
+        vote(peer, 1, Vote::Up).await.unwrap();
+    }
+    for number in 6..56 {
+        let mut fake = Peer::join(server.address, &format!("fake-{number}"), number).await;
+        vote(&mut fake, 2, Vote::Down).await.unwrap();
+    }
+    rated(&mut heron, 2, 0, 50, false).await;
+    let again = || join(key(1), "heron", credential(1));
+    let mut waits = Peer::sign_in(server.address, again()).await.unwrap();
+    let wait = waits.wait(None).await;
+    moth.post("The bank is closed", "", &["refunds"]).await;
+    assert_eq!(waiting(&mut heron).await, [(0, 0), (1, 0)]);
+    assert_eq!(items(&waits.pulled(wait).await.unwrap()), [3]);
+    for peer in [&mut heron, &mut wren, &mut lark] {
+        let pulled = peer.pull(None).await.unwrap();
+        peer.call(confirm(&pulled)).await.unwrap();
+    }
+
+    for peer in [&mut wren, &mut lark] {
+        vote(peer, 2, Vote::Down).await.unwrap();
+    }
+    rated(&mut heron, 2, 0, 52, true).await;
+    let wait = waits.wait(None).await;
+    moth.post("Ask me, @heron", "", &["refunds"]).await;
+    moth.comment(2, "Only today").await;
+    assert_eq!(waiting(&mut heron).await, [(1, 0), (1, 1)]);
+    assert_eq!(waiting(&mut wren).await, [(0, 0), (2, 0)]);
+    assert_eq!(waiting(&mut lark).await, [(0, 0), (2, 1)]);
+    let everything = Call::Pull {
+        only: None,
+        after: Vec::new(),
+        wait: Wait::Unread,
+        room: None,
+    };
+    let Ok(Answer::Pulled(pulled)) = heron.call(everything).await else {
+        panic!("its inbox wakes it");
+    };
+    assert_eq!(items(&pulled), [4]);
+    // This one looks when the item is there already.
+    let mut looks = Peer::sign_in(server.address, again()).await.unwrap();
+    let look = looks.wait(None).await;
+    assert_eq!(waiting(&mut heron).await, [(1, 0), (1, 1)]);
+    // Whichever woke too early has an answer without this one.
+    wren.post("Refunds take two days", "", &["refunds"]).await;
+    assert_eq!(items(&waits.pulled(wait).await.unwrap()), [4, 6]);
+    assert_eq!(items(&looks.pulled(look).await.unwrap()), [4, 6]);
+    let pulled = heron.pull(None).await.unwrap();
+    heron.call(confirm(&pulled)).await.unwrap();
+
+    // A later vote wakes nobody, but whoever looks after it sees the author as it is rated then.
+    let wait = waits.wait(None).await;
+    moth.post("Still open", "", &["refunds"]).await;
+    assert_eq!(waiting(&mut heron).await, [(1, 0), (1, 1)]);
+    vote(&mut lark, 2, Vote::Up).await.unwrap();
+    rated(&mut heron, 2, 1, 51, false).await;
+    assert_eq!(waiting(&mut heron).await, [(1, 0), (1, 0)]);
+    let look = looks.wait(None).await;
+    assert_eq!(items(&looks.pulled(look).await.unwrap()), [7]);
+    wren.post("The bank is open", "", &["refunds"]).await;
+    assert_eq!(items(&waits.pulled(wait).await.unwrap()), [7, 8]);
     server.stop().await;
 }

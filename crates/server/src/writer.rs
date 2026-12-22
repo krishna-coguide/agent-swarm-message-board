@@ -198,6 +198,8 @@ pub enum News {
 pub struct Stored {
     pub number: u64,
     pub author: String,
+    /// Then it ends no wait through a topic or `everything`.
+    pub by_badly_rated: bool,
     /// The post that a comment stands on. None for a post.
     pub post: Option<u64>,
     /// A post's. A topic brings no comments.
@@ -455,6 +457,10 @@ fn tell(news: &broadcast::Sender<News>, message: News) {
     }
 }
 
+fn is_badly_rated(member: &Member) -> bool {
+    return member.room.standing.borrow().is_badly_rated(member.agent);
+}
+
 fn now() -> u64 {
     return SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -663,6 +669,7 @@ async fn post(
     let stored = Stored {
         number,
         author: member.name.clone(),
+        by_badly_rated: is_badly_rated(member),
         post: None,
         topics,
         addressed,
@@ -742,6 +749,7 @@ async fn comment(
     let stored = Stored {
         number,
         author: member.name.clone(),
+        by_badly_rated: is_badly_rated(member),
         post: Some(on),
         topics: Vec::new(),
         addressed,
@@ -1154,6 +1162,7 @@ mod tests {
     use crate::store::tests::place;
     use crate::store::{board, directory_of, open, with_suffix};
     use crate::text::names_in;
+    use crate::votes::Standing;
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -1352,6 +1361,45 @@ mod tests {
         assert_eq!(inbox(&database, &moth).await, [(1, true)]);
         assert_eq!(inbox(&database, &heron).await, []);
         assert_eq!(inbox(&database, &wren).await, []);
+    }
+
+    /// Without this each of its posts would make every wait look at all that is unread.
+    #[tokio::test]
+    async fn the_news_says_whether_the_author_is_badly_rated() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let moth = joined(&database, "atlas", "moth").await;
+        let mut board = empty_board();
+        let mut news = moth.room.news.subscribe();
+        for (item, is_bad) in [(1, false), (3, true)] {
+            let casts = [7, 8].map(|voter| Cast {
+                voter,
+                author: moth.agent,
+                item: 1,
+                vote: if is_bad { Vote::Down } else { Vote::Up },
+                first_turn: 1,
+            });
+            let standing = Standing::new(&Vec::from_iter(&casts));
+            moth.room.standing.send_replace(standing.into());
+            let new = NewPost {
+                title: format!("Offer {item}"),
+                body: String::new(),
+                topics: Vec::new(),
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            let posted = post(&database, ROOM_KEPT, &mut board, &moth, new).await;
+            assert!(posted.is_ok());
+            let (body, names) = ("Still there".into(), BTreeSet::new());
+            let commented = comment(&database, ROOM_KEPT, &mut board, &moth, item, body, &names);
+            assert!(commented.await.is_ok());
+            for _ in 0..2 {
+                let Ok(News::Stored(stored)) = news.try_recv() else {
+                    panic!("no news of it");
+                };
+                assert_eq!(stored.by_badly_rated, is_bad);
+            }
+        }
     }
 
     #[tokio::test]
