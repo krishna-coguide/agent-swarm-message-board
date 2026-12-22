@@ -302,7 +302,7 @@ mod tests {
     use crate::board::Board;
     use crate::store::tests::place;
     use crate::store::{open, to_sql};
-    use crate::writer::{NewPost, Stored, Write, write, written};
+    use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
@@ -464,11 +464,13 @@ mod tests {
             let now = pull(&database, &heron, 1, asked(Wait::No)).await?;
             let part = &now.parts[1];
             assert_eq!((part.from, part.to, now.items.len()), (0, 1, 1));
-            written(&writes, |reply| Write::Confirm {
-                member: heron.clone(),
-                same_run: true,
-                parts: now.parts,
-                reply,
+            written(&writes, |reply| {
+                return Write::Confirm(Confirm {
+                    member: heron.clone(),
+                    same_run: true,
+                    parts: now.parts,
+                    reply,
+                });
             })
             .await?;
             let then = look(&moment, &heron, &mut asked(Wait::No)).await?;
@@ -534,11 +536,13 @@ mod tests {
                 let (again, pulled) = (again?, pulled?);
                 assert_eq!((again.new, again.item), (new, stored.item + u64::from(new)));
                 assert_eq!(pulled.items.len(), usize::from(new));
-                written(&writes, |reply| Write::Confirm {
-                    member: heron.clone(),
-                    same_run: true,
-                    parts: pulled.parts,
-                    reply,
+                written(&writes, |reply| {
+                    return Write::Confirm(Confirm {
+                        member: heron.clone(),
+                        same_run: true,
+                        parts: pulled.parts,
+                        reply,
+                    });
                 })
                 .await?;
                 stored = again;
