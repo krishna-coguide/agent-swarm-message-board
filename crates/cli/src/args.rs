@@ -200,7 +200,7 @@ pub enum Command {
     File {
         /// The post or comment that has the file
         id: u64,
-        /// Which one, if it has several. Without it they are listed
+        /// Which one, if it has several. Without it they are listed, if more than one can be opened
         #[arg(value_name = "N")]
         number: Option<usize>,
         /// Save it there. Never over a file that exists
