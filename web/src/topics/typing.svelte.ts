@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Board } from '../board/board';
+import { isForInput } from '../parts/keys';
 import type { Topic } from '../wire';
 import { found } from './places';
 
@@ -102,7 +103,7 @@ export class Typing {
   }
 
   press(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     this.wish = null;
     const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (by) {

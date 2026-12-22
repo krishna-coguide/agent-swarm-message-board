@@ -8,6 +8,7 @@
   import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
 
@@ -179,7 +180,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
