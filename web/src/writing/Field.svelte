@@ -196,7 +196,7 @@
     return () => observer.disconnect();
   };
 
-  /** Puts something behind the text before `at`, or below it at the right if there is no room. */
+  /** Puts something behind the text before `at`, or below it at the text edge if there is no room. */
   function behind(at: number, tell: (hasRoom: boolean) => void): Attachment<HTMLElement> {
     return (element) => {
       const place = () => {
@@ -204,7 +204,7 @@
         const { right } = clipOf(copy).getBoundingClientRect();
         const end = endOf(copy, text, at);
         const hasRoom = end.x + GAP_PX + element.offsetWidth <= right;
-        const x = hasRoom ? end.x + GAP_PX : right - element.offsetWidth;
+        const x = hasRoom ? end.x + GAP_PX : box.left;
         const y = hasRoom ? end.y : end.y + parseFloat(getComputedStyle(copy).lineHeight);
         element.style.translate = `${x - box.left}px calc(${y - box.top}px - 50%)`;
         tell(hasRoom);
@@ -278,11 +278,11 @@
     >
       {#if offer}
         <Bird name={offer} size={26} />
-        {offer}
+        <span class="words">{offer}</span>
         <kbd>Tab</kbd>
       {:else}
         <span class="nobody"></span>
-        <b>Nobody here is called {written}</b>
+        <b class="words">Nobody here is called {written}</b>
       {/if}
     </button>
   {/if}
@@ -452,6 +452,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
+    max-width: 100%;
     color: var(--text-2);
     font-size: 0.84em;
     line-height: 20px;
@@ -466,7 +467,13 @@
     }
   }
 
+  .words {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .nobody {
+    flex: none;
     width: 26px;
     height: 26px;
     border-radius: 7px;
