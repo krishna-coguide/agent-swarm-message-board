@@ -1,9 +1,7 @@
 import type { LIMITS } from '../board/contract';
 import type { Call, Follows } from '../wire';
+import { UNNAMED } from './names';
 import { countOf, firstOf, isNothing, isSame, plus, shared, without } from './parts';
-
-/** Every member can have these two, and neither is a feed that she has named. */
-const UNNAMED = ['following', 'inbox'];
 
 /** What she wants of a feed with a name. `saw` is what the page last had of it. */
 export type Press =
