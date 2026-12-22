@@ -5,11 +5,13 @@
   type Props = {
     name: string;
     size: number;
+    /** The server did not look into it, so it is only to be saved. */
+    isTooLarge: boolean;
     address: string;
     /** Where it is read, if it can be. */
     opens?: string;
   };
-  let { name, size, address, opens }: Props = $props();
+  let { name, size, isTooLarge, address, opens }: Props = $props();
 
   // What it is is said by its ending, so a long name is cut off before it.
   const ending = $derived(/\.[^.]{1,9}$/.exec(name)?.[0] ?? '');
@@ -18,7 +20,7 @@
 {#snippet words()}
   <Icon name="leaf" />
   <b title={name}><span>{name.slice(0, name.length - ending.length)}</span>{ending}</b>
-  <span class="size">{sizeOf(size)}</span>
+  <span class="size">{sizeOf(size)}{isTooLarge ? ', too large to show here' : ''}</span>
 {/snippet}
 
 {#if opens}

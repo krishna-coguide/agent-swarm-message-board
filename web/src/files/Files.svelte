@@ -54,6 +54,7 @@
       address={it.address}
       name={it.file.name}
       size={it.file.size}
+      isTooLarge={it.file.kind.type === 'too_large'}
       opens={isReadable(it.file) ? owner?.pageOf?.(it.file) : undefined}
     />
   {/if}
