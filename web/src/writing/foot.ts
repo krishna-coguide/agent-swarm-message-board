@@ -17,6 +17,8 @@ export type Foot =
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
   | { says: 'no files'; canPost: boolean }
+  /** A topic is begun, and she has pressed Post. */
+  | { says: 'unfinished'; topic: string }
   | { says: 'no topic' }
   | { says: 'nobody'; names: string[] }
   /** Null: nobody is named, and the page cannot know who is meant. */
@@ -32,6 +34,7 @@ export type Facts = {
   /** Of what is written: its first sentence says it. */
   problem: string | null;
   isFileRefused: boolean;
+  unfinished: string | null;
   topics: number;
   /** As in `Told`. */
   told: string[];
@@ -62,6 +65,7 @@ export function footOf(facts: Facts): Foot {
   if (facts.isThrownAway) return { says: 'thrown away' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
+  if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
   if (facts.isFileRefused) return { says: 'no files', canPost: facts.topics > 0 };
   if (facts.topics === 0) return { says: 'no topic' };
   if (nobody.length > 0) return { says: 'nobody', names: nobody };

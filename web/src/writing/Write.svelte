@@ -165,6 +165,7 @@
         topicProblem ??
         filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
       isFileRefused,
+      unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
       told: who.told,
       nobody: who.nobody,

@@ -50,6 +50,8 @@
   /** The caret is in it. */
   let isHere = $state(false);
   let typed = $state('');
+  /** Post was pressed while a word stands here that is no topic yet. */
+  let isAskedFor = $state(false);
   /** She has taken the grey rest away: it is this word and no longer one. */
   let isExact = $state(false);
   /** Which of the names an arrow has put into her word. */
@@ -119,6 +121,7 @@
 
   const nameOnly = namesOnly((name) => {
     typed = name;
+    if (!name) isAskedFor = false;
     isExact = false;
     lit = null;
   });
@@ -131,8 +134,14 @@
   /** True if a word stands here that is no topic yet. It is not left out in silence. */
   export function leadsBack(): boolean {
     if (!isOpen || typed === '') return false;
+    isAskedFor = true;
     line?.focus();
     return true;
+  }
+
+  /** The word that keeps the post back, once she has pressed Post. */
+  export function unfinished(): string | null {
+    return isAskedFor ? typed : null;
   }
 
   /** Nothing is offered over the text while she reads it. */
@@ -152,7 +161,7 @@
 
   function leave(): void {
     typed = '';
-    [isOpen, isExact, lit] = [false, false, null];
+    [isOpen, isAskedFor, isExact, lit] = [false, false, false, null];
     onenter();
   }
 

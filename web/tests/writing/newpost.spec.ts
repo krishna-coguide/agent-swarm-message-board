@@ -94,10 +94,12 @@ test('a typed topic is never left out in silence', async ({ poster }) => {
     await press();
     await expect(line).toBeFocused();
     await expect(line).toHaveValue('web');
+    await poster.says('Finish #web, or take it out');
   }
   expect(await poster.sent()).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(poster.text).toBeFocused();
+  await expect(page.locator('footer')).not.toContainText('Finish');
 
   // Half a word is another topic only if she says so.
   await poster.button('Topic').click();

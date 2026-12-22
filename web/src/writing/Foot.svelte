@@ -67,6 +67,8 @@
 
   // From the press on nothing of it can be changed, and nobody knows whether others see it already.
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
+  /** Pressed now, it leads to where she goes on writing. */
+  const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(
     foot.says === 'unconfirmed'
       ? foot.canRetry
@@ -109,6 +111,8 @@
         {how.join(' ')}
       {:else if foot.says === 'no files'}
         <b>This server takes no files.</b>
+      {:else if foot.says === 'unfinished'}
+        <b>Finish #{foot.topic}, or take it out</b>
       {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
@@ -203,8 +207,8 @@
     <button
       onmousedown={keepFocus}
       type="button"
-      class={{ post: true, pale: foot.says === 'left' }}
-      disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && foot.says !== 'left')}
+      class={{ post: true, pale: leadsBack }}
+      disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
       onclick={({ detail }) => {
         if (detail < 2) (isRetry ? onretry : onpost)();
       }}
