@@ -190,6 +190,7 @@ fn count(length: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::time::Duration;
 
     use qualm_wire::ROOM_DEFAULT_CHARS;
@@ -297,6 +298,7 @@ mod tests {
                 title: "No dial tone on floor 2".into(),
                 body: String::new(),
                 topics: vec!["phones".into()],
+                names: BTreeSet::new(),
                 reply,
             })
             .await?;
@@ -341,6 +343,7 @@ mod tests {
                     title: "The nightly build failed".into(),
                     body: String::new(),
                     topics: vec!["builds".into()],
+                    names: BTreeSet::new(),
                     reply,
                 });
             };

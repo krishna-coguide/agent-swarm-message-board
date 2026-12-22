@@ -141,6 +141,29 @@ async fn the_same_post_is_stored_once() {
     server.stop().await;
 }
 
+#[tokio::test]
+async fn names_in_a_post() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let body = "@moth, @Moth and @moth_2: see `@lark`. Signed, @heron";
+    let posted = heron.post("Till 3 for @moth", body, &["tills"]).await;
+    assert_eq!(posted.unknown_mentions, ["Moth", "moth_2"]);
+    let Ok(Answer::Read(Discussion { item, .. })) = moth.call(read(1)).await else {
+        panic!("it is not there");
+    };
+    assert_eq!(item.mentions, ["heron", "moth"]);
+
+    let names: String = (1..=10).map(|till| format!("@till-{till} ")).collect();
+    let too_many = post("Stock count for @heron", &names, &["stock"]);
+    let refusal = heron.call(too_many).await.err();
+    assert_eq!(refusal, invalid(Field::Body, Problem::TooMany));
+    let posted = heron.post("Stock count", &names, &["stock"]).await;
+    assert_eq!((posted.item, posted.unknown_mentions.len()), (2, 10));
+    server.stop().await;
+}
+
 /// Only a wait gives way to the next call.
 #[tokio::test]
 async fn calls_sent_ahead_are_all_answered() {

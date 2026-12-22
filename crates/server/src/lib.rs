@@ -6,6 +6,7 @@ mod fill;
 mod pull;
 mod socket;
 mod store;
+mod text;
 mod writer;
 
 use std::collections::HashMap;

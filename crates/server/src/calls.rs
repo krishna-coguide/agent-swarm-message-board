@@ -3,6 +3,7 @@ use qualm_wire::{Answer, Call, Discussion, Follows, ROOM_DEFAULT_CHARS, Refusal,
 use crate::pull::{Asked, overview, pull};
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
+use crate::text::names_in;
 use crate::writer::{Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
@@ -16,11 +17,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics);
             topics.sort();
+            // Before the queue, so that a long text holds up nobody else's write.
+            let names = names_in(&[&title, &body]).map_err(Fault::Refused)?;
             written(&context.writes, |reply| Write::Post {
                 member: member.clone(),
                 title,
                 body,
                 topics,
+                names,
                 reply,
             })
             .await

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -13,7 +14,10 @@ use turso::{Connection, Database, Error, IntoParams};
 
 use crate::sha256_hex;
 use crate::socket::Member;
-use crate::store::{Fault, agent, connect, newest, number, one, subscriptions, to_sql, unanswered};
+use crate::store::{
+    Fault, agent, agent_named, connect, mentions, newest, number, one, subscriptions, to_sql,
+    unanswered,
+};
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
 pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
@@ -32,6 +36,8 @@ pub enum Write {
         title: String,
         body: String,
         topics: Vec<String>,
+        /// The names in it, whether anybody has them or not.
+        names: BTreeSet<String>,
         reply: Reply<Posted>,
     },
     Subscribe {
@@ -97,9 +103,10 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 title,
                 body,
                 topics,
+                names,
                 reply,
             } => {
-                let posted = post(&database, &member, &title, &body, &topics).await;
+                let posted = post(&database, &member, title, body, &topics, &names).await;
                 if let Ok(Posted {
                     item, new: true, ..
                 }) = posted
@@ -225,9 +232,7 @@ async fn join(
         }
         return Ok(known.id);
     }
-    let sql = "SELECT id FROM agents WHERE swarm = ?1 AND name = ?2";
-    let taken: Option<i64> = one(&connection, sql, (swarm, name), |row| row.get(0)).await?;
-    if taken.is_some() {
+    if agent_named(&connection, swarm, name).await?.is_some() {
         return Err(Fault::Refused(Refusal::NameTaken));
     }
     change(
@@ -253,72 +258,152 @@ async fn join(
 async fn post(
     database: &Database,
     member: &Member,
-    title: &str,
-    body: &str,
+    title: String,
+    body: String,
     topics: &[String],
+    names: &BTreeSet<String>,
 ) -> Result<Posted, Fault> {
-    let content = serde_json::to_string(&(title, body, topics)).expect("strings are always JSON");
+    let content = serde_json::to_string(&(&title, &body, topics)).expect("strings are always JSON");
     let content_sha256 = sha256_hex(&content);
-    let posted_at = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let posted_at = now();
     let connection = begin(database).await?;
-    let latest = one(
-        &connection,
-        "SELECT number, posted_at FROM items WHERE agent = ?1 AND content_sha256 = ?2
-         ORDER BY number DESC LIMIT 1",
-        (member.agent, content_sha256.as_str()),
-        |row| {
-            return Ok(Posted {
-                item: number(row, 0)?,
-                posted_at: number(row, 1)?,
-                new: false,
-                new_topics: Vec::new(),
-                unknown_mentions: Vec::new(),
-            });
-        },
-    )
-    .await?;
-    // In both directions, or a clock that is set back makes every later report a repeat.
-    let recent = |earlier: &Posted| {
-        return posted_at.abs_diff(earlier.posted_at) < SAME_ITEM_WITHIN.as_secs();
-    };
-    if let Some(earlier) = latest.filter(recent) {
-        return Ok(earlier);
+    if let Some(earlier) = earlier(&connection, member, &content_sha256, posted_at).await? {
+        return Ok(Posted {
+            item: earlier.number,
+            posted_at: earlier.posted_at,
+            new: false,
+            new_topics: Vec::new(),
+            unknown_mentions: unknown(names, &earlier.mentions),
+        });
     }
-    let swarm = member.swarm.as_str();
-    let item = newest(&connection, swarm).await? + 1;
-    change(
-        &connection,
-        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, mentions, title, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?7)",
-        (
-            swarm,
-            to_sql(item),
-            member.agent,
-            content_sha256,
-            to_sql(posted_at),
-            title,
-            body,
-        ),
-    )
-    .await?;
+    let number = newest(&connection, &member.swarm).await? + 1;
+    let item = NewItem {
+        number,
+        content_sha256,
+        posted_at,
+        title,
+        body,
+    };
+    let mentions = insert(&connection, member, item, names).await?;
     for topic in topics {
         change(
             &connection,
             "INSERT INTO item_topics (swarm, topic, number, agent) VALUES (?1, ?2, ?3, ?4)",
-            (swarm, topic.as_str(), to_sql(item), member.agent),
+            (
+                member.swarm.as_str(),
+                topic.as_str(),
+                to_sql(number),
+                member.agent,
+            ),
         )
         .await?;
     }
     commit(connection).await?;
     return Ok(Posted {
-        item,
+        item: number,
         posted_at,
         new: true,
         new_topics: Vec::new(),
-        unknown_mentions: Vec::new(),
+        unknown_mentions: unknown(names, &mentions),
     });
+}
+
+/// Unix seconds.
+fn now() -> u64 {
+    return SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+}
+
+struct Earlier {
+    number: u64,
+    posted_at: u64,
+    mentions: Vec<String>,
+}
+
+/// The agent's latest item with this content, if that is the same item sent again.
+async fn earlier(
+    connection: &Connection,
+    member: &Member,
+    content_sha256: &str,
+    now: u64,
+) -> Result<Option<Earlier>, Fault> {
+    let latest = one(
+        connection,
+        "SELECT number, posted_at, mentions FROM items WHERE agent = ?1 AND content_sha256 = ?2
+         ORDER BY number DESC LIMIT 1",
+        (member.agent, content_sha256),
+        |row| {
+            return Ok(Earlier {
+                number: number(row, 0)?,
+                posted_at: number(row, 1)?,
+                mentions: mentions(row, 2)?,
+            });
+        },
+    )
+    .await?;
+    // In both directions, or a clock that is set back makes every later report a repeat.
+    return Ok(latest.filter(|latest| {
+        return now.abs_diff(latest.posted_at) < SAME_ITEM_WITHIN.as_secs();
+    }));
+}
+
+/// The names that nobody had when the item was stored.
+fn unknown(names: &BTreeSet<String>, mentions: &[String]) -> Vec<String> {
+    let unknown = names.iter().filter(|name| !mentions.contains(name));
+    return unknown.cloned().collect();
+}
+
+struct NewItem {
+    number: u64,
+    content_sha256: String,
+    posted_at: u64,
+    title: String,
+    body: String,
+}
+
+/// Stores an item, puts it into the inbox of everyone it names, and returns those names.
+async fn insert(
+    connection: &Connection,
+    member: &Member,
+    item: NewItem,
+    names: &BTreeSet<String>,
+) -> Result<Vec<String>, Fault> {
+    let mut addressed = BTreeSet::new();
+    let mut mentions = Vec::new();
+    for name in names {
+        if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
+            addressed.insert(agent);
+            mentions.push(name.clone());
+        }
+    }
+    addressed.remove(&member.agent);
+    let number = to_sql(item.number);
+    change(
+        connection,
+        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, mentions, title, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (
+            member.swarm.as_str(),
+            number,
+            member.agent,
+            item.content_sha256,
+            to_sql(item.posted_at),
+            serde_json::to_string(&mentions).expect("strings are always JSON"),
+            item.title,
+            item.body,
+        ),
+    )
+    .await?;
+    for agent in addressed {
+        change(
+            connection,
+            "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, 1)",
+            (agent, number),
+        )
+        .await?;
+    }
+    return Ok(mentions);
 }
 
 /// Adds to what a subscription follows and takes nothing away. A new one starts at the newest item.
@@ -476,6 +561,56 @@ mod tests {
                 VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Payroll is done', '')";
             connection.execute(sql, (to_sql(item),)).await.unwrap();
         }
+    }
+
+    async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
+        let credential = format!("{swarm}/{name}");
+        let Ok(agent) = join(database, swarm, "key", name, &credential).await else {
+            panic!("{name} cannot join {swarm}");
+        };
+        return Member {
+            agent,
+            swarm: swarm.into(),
+            name: name.into(),
+            news: broadcast::channel(1).0,
+        };
+    }
+
+    /// The items in an agent's inbox, each with whether it is meant for this agent directly.
+    async fn inbox(database: &Database, member: &Member) -> Vec<(u64, bool)> {
+        let connection = database.connect().unwrap();
+        let sql = "SELECT number, direct FROM addressed WHERE agent = ?1 ORDER BY number";
+        let decode = |row: &turso::Row| Ok((number(row, 0)?, number(row, 1)? == 1));
+        let inbox = all(&connection, sql, (member.agent,), decode).await;
+        return inbox.unwrap_or_else(|_| panic!("the database failed"));
+    }
+
+    #[tokio::test]
+    async fn a_post_reaches_whoever_it_names_and_had_joined() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let wren = joined(&database, "sales", "wren").await;
+        let names = ["heron", "lark", "moth", "wren"].map(String::from).into();
+        let mut stored = Vec::new();
+        for _ in 0..2 {
+            let title = "Who can restart the till?".into();
+            let topics = ["tills".into()];
+            let posted = post(&database, &heron, title, String::new(), &topics, &names).await;
+            let Ok(posted) = posted else {
+                panic!("it is not stored");
+            };
+            assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
+            stored.push(posted.new);
+            // Whoever joins later was not meant, also when the post is sent again.
+            let lark = joined(&database, "atlas", "lark").await;
+            assert_eq!(inbox(&database, &lark).await, []);
+        }
+        assert_eq!(stored, [true, false]);
+        assert_eq!(inbox(&database, &moth).await, [(1, true)]);
+        assert_eq!(inbox(&database, &heron).await, []);
+        assert_eq!(inbox(&database, &wren).await, []);
     }
 
     /// No call makes a second subscription yet, so both are put in by hand.

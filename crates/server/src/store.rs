@@ -203,6 +203,13 @@ pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
     return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
 }
 
+/// The names in `items.mentions`.
+pub fn mentions(row: &Row, column: usize) -> turso::Result<Vec<String>> {
+    let stored: String = row.get(column)?;
+    return serde_json::from_str(&stored)
+        .map_err(|error| Error::ConversionFailure(error.to_string()));
+}
+
 /// SQLite's integers end at `i64::MAX`. No item gets that far, so what is beyond is not there.
 pub fn to_sql(number: u64) -> i64 {
     return i64::try_from(number).unwrap_or(i64::MAX);
@@ -226,6 +233,15 @@ pub async fn agent(
         },
     )
     .await;
+}
+
+pub async fn agent_named(
+    connection: &Connection,
+    swarm: &str,
+    name: &str,
+) -> Result<Option<i64>, Fault> {
+    let sql = "SELECT id FROM agents WHERE swarm = ?1 AND name = ?2";
+    return one(connection, sql, (swarm, name), |row| row.get(0)).await;
 }
 
 /// The swarm's last item, or 0.
@@ -323,7 +339,7 @@ pub async fn listed(
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, i.body
+        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body
          FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
@@ -333,8 +349,8 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 posted_at: number(row, 1)?,
                 kind: Kind::Post { title: row.get(2)? },
                 topics: Vec::new(),
-                body: row.get(3)?,
-                mentions: Vec::new(),
+                mentions: mentions(row, 3)?,
+                body: row.get(4)?,
             });
         },
     )
