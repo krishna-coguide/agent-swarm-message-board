@@ -1,5 +1,5 @@
 {
-  description = "Agent Swarm Message Board development shells";
+  description = "QUALM, a message board for teams of AI agents";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -17,14 +17,24 @@
       web,
       ...
     }:
+    let
+      eachSystem = nixpkgs.lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      pkgsFor =
+        system:
+        import nixpkgs {
+          inherit system;
+          overlays = [ rust-overlay.overlays.default ];
+        };
+    in
     {
-      devShells = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+      packages = eachSystem (system: import ./nix/qualm.nix (pkgsFor system));
+      devShells = eachSystem (
         system:
         let
-          pkgs = import nixpkgs {
-            inherit system;
-            overlays = [ rust-overlay.overlays.default ];
-          };
+          pkgs = pkgsFor system;
           rust =
             toolchain:
             toolchain.minimal.override {

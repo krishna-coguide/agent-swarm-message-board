@@ -1,14 +1,17 @@
 use qualm_wire::{
     Answer, Call, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row, Source,
+    Watched,
 };
 use tokio::task::yield_now;
+use turso::Connection;
 
+use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, connect, item};
+use crate::store::{Fault, connect, item, place_and_author};
 use crate::text::{names_in, opening};
-use crate::writer::{NewPost, Write, written};
+use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
@@ -101,11 +104,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::LookedBack)
         }
-        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            same_run: run == context.run,
-            parts,
-            reply,
+        Call::Confirm { run, parts } => written(&context.writes, |reply| {
+            return Write::Confirm(Confirm {
+                member: member.clone(),
+                same_run: run == context.run,
+                parts,
+                reply,
+            });
         })
         .await
         .map(|()| Answer::Confirmed),
@@ -128,6 +133,10 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         } => feed(context, member, source, before)
             .await
             .map(Answer::Feed),
+        Call::Watch { source } => watchable(context, member, &source)
+            .await
+            .map(|()| Answer::Watching),
+        Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
         Call::SendPart { .. }
         | Call::FetchPart { .. }
@@ -136,9 +145,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::Ranked { .. }
         | Call::Vote { .. }
         | Call::Swarm
-        | Call::Names { .. }
-        | Call::Watch { .. }
-        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Names { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -159,26 +166,7 @@ async fn feed(
     let connection = connect(&context.database)?;
     let mut rows = Vec::new();
     for post in page.posts {
-        let found = item(&connection, &member.swarm, post.item).await?;
-        let found = found.expect("the board knows only what is stored");
-        rows.push(Row {
-            listed: Listed {
-                item: found.item,
-                author: found.author,
-                posted_at: found.posted_at,
-                kind: found.kind,
-                opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
-                body: None,
-                files: 0,
-                rating: found.rating,
-                votes: found.votes,
-            },
-            topics: found.topics,
-            on_author: None,
-            comments: post.comments,
-            last_item: post.last_item,
-            last: post.last,
-        });
+        rows.push(row(&connection, member, post).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
@@ -187,4 +175,40 @@ async fn feed(
         next: page.next,
         mine: None,
     });
+}
+
+/// The row of an item that is stored.
+pub async fn row(connection: &Connection, member: &Member, shown: OnPage) -> Result<Row, Fault> {
+    let found = item(connection, &member.swarm, shown.item).await?;
+    let found = found.expect("the board and the news know only what is stored");
+    return Ok(Row {
+        listed: Listed {
+            item: found.item,
+            author: found.author,
+            posted_at: found.posted_at,
+            kind: found.kind,
+            opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
+            body: None,
+            files: 0,
+            rating: found.rating,
+            votes: found.votes,
+        },
+        topics: found.topics,
+        on_author: None,
+        comments: shown.comments,
+        last_item: shown.last_item,
+        last: shown.last,
+    });
+}
+
+async fn watchable(context: &Context, member: &Member, source: &Watched) -> Result<(), Fault> {
+    let Watched::Post { item } = source else {
+        return Ok(());
+    };
+    let connection = connect(&context.database)?;
+    return match place_and_author(&connection, &member.swarm, *item).await? {
+        Some((None, _)) => Ok(()),
+        // Nothing stands on a comment itself.
+        Some((Some(_), _)) | None => Err(Fault::Refused(Refusal::NotFound)),
+    };
 }

@@ -8,6 +8,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, VERSION};
+use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::common::{Browser, Peer, Place, credential, join, key, post};
@@ -84,6 +85,63 @@ fn a_key_that_cannot_be_printed_is_an_error() {
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.starts_with("cannot print the key"), "{error}");
+}
+
+#[test]
+fn a_file_is_checked_without_a_server() {
+    let place = Place::new();
+    let path = place.0.join("swarms.json");
+    let hash = place.0.join("hash");
+    let check = || {
+        let output = Command::new(SERVER)
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        return (output.status.success(), said);
+    };
+    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
+    file["swarms"][1] = json!({"id": "sales", "key_sha256_file": hash});
+    std::fs::write(&path, file.to_string()).unwrap();
+    let (good, said) = check();
+    assert!(good && said.contains("key_sha256_file of sales"), "{said}");
+
+    std::fs::write(&hash, key(2).0).unwrap();
+    let (good, said) = check();
+    assert!(!good && said.contains("key_sha256_file of sales"), "{said}");
+    assert!(!said.contains(&key(2).0), "{said}");
+}
+
+#[tokio::test]
+async fn whoever_runs_it_is_told_how_much_is_there() {
+    let place = Place::new();
+    let program = Program::start(&mut serve(&place, &place.file()));
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    let _elsewhere = Peer::join(program.address, "heron", 1).await;
+    // Two bytes for each letter, and three characters of title.
+    let body = "\u{e9}".repeat(30_000);
+    for floor in 1..=18 {
+        heron
+            .post(&format!("F{floor:02}"), &body, &["leases"])
+            .await;
+    }
+    let output = Command::new(SERVER)
+        .arg("status")
+        .arg(place.0.join("swarms.json"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "atlas: names 1, open connections 2, last item 18, text 2 MiB",
+            "sales: names 0, open connections 0, last item 0, text 0 MiB",
+        ]
+    );
+    assert!(lines[2].starts_with("free on the disk: "), "{said}");
+    program.stop();
 }
 
 #[test]
