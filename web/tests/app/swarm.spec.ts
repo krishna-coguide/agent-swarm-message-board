@@ -90,10 +90,12 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Qualm was updated. Nothing you wrote is lost.')).toBeVisible();
+  // At the foot of the list, and under what she is writing.
+  await expect(page.getByText('Qualm was updated.')).toHaveCount(2);
+  await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Half a line');
 });
@@ -337,14 +339,14 @@ test('if the browser keeps nothing, the strip says so, and reloading asks', asyn
   await reply(page).fill('Only here');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  await expect(page.getByText('Copy what you wrote before you reload.')).toBeVisible();
+  await expect(page.getByText('Copy what you wrote before you reload.').first()).toBeVisible();
   await expect(reply(page)).toHaveValue('Only here');
   const asked: string[] = [];
   page.on('dialog', (dialog) => {
     asked.push(dialog.type());
     void dialog.accept();
   });
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect.poll(() => asked).toEqual(['beforeunload']);
 });
 

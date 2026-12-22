@@ -7,6 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
+  import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
@@ -173,7 +174,13 @@
   {:else if problem}
     <p class="hint problem" role="status">{problem}</p>
   {:else if draft.body && isOffline}
-    <p class="hint">No connection. What you wrote stays here.</p>
+    <p class="hint">
+      {#if board.isOutdated}
+        <Outdated hasUnkept={board.hasUnkept} />
+      {:else}
+        No connection. What you wrote stays here.
+      {/if}
+    </p>
   {:else if draft.body}
     <div class="hint">
       <div>
@@ -296,7 +303,7 @@
     line-height: 18px;
   }
 
-  .hint b {
+  .hint :global(:is(b, button)) {
     color: var(--text-1);
     font-weight: 600;
   }

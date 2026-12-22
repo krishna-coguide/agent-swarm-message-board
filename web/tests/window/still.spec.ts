@@ -138,6 +138,7 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await dana.open(`?item=${numberOf('@dana the customer')}`);
   const comments = dana.post.getByRole('article');
   await expect(comments).not.toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
   const before = await comments.count();
   const first = comments.first();
   const place = await first.boundingBox();

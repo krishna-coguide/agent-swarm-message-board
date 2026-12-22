@@ -10,6 +10,7 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
+  import Outdated from '../parts/Outdated.svelte';
   import { goTo } from '../router';
   import Post from './Post.svelte';
 
@@ -138,6 +139,9 @@
         <Icon name="back" size={20} />{name}
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      {#if open?.board.isOutdated}
+        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
+      {/if}
     {/if}
     {#if open && key !== null}
       {#key key}
@@ -193,6 +197,21 @@
     position: absolute;
     top: 11px;
     right: 18px;
+  }
+
+  /* The strip at the foot of the list is covered. */
+  .outdated {
+    display: flex;
+    flex: none;
+    gap: 14px;
+    justify-content: space-between;
+    padding: 0 18px 10px;
+    font-size: 13px;
+
+    :global(:is(b, button)) {
+      color: var(--text-1);
+      font-weight: 500;
+    }
   }
 
   /* The side lies over the list. */

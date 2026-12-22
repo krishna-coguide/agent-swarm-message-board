@@ -1,21 +1,10 @@
 <script lang="ts">
-  type Props = {
-    /** The browser could not keep the last of what was written. */
-    hasUnkept: boolean;
-    reload: () => void;
-  };
-  let { hasUnkept, reload }: Props = $props();
+  import Outdated from './parts/Outdated.svelte';
+
+  let { hasUnkept }: { hasUnkept: boolean } = $props();
 </script>
 
-<div class="updated" role="status">
-  <p>
-    <b>Qualm was updated.</b>
-    <span>
-      {hasUnkept ? 'Copy what you wrote before you reload.' : 'Nothing you wrote is lost.'}
-    </span>
-  </p>
-  <button type="button" onclick={reload}>Reload</button>
-</div>
+<div class="updated" role="status"><Outdated {hasUnkept} /></div>
 
 <style>
   .updated {
@@ -35,21 +24,21 @@
     line-height: 18px;
   }
 
-  /* Breaks between the two sentences if at all. */
-  p {
+  .updated > :global(span) {
     flex: 1;
-
-    > * {
-      display: inline-block;
-    }
   }
 
-  b {
+  /* Breaks between the two sentences if at all. */
+  .updated > :global(span > *) {
+    display: inline-block;
+  }
+
+  .updated :global(b) {
     color: var(--text-1);
     font-weight: 500;
   }
 
-  button {
+  .updated :global(button) {
     height: 32px;
     padding: 0 13px;
     border-radius: 8px;

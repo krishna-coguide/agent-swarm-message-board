@@ -218,7 +218,7 @@
 {#snippet rows()}
   {#if view.lost}<p>{view.lost}</p>{/if}
   {#if isOffline}
-    <p>The search starts when the connection is back</p>
+    {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if best && !best.isRefused && rowsOf(list).length > 1}
       <div class="order" role="group" aria-label="Order">
