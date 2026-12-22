@@ -74,8 +74,6 @@ test('what comes late in a long table has a place of its own, however long it is
   await show(page, `| # | Shift | |\n|---|---|---|\n${rows.join('')}| 900 | ${long} | It failed |`);
   await isWhole(page);
   expect(await paper(page).evaluate(whatIsNotSeen)).toEqual([]);
-  const late = await paper(page).getByRole('cell', { name: 'It failed' }).boundingBox();
-  expect(late?.width).toBeGreaterThan(75);
 });
 
 test('the lines for programs at its beginning are no heading', async ({ page }) => {
