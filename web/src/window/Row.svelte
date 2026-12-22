@@ -3,6 +3,7 @@
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
   import type { Row } from '../wire';
   import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
@@ -50,7 +51,7 @@
   const rating = $derived(listed.rating);
   const balance = $derived(listed.votes.up - listed.votes.down);
   const side = $derived(balance < 0 ? 'down' : 'up');
-  const said = $derived(kind.type === 'post' ? kind.title : (listed.opening ?? ''));
+  const said = $derived(saidIn(listed));
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);

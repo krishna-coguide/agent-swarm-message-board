@@ -485,7 +485,8 @@
   .scroll {
     flex: 1;
     min-height: 0;
-    padding: 36px 56px 28px;
+    /* A line is at most 680 long, and the column in the middle. Reply stands on the same axis. */
+    padding: 36px max(56px, 50% - 340px) 28px;
     overflow: auto;
     scrollbar-width: none;
   }
@@ -716,7 +717,7 @@
   }
 
   :global([data-width='middle']) .scroll {
-    padding: 32px 32px 28px;
+    padding: 32px max(32px, 50% - 340px) 28px;
   }
 
   :global([data-width='narrow']) {

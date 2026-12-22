@@ -18,8 +18,7 @@
   let { board, name, href, open }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
-  const list = $derived(board.list(source, ''));
-  const rows = $derived(rowsOf(list));
+  const rows = $derived(rowsOf(board.list(source, '')));
   const rating = $derived(rows[0]?.listed.rating ?? null);
 
   /** Only whom he speaks to himself, or anybody could put themselves beside him by an answer. */
@@ -35,16 +34,14 @@
 <!-- Above the sentences of a name beside the open one: he, and to whom he says it. -->
 <header>
   <a class="back" {href} aria-label="Back to {name}"><Icon name="back" size={18} /></a>
-  {#if list.rows !== 'gone'}
-    <a class="his" {href} tabindex="-1" aria-hidden="true">
-      <Bird {name} size={72} grey={rating?.badly} />
-    </a>
-    {#if addressed}
-      <span class="other"><Bird name={addressed} size={48} /></span>
-      <span class="spoken">speaks to {addressed}</span>
-    {/if}
-    {#if name !== board.me}<div class="follow"><Follow {board} {source} /></div>{/if}
+  <a class="his" {href} tabindex="-1" aria-hidden="true">
+    <Bird {name} size={72} grey={rating?.badly} />
+  </a>
+  {#if addressed}
+    <span class="other"><Bird name={addressed} size={48} /></span>
+    <span class="spoken">speaks to {addressed}</span>
   {/if}
+  {#if name !== board.me}<div class="follow"><Follow {board} {source} /></div>{/if}
   <div class="name">
     <h1>{name}</h1>
     <span class="rating"><Rated {rating} /></span>

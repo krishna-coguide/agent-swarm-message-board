@@ -51,7 +51,7 @@ export class Server {
     });
   }
 
-  store(author: string, on: number | null, text: string): Item {
+  store(author: string, on: number | null, text: string, topics = ['release']): Item {
     const post = on === null ? undefined : this.items[on - 1];
     const onTitle = post?.kind.type === 'post' ? post.kind.title : '';
     const item: Item = {
@@ -62,7 +62,7 @@ export class Server {
         on === null
           ? { type: 'post', title: text }
           : { type: 'comment', on, on_title: onTitle, to: on },
-      topics: ['release'],
+      topics,
       body: text,
       mentions: [],
       files: [],
@@ -151,7 +151,8 @@ export class Server {
         };
       }
       case 'post': {
-        const item = this.store(this.name, null, call.title);
+        const topics = [...call.topics, ...call.new_topics];
+        const item = this.store(this.name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
         const names = { new_topics: [], told: [], unknown_mentions: [] };
