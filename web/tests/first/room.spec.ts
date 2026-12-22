@@ -1163,7 +1163,7 @@ test('a word begun while the window comes is an answer and no vote', async ({ da
   expect(votes).toEqual(['none', 'none', 'none']);
 });
 
-test('the first news decides when the window comes, the last what it opens', async ({
+test('the title that stands on the table is the post that opens, whatever comes meanwhile', async ({
   dana,
   page,
 }) => {
@@ -1171,15 +1171,33 @@ test('the first news decides when the window comes, the last what it opens', asy
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1000);
   await dana.open({ items: [post(1, 'dana', 'Good morning')], busy: joined(['dana', 'heron']) });
-  await page.clock.runFor(100);
-  await expect(dana.line).toBeFocused();
+  await page.clock.runFor(4000);
   await dana.arrive(post(2, 'heron', 'Nightly'));
-  await page.clock.runFor(3500);
+  await page.clock.runFor(3000);
   await expect(dana.room.getByText('Nightly')).toBeVisible();
-  await page.clock.runFor(2000);
+  // In the last moment.
   await dana.arrive(post(3, 'moss', 'The build is red'));
-  await page.clock.runFor(1600);
-  await expect(page.getByRole('heading', { name: 'The build is red', level: 1 })).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await expect(dana.room.getByText('The build is red')).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(page.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
+});
+
+test('whoever empties the line and writes on is still in the room', async ({ dana, page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await dana.open({ busy: joined(['dana', 'heron']) });
+  await page.clock.runFor(4000);
+  await dana.arrive(post(1, 'heron', 'Nightly', 'Two tests failed.'));
+  await page.clock.runFor(1000);
+  await dana.line.pressSequentially('But');
+  await page.clock.runFor(10_000);
+  await dana.line.fill('');
+  await page.clock.runFor(2000);
+  await page.keyboard.type('Which');
+  await page.clock.runFor(4000);
+  await expect(dana.line).toHaveValue('Which');
 });
 
 test('what she says stands before all before the title of another post, and that before the window', async ({

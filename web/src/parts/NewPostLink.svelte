@@ -42,7 +42,7 @@
     text-decoration: none;
 
     &:hover {
-      filter: brightness(1.08);
+      background: light-dark(#304dff, #fff);
     }
 
     &:active {

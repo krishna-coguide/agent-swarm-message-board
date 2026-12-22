@@ -239,7 +239,11 @@
     {:else}
       {#if isQuiet}
         <div class={{ her: true, few: page.type === 'few' }}>
-          {#if isPhone}<Herself size={axis} />{:else}<Bird name={board.me} size={axis} />{/if}
+          {#if isPhone}<Herself size={axis} />{:else}<Bird
+              name={board.me}
+              size={axis}
+              isMuted
+            />{/if}
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && silence}
@@ -297,7 +301,8 @@
 <style>
   .all {
     --silent: light-dark(#c2c2c9, #4a4a51);
-    --silent-face: grayscale(1) contrast(0.35) brightness(0.3);
+    --silent-haze: light-dark(rgb(226.8 226.8 226.8), rgb(27.8 27.8 27.8));
+    --silent-clear: 10.5%;
 
     display: flex;
     flex-direction: column;
@@ -308,16 +313,16 @@
 
   @media (prefers-color-scheme: light) {
     .all {
-      --silent-face: grayscale(1) contrast(0.18) brightness(1.56);
+      --silent-clear: 28.08%;
     }
   }
 
   :global(:root[data-look='light']) .all {
-    --silent-face: grayscale(1) contrast(0.18) brightness(1.56);
+    --silent-clear: 28.08%;
   }
 
   :global(:root[data-look='dark']) .all {
-    --silent-face: grayscale(1) contrast(0.35) brightness(0.3);
+    --silent-clear: 10.5%;
   }
 
   header {
@@ -496,7 +501,9 @@
   }
 
   .typed .her :global(svg) {
-    filter: var(--silent-face);
+    --full: 0%;
+    --clear: var(--silent-clear);
+    --haze: var(--silent-haze);
   }
 
   :global([data-width='phone']) {

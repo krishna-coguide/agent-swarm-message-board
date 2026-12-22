@@ -164,6 +164,8 @@
 
   /** The answers that can be seen. The line above leads only to one that cannot. */
   const inSight = new SvelteSet<number>();
+  /** Nobody has read an answer whose text is not there yet. */
+  const drawn = new SvelteSet<number>();
   const read =
     (answer: Item): Attachment =>
     (element) => {
@@ -251,7 +253,7 @@
       {#if answers.length > 0}
         <div class="answers" bind:this={list}>
           {#each answers as answer (answer.item)}
-            <div tabindex="-1" {@attach read(answer)}>
+            <div tabindex="-1" {@attach drawn.has(answer.item) && read(answer)}>
               <Comment
                 {board}
                 comment={answer}
@@ -259,6 +261,7 @@
                 step={0}
                 lines={[]}
                 isFound={false}
+                onhidden={() => drawn.add(answer.item)}
                 onreply={() => onopen(answer.item)}
               />
             </div>
