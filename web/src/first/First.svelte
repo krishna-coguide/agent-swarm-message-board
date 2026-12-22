@@ -49,8 +49,9 @@
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
   // That has room for one line of what was said, and one of hers.
-  const SAID_HEIGHT = $derived(isPhone ? 85 : 148);
-  const LINE_HEIGHT = $derived(isPhone ? 72 : 56);
+  // On the phone her first line is larger than an answer, and the table as high.
+  const LINE_HEIGHT = $derived(isPhone && morning.on === null ? 72 : 56);
+  const SAID_HEIGHT = $derived(isPhone ? 157 - LINE_HEIGHT : 148);
 
   let room = $state<HTMLElement>();
   let width = $state(0);
