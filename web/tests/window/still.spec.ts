@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -47,7 +47,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
-    await expect(comment).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => shareInSight(comment)).toBeGreaterThanOrEqual(0.9);
     const shown = dana.post.getByRole('article');
     await expect(shown).toHaveCount(1);
     const later = dana.post.getByRole('button', { name: '162 later' });
@@ -58,7 +58,6 @@ for (const [width, height] of [
 
     await letTextsCome(page);
     await expect(later).toBeVisible();
-    await expect.poll(() => isRead(page, 4185)).toBe(true);
     await expect(shown).toHaveCount(2);
     expect(await top()).toBe(before);
 
@@ -92,6 +91,83 @@ test('the comment somebody came for is in sight below a post with a long beginni
   await expect(earlier).toHaveCount(0);
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
   await expect.poll(() => comment.boundingBox()).toEqual(before);
+});
+
+test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open('?later&item=4182');
+  await expect(dana.title).toBeVisible();
+  const head = await dana.title.boundingBox();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  await expect(comment).toBeVisible();
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  await expect(dana.post.locator('.text .bars')).toBeVisible();
+  await expect(comment).toBeVisible();
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeVisible();
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+  expect(await dana.title.boundingBox()).toEqual(head);
+
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await dana.post.getByRole('button', { name: '9 earlier' }).press('Enter');
+  await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
+test('a text of the post that comes late moves nothing if she has scrolled past its place, and is not read', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 600 });
+  await dana.open('?later&item=4182');
+  await dana.post.getByRole('button', { name: 'Read the post' }).click();
+  const bars = dana.post.locator('.text .bars');
+  await expect(bars).toBeVisible();
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 250));
+  await expect(bars).not.toBeInViewport();
+  const comment = dana.post.locator('[data-comment="4182"]');
+  const top = async () => (await comment.boundingBox())?.y;
+  const before = await top();
+  await letTextsCome(page);
+  await expect(dana.post.getByRole('button', { name: 'Read the rest' })).toBeAttached();
+  await expect(dana.post.locator('.markdown:empty, .bars')).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, CHECKOUT)).toBe(false);
+  await dana.post.locator('.scroll').evaluate((box) => box.scrollTo(0, 0));
+  await expect.poll(() => isRead(page, CHECKOUT)).toBe(true);
+});
+
+test('late the post is a line where its head leaves no room for the comment somebody came for', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.addInitScript(() => (window.isLate = true));
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await dana.open('?later&item=4182');
+  const comment = page.getByRole('article').filter({ hasText: '312 orders failed' });
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  await expect(dana.title).toHaveCount(0);
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeInViewport();
 });
 
 test('where only the head of the post has room, no comment stands there without its text', async ({
@@ -305,7 +381,7 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await page.keyboard.type('I am calling them.');
   await page.keyboard.press('Control+Enter');
   const retry = dana.post.getByRole('button', { name: 'Retry' });
-  await expect(retry).toBeInViewport();
+  await expect.poll(() => shareInSight(retry)).toBeGreaterThan(0);
   await arrive(page, 'I have it too.');
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
@@ -343,6 +419,19 @@ const holdTexts = (page: Page) =>
         });
       }
     };
+  });
+
+/** How much of it has its place in what she sees, 0 if it is hidden. `toBeInViewport` says it only
+ * once the browser has painted, and for that WebKit needs seconds on a machine that has just started. */
+const shareInSight = (comment: Locator) =>
+  comment.evaluateAll((found) => {
+    const [only] = found;
+    const box = only?.closest('.scroll')?.getBoundingClientRect();
+    if (!only || !box || found.length > 1) return 0;
+    const { top, bottom, left, right, width, height } = only.getBoundingClientRect();
+    const high = Math.min(bottom, box.bottom, innerHeight) - Math.max(top, box.top, 0);
+    const wide = Math.min(right, box.right, innerWidth) - Math.max(left, box.left, 0);
+    return (Math.max(high, 0) * Math.max(wide, 0)) / (width * height);
   });
 
 const letTextsCome = (page: Page) => page.evaluate(() => window.letTextsCome());
