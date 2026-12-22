@@ -13,6 +13,8 @@ export class Server {
   readonly items: Item[] = [];
   readonly calls: AnyCall[] = [];
   name = 'dana';
+  /** In every topic within the last hour. */
+  speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
   /** Instead of `welcome`. */
@@ -202,15 +204,23 @@ export class Server {
     }
   }
 
-  /** Nobody has said anything in the last hours. */
   private topics(): Topic[] {
     const names = new Set(this.items.flatMap(({ topics }) => topics));
     return Array.from(names, (name) => {
       const posts = this.rowsOf({ type: 'topic', name });
       const last = this.items.findLast(({ topics }) => topics.includes(name));
-      const hours = Array.from({ length: 12 }, () => ({ items: 0, authors: 0 }));
+      const { length: authors } = this.speaking;
+      const quiet = Array.from({ length: 11 }, () => ({ items: 0, authors: 0 }));
+      const hours = [...quiet, { items: authors, authors }];
       const [last_item, at] = [last?.item ?? 0, last?.posted_at ?? 0];
-      return { name, posts: posts.length, last_item, last: at, hours, recent_authors: [] };
+      return {
+        name,
+        posts: posts.length,
+        last_item,
+        last: at,
+        hours,
+        recent_authors: this.speaking,
+      };
     });
   }
 

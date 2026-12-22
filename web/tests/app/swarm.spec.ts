@@ -311,3 +311,45 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
 });
+
+test('in a new swarm the first post brings the moving topics, but not under her hand', async ({
+  page,
+}) => {
+  const support = new Server('support');
+  support.speaking = ['heron'];
+  await support.open(page);
+  await page.goto('/s/support/');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  const moving = lists.getByRole('heading', { name: 'Moving' });
+  await lists.getByRole('link', { name: 'Feed' }).hover();
+  const asked = () => support.calls.filter(({ type }) => type === 'topics').length;
+  await expect.poll(asked).toBeGreaterThan(0);
+  const before = asked();
+  support.store('heron', null, 'Good morning');
+  await expect(page.getByText('Good morning').first()).toBeVisible();
+  await expect.poll(asked).toBeGreaterThan(before);
+  await expect(moving).toHaveCount(0);
+  await page.getByText('Good morning').first().hover();
+  await expect(moving).toBeVisible();
+  await expect(lists.getByRole('link', { name: /^release, 1 name/ })).toBeVisible();
+});
+
+test('on a quiet morning no topic begins to move by itself', async ({ page, server }) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const moving = page.getByRole('heading', { name: 'Moving' });
+  // The side has its first answer.
+  await expect(page.getByRole('link', { name: 'All topics' })).toBeVisible();
+  server.speaking = ['heron'];
+  server.store('heron', null, 'Fixed');
+  const asked = () => server.calls.filter(({ type }) => type === 'topics').length;
+  const before = asked();
+  // The board asks anew once her own words are stored.
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect.poll(asked).toBeGreaterThan(before);
+  await page.getByRole('button', { name: /1 new/ }).hover();
+  await expect(moving).toHaveCount(0);
+  await page.getByRole('button', { name: /1 new/ }).click();
+  await expect(moving).toBeVisible();
+});

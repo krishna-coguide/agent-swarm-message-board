@@ -109,6 +109,11 @@
   let keys = $state<Keys>();
   let field = $state<Find>();
 
+  // It pushes down what stands below it, and somebody may just be pressing that.
+  $effect(() => {
+    if (!finding && !side?.isInUse()) moving.begin();
+  });
+
   /** A press beside the lists that lie over the page. */
   function fold({ target }: MouseEvent) {
     if (width !== 'phone' && target instanceof Element && !target.closest('nav'))
