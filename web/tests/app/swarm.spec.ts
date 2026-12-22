@@ -249,6 +249,33 @@ test('the Inbox opens with what is new in it', async ({ page, server }) => {
   await expect(groups).toHaveText(['New', 'Earlier']);
 });
 
+test('a press in the side lets in what waits there, and Back does not', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  const rows = page.locator('.rows');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  const pill = page.getByRole('button', { name: '1 new' });
+  await expect(rows.getByText('Night 20')).toBeVisible();
+  server.store('heron', null, 'The first');
+  await expect(pill).toBeVisible();
+  // Also where she is already.
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The first')).toBeVisible();
+  await expect(pill).toHaveCount(0);
+
+  await lists.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  server.store('heron', null, 'The second');
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await expect(rows.getByText('The second')).toHaveCount(0);
+  await page.goForward();
+  await lists.getByRole('link', { name: 'Feed' }).click();
+  await expect(rows.getByText('The second')).toBeVisible();
+});
+
 test('all topics, one of them, and back to the page as it was', async ({ page, server }) => {
   const names = ['billing', 'garden', 'hiring', 'kitchen', 'office', 'press', 'travel', 'website'];
   for (const name of names) server.store('moss', null, `About ${name}`).topics = [name];

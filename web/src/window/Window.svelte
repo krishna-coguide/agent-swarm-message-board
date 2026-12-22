@@ -4,7 +4,7 @@
   import type { Room } from '../frame/Frame.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import { addressOf, type Go, newPostIn, type View } from '../router';
-  import { type Choice, rowsOf } from './choice.svelte';
+  import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
   import List, { nameOf } from './List.svelte';
 
@@ -18,16 +18,18 @@
   };
   let { board, choice, view, go, room }: Props = $props();
   const { width, moving } = $derived(room);
+  let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
-  // Whoever opens the Inbox has seen its number, and comes for what is new. Before the first one is
-  // chosen below.
+  // Whoever presses a row in the side has seen its number, and comes for what is new. Before the
+  // first one is chosen below.
   $effect.pre(() => {
-    if (!isInbox) return;
-    untrack(() => list.waiting && list.letIn());
+    if (choice.pressed !== keyOf(view)) return;
+    untrack(letIn);
+    choice.pressed = null;
   });
   const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
@@ -67,15 +69,18 @@
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
   });
 
-  function onletin(isMany: boolean): void {
+  /** Also what the key `n` does. */
+  function letIn(): void {
+    const count = choice.letIn(view);
+    if (count === 0) return;
+    listed?.toTop();
+    if (!isFeed) return;
     void moving.again();
-    if (!isMany || width === 'phone') return;
+    if (count !== 'many' || width === 'phone') return;
     // The feed begins anew, and so does what is read beside it.
     choice.lastOpen = null;
     if (view.item !== null) go({ ...view, item: null }, 'replace');
   }
-
-  let listed = $state<List>();
 </script>
 
 <Columns
@@ -87,9 +92,9 @@
   isSearch={view.words !== ''}
   {isInbox}
   newPost={newPostIn(board.swarm, open, emptyTopicIn(board, view))}
-  letIn={() => listed?.letIn()}
+  {letIn}
 >
   {#snippet list(isTouched)}
-    <List bind:this={listed} {board} {choice} {view} {open} {isTouched} {onletin} />
+    <List bind:this={listed} {board} {choice} {view} {open} {isTouched} {letIn} />
   {/snippet}
 </Columns>
