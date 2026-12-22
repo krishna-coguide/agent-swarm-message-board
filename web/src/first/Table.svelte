@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
+  import { SEND_KEYS } from '../parts/keys';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain, reasonOf } from '../parts/refusal';
-  import { findUnheard, readText } from '../writing/marks';
+  import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
   import { lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
@@ -48,7 +51,21 @@
     if (isPost && line && now) return `${now.author} has posted`;
     return others[0] ? `${others[0]} has joined` : '';
   });
-  const answered = $derived(said.findLast(({ author }) => author !== board.me));
+  const isSeated = $derived(morning.birds.length > 2);
+  // Whom the line answers changes with the sentence: until the one before has sat down it is his.
+  const SIT_MS = 170;
+  let standing = $state.raw(untrack(() => now));
+  $effect(() => {
+    const next = now;
+    const isAtOnce = !untrack(() => isSeated) || prefersReducedMotion.current;
+    const timer = setTimeout(() => (standing = next), isAtOnce ? 0 : SIT_MS);
+    return () => clearTimeout(timer);
+  });
+  const seen = $derived(isSeated ? standing : now);
+  const answered = $derived.by(() => {
+    const at = said.findIndex(({ item }) => item === seen?.item);
+    return said.slice(0, at < 0 ? undefined : at + 1).findLast(({ author }) => author !== board.me);
+  });
   const progress = $derived(sent?.state.type);
   const refusal = $derived(sent?.state.type === 'refused' ? sent.state.refusal : null);
   const near = $derived(refusal?.code === 'near_topic' ? refusal.near : null);
@@ -70,15 +87,29 @@
     silent !== null &&
       said.some(({ author, mentions }) => author === board.me && mentions.includes(silent)),
   );
+  /** Who has just come. */
+  let came = $state<string | null>(null);
+  const CAME_MS = 4000;
+  // Whoever is there when it is first known has not come just now.
+  const count = $derived(board.busy ? morning.birds.length : 0);
+  let known = untrack(() => count);
+  $effect(() => {
+    came = known > 0 && count > known && count > 2 ? untrack(() => others[0] ?? null) : null;
+    known = count;
+    const timer = setTimeout(() => (came = null), CAME_MS);
+    return () => clearTimeout(timer);
+  });
+  /** Something stands at the right, where the phone has "Let others in". */
+  const isNoted = $derived(silent ?? morning.coming ?? came ?? morning.waiting.length > 0);
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
-    if (answered && now !== undefined && now.author !== board.me) {
-      return { words: `Reply to ${now.author}` };
+    if (answered && seen && seen.author !== board.me) {
+      return { words: `Reply to ${seen.author}` };
     }
     if (!answered && others[0]) {
       return { name: others[0], words: ` has joined${isGreeted ? '' : '. Say hello'}` };
     }
-    return { words: 'Say more' };
+    return { words: others.length ? 'Reply' : 'Say more' };
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const problem = $derived(isPost ? titleProblem(line) : commentProblem(line));
@@ -201,6 +232,24 @@
     }
   }
 
+  /** As in Text.svelte: lines that stand under each other here also do once they are drawn. */
+  function breakLine(event: InputEvent & { currentTarget: HTMLTextAreaElement }): void {
+    if (isPost || event.isComposing) return;
+    const { value, selectionStart: start, selectionEnd: end } = event.currentTarget;
+    const isBack = event.inputType === 'deleteContentBackward' && start === end;
+    const edit =
+      event.inputType === 'insertLineBreak'
+        ? breakAt(value, start, end)
+        : isBack
+          ? joinAt(value, start)
+          : null;
+    if (!edit) return;
+    event.preventDefault();
+    event.currentTarget.setSelectionRange(edit.start, edit.end);
+    // As in `tell`.
+    document.execCommand(edit.words ? 'insertText' : 'delete', false, edit.words);
+  }
+
   const topicOnly = namesOnly((name) => {
     hasChosen = true;
     draft.topics = name ? [name] : [];
@@ -247,15 +296,18 @@
             {now}
             {before}
             {addressee}
-            joined={silent}
-            isBegun={line !== '' || isGreeted}
+            waiting={morning.waiting.at(-1)?.author ?? null}
+            onhear={() => morning.hear()}
+            joined={silent ?? morning.coming ?? came}
+            isUngreeted={silent !== null && line === '' && !isGreeted}
+            {isSeated}
             {width}
             {isPhone}
           />
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost ? shown && faster : silent)}
+    {#if isPhone && !(isPost ? shown && faster : isNoted)}
       <div class="invite"><Invite swarm={board.swarm} /></div>
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>
@@ -285,6 +337,7 @@
             bind:this={field}
             bind:value={() => shown, write}
             onkeydown={press}
+            onbeforeinput={breakLine}
             {@attach follow}></textarea>
         </div>
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
@@ -311,10 +364,7 @@
           {/if}
           <p class="status" role="status">
             {#if isOutdated}
-              <Outdated
-                hasUnkept={board.hasUnkept}
-                kept={isPhone ? 'It is kept here.' : undefined}
-              />
+              <Outdated unkept={board.unkept} kept={isPhone ? 'It is kept here.' : undefined} />
             {:else if near}
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
@@ -386,6 +436,9 @@
               Retry
             </button>
           {:else}
+            {#if canSend && !isPhone && !unheard && !isOutdated}
+              <span class="how">{SEND_KEYS}</span>
+            {/if}
             <button bind:this={button} class={{ send: true, ready: canSend }}>
               {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
             </button>
@@ -403,7 +456,7 @@
     bottom: 0;
     left: var(--table-side, calc(50% - 320px));
     border-radius: 36px 36px 0 0;
-    transition: 0.34s ease-in-out;
+    transition: 0.25s ease-in-out;
     transition-property: right, left;
     background: var(--ground);
     /* The room's edge ends where the table begins: there it is the page itself. */
@@ -672,6 +725,16 @@
     }
   }
 
+  .how {
+    margin-left: auto;
+    color: var(--text-3);
+    font-size: 13px;
+
+    + .send {
+      margin-left: 0;
+    }
+  }
+
   /* Two buttons, and the names of topics can be long. */
   .near {
     flex-wrap: wrap;
@@ -699,7 +762,7 @@
 
     .write {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: 1fr auto auto;
       align-items: end;
       padding-top: 15px;
       border-top: 1px solid var(--edge);
@@ -756,6 +819,11 @@
 
     .send {
       font-size: 17px;
+    }
+
+    .how {
+      margin-right: 14px;
+      line-height: 40px;
     }
 
     /* Her line and what is said about it are as high together as the button beside them. */

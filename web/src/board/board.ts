@@ -19,7 +19,7 @@ export type Session = {
    * later one makes a new board. */
   readonly board: Board | null;
   /** What she typed and sent, also while there is no board. It comes back with her. */
-  readonly writing: Pick<Board, 'unsettled' | 'hasUnkept'> | null;
+  readonly writing: Pick<Board, 'unsettled' | 'unkept'> | null;
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
@@ -59,9 +59,9 @@ export type Board = {
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
   markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
-  /** For what lies open beside the Inbox. It is kept as read at once, but only after somebody has
-   * done anything on this page, or a tab that the browser opens again would read what nobody saw. It
-   * shows as read when the function given back is called. */
+  /** For what lies open. It is read at once, but only after somebody has done anything on this page,
+   * or a tab that the browser opens again would read what nobody saw. In the Inbox it stays new until
+   * the function given back is called. */
   holdRead(item: Pick<Item, 'item' | 'posted_at'>): () => void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
@@ -84,10 +84,13 @@ export type Board = {
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
-  /** Something put in here stands only on this page, and closing it would lose it: the browser has
-   * no room, another name has signed in since, or a file is on its way. */
-  readonly hasUnkept: boolean;
+  /** What stands only on this page, and closing it would lose it. */
+  readonly unkept: Unkept;
 };
+
+/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
+ * is on its way, or several. */
+export type Unkept = 'words' | 'file' | 'files' | null;
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 
@@ -97,7 +100,8 @@ export type List = {
   /** Of an author, null for every other source. It changes only when the list is opened and with
    * `letIn`. */
   readonly talksWith: TalksWith | null;
-  /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
+  /** How many new ones wait. The reader's own come in with the next `letIn` and count only on her
+   * own page. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
   /** It is `opened` with it. */

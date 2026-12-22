@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import { lay } from '../parts/over';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
   import type { Shown } from './shown';
@@ -29,6 +30,7 @@
     measure();
     element.showModal();
     close.focus();
+    return lay(() => element.close());
   }
 
   // What had the focus may have gone with the picture before.

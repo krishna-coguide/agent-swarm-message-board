@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
   import { openedAt } from '../files/opened';
@@ -47,6 +47,9 @@
     /** Opens the first of what is found. */
     enter?: () => void;
     letIn: () => void;
+    /** How the open post was left when another page came in between: what was unfolded, and how far
+     * it was scrolled. */
+    kept: { whole: string[]; key: string | null; top: number };
   };
   let {
     room,
@@ -64,6 +67,7 @@
     newPost,
     enter = () => {},
     letIn,
+    kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
@@ -71,11 +75,13 @@
   const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
-    void key;
     isTouched = false;
+    if (start?.key !== key) start = null;
   });
 
-  let whole = $state.raw<string[]>([]);
+  let whole = $state.raw(untrack(() => kept.whole));
+  // Only for the post that lay open then, until another one is opened.
+  let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
@@ -116,7 +122,7 @@
   }
 
   function unfold() {
-    if (key !== null) whole = [...whole, key];
+    if (key !== null) whole = kept.whole = [...whole, key];
   }
 
   function press(event: KeyboardEvent) {
@@ -178,7 +184,7 @@
       case 'd':
         return repeat || opened ? undefined : () => post?.press('down');
       case 'w':
-        return repeat || opened ? undefined : () => void post?.look();
+        return repeat ? undefined : () => void (page ?? post)?.look();
       case 'r':
         return opened ? undefined : () => post?.write();
       case 'c':
@@ -208,7 +214,7 @@
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} isApart /></p>
+        <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
     {/if}
     {#if nobody}
@@ -233,11 +239,13 @@
             {covered}
             onunfold={unfold}
             ontouch={() => (isTouched = true)}
+            top={start?.key === key ? start.top : 0}
+            onscrolled={(top) => Object.assign(kept, { key, top })}
           />
         </div>
       {/key}
       {#if opened}
-        {#key opened.file.name}
+        {#key `${open.item} ${opened.file.name}`}
           <Opened bind:this={page} swarm={open.board.swarm} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}

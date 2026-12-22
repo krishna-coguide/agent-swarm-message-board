@@ -88,7 +88,7 @@
   bind:clientWidth={wide}
 >
   <Bird {name} size={HIS_SIZE * scale} grey={isBadly} />
-  <h1 {@attach isPhone && watched}>{name}</h1>
+  <h1 tabindex="-1" {@attach isPhone && watched}>{name}</h1>
   {#if talksWith.names.length}
     <p aria-hidden="true">
       <span>{`${start} `}</span>
@@ -157,6 +157,7 @@
 
   h1 {
     overflow: hidden;
+    outline: 0;
     margin-top: 10px;
     color: var(--text-1);
     font-size: 26px;

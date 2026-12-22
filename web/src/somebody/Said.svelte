@@ -114,9 +114,9 @@
     </Under>
   </div>
   {#if isLarge && kind.type === 'post' && words}
-    <p class="text">{words}</p>
+    <p class="text"><WholeNames text={words} /></p>
   {:else if parts}
-    <p class="text" {@attach isAllHere && read(listed)}>{parts[1]}</p>
+    <p class="text" {@attach isAllHere && read(listed)}><WholeNames text={parts[1]} /></p>
   {/if}
   {#if last !== 'nobody'}
     <LastWord word={lastWord} {isLarge} {read} />

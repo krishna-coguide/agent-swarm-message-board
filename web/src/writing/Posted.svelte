@@ -9,6 +9,7 @@
   import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { isTyping } from '../parts/keys';
   import WholeNames from '../parts/WholeNames.svelte';
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
@@ -83,6 +84,8 @@
   let isArriving = $state(false);
 
   onMount(async () => {
+    // The button she pressed is gone.
+    if (document.activeElement === document.body) title.focus({ preventScroll: true });
     if (arrive) await comeHere(arrive);
     onsit(board.me, sent.topics);
   });
@@ -139,6 +142,13 @@
     isSaid = true;
   }
 
+  function press(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented || isTyping(event)) return;
+    if (document.querySelector(':popover-open')) return;
+    event.preventDefault();
+    onfeed();
+  }
+
   const isInSight = (element: HTMLElement) =>
     element.getBoundingClientRect().bottom < page.getBoundingClientRect().bottom;
 
@@ -176,6 +186,8 @@
   onpointerdown={() => (isTouched = true)}
   onwheel={() => (isTouched = true)}
 />
+<!-- Before the window hears it, which would go one more step back from an empty topic. -->
+<svelte:document onkeydown={press} />
 
 <div class={['posted', size, { arriving: isArriving }]} bind:this={page}>
   <span class="me" bind:this={me}>
@@ -233,7 +245,7 @@
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
     <div class="words" bind:this={words}>
-      <h1 bind:this={title}><WholeNames text={post.title} /></h1>
+      <h1 tabindex="-1" bind:this={title}><WholeNames text={post.title} /></h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
@@ -450,6 +462,7 @@
   }
 
   h1 {
+    outline: 0;
     color: var(--text-1);
     font-size: 26px;
     font-weight: 650;

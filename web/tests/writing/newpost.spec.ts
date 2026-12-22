@@ -63,6 +63,14 @@ test('from the title Tab leads into the text, and only then to the topics', asyn
   await expect(poster.button('Topic')).toBeVisible();
 });
 
+test('without a topic Ctrl Enter leads to where one is missing', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March is not possible.');
+  await poster.text.press('Control+Enter');
+  await expect(poster.page.getByRole('combobox', { name: 'Topic' })).toBeFocused();
+  expect(await poster.sent()).toEqual([]);
+});
+
 test('a typed topic is never left out in silence', async ({ poster }) => {
   const { page } = poster;
   await poster.open();
@@ -86,10 +94,12 @@ test('a typed topic is never left out in silence', async ({ poster }) => {
     await press();
     await expect(line).toBeFocused();
     await expect(line).toHaveValue('web');
+    await poster.says('Finish #web, or take it out');
   }
   expect(await poster.sent()).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(poster.text).toBeFocused();
+  await expect(page.locator('footer')).not.toContainText('Finish');
 
   // Half a word is another topic only if she says so.
   await poster.button('Topic').click();

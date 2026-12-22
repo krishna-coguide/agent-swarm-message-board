@@ -40,9 +40,9 @@
     {board}
     about={null}
     topic={name}
-    isInPlace
     {width}
-    onclose={() => onopen(null)}
+    onclose={null}
+    onfeed={() => onopen(null)}
     {onopen}
     {onsit}
   />

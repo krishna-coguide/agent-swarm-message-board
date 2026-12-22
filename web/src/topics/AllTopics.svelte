@@ -13,6 +13,7 @@
   import { isTyping } from '../parts/keys';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { liesOver } from '../parts/over';
   import { addressOf, pageAt } from '../router';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
@@ -138,7 +139,7 @@
   // the history knows which it was.
   onMount(() => {
     const open = () => {
-      if (pageAt(new URL(location.href)).type !== 'topics') return;
+      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
       topics.open(window.navigation?.currentEntry?.id, room.moving);
     };
     open();
@@ -198,7 +199,7 @@
   aria-labelledby="topics-name"
 >
   <header class={{ seek: room.search.isAtHead }}>
-    <h1 id="topics-name" class={{ spoken: room.search.isAtHead }}>Topics</h1>
+    <h1 id="topics-name" class={{ spoken: room.search.isAtHead }} tabindex="-1">Topics</h1>
     {#if room.search.isAtHead}
       <Find
         words={typing.words}
@@ -242,7 +243,7 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && silence}
-              <div class="silence">Nobody has spoken for {silence}</div>
+              <div class="silence">Nobody has spoken {silence}</div>
             {/if}
           </div>
         </div>
@@ -342,6 +343,7 @@
   }
 
   h1 {
+    outline: 0;
     color: var(--text-1);
     font-size: 18px;
     font-weight: 650;

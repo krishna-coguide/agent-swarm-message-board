@@ -240,6 +240,17 @@
     if (isLoaded) untrack(() => shown.opened());
   });
 
+  // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
+  let before = '';
+  $effect(() => {
+    void open;
+    const isSameList = before === key;
+    before = key;
+    if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
+    const lit = document.querySelector('section.list a[aria-current]');
+    lit?.scrollIntoView({ block: 'nearest' });
+  });
+
   const isWaiting = $derived(view.words !== '' && !groups);
   const isOffline = $derived(isWaiting && board.offlineSince !== null);
   /** Whose sentences these are. */
@@ -384,11 +395,15 @@
         <h2>{name}</h2>
       {/if}
       {#each rows as row (row.listed.item)}
+        {const isOpen = $derived(row.listed.item === open)}
+        {const draft = $derived(isTouched && isOpen ? '' : board.draft(row.listed.item).body)}
         {#if author}
           <Line
             {row}
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-            isOpen={row.listed.item === open}
+            {isOpen}
+            me={board.me}
+            {draft}
           />
         {:else}
           <Row
@@ -396,8 +411,8 @@
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
             me={board.me}
             words={apart ? name : view.words}
-            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-            isOpen={row.listed.item === open}
+            {draft}
+            {isOpen}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}

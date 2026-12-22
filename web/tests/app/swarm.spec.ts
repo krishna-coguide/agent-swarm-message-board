@@ -270,6 +270,27 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(reply(page)).toHaveValue('u');
 });
 
+test('who answers while she writes is heard after her own words', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Where do I start?').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox', { name: 'Reply to heron' }).fill('With the build');
+  server.store('pip', 1, 'It is red.');
+  const news = room.getByRole('button', { name: 'pip has answered' });
+  await expect(news).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect(room.getByRole('textbox').first()).toHaveValue('');
+  await expect(room.getByText('With the build')).toBeVisible();
+  await expect(news).toBeVisible();
+  await expect(room.getByText('It is red.')).toHaveCount(0);
+  await page.clock.fastForward(4000);
+  await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();
+  await expect(room.getByText('It is red.')).toBeVisible();
+});
+
 test('an address that leads nowhere shows the swarm that was open last', async ({
   page,
   server,
@@ -304,8 +325,11 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await expect(title(page)).toHaveText('@dana the second');
   await expect(page).toHaveTitle('(2) Qualm');
 
+  // The title comes before the text, and nobody has read what is not there yet.
+  await expect(reply(page)).toBeVisible();
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
+  await expect(reply(page)).toBeVisible();
   await expect(page).toHaveTitle('(1) Qualm');
   // Closing it is leaving too.
   await page.reload();
@@ -328,7 +352,13 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=\d+$/);
   await expect(title(page)).toHaveText('@dana look');
   await expect(page).toHaveTitle('(1) Qualm');
+  const row = page.locator('.rows a[aria-current]');
+  await expect(row).toHaveClass(/unread/);
   await page.keyboard.press('Space');
+  await expect(row).not.toHaveClass(/unread/);
+  // The number waits until she leaves it, as in the Inbox.
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
 });
 
@@ -359,11 +389,14 @@ test('a press in the side lets in what waits there, and Back does not', async ({
   const lists = page.getByRole('navigation', { name: 'Lists' });
   const pill = page.getByRole('button', { name: '1 new' });
   await expect(rows.getByText('Night 20')).toBeVisible();
+  // What she writes elsewhere is not new to her, and comes in with the rest.
+  server.store('dana', null, 'From her phone');
   server.store('heron', null, 'The first');
   await expect(pill).toBeVisible();
   // Also where she is already.
   await lists.getByRole('link', { name: 'Feed' }).click();
   await expect(rows.getByText('The first')).toBeVisible();
+  await expect(rows.getByText('From her phone')).toBeVisible();
   await expect(pill).toHaveCount(0);
 
   await lists.getByRole('link', { name: 'Inbox' }).click();
@@ -567,6 +600,59 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to the feed' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
+test('whoever goes on by keyboard stands at the heading of the new page', async ({
+  page,
+  server,
+}) => {
+  server.store('moss', 1, 'Here too');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const heading = (name: string) => page.getByRole('heading', { level: 1, name });
+  const press = (role: 'link' | 'button', name: string) =>
+    page.getByRole(role, { name, exact: true }).last().press('Enter');
+  await press('link', 'moss');
+  await expect(heading('moss')).toBeFocused();
+  await page.goBack();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await press('link', '#release');
+  await expect(heading('release')).toBeFocused();
+
+  await page.goto('/s/atlas/new?topic=release');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Ninety days');
+  await press('button', 'Post to atlas');
+  await expect(heading('Ninety days')).toBeFocused();
+  await press('button', 'Back to the feed');
+  await expect(heading('Feed')).toBeFocused();
+});
+
+test('a draft from elsewhere goes to the topic under whose name it stands', async ({
+  page,
+  server,
+}) => {
+  const chosen = page.getByRole('button', { name: /^Take #/ });
+  const begin = async (words: string, at: string, then: string) => {
+    await page.goto(`/s/atlas/topic/${at}`);
+    await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+    await page.keyboard.type(words);
+    await page.evaluate((to) => navigation.navigate(to).finished, `/s/atlas/topic/${then}`);
+    await expect(chosen).toHaveText([`#${at}`, `#${then}`]);
+  };
+  await begin('Who is there on Friday', 'rota', 'design');
+  // The first press only wakes it. Nothing in it is changed.
+  const post = page.getByRole('button', { name: /^Post/ });
+  await post.click();
+  await post.click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+  expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
+
+  await begin('Two tills are shut', 'tills', 'shops');
+  await page.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(chosen).toHaveText(['#shops']);
+  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(chosen).toHaveText(['#tills', '#shops']);
 });
 
 test('what waits in the feed still counts after she has only come back to it', async ({

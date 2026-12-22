@@ -10,7 +10,10 @@ const greetingOf = (name: string) => `@${name}, `;
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
-  // What the two deriveds below remember of their last value.
+  // What the deriveds below remember of their last value.
+  #order: number[] = [];
+  #turns: { item: number; author: string }[] = [];
+  #sitting: string[] = [];
   #lastOn: number | null | undefined;
   #stood = false;
 
@@ -22,12 +25,33 @@ export class Morning {
     return post ? this.#board.thread(post) : null;
   });
 
-  /** The post first, then its comments. Empty until somebody has said something. */
-  readonly said = $derived.by((): Item[] => {
+  readonly #letIn = $derived.by((): Item[] => {
     const post = this.#thread?.post;
     if (!post || post === 'gone') return [];
     return [post, ...(this.#thread?.parts ?? []).filter((part) => 'item' in part)];
   });
+
+  /** The last one that was asked to the table. */
+  #heard = $state(0);
+
+  /** As it came to the table, the post first. Empty until somebody has said something. */
+  readonly said = $derived.by((): Item[] => {
+    const all = this.#letIn;
+    // What waited while she wrote is older than what she wrote, and comes after it all the same. The
+    // board lets it in together with hers, and here it waits until it is heard.
+    const known = this.#order.flatMap((item) => all.find((said) => said.item === item) ?? []);
+    const isHeard = ({ item, author }: Item) =>
+      !known.length || author === this.#board.me || item <= this.#heard;
+    const said = [...known, ...all.filter((item) => !known.includes(item) && isHeard(item))];
+    this.#order = said.map(({ item }) => item);
+    return said;
+  });
+
+  /** What others have answered and is not on the table yet. */
+  readonly waiting = $derived.by((): readonly Item[] => [
+    ...this.#letIn.filter((item) => !this.said.includes(item)),
+    ...(this.#thread?.waiting ?? []),
+  ]);
 
   /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
   isSeen = $state(false);
@@ -114,14 +138,35 @@ export class Morning {
     return greetings.includes(shown) ? '' : shown;
   }
 
-  /** At most ten, in their places. The large seat is hers, also if somebody else was faster. */
-  readonly birds = $derived.by((): string[] => {
+  /** Who has had the word here, one after the other. The last one has it. */
+  readonly speakers = $derived.by((): string[] => {
+    const now = this.end ?? (this.on === null ? undefined : this.said.at(-1));
+    if (!now) return [];
+    const { item, author } = now;
+    if (this.#turns.at(-1)?.item !== item) this.#turns = [...this.#turns, { item, author }];
+    return this.#turns.map(({ author }) => author);
+  });
+
+  /** At most ten. The first seat is hers, also if somebody else was faster. */
+  readonly #here = $derived.by((): string[] => {
     const speakers = [...this.said, ...(this.end ? [this.end] : [])].map(({ author }) => author);
     const { names = 0, recent_names: latest = [] } = this.#board.busy ?? {};
     const joined = latest.toReversed();
     const inOrder = names <= MOST_BIRDS ? [...joined, ...speakers] : [...speakers, ...latest];
     return once([this.#board.me, ...inOrder]).slice(0, MOST_BIRDS);
   });
+
+  /** In their places. From the third on nobody comes in while she writes, unless his sentence is the
+   * one on the table. */
+  readonly birds = $derived.by((): string[] => {
+    const speaker = this.speakers.at(-1);
+    const isMissing = speaker !== undefined && !this.#sitting.includes(speaker);
+    if (!this.line || this.#sitting.length < 2 || isMissing) this.#sitting = this.#here;
+    return this.#sitting;
+  });
+
+  /** Who comes in once her line is empty. */
+  readonly coming = $derived(this.#here.findLast((name) => !this.birds.includes(name)) ?? null);
 
   constructor(board: Board) {
     this.#board = board;
@@ -130,8 +175,16 @@ export class Morning {
 
   /** Nobody has to ask for what is new here: an empty chair says nothing. */
   letIn(): void {
-    if (this.#list.waiting) this.#list.letIn();
-    if (this.#thread?.waiting.length) this.#thread.letIn();
+    this.#list.letIn();
+  }
+
+  /** What waits comes to the table. What stands in the line answers it from then on. */
+  hear(): void {
+    const next = this.waiting.at(-1);
+    if (!next) return;
+    this.#heard = next.item;
+    this.#thread?.letIn();
+    if (this.on !== null && this.draft.body) this.draft.to = next.item;
   }
 
   get #fits(): boolean | null {

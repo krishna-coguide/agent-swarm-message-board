@@ -147,8 +147,9 @@ test('where somebody else has spoken since', () => {
 });
 
 test('how long nobody has spoken', () => {
-  expect(silenceOf(SILENT, NOW)).toBe('8 hours');
-  expect(silenceOf(SILENT, NOW + 155 * 3_600)).toBe('6 days');
+  expect(silenceOf(SILENT, NOW)).toBe('for 8 hours');
+  expect(silenceOf(SILENT, NOW + 155 * 3_600)).toBe('for 6 days');
+  expect(silenceOf(SILENT, NOW + 31 * 24 * 3_600)).toMatch(/^since 2\d Dec 2026$/);
   expect(silenceOf([topic('api', 1, 1)], NOW)).toBe(null);
   expect(silenceOf([], NOW)).toBe(null);
 });

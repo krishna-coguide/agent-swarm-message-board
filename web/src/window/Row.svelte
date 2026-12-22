@@ -6,7 +6,9 @@
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Row } from '../wire';
+  import Begun from './Begun.svelte';
   import { firstIn, fromFirstFound, type Piece, piecesOf, wordsOf } from './found';
   import { whole } from './whole';
 
@@ -107,13 +109,6 @@
     if (!words) return said;
     return kind.type === 'post' ? kind.title : opening.map(({ text }) => text).join('');
   });
-
-  const DRAFT_CHARS = 64;
-  const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
-  const isDraftCut = $derived(draftLine.length > DRAFT_CHARS);
-  const draftEnd = $derived(
-    isDraftCut ? draftLine.slice(-DRAFT_CHARS).replace(/^\S*\s/, '') : draftLine,
-  );
 </script>
 
 {#snippet marked(pieces: Piece[])}
@@ -144,7 +139,7 @@
           {@render marked(kind.type === 'post' ? inTitle : opening)}
         {:else}
           {#each parts as part, index (index)}
-            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+            {#if index % 2}<span class="you">{part}</span>{:else}<WholeNames text={part} />{/if}
           {/each}
         {/if}
       </span>
@@ -191,14 +186,7 @@
         {/if}
       {/if}
     </span>
-    {#if draftEnd}
-      <span class="draft">
-        <Bird name={me} size={18} />
-        <span class="spoken">You began to write:</span>
-        {#if isDraftCut}…{/if}
-        <span class="end"><span>{draftEnd}</span></span>
-      </span>
-    {/if}
+    <Begun {draft} {me} />
   </span>
 </a>
 
@@ -278,18 +266,27 @@
     color: var(--text-1);
   }
 
+  .said .title {
+    overflow: hidden;
+    max-height: 2lh;
+
+    > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+  }
+
   /* As high before the words around what was found are there as with them. */
   .further.said .title {
-    display: -webkit-box;
-    overflow: hidden;
-    height: 40px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    height: 2lh;
   }
 
   .you {
     color: var(--you-text);
+    white-space: nowrap;
   }
 
   .facts {
@@ -384,34 +381,6 @@
     color: var(--text-1);
   }
 
-  .draft {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 9px;
-    color: var(--text-3);
-    font-size: 13px;
-    line-height: 18px;
-    white-space: nowrap;
-
-    > :global(svg) {
-      opacity: 0.55;
-    }
-  }
-
-  /* Where there is not enough room the beginning is cut off: the end says where she stopped. */
-  .end {
-    display: flex;
-    flex: 1;
-    justify-content: flex-end;
-    overflow: hidden;
-    margin-left: -4px;
-
-    > span {
-      margin-right: auto;
-    }
-  }
-
   .mine :global(svg) {
     fill: currentColor;
   }
@@ -466,10 +435,6 @@
     .title {
       font-size: 15.5px;
       line-height: 21px;
-    }
-
-    .further.said .title {
-      height: 42px;
     }
   }
 </style>

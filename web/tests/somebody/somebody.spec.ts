@@ -118,6 +118,28 @@ test('on the phone the way back leads to where she came from', async ({ page }) 
   await expect(page).toHaveURL(/\/inbox$/);
 });
 
+test('on the phone it begins at the top, and stands where she left it when she comes back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '?name=heron-ops');
+  const top = () => page.locator('.somebody').evaluate((box) => box.scrollTop);
+  await sentence(page, 'The night shift needs').getByRole('link').click();
+  await page
+    .getByRole('region', { name: 'Open post' })
+    .getByRole('link', { name: 'heron-ops' })
+    .last()
+    .click();
+  await expect(sentence(page, 'The lock holds')).toBeVisible();
+  expect(await top()).toBe(0);
+  await expect(page.locator('.held')).toHaveCount(0);
+
+  await sentence(page, 'The night shift needs').getByRole('link').click();
+  await page.goBack();
+  await expect(page.locator('.held')).toContainText('The night shift needs');
+  expect(await top()).toBeGreaterThan(0);
+});
+
 test('out of a sentence is one step back, and the next leads to where she came from', async ({
   page,
 }) => {
@@ -136,6 +158,20 @@ test('out of a sentence is one step back, and the next leads to where she came f
   }
   await page.goBack();
   await expect(page).toHaveURL(/platform\/\?item=4146$/);
+});
+
+test('on the phone the way back leads to the page and not to what lay over it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '?name=heron-ops');
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  const yours = page.getByRole('region', { name: 'Yours' });
+  await yours.locator('.her').click();
+  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(yours).toBeHidden();
 });
 
 test('beside an open sentence stands only whom he speaks to himself', async ({ page }) => {

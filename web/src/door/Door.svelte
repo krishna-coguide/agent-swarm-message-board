@@ -105,7 +105,8 @@
   // With a keyboard on the glass one should see Qualm's sentence, the bird and the name.
   function showRoom() {
     const isTyping = narrow.current && document.activeElement === nameField;
-    if (isTyping && (visualViewport?.height ?? innerHeight) < 600) scrollTo({ top: 208 });
+    if (isTyping && (visualViewport?.height ?? innerHeight) < 600)
+      scrollTo({ top: room?.topOfSpeech() });
   }
 
   function typeName(name: string, odd: boolean) {

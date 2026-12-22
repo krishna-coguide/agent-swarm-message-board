@@ -489,6 +489,27 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
 });
 
+test('on the phone Back takes away what lies on top, and the page under it stays', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open();
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  const heading = dana.list.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Inbox');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await page.getByRole('button', { name: 'Let others into platform' }).click();
+  await expect(page.getByText('qualm join NAME')).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible();
+  await page.goBack();
+  await expect(heading).toHaveText('Inbox');
+  await expect(page).toHaveURL(/\/inbox$/);
+});
+
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
   await dana.open('?later');
   await dana.link(/^Inbox/).click();
@@ -750,4 +771,29 @@ test('a row keeps its height when it is read', async ({ dana, page }) => {
   await row.click();
   await expect(title).toHaveCSS('font-weight', '400');
   expect(await row.boundingBox()).toEqual(before);
+});
+
+test('a comment she came for is read, and not the post it stands under', async ({ dana, page }) => {
+  await dana.open();
+  await page.getByRole('textbox', { name: 'Search' }).fill('lock');
+  await dana.list.locator('[data-item="4152"]').click();
+  await expect(dana.post.locator('[data-comment="4152"]')).toBeInViewport();
+  await dana.link(/^Inbox/).click();
+  const isRead = (item: number) =>
+    page.evaluate((id) => {
+      const row = window.board.row(id);
+      return row && window.board.isRead(row);
+    }, item);
+  await expect.poll(() => isRead(4152)).toBe(true);
+  expect(await isRead(4146)).toBe(false);
+});
+
+test('without room for the beginning of the post, her comment still stands whole', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  await dana.open('?item=4150');
+  await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
 });

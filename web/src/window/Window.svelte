@@ -106,6 +106,7 @@
   enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
   {letIn}
+  kept={choice.kept}
 >
   {#snippet list(isTouched)}
     <List

@@ -26,10 +26,11 @@
 </script>
 
 <script lang="ts">
-  import { type Snippet, untrack } from 'svelte';
+  import { onMount, type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
+  import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, type View } from '../router';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
@@ -168,9 +169,19 @@
     isGrey: board.isBadlyRated,
     swarm: swarms.length > 1 ? board.swarm : null,
     hasNews: swarms.some(({ name, news }) => name !== board.swarm && news !== 0),
-    open: () => (isUnfolded = true),
+    open: () => {
+      isUnfolded = true;
+      layOver('hers');
+    },
   });
   setHers(() => (width === 'phone' ? hers : null));
+  onMount(() => {
+    const follow = () => {
+      if (width === 'phone') isUnfolded = liesOver('hers');
+    };
+    follow();
+    return followOver(follow);
+  });
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -181,11 +192,17 @@
     if (!finding && !side?.isInUse()) moving.begin();
   });
 
-  function hearClick({ target, ctrlKey, metaKey, shiftKey }: MouseEvent) {
+  function hearClick(event: MouseEvent) {
+    const { target, ctrlKey, metaKey, shiftKey } = event;
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
     if (target.closest('a')) isEmpty = false;
+    // The page it leads to is the one that lies under it.
+    if (width === 'phone' && isUnfolded && target.closest('a')?.href === location.href) {
+      event.preventDefault();
+      history.back();
+    }
     const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
@@ -241,7 +258,7 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {board} {swarms} {signOut} onleave={() => (isUnfolded = false)} />
+    <Mine {board} {swarms} {signOut} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
@@ -290,7 +307,7 @@
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
     {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {board} {view} isTopics={finding !== undefined} bind:isUnfolded />
+      <Tabs {board} {view} isTopics={finding !== undefined} {isUnfolded} />
     {/if}
   {/if}
   <Keys

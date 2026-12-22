@@ -7,6 +7,7 @@
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
   import Somebody from './somebody/Somebody.svelte';
+  import { wayBack } from './somebody/way';
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
@@ -151,6 +152,11 @@
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
+  /** As she left it, if she came from there. */
+  function backToFeed(item: number | null): void {
+    if (cameBy?.source.type === 'swarm') wayBack(swarm, null, item).go();
+    else openInFeed(item);
+  }
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
@@ -216,6 +222,18 @@
     return isOut;
   }
 
+  /** Another list, or another page. What is open beside a list is no other place. */
+  const place = $derived(page.type === 'window' ? keyOf(page.view) : page.type);
+  let stood = untrack(() => place);
+  // What she pressed is gone with the page before, so the keyboard and a screen reader go on from
+  // the new heading. Not where the page itself has taken the focus.
+  $effect(() => {
+    if (isUndecided || place === stood) return;
+    stood = place;
+    if (document.activeElement === document.body)
+      document.querySelector('h1')?.focus({ preventScroll: true });
+  });
+
   onMount(() => {
     const timer = setTimeout(() => (isSlow = true), QUICK_MS);
     return () => clearTimeout(timer);
@@ -256,7 +274,8 @@
                 about={page.about}
                 topic={page.topic}
                 width={room.width}
-                onclose={() => openInFeed(page.about)}
+                onclose={() => wayBack(swarm, null, page.about).go()}
+                onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
                 onsit={(name, topics) => room.moving.sit(name, topics)}
               />
@@ -272,8 +291,9 @@
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              onsit={(name, topics) => room.moving.sit(name, topics)}
             />
-          {:else if nobody !== null && choice}
+          {:else if nobody !== null && view?.item === null && choice}
             {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
@@ -295,7 +315,7 @@
             <Window
               board={shown}
               {choice}
-              {view}
+              view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}

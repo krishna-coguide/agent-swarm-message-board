@@ -156,13 +156,19 @@ test('a question she has not seen yet still counts in her inbox', async ({ dana,
   await expect(page.getByRole('link', { name: 'Inbox, 1 new' })).toBeVisible();
 });
 
-test('an answer goes to whom it was begun for', async ({ dana, page }) => {
+test('an answer goes to the sentence it was begun under, and that one stays', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
   await expect(page.getByRole('textbox', { name: 'Reply to heron' })).toBeFocused();
   await page.keyboard.type('With the');
   await dana.arrive(answer(3, 'moss', 'The build is red.', 2));
-  await expect(page.getByText('The build is red.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'moss has answered' })).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(page.getByText('The build is red.')).toBeHidden();
   await page.keyboard.type(' build');
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('With the build').first()).toBeVisible();
@@ -173,6 +179,29 @@ test('an answer goes to whom it was begun for', async ({ dana, page }) => {
     words: 'With the build',
     to: 2,
   });
+
+  // Hers stands long enough to be read, and then comes what waited.
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('The build is red.')).toBeHidden();
+  // Another answer does not put that off, and the last one is heard.
+  await dana.arrive(answer(5, 'heron', 'Since six.', 3));
+  // With each answer the real board makes all of them anew.
+  await page.evaluate(() => {
+    window.board.items = window.board.items.map((item) => ({ ...item }));
+  });
+  await expect(page.getByRole('button', { name: 'heron has answered' })).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('Since six.')).toBeVisible({ timeout: 1000 });
+
+  // Whoever asks for the next one answers that.
+  await page.keyboard.type('Who looks');
+  await dana.arrive(answer(6, 'moss', 'I do.', 5));
+  await page.getByRole('button', { name: 'moss has answered' }).click();
+  await expect(page.getByText('I do.')).toBeVisible();
+  await expect(dana.line).toHaveValue('Who looks');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.line).toHaveValue('');
+  expect((await dana.stored()).at(-1)?.to).toBe(6);
 });
 
 test('a refused post comes back as the post it was', async ({ dana, page }) => {
@@ -228,6 +257,18 @@ test('a post with a text never goes out from here without it', async ({ dana, pa
   await page.evaluate(() => window.board.unsettled[0]?.retry());
   await expect(dana.window).toBeVisible();
   expect(await texts()).toEqual(['', 'Two tests failed.']);
+});
+
+test('lines she writes under each other stay so', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana', 'heron']) });
+  await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
+  await expect(page.getByText('Where do I start?')).toBeVisible();
+  await page.keyboard.type('Two things.\nThe build\nand the nightly');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(dana.line).toHaveValue('Two things.  \nThe buildand the nightly');
+  await page.keyboard.press('Control+z');
+  await expect(dana.line).toHaveValue('Two things.  \nThe build  \nand the nightly');
 });
 
 test('of a long answer the table shows the beginning and the way to the rest', async ({

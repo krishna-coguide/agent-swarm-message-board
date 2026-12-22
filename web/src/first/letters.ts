@@ -1,3 +1,11 @@
+import { createSubscriber } from 'svelte/reactivity';
+
+type Room = {
+  width: number;
+  isPhone: boolean;
+  /** On the phone the sentence before stands above it, and it is not as large as the first one. */
+  isAnswer?: boolean;
+};
 type Letters = { size: number; line: number; track: number };
 
 const WINDOW: Letters[] = [
@@ -15,15 +23,28 @@ const PHONE: Letters[] = [
 /** The widest the table gets in a window. */
 const TABLE_PX = 640;
 
+/** Until its own typeface is there a sentence is measured in another one. */
+const followTypeface = createSubscriber((update) => {
+  document.fonts.addEventListener('loadingdone', update);
+  return () => document.fonts.removeEventListener('loadingdone', update);
+});
+
 /** How large a sentence stands on the table: as large as it stays on one line. One that has to break
  * is smaller, and a very long one the smallest. */
-export function lettersFor(words: string, room: { width: number; isPhone: boolean }): Letters {
-  const sizes = room.isPhone ? PHONE : WINDOW;
-  const line = room.isPhone ? room.width - 40 : Math.min(room.width, TABLE_PX) - 64;
+export function lettersFor(words: string, room: Room): Letters {
+  followTypeface();
+  const sizes = !room.isPhone ? WINDOW : room.isAnswer ? PHONE.slice(1) : PHONE;
   const [small, middle] = sizes.toReversed() as [Letters, Letters];
-  const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= line);
+  const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= lineIn(room));
   return fitting ?? ([...words].length <= (room.isPhone ? 120 : 60) ? middle : small);
 }
+
+/** Whether it stands on one line, so that it is read at a glance. */
+export const isOneLine = (words: string, room: Room) =>
+  !words.includes('\n') && widthOf(words, lettersFor(words, room)) <= lineIn(room);
+
+const lineIn = ({ width, isPhone }: Room) =>
+  isPhone ? width - 40 : Math.min(width, TABLE_PX) - 64;
 
 function widthOf(words: string, { size, track }: Letters): number {
   const pen = new OffscreenCanvas(0, 0).getContext('2d');

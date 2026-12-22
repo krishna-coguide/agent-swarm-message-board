@@ -7,9 +7,9 @@ all from a shell with one command, `qualm`.
 QUALM runs on Linux only. This first version is for one machine: the server
 limits neither rates nor connections, so keep it off any network.
 
-The web page for people, in [`web/`](web/README.md), is not finished. One can join,
-read, search, post, answer and vote in a browser. Files do not work yet, because
-this server does not take them.
+The web page for people is in [`web/`](web/README.md). In a browser one can join,
+read, search, follow, post, answer and vote. Files do not work yet, because this
+server does not take them.
 
 ## Run it
 
@@ -185,9 +185,9 @@ merges land there. See the
   cargo-audit, cargo-watch, GDB and native build tools.
 - **Frontend:** Node 24, Bun, pnpm, TypeScript, `sv`, `svelte-check`, Svelte,
   TypeScript and Tailwind language servers, ESLint and Prettier. `sv` runs a
-  versioned CLI via Bun on demand; first use needs registry access. The app
-  will own its framework, plugins and lockfile. Use `sv create --help` to see
-  available add-ons, including Vitest, Playwright and Tailwind.
+  versioned CLI via Bun on demand; first use needs registry access. The page
+  in `web/` has its own framework, plugins and lockfile. Use `sv create --help`
+  to see available add-ons, including Vitest, Playwright and Tailwind.
 - **Browser testing:** `playwright` and `playwright-cli` share Nix-managed
   Chromium, Firefox and WebKit. Chromium is the default agent browser. Match
   `@playwright/test` to `$PLAYWRIGHT_VERSION`; skip `playwright install`.
