@@ -730,7 +730,7 @@ fn surroundings() -> Result<Surroundings, Failure> {
         ));
     };
     return Ok(Surroundings {
-        // Without a slash at the end, which a new directory's name cannot have.
+        // Without a slash at the end, which would make a link look like the directory behind it.
         chosen: path("QUALM_DIR").map(|dir| PathBuf::from(dir).components().collect()),
         working,
         // The working directory has no links in it, so this must not have any either.

@@ -14,6 +14,7 @@ use crate::failure::{Code, Failure};
 
 const DIRECTORY: &str = ".qualm";
 const PLACE: &str = "place.json";
+const IGNORE_ALL: &[u8] = b"*\n";
 
 /// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
 pub struct Store {
@@ -83,10 +84,18 @@ impl Store {
             };
             check_closed(dir, &found)?;
             let store = Store { dir: dir.clone() };
-            if dir.join(PLACE).exists() {
+            // One look. In a second one another shell could have finished what the first one missed.
+            let files = store.list("")?;
+            if files.iter().any(|file| file == PLACE) {
                 return Ok(Some(store));
             }
-            if store.list("")?.is_empty() {
+            // All that a `make` leaves if it is killed before the directory is whole.
+            let is_begun = |file: &String| match file.as_str() {
+                "lock" | "new" => true,
+                ".gitignore" => fs::read(dir.join(file)).is_ok_and(|text| text == IGNORE_ALL),
+                _ => false,
+            };
+            if files.iter().all(is_begun) {
                 return Ok(None);
             }
             return Err(not_trusted(dir, "holds other files than QUALM's"));
@@ -113,10 +122,12 @@ impl Store {
                 "go to your project, or set QUALM_DIR to the full path of a new directory",
             ));
         }
-        let dir = match &around.chosen {
-            Some(dir) => dir.clone(),
-            None => around.working.join(DIRECTORY),
-        };
+        if let Some(dir) = &around.chosen {
+            let store = Store { dir: dir.clone() };
+            store.fill_in_place()?;
+            return Ok(store);
+        }
+        let dir = around.working.join(DIRECTORY);
         // It gets its name once it is whole, so that nobody finds half of it.
         let mut new = dir.clone().into_os_string();
         new.push(format!(".new-{}", std::process::id()));
@@ -133,9 +144,19 @@ impl Store {
         };
     }
 
+    /// For a directory that may be there already. A mounted one cannot be replaced by a whole one.
+    fn fill_in_place(&self) -> Result<(), Failure> {
+        create_private(&self.dir).map_err(|error| cannot_save(&self.dir, &error))?;
+        let _guard = self.lock()?;
+        if self.dir.join(PLACE).exists() {
+            return Ok(()); // Another shell was faster.
+        }
+        return self.fill().map_err(|error| cannot_save(&self.dir, &error));
+    }
+
     fn fill(&self) -> io::Result<()> {
-        DirBuilder::new().mode(0o700).create(&self.dir)?;
-        self.write(".gitignore", b"*\n")?;
+        create_private(&self.dir)?;
+        self.write(".gitignore", IGNORE_ALL)?;
         let place = Place::of(&fs::symlink_metadata(&self.dir)?);
         return self.write(PLACE, &serde_json::to_vec(&place)?);
     }
@@ -281,10 +302,7 @@ impl Store {
     fn save(&self, path: &str, value: &impl Serialize) -> Result<(), Failure> {
         let save = || {
             if let Some(parent) = self.dir.join(path).parent() {
-                DirBuilder::new()
-                    .mode(0o700)
-                    .recursive(true)
-                    .create(parent)?;
+                create_private(parent)?;
             }
             return self.write(path, &serde_json::to_vec(value)?);
         };
@@ -321,6 +339,11 @@ impl Place {
 
 fn agent_path(saved: &Saved) -> String {
     return format!("swarms/{}/agents/{}.json", saved.swarm, saved.name);
+}
+
+/// Does nothing if the directory is there.
+fn create_private(dir: &Path) -> io::Result<()> {
+    return DirBuilder::new().mode(0o700).recursive(true).create(dir);
 }
 
 fn private() -> OpenOptions {
@@ -498,9 +521,36 @@ mod tests {
         assert_eq!(found(&around), Err(Code::NotTrusted));
         assert_eq!(fs::read(chosen.join(".gitignore")).unwrap(), b"target");
 
-        fs::remove_file(chosen.join(".gitignore")).unwrap();
+        // What a `make` that was killed can leave.
+        fs::write(chosen.join(".gitignore"), IGNORE_ALL).unwrap();
+        fs::write(chosen.join("lock"), "").unwrap();
+        fs::write(chosen.join("new"), "{").unwrap();
         assert_eq!(found(&around), Ok(None));
         Store::make(&around).unwrap();
+        assert_eq!(found(&around), Ok(Some(chosen)));
+    }
+
+    /// As when it is a mounted directory.
+    #[test]
+    fn a_chosen_directory_is_filled_where_it_is() {
+        let project = Project::new("mounted");
+        let (parent, chosen) = (project.0.join("deep"), project.0.join("deep/inside"));
+        fs::set_permissions(&chosen, PermissionsExt::from_mode(0o700)).unwrap();
+        let around = Surroundings {
+            chosen: Some(chosen.clone()),
+            ..project.around("")
+        };
+        fs::set_permissions(&parent, PermissionsExt::from_mode(0o555)).unwrap();
+        let start = || match Store::find(&around) {
+            Ok(None) => Store::make(&around).is_ok(),
+            found => found.is_ok(),
+        };
+        let made = thread::scope(|scope| {
+            let shells = [(); 8].map(|()| scope.spawn(start));
+            return shells.map(|shell| shell.join().unwrap());
+        });
+        fs::set_permissions(&parent, PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(made, [true; 8]);
         assert_eq!(found(&around), Ok(Some(chosen)));
     }
 
