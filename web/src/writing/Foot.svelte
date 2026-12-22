@@ -9,6 +9,8 @@
     foot: Foot;
     /** What a thumb can take: a name, with its bird, or something to do. */
     offer: { bird: string | null; words: string; take: () => void; isPlain?: boolean } | null;
+    /** On a phone the topics that can be taken, in place of the buttons. */
+    topics?: { taken: string | null; others: string[]; take: (name: string) => void } | null;
     swarm: string;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
@@ -31,6 +33,7 @@
   let {
     foot,
     offer,
+    topics = null,
     swarm,
     note,
     hasText,
@@ -142,7 +145,20 @@
       </p>
     {/if}
   </div>
-  {#if foot.says === 'near'}
+  {#if topics}
+    <span class="topics">
+      {#each [...(topics.taken ? [topics.taken] : []), ...topics.others] as name (name)}
+        <button
+          onmousedown={keepFocus}
+          type="button"
+          class={{ taken: name === topics.taken }}
+          onclick={() => topics.take(name)}
+        >
+          {name}
+        </button>
+      {/each}
+    </span>
+  {:else if foot.says === 'near'}
     {const { topic, near } = $derived(foot)}
     <button
       onmousedown={keepFocus}
@@ -355,6 +371,28 @@
       padding: 0 13px 0 8px;
       background: var(--on);
       box-shadow: none;
+    }
+
+    /* As many as fit whole. */
+    .topics {
+      display: flex;
+      flex: 1 0 100%;
+      flex-wrap: wrap;
+      order: 1;
+      height: 52px;
+      margin-left: -14px;
+      overflow: hidden;
+
+      button {
+        padding: 0 14px;
+        color: var(--text-2);
+      }
+
+      .taken {
+        background: var(--on);
+        color: var(--text-1);
+        font-weight: 500;
+      }
     }
 
     .sign {

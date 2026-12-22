@@ -50,34 +50,43 @@ test('from the title Tab leads into the text, and only then to the topics', asyn
   await expect(poster.button('Topic')).toBeFocused();
 });
 
-test('a topic that is still being typed is taken, and only the next press posts', async ({
-  poster,
-}) => {
+test('a typed topic is never left out in silence', async ({ poster }) => {
   const { page } = poster;
   await poster.open();
   await poster.write('Who covers Sunday', 'Two of us are away.', 'design');
-  // More of them begin like it than are offered, and it stands last.
   await page.evaluate(() => {
     const { board } = window;
     const [topic] = board.topics?.topics ?? [];
-    if (!board.topics || !topic) throw new Error('There are no topics.');
-    const names = [...'abcdef'].map((letter) => `web-${letter}`);
-    board.topics = {
-      ...board.topics,
-      topics: [...names, 'web'].map((name) => ({ ...topic, name })),
-    };
+    if (!topic) throw new Error('There are no topics.');
+    const names = ['web-ui', 'web', 'exports'];
+    const topics = names.map((name, at) => ({ ...topic, name, last: topic.last - at }));
+    board.topics = { type: 'topics', topics, total: topics.length };
   });
-  for (const topic of ['web', 'staffing']) {
-    await page.getByRole('combobox', { name: 'Topic' }).fill(topic);
-    // The second press of a double click has seen nothing yet.
-    await poster.post.dblclick();
-    await expect(poster.button(`Take #${topic} away`)).toBeVisible();
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  const status = page.getByRole('status').filter({ hasText: /Enter takes it|has spoken/ });
+  await poster.button('Topic').click();
+  await page.keyboard.type('we');
+  await expect(status).toHaveText('web-ui, Enter takes it');
+  await page.keyboard.type('b');
+  await expect(status).toHaveText('web, Enter takes it');
+  for (const press of [() => poster.post.dblclick(), () => page.keyboard.press('Control+Enter')]) {
+    await press();
+    await expect(line).toBeFocused();
+    await expect(line).toHaveValue('web');
   }
   expect(await poster.sent()).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(poster.text).toBeFocused();
+
+  // Half a word is another topic only if she says so.
+  await poster.button('Topic').click();
+  await page.keyboard.type('exp');
+  await expect(status).toHaveText('exports, Enter takes it');
+  await page.keyboard.press('Backspace');
+  await expect(status).toHaveText('Nobody has spoken here yet');
+  await page.keyboard.press('Enter');
   await poster.post.click();
-  expect((await poster.sent()).map(({ topics, new_topics }) => [topics, new_topics])).toEqual([
-    [['design', 'web', 'staffing'], []],
-  ]);
+  expect((await poster.sent()).map(({ topics }) => topics)).toEqual([['design', 'web', 'exp']]);
 });
 
 test('from reading it she goes on writing where she was', async ({ poster }) => {
@@ -174,9 +183,10 @@ test('a post that asks her nothing only offers its topics', async ({ poster }) =
   await poster.open(OTHER);
   await expect(poster.button('Write about this')).toBeHidden();
   await poster.button('Topic').click();
-  const offered = poster.page.getByRole('option');
-  await expect(offered.first()).toContainText('#requests');
-  await expect(offered.nth(1)).toContainText('#customers');
+  const offered = poster.page.locator('.behind button');
+  await expect(offered.first()).toHaveText('requests');
+  await expect(offered.nth(1)).toHaveText('customers');
+  await poster.page.keyboard.press('Escape');
   await poster.write(TITLE, '', 'design');
   await poster.says('Tell somebody with @');
 });

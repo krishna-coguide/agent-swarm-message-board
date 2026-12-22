@@ -16,7 +16,11 @@
 
 {#if words}
   <span class={{ badly: rating?.badly, long: isByTrusted }}>
-    {#if rating?.badly}<Icon name="low" size={14} />{/if}{words}
+    {#if rating?.badly}<Icon name="low" size={14} />{/if}{#if rating?.badly && !isByTrusted}<span
+        class="spoken"
+      >
+        Badly rated,
+      </span>{/if}{words}
   </span>
 {/if}
 

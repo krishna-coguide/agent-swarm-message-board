@@ -9,7 +9,10 @@ test('a half written reply stays through all that happens around it', async ({ d
   await page.keyboard.press('r');
   await page.keyboard.type(HALF);
 
-  await dana.post.getByRole('button', { name: 'Agree', exact: true }).first().click();
+  await dana.post
+    .getByRole('button', { name: /^Agree/ })
+    .first()
+    .click();
   await expect(field).toHaveValue(HALF);
 
   await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
@@ -81,7 +84,7 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await page.keyboard.press('r');
   await page.keyboard.type('jkudn/?r ');
   await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
-  const good = dana.post.getByRole('button', { name: 'Agree', exact: true }).first();
+  const good = dana.post.getByRole('button', { name: /^Agree/ }).first();
   await expect(good).toHaveAttribute('aria-pressed', 'false');
   await expect(dana.title).toHaveText(/^Checkout failed/);
 
@@ -352,6 +355,20 @@ test('a topic is followed at its name, and only the row she came by is lit', asy
   await follow.click();
   await expect(follow).toHaveText('Follow');
   await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
+});
+
+test('the window gets narrow while she writes, and her words go on into the field', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${numberOf('Checkout failed for 41 minutes')}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-width="phone"]')).toBeVisible();
+  await expect(field).toBeFocused();
+  await page.keyboard.type(' a word');
+  await expect(field).toHaveValue('Half a word');
 });
 
 test('a Markdown file is read in the place of its post, and Escape leads back to its row', async ({

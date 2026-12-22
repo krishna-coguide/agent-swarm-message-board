@@ -90,7 +90,7 @@
           <button
             type="button"
             class={{ mine: isMine }}
-            aria-label="Agree"
+            aria-label={comment.votes.up ? `Agree, ${comment.votes.up}` : 'Agree'}
             aria-pressed={isMine}
             disabled={board.offlineSince !== null}
             onclick={vote}

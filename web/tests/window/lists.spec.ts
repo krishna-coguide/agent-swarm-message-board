@@ -464,6 +464,39 @@ test('a long name takes the room of the faces beside it', async ({ dana, page })
   await expect(faces.nth(1)).not.toBeInViewport();
 });
 
+test('where the head of a topic is tight, its name stays whole', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await dana.open('?payments');
+  const arrive = (topic: string) =>
+    page.evaluate((topic) => {
+      const post = window.board.items.find(({ kind }) => kind.type === 'post');
+      if (!post) throw new Error('There is none.');
+      const item = window.board.newest + 1;
+      window.board.arrive({ ...post, item, author: 'pip', topics: [topic] });
+    }, topic);
+  const name = dana.list.getByRole('heading', { level: 1 });
+  const newPost = dana.list.getByRole('link', { name: 'New post' });
+  const order = dana.list.getByRole('group', { name: 'Order' });
+
+  await dana.link(/^payments/).click();
+  await expect(order).toBeVisible();
+  await expect(newPost.getByText('New post')).toBeVisible();
+  await arrive('payments');
+  await expect(order.getByRole('button', { name: / new$/ })).toBeInViewport({ ratio: 1 });
+  await expect(newPost.getByText('New post')).toBeVisible();
+  expect(await cutIn(name)).toEqual([]);
+
+  await arrive('release-notes-4-2');
+  await dana.link(/^Feed/).click();
+  await page.keyboard.press('n');
+  await dana.list.getByRole('link', { name: /pip/ }).first().click();
+  await dana.post.getByRole('link', { name: 'release-notes-4-2' }).click();
+  await expect(name).toHaveText('release-notes-4-2');
+  await expect(newPost.getByText('New post')).toBeHidden();
+  await expect(newPost).toBeInViewport({ ratio: 1 });
+  expect(await cutIn(name)).toEqual([]);
+});
+
 test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) => {
   await dana.open();
   const payments = dana.link(/^payments/);
