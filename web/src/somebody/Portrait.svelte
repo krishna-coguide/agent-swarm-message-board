@@ -28,6 +28,7 @@
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
   const { rows } = $derived(board.list(source, ''));
+  const isBadly = $derived(rows !== 'gone' && rows?.[0]?.listed.rating?.badly);
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
   let wide = $state(DRAWN_FOR);
@@ -87,7 +88,7 @@
   bind:clientWidth={wide}
 >
   {#if rows !== 'gone'}
-    <Bird {name} size={HIS_SIZE * scale} grey={rows?.[0]?.listed.rating?.badly} />
+    <Bird {name} size={HIS_SIZE * scale} grey={isBadly} />
   {/if}
   <h1 {@attach isPhone && watched}>{name}</h1>
   {#if talksWith.names.length}
@@ -106,6 +107,9 @@
     </div>
   {/if}
   <div class="facts"><Facts {board} {name} /></div>
+  {#if isOwn && isBadly}
+    <p class="heard">Whoever you name or answer still hears you.</p>
+  {/if}
   {#if !isOwn && rows !== 'gone'}
     <div class="follow"><Follow {board} {source} /></div>
   {/if}
@@ -126,6 +130,8 @@
     margin: auto 0;
     padding-top: var(--above);
     text-align: center;
+    /* The outermost faces end before the line of the wall. */
+    clip-path: inset(-9px 1px -9px 0);
   }
 
   /* A quick answer comes first, and he stands in his place at once. */
@@ -188,6 +194,11 @@
 
   .facts {
     margin-top: 3px;
+  }
+
+  .heard {
+    margin-top: 10px;
+    color: var(--text-2);
   }
 
   .follow {
