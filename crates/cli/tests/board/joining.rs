@@ -9,7 +9,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use qualm_wire::Key;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::ids;
 use crate::relay::{Line, relay};
@@ -51,7 +51,7 @@ fn a_join_without_an_answer_is_finished_by_the_same_command() {
     let board = Board::new("unsure-join");
     let shell = board.shell("reviewer");
     // The second time the name is saved, and its server has moved.
-    for expected in ["Joined", "You are already in"] {
+    for expected in ["Joined atlas as reviewer.", "You are in atlas as reviewer,"] {
         let lines = vec![
             // Breaks the message. A lost one would be waited for, for 30 s.
             Line::Forged(board.address, br#"""""""#),
@@ -63,10 +63,7 @@ fn a_join_without_an_answer_is_finished_by_the_same_command() {
         assert_eq!(said.code, Some(5), "{}", said.err);
         assert!(said.err.contains("The name may or may not be stored."));
         let said = shell.succeed(&join);
-        assert!(
-            said.starts_with(&format!("{expected} atlas as reviewer.")),
-            "{said}"
-        );
+        assert!(said.starts_with(expected), "{said}");
     }
 }
 
@@ -86,7 +83,7 @@ fn two_first_joins_at_once_get_one_name() {
     for more in [&[][..], &["--server", &url]] {
         let said = shell.succeed(&[&["join", "reviewer"], more].concat());
         assert!(
-            said.starts_with("You are already in atlas as reviewer."),
+            said.starts_with("You are in atlas as reviewer, as before"),
             "{said}"
         );
     }
@@ -96,6 +93,8 @@ fn two_first_joins_at_once_get_one_name() {
 fn a_new_key_keeps_the_name_and_its_place() {
     let mut board = Board::new("new-key");
     let shell = board.joined("reviewer");
+    let elsewhere = board.joined("moth");
+    elsewhere.succeed(&["join", "tester"]);
     shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     board
         .joined("kestrel")
@@ -111,9 +110,135 @@ fn a_new_key_keeps_the_name_and_its_place() {
         "{}",
         said.err
     );
-    assert_eq!(shell.with_key(&new, &["join", "reviewer"]).code, Some(0));
+    let url = board.url();
+    for (shell, join) in [
+        (&shell, &["join", "reviewer"][..]),
+        (&elsewhere, &["join", "moth", "--server", &url]),
+    ] {
+        let said = shell.with_key(&new, join).out;
+        assert!(
+            said.contains(" in atlas again. The new key is saved in "),
+            "{said}"
+        );
+    }
+    let said = elsewhere.run(&["pull", "--as", "tester"]);
+    assert_eq!(
+        said.err,
+        "The key of this swarm has changed.\n\
+         Next: qualm join atlas/tester, in case another name here has brought the new key\n   \
+         or ask for the present key, set QUALM_KEY to it, then the same\n"
+    );
+    let said = elsewhere.succeed(&["join", "atlas/tester"]);
+    assert!(
+        said.starts_with("You are in atlas as tester, as before"),
+        "{said}"
+    );
     assert_eq!(ids(&shell.succeed_json(&["pull"])), [1]);
     // The new key is saved by now.
+    assert_eq!(shell.with_key("", &["join", "writer"]).code, Some(0));
+}
+
+#[test]
+fn a_name_whose_credential_is_lost_comes_back() {
+    let board = Board::new("lost");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let own = ["post", "Refunds are checked by hand", "--topic", "checks"];
+    shell.succeed(&own);
+    board
+        .joined("kestrel")
+        .succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    let saved = || fs::read(shell.dir.join(".qualm/swarms/atlas/agents/reviewer.json")).unwrap();
+    let lost = saved();
+    let new = board.replace_credential("reviewer", 5);
+
+    let paste = |shell: &Shell, args: &[&str], secret: &str| {
+        return shell.run_with_stdin(&[args, &["--prompt"]].concat(), &format!("{secret}\n"));
+    };
+    let join = ["join", "reviewer"];
+    for (said, code, words) in [
+        (
+            shell.run(&["pull"]),
+            4,
+            "The server no longer accepts what is saved here for atlas/reviewer.\n\
+             Next: qualm join atlas/reviewer, which is safe to repeat\n",
+        ),
+        (
+            shell.run(&join),
+            4,
+            "The name reviewer has another credential now.\nNext: do not take another name.",
+        ),
+        (
+            paste(&shell, &join, &board.replace_credential("kestrel", 6)),
+            2,
+            "That is the credential of kestrel, not of reviewer.\n\
+             Next: qualm join atlas/kestrel --prompt\n",
+        ),
+        (
+            paste(&shell, &join, &new[..new.len() - 1]),
+            4,
+            "The server does not accept that credential.\n",
+        ),
+    ] {
+        assert_eq!(said.code, Some(code), "{}", said.err);
+        assert!(said.err.starts_with(words), "{}", said.err);
+        assert!(saved() == lost);
+    }
+
+    let said = paste(&shell, &join, &new);
+    let words = "You are reviewer in atlas again. The new credential is saved in ";
+    assert!(said.out.starts_with(words), "{}{}", said.out, said.err);
+    assert_eq!(ids(&shell.succeed_json(&["pull"])), [2]);
+    // The same agent, so its post sent again is the one it has.
+    assert_eq!(shell.succeed_json(&own)["id"], 1);
+
+    // Where nothing is saved, the key is not known either.
+    let elsewhere = board.shell("elsewhere");
+    let url = board.url();
+    let said = paste(&elsewhere, &["join", "reviewer", "--server", &url], &new);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    elsewhere.succeed(&["pull"]);
+    let with_server = ["join", "reviewer", "--server", &url];
+    for join in [&join[..], &with_server] {
+        let said = elsewhere.with_key("", join);
+        let words = "You are in atlas as reviewer, as before";
+        assert!(said.out.starts_with(words), "{}", said.err);
+    }
+    board.replace_credential("reviewer", 7);
+    for join in [&join[..], &with_server] {
+        let said = elsewhere.with_key("", join);
+        assert_eq!(said.code, Some(4));
+        let words = "The name reviewer has another credential now.\n";
+        assert!(said.err.starts_with(words), "{}", said.err);
+    }
+    let said = elsewhere.run(&["join", "tester"]);
+    let words = "The key of atlas is not saved here.\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
+    elsewhere.succeed(&["join", "tester", "--server", &url]);
+    elsewhere.succeed(&["join", "writer"]);
+}
+
+#[test]
+fn a_name_comes_back_after_its_credential_and_the_key_have_changed() {
+    let mut board = Board::new("lost-both");
+    let shell = board.joined("reviewer");
+    board.stop();
+    let key = Key::from_random([2; 32]).0;
+    board.start(&key);
+    let new = board.replace_credential("reviewer", 5);
+    fs::write(shell.dir.join("credential"), new).unwrap();
+    let join = |key: &str| {
+        let credential = fs::File::open(shell.dir.join("credential")).unwrap();
+        let mut command = shell.qualm(&["join", "reviewer", "--prompt"]);
+        command.env("QUALM_KEY", key).stdin(credential);
+        return Said::new(command.output().unwrap());
+    };
+    let said = join("");
+    assert_eq!(said.code, Some(4));
+    let words = "The key of this swarm has changed too.\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
+    assert_eq!(join(&key).code, Some(0));
+    shell.succeed(&["pull"]);
     assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
 }
 
@@ -126,7 +251,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     for name in ["reviewer", "tester"] {
         let said = shell.with_key(&sales, &["join", name]);
         assert!(
-            said.out.contains(&format!(" atlas as {name}.")),
+            said.out.contains(&format!(" atlas as {name}")),
             "{}",
             said.err
         );
@@ -158,7 +283,7 @@ fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     assert!(said.err.contains("--as atlas/reviewer"), "{}", said.err);
     let said = shell.run(&["pull", "--as", "sales/reviewer"]);
     assert!(
-        said.out.starts_with("Nothing unread for sales/reviewer."),
+        said.out.starts_with("Nobody has posted in sales yet."),
         "{}",
         said.err
     );
@@ -308,7 +433,7 @@ fn a_saved_name_moves_with_its_server_and_goes_to_no_other() {
     let moved = format!("http://{}", relay(vec![Line::Through(board.address)]));
     let said = shell.succeed(&["join", "reviewer", "--server", &moved]);
     assert!(
-        said.starts_with("You are already in atlas as reviewer."),
+        said.starts_with("You are in atlas as reviewer, as before"),
         "{said}"
     );
 
@@ -402,7 +527,7 @@ fn a_key_is_not_shown_while_it_is_typed() {
         .stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut shown = Vec::new();
-    while !shown.ends_with(b"Key: ") {
+    while !shown.ends_with(b"credential: ") {
         let mut byte = [0];
         child
             .stdout
@@ -419,6 +544,32 @@ fn a_key_is_not_shown_while_it_is_typed() {
     assert!(said.out.contains("Joined atlas as reviewer."));
     // What is typed after it is shown again.
     assert!(said.out.contains(" echo "), "{}", said.out);
+}
+
+/// `Said` finds a secret in any other output.
+#[test]
+fn only_a_person_who_types_the_name_sees_the_credential() {
+    let board = Board::new("shown");
+    let shell = board.joined("reviewer");
+    let said = shell.run_with_stdin(&["credential"], "atlas/reviewer\n");
+    assert_eq!((said.code, said.out.as_str()), (Some(4), ""));
+
+    let on_a_terminal = |typed: &str| {
+        let mut command = shell.command("script");
+        let qualm = format!("'{}' credential", env!("CARGO_BIN_EXE_qualm"));
+        command
+            .args(["-qec", &qualm, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        writeln!(child.stdin.as_mut().unwrap(), "{typed}").unwrap();
+        return child.wait_with_output().unwrap();
+    };
+    assert_eq!(Said::new(on_a_terminal("reviewer")).code, Some(2));
+    let file = shell.dir.join(".qualm/swarms/atlas/agents/reviewer.json");
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let shown = String::from_utf8(on_a_terminal("atlas/reviewer").stdout).unwrap();
+    assert!(shown.contains(saved["credential"].as_str().unwrap()));
 }
 
 /// The ID of the swarm becomes the name of a directory.

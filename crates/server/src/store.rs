@@ -5,8 +5,8 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
-    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, NAMES_MAX, Part, Refusal,
-    Source, Votes,
+    COMMENT_OPENING_MAX_CHARS, FileKind, FileState, Follows, INBOX, Item, Kind, Listed, NAMES_MAX,
+    Part, Refusal, Source, Votes,
 };
 use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
@@ -378,12 +378,23 @@ pub fn connect(database: &Database) -> Result<Connection, Fault> {
     return database.connect().map_err(unanswered);
 }
 
-/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
-/// could read the topics, miss one that is added, and then pass a post on it.
-pub async fn one_moment(database: &Database) -> Result<Connection, Fault> {
+/// All that a member reads, it reads through one of these. It sees nothing that is stored later.
+/// Otherwise a look could read the topics, miss one that is added, and then pass a post on it.
+pub async fn one_moment(database: &Database, member: &Member) -> Result<Connection, Fault> {
     let connection = connect(database)?;
     connection.execute("BEGIN", ()).await.map_err(unanswered)?;
+    if !still_counts(&connection, member).await? {
+        return Err(Fault::Refused(Refusal::BadCredential));
+    }
     return Ok(connection);
+}
+
+/// Whether the credential that a member signed in with is still the one of its name. Asked at every
+/// use: closing its connections would miss a call that waits in the queue, and a sign-in that is
+/// being answered at that moment.
+pub async fn still_counts(connection: &Connection, member: &Member) -> Result<bool, Fault> {
+    let known = agent(connection, &member.credential_sha256).await?;
+    return Ok(known.is_some_and(|known| known.id == member.agent));
 }
 
 /// Only for errors from reading, or from a write before it knows of an earlier try.
@@ -577,11 +588,51 @@ pub async fn within(
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
         Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
-        // What this server cannot do yet.
-        Source::Subscription { .. } | Source::Choices(_) => {
-            return Err(Fault::Refused(Refusal::Malformed));
+        // The same one, or whoever names the reader would count as followed.
+        Source::Subscription { name } if name == INBOX => {
+            Within::Inbox(addressed(connection, member.agent).await?)
+        }
+        Source::Subscription { name } => {
+            let present = subscriptions(connection, member.agent).await?;
+            let Some(followed) = present.into_iter().find(|one| one.name == name) else {
+                return Err(Fault::Refused(Refusal::SubscriptionGone { name }));
+            };
+            as_feed(connection, member, &followed).await?
+        }
+        Source::Choices(follows) => {
+            are_posts(connection, &member.swarm, &follows.posts).await?;
+            let unsaved = Followed {
+                name: String::new(),
+                position: 0,
+                parts: Follow::from_wire(follows),
+            };
+            as_feed(connection, member, &unsaved).await?
         }
     });
+}
+
+/// What a pull from the first item would bring, and the reader's own items.
+// ponytail: 13 ms for 17,000 on each page. Read a page's worth if a subscription brings a million.
+async fn as_feed(
+    connection: &Connection,
+    member: &Member,
+    followed: &Followed,
+) -> Result<Within, Fault> {
+    if followed.parts.contains(&Follow::Everything) {
+        return Ok(Within::Everything);
+    }
+    let (numbers, _) = brings(connection, member, followed, 0, u64::MAX, None).await?;
+    return Ok(Within::Followed(numbers));
+}
+
+/// Nothing ever stands on a comment, so whoever follows one would wait for ever.
+pub async fn are_posts(connection: &Connection, swarm: &str, items: &[u64]) -> Result<(), Fault> {
+    for item in items {
+        let Some((None, _)) = place_and_author(connection, swarm, *item).await? else {
+            return Err(Fault::Refused(Refusal::NotFound));
+        };
+    }
+    return Ok(());
 }
 
 pub async fn reader(connection: &Connection, agent: i64) -> Result<Reader, Fault> {
@@ -691,57 +742,93 @@ pub async fn last_return(connection: &Connection, agent: i64) -> Result<Vec<Part
     return Ok(kept.await?.unwrap_or_default());
 }
 
-/// Items after `after` and up to `newest` that others stored and this subscription brings, one
-/// range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// As `brings`, but only what others stored.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
     followed: &Followed,
     after: u64,
     newest: u64,
-) -> Result<BTreeSet<u64>, Fault> {
-    let (swarm, me) = (member.swarm.as_str(), member.agent);
+) -> Result<(BTreeSet<u64>, usize), Fault> {
+    return brings(
+        connection,
+        member,
+        followed,
+        after,
+        newest,
+        Some(member.agent),
+    )
+    .await;
+}
+
+/// Items after `after` and up to `newest` that this subscription brings, but none by the agent `but`,
+/// and how many of them are held: only a topic or `everything` brings them, and their author is badly
+/// rated. Reads one range for each part. In one statement, with `IN` or a join, Turso takes up to
+/// 11 s.
+async fn brings(
+    connection: &Connection,
+    member: &Member,
+    followed: &Followed,
+    after: u64,
+    newest: u64,
+    but: Option<i64>,
+) -> Result<(BTreeSet<u64>, usize), Fault> {
+    let swarm = member.swarm.as_str();
     let (after, newest) = (to_sql(after), to_sql(newest));
-    let first = |row: &Row| number(row, 0);
     if followed.name == INBOX {
         let sql = "SELECT number FROM addressed
                    WHERE agent = ?1 AND number > ?2 AND number <= ?3";
-        let found = all(connection, sql, (me, after, newest), first).await?;
-        return Ok(BTreeSet::from_iter(found));
+        let params = (member.agent, after, newest);
+        let found = all(connection, sql, params, |row| number(row, 0)).await?;
+        return Ok((BTreeSet::from_iter(found), 0));
     }
-    let mut numbers = BTreeSet::new();
+    let standing = member.room.standing.borrow().clone();
+    let wakes = |row: &Row| Ok((number(row, 0)?, false));
+    let by_rating = |row: &Row| Ok((number(row, 0)?, standing.is_badly_rated(row.get(1)?)));
+    let (mut numbers, mut held) = (BTreeSet::new(), BTreeSet::new());
     for part in &followed.parts {
         // Hundreds of short reads in a row are one long one.
         yield_now().await;
-        numbers.extend(match part {
+        let found = match part {
             Follow::Topic(topic) => {
-                let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
-                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
-                let params = (swarm, topic.as_str(), after, newest, me);
-                all(connection, sql, params, first).await?
+                let sql = "SELECT number, agent FROM item_topics WHERE swarm = ?1 AND topic = ?2
+                           AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
+                let params = (swarm, topic.as_str(), after, newest, but);
+                all(connection, sql, params, by_rating).await?
             }
             Follow::Author(name) => match agent_named(connection, swarm, name).await? {
-                Some(author) if author != me => {
+                Some(author) if Some(author) != but => {
                     let sql = "SELECT number FROM items
                                WHERE agent = ?1 AND number > ?2 AND number <= ?3";
-                    all(connection, sql, (author, after, newest), first).await?
+                    all(connection, sql, (author, after, newest), wakes).await?
                 }
                 _ => Vec::new(),
             },
             Follow::Post(post) => {
                 let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2
-                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
-                let params = (swarm, to_sql(*post), after, newest, me);
-                all(connection, sql, params, first).await?
+                           AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
+                let params = (swarm, to_sql(*post), after, newest, but);
+                all(connection, sql, params, wakes).await?
             }
             Follow::Everything => {
-                let sql = "SELECT number FROM items
-                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent <> ?4";
-                all(connection, sql, (swarm, after, newest, me), first).await?
+                let sql = "SELECT number, agent FROM items
+                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent IS NOT ?4";
+                all(connection, sql, (swarm, after, newest, but), by_rating).await?
             }
-        });
+        };
+        for (number, is_held) in found {
+            if is_held {
+                held.insert(number);
+            } else {
+                numbers.insert(number);
+            }
+        }
     }
-    return Ok(numbers);
+    // Another part can bring one that a topic holds.
+    let waking = numbers.len();
+    numbers.append(&mut held);
+    let held = numbers.len() - waking;
+    return Ok((numbers, held));
 }
 
 /// An item for a list, without its body unless that is empty.
@@ -782,6 +869,7 @@ pub async fn listed(
     };
     listed.rating = standing.rating(author);
     listed.votes = votes(connection, member, item).await?;
+    listed.files = there(&files(connection, member, item).await?);
     return Ok(Some(listed));
 }
 
@@ -801,6 +889,8 @@ pub async fn body(
 
 /// The votes on an item, by those who hold the present key, and this member's own. One read for
 /// each item: with `IN`, Turso reads every vote of the swarm.
+// ponytail: counted on disk, 0.6 ms for an item with 500 votes, so 30 ms for a page of 50 such. The
+// board has every vote in memory if pages get slower than that.
 pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
     let counted = one(
         connection,
@@ -825,6 +915,88 @@ pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Resul
         },
     );
     return Ok(counted.await?.unwrap_or_default());
+}
+
+/// An item's files. Only the directory knows which are there.
+async fn files(
+    connection: &Connection,
+    member: &Member,
+    item: u64,
+) -> Result<Vec<qualm_wire::File>, Fault> {
+    return all(
+        connection,
+        "SELECT sha256, name, size, taken_back, kind, width, height, moves
+         FROM files WHERE swarm = ?1 AND number = ?2 ORDER BY place",
+        (member.swarm.as_str(), to_sql(item)),
+        |row| {
+            let file: String = row.get(0)?;
+            let state = if number(row, 3)? == 1 {
+                FileState::TakenBack
+            } else if member.room.files.join(&file).exists() {
+                FileState::There
+            } else {
+                FileState::Expired
+            };
+            return Ok(qualm_wire::File {
+                file,
+                name: row.get(1)?,
+                size: row.get(2)?,
+                kind: kind_from_row(row)?,
+                state,
+            });
+        },
+    )
+    .await;
+}
+
+/// How many of these are there.
+pub fn there(files: &[qualm_wire::File]) -> u32 {
+    let there = files.iter().filter(|file| file.state == FileState::There);
+    return u32::try_from(there.count()).expect("an item has few files");
+}
+
+/// A row's `kind`, `width`, `height` and `moves`.
+type KindRow = (&'static str, Option<u32>, Option<u32>, Option<bool>);
+
+pub fn kind_to_row(kind: FileKind) -> KindRow {
+    return match kind {
+        FileKind::Picture {
+            width,
+            height,
+            moves,
+        } => ("picture", Some(width), Some(height), Some(moves)),
+        FileKind::TooLarge => ("too_large", None, None, None),
+        FileKind::Markdown => ("markdown", None, None, None),
+        FileKind::Other => ("other", None, None, None),
+    };
+}
+
+/// From its fifth column on.
+pub fn kind_from_row(row: &Row) -> turso::Result<FileKind> {
+    return match row.get::<String>(4)?.as_str() {
+        "picture" => Ok(FileKind::Picture {
+            width: row.get(5)?,
+            height: row.get(6)?,
+            moves: number(row, 7)? == 1,
+        }),
+        "too_large" => Ok(FileKind::TooLarge),
+        "markdown" => Ok(FileKind::Markdown),
+        "other" => Ok(FileKind::Other),
+        kind => Err(Error::ConversionFailure(format!("no file is a {kind}"))),
+    };
+}
+
+/// The author of the first item that has a file and has not taken it back.
+pub async fn payer(
+    connection: &Connection,
+    swarm: &str,
+    sha256: &str,
+) -> Result<Option<i64>, Fault> {
+    let sql = "SELECT i.agent FROM files AS f JOIN items AS i
+                 ON i.swarm = f.swarm AND i.number = f.number
+               WHERE f.swarm = ?1 AND f.sha256 = ?2 AND f.taken_back = 0
+               ORDER BY f.number LIMIT 1";
+    return one(connection, sql, (swarm, sha256), |row| row.get(0)).await;
 }
 
 /// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
@@ -911,6 +1083,7 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
+    found.files = files(connection, member, item).await?;
     found.topics = topics(connection, swarm, item, &found.kind).await?;
     return Ok(Some(found));
 }
@@ -938,6 +1111,7 @@ pub mod tests {
     use tokio::select;
 
     use super::*;
+    use crate::rooms::tests::room;
 
     /// A directory of its own, removed at the end.
     pub struct Place(PathBuf);
@@ -999,7 +1173,7 @@ pub mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let read = board(&database, "atlas", &Room::new("key")).await.unwrap();
+        let read = board(&database, "atlas", &room("key")).await.unwrap();
         assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
         let topics = read.topics(7_000).topics.into_iter();
         let topics: Vec<(String, u64, Vec<String>)> = topics
@@ -1017,10 +1191,7 @@ pub mod tests {
 
         let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
         connection.execute(lost, ()).await.unwrap();
-        let error = board(&database, "atlas", &Room::new("key"))
-            .await
-            .err()
-            .unwrap();
+        let error = board(&database, "atlas", &room("key")).await.err().unwrap();
         assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
@@ -1088,7 +1259,8 @@ pub mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            room: Room::new("key").into(),
+            credential_sha256: "heron".into(),
+            room: room("key").into(),
         };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
             let Ok(Some(listed)) = listed(&connection, &heron, &Standing::default(), item).await

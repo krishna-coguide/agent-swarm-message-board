@@ -1,14 +1,24 @@
 use std::io::{self, BufRead, IsTerminal};
 use std::process::{Command as Program, Stdio};
 
-use qualm_client::{Address, Client, Error};
-use qualm_wire::{Credential, Field, KEY_PREFIX, Key, Refusal, is_hex_64, name_problem};
+use qualm_client::{Address, Client, Error, Identity};
+use qualm_wire::{
+    CREDENTIAL_PREFIX, Credential, Field, KEY_PREFIX, Key, Problem, Refusal, is_hex_64,
+    name_problem,
+};
 
 use crate::failure::{Code, Failure};
-use crate::print;
+use crate::print::{self, Entered};
 use crate::proxy;
 use crate::run::{say, surroundings};
 use crate::store::{Saved, Store, Swarm};
+
+/// What a person can type for `--prompt`.
+enum Secret {
+    Key(Key),
+    /// A new one, which whoever runs the server made because the name's own is lost.
+    Credential(Credential),
+}
 
 pub async fn join(
     json: bool,
@@ -34,21 +44,31 @@ pub async fn join(
     }
     let around = surroundings()?;
     let found = Store::find(&around)?;
-    let (store, who, is_new) = match (server, found) {
+    let (store, (who, entered)) = match (server, found) {
         (Some(server), found) => {
             let server = proxy::server(server)?;
-            let key = given_key(prompt)?;
+            let secret = if prompt {
+                Some(typed_secret()?)
+            } else {
+                key_in_environment()?.map(Secret::Key)
+            };
             let store = match found {
                 Some(store) => store,
-                None if key.is_none() => return Err(no_key()),
+                None if secret.is_none() => return Err(no_key()),
                 None => Store::make(&around)?,
             };
-            let (who, is_new) = join_server(&store, &server, key, name).await?;
-            (store, who, is_new)
+            let entered = match secret {
+                Some(Secret::Credential(credential)) => {
+                    come_back(&store, &server, None, name, credential).await?
+                }
+                Some(Secret::Key(key)) => join_server(&store, &server, Some(key), name).await?,
+                None => join_server(&store, &server, None, name).await?,
+            };
+            (store, entered)
         }
         (None, Some(store)) => {
-            let (who, is_new) = join_saved(&store, swarm, name, prompt).await?;
-            (store, who, is_new)
+            let entered = join_saved(&store, swarm, name, prompt).await?;
+            (store, entered)
         }
         (None, None) => {
             return Err(Failure::new(
@@ -71,7 +91,7 @@ pub async fn join(
             Some(_) => "for every command with this QUALM_DIR",
             None => "for this directory and everything below it",
         };
-        print::joined(&who, &format!("{saved_in}, {reach}"), &names, is_new)
+        print::joined(&who, &format!("{saved_in}, {reach}"), &names, entered)
     });
 }
 
@@ -82,7 +102,7 @@ async fn join_server(
     server: &Address,
     key: Option<Key>,
     name: &str,
-) -> Result<(Saved, bool), Failure> {
+) -> Result<(Saved, Entered), Failure> {
     let mut swarms = Vec::new();
     for id in store.swarms()? {
         swarms.push((store.swarm(&id)?, id));
@@ -93,15 +113,29 @@ async fn join_server(
             let mut here = swarms
                 .iter()
                 .filter(|(swarm, _)| swarm.server == server.as_str());
-            match (here.next(), here.next()) {
-                (Some((only, _)), None) => Key(only.key.0.clone()),
-                _ => return Err(no_key()),
+            match (here.next().map(|(only, _)| &only.key), here.next()) {
+                (Some(Some(key)), None) => Key(key.0.clone()),
+                _ => {
+                    // A name that is saved for this server may not need one.
+                    let is_here = |who: &Saved| {
+                        let mut swarms = swarms.iter();
+                        return swarms.any(|(swarm, id)| {
+                            return *id == who.swarm && swarm.server == server.as_str();
+                        });
+                    };
+                    let mut known = store.names()?;
+                    known.retain(|who| who.name == name && is_here(who));
+                    let [only] = known.as_slice() else {
+                        return Err(no_key());
+                    };
+                    return join_saved(store, Some(&only.swarm), name, false).await;
+                }
             }
         }
     };
     for (saved, id) in swarms {
         // The same key at another address is a server that has moved.
-        if saved.server != server.as_str() && saved.key.0 != key.0 {
+        if saved.server != server.as_str() && !saved.has(&key) {
             continue;
         }
         let who = Saved {
@@ -111,9 +145,14 @@ async fn join_server(
         let Some(credential) = store.credential(&who)? else {
             continue;
         };
-        match enter(store, server, &key, name, credential).await {
+        let entered = if saved.has(&key) {
+            Entered::Already
+        } else {
+            Entered::NewKey
+        };
+        match enter_again(store, server, &key, &who, credential).await {
             Err(failure) if failure.code == Code::OtherSwarm => {}
-            result => return Ok((result?, false)),
+            result => return Ok((result?, entered)),
         }
     }
     return join_anew(store, server, &key, name).await;
@@ -127,7 +166,7 @@ async fn join_saved(
     swarm: Option<&str>,
     name: &str,
     prompt: bool,
-) -> Result<(Saved, bool), Failure> {
+) -> Result<(Saved, Entered), Failure> {
     let swarms = store.swarms()?;
     let id = match (swarm, swarms.as_slice()) {
         (Some(id), saved) if saved.iter().any(|saved| saved == id) => id.into(),
@@ -149,12 +188,29 @@ async fn join_saved(
     };
     let swarm = store.swarm(&id)?;
     let server = proxy::server(&swarm.server)?;
+    let typed = match prompt.then(typed_secret).transpose()? {
+        Some(Secret::Credential(credential)) => {
+            return come_back(store, &server, Some(&id), name, credential).await;
+        }
+        Some(Secret::Key(key)) => Some(key),
+        None => None,
+    };
     let who = Saved {
         swarm: id,
         name: name.into(),
     };
     let Some(credential) = store.credential(&who)? else {
-        return match join_anew(store, &server, &swarm.key, name).await {
+        let Some(key) = &swarm.key else {
+            return Err(Failure::new(
+                Code::NoKey,
+                format!("The key of {} is not saved here.", who.swarm),
+                format!(
+                    "ask for it, set QUALM_KEY to it, then qualm join {name} --server {}",
+                    print::quoted(&swarm.server)
+                ),
+            ));
+        };
+        return match join_anew(store, &server, key, name).await {
             Err(failure) if failure.code == Code::BadKey => Err(Failure::new(
                 Code::BadKey,
                 format!("The key saved here no longer opens {}.", who.swarm),
@@ -166,17 +222,31 @@ async fn join_saved(
             result => result,
         };
     };
-    let copy = Credential(credential.0.clone());
-    match enter(store, &server, &swarm.key, name, copy).await {
-        Err(failure) if failure.code == Code::BadKey => {}
-        result => return Ok((result?, false)),
+    if let Some(key) = &swarm.key {
+        let copy = Credential(credential.0.clone());
+        match enter_again(store, &server, key, &who, copy).await {
+            Err(failure) if failure.code == Code::BadKey => {}
+            result => return Ok((result?, Entered::Already)),
+        }
     }
-    let Some(key) = given_key(prompt)? else {
-        let who = who.to_string();
-        return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
+    let key = match typed {
+        Some(key) => Some(key),
+        None => key_in_environment()?,
     };
-    let who = enter(store, &server, &key, name, credential).await?;
-    return Ok((who, false));
+    let Some(key) = key else {
+        let meant = who.to_string();
+        if swarm.key.is_some() {
+            return Err(Failure::from_refusal(Refusal::KeyChanged, &meant, ""));
+        }
+        // The name came back here without a key, and may not need one.
+        return match Client::who(&server, credential).await {
+            Ok(_) => Ok((who, Entered::Already)),
+            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(&who)),
+            Err(error) => Err(Failure::from_client(error, &meant, "", &server)),
+        };
+    };
+    let who = enter_again(store, &server, &key, &who, credential).await?;
+    return Ok((who, Entered::NewKey));
 }
 
 async fn join_anew(
@@ -184,14 +254,121 @@ async fn join_anew(
     server: &Address,
     key: &Key,
     name: &str,
-) -> Result<(Saved, bool), Failure> {
+) -> Result<(Saved, Entered), Failure> {
     let credential = store.start_join(server.as_str(), key, name)?;
     let copy = Credential(credential.0.clone());
     let result = enter(store, server, key, name, credential).await;
     if matches!(&result, Err(failure) if failure.code == Code::NameTaken) {
         store.abandon_join(&copy)?;
     }
-    return Ok((result?, true));
+    return Ok((result?, Entered::New));
+}
+
+/// Saves the new credential of a name over the one that is lost, once the server has said whose it
+/// is. `swarm` is the saved one that it has to be in.
+async fn come_back(
+    store: &Store,
+    server: &Address,
+    swarm: Option<&str>,
+    name: &str,
+    credential: Credential,
+) -> Result<(Saved, Entered), Failure> {
+    let copy = Credential(credential.0.clone());
+    let (who, new_key) = whose(server, name, copy).await?;
+    // Both are printed, and one becomes the name of a directory.
+    if name_problem(&who.swarm)
+        .or(name_problem(&who.name))
+        .is_some()
+    {
+        return Err(Failure::from_client(Error::Unexpected, name, "", server));
+    }
+    let other_swarm = swarm.filter(|swarm| *swarm != who.swarm);
+    if other_swarm.is_some() || who.name != name {
+        let (found, meant) = match other_swarm {
+            Some(swarm) => (who.to_string(), format!("{swarm}/{name}")),
+            None => (who.name.clone(), name.into()),
+        };
+        let there = match swarm {
+            Some(_) if other_swarm.is_none() => who.to_string(),
+            _ => format!("{} --server {}", who.name, print::quoted(server.as_str())),
+        };
+        return Err(Failure::new(
+            Code::Usage,
+            format!("That is the credential of {found}, not of {meant}."),
+            format!("qualm join {there} --prompt"),
+        ));
+    }
+    store.replace(&who, server.as_str(), new_key, credential)?;
+    return Ok((who, Entered::Back));
+}
+
+/// Also returns the swarm's key if that has changed as well.
+async fn whose(
+    server: &Address,
+    name: &str,
+    credential: Credential,
+) -> Result<(Saved, Option<Key>), Failure> {
+    let copy = Credential(credential.0.clone());
+    match Client::who(server, copy).await {
+        Ok(Identity { swarm, name }) => return Ok((Saved { swarm, name }, None)),
+        Err(Error::Refused(Refusal::KeyChanged)) => {}
+        Err(Error::Refused(Refusal::BadCredential)) => {
+            return Err(Failure::new(
+                Code::BadCredential,
+                "The server does not accept that credential.",
+                "check that all of it was pasted. If a newer one was made, only that one counts",
+            ));
+        }
+        Err(error) => return Err(Failure::from_client(error, name, "", server)),
+    }
+    let Some(key) = key_in_environment()? else {
+        return Err(Failure::new(
+            Code::KeyChanged,
+            "The key of this swarm has changed too.",
+            "ask for the present key, set QUALM_KEY to it, then run the same command again",
+        ));
+    };
+    // The credential is somebody's, so this can bring a name back but not make one.
+    let joined = Client::join(server, Key(key.0.clone()), name.into(), credential).await;
+    let swarm = joined.map_err(|error| match error {
+        Error::Refused(Refusal::Invalid {
+            field: Field::Credential,
+            problem: Problem::InUse,
+        }) => Failure::new(
+            Code::Usage,
+            format!("That is not the credential of {name}, or QUALM_KEY opens another swarm."),
+            "check both, then run the same command again",
+        ),
+        error => Failure::from_client(error, name, "", server),
+    })?;
+    let name = name.into();
+    return Ok((Saved { swarm, name }, Some(key)));
+}
+
+/// `enter` with the credential that is saved for this name. If the name is taken all the same, it
+/// has another credential now.
+async fn enter_again(
+    store: &Store,
+    server: &Address,
+    key: &Key,
+    who: &Saved,
+    credential: Credential,
+) -> Result<Saved, Failure> {
+    let entered = enter(store, server, key, &who.name, credential).await;
+    return entered.map_err(|failure| match failure.code {
+        Code::NameTaken => locked_out(who),
+        _ => failure,
+    });
+}
+
+fn locked_out(who: &Saved) -> Failure {
+    return Failure::new(
+        Code::BadCredential,
+        format!("The name {} has another credential now.", who.name),
+        format!(
+            "do not take another name. Ask whoever runs the server for the new credential; a person then runs qualm join {who} --prompt here"
+        ),
+    );
 }
 
 /// Joins and saves the result.
@@ -216,7 +393,7 @@ async fn enter(
     };
     let swarm = Swarm {
         server: server.as_str().into(),
-        key: Key(key.0.clone()),
+        key: Some(Key(key.0.clone())),
     };
     store.finish_join(&who, &swarm, credential)?;
     return Ok(who);
@@ -230,45 +407,44 @@ fn no_key() -> Failure {
     );
 }
 
-fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
-    let typed = if prompt {
-        let read = if io::stdin().is_terminal() {
-            read_hidden()
-        } else {
-            let mut line = String::new();
-            io::stdin().lock().read_line(&mut line).map(|_| line)
-        };
-        read.ok()
+fn typed_secret() -> Result<Secret, Failure> {
+    let read = if io::stdin().is_terminal() {
+        read_hidden()
     } else {
-        std::env::var_os("QUALM_KEY").map(|key| key.to_string_lossy().into_owned())
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line).map(|_| line)
     };
-    let key = typed.unwrap_or_default().trim().to_string();
-    if prompt && key.is_empty() {
+    let typed = read.unwrap_or_default().trim().to_string();
+    if typed.is_empty() {
         return Err(Failure::new(
             Code::NoKey,
             "No key was typed.",
             "run the same command again and paste the key",
         ));
     }
-    if key.is_empty() {
-        return Ok(None);
+    // Also a part of one: what the server answers then says what to do.
+    if typed.starts_with(CREDENTIAL_PREFIX) {
+        return Ok(Secret::Credential(Credential(typed)));
     }
-    // It may be another secret, so it is not saved, sent or printed.
-    if !key.strip_prefix(KEY_PREFIX).is_some_and(is_hex_64) {
-        let typed = if prompt {
-            "What was typed"
-        } else {
-            "What QUALM_KEY holds"
-        };
+    return Ok(Secret::Key(key(typed, "What was typed")?));
+}
+
+fn key_in_environment() -> Result<Option<Key>, Failure> {
+    let set = std::env::var_os("QUALM_KEY").map(|key| key.to_string_lossy().trim().to_string());
+    let set = set.filter(|key| !key.is_empty());
+    return set.map(|set| key(set, "What QUALM_KEY holds")).transpose();
+}
+
+/// What is no key may be another secret, so it is not saved, sent or printed.
+fn key(text: String, what: &str) -> Result<Key, Failure> {
+    if !text.strip_prefix(KEY_PREFIX).is_some_and(is_hex_64) {
         return Err(Failure::new(
             Code::BadKey,
-            format!(
-                "{typed} is not a key. A key is {KEY_PREFIX} and 64 characters of 0-9 and a-f."
-            ),
+            format!("{what} is not a key. A key is {KEY_PREFIX} and 64 characters of 0-9 and a-f."),
             "ask whoever runs the server for the key, then run the same command with it",
         ));
     }
-    return Ok(Some(Key(key)));
+    return Ok(Key(text));
 }
 
 /// A shell turns the echo off before it asks, and on again when it ends. After Ctrl-C the
@@ -276,7 +452,7 @@ fn given_key(prompt: bool) -> Result<Option<Key>, Failure> {
 fn read_hidden() -> io::Result<String> {
     let script = r#"trap 'stty echo 2>/dev/null' EXIT; trap 'exit 1' INT TERM
 stty -echo || exit 1
-printf 'Key: ' >&2; IFS= read -r key; echo >&2
+printf 'Key or new credential: ' >&2; IFS= read -r key; echo >&2
 printf %s "$key""#;
     let output = Program::new("sh")
         .args(["-c", script])

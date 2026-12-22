@@ -560,12 +560,36 @@
   /** Where a press began that may go on into another field. */
   let pressed: Spot | null = null;
 
-  function onpointerdown({ target, pointerType, button }: PointerEvent): void {
-    across = null;
+  function onpointerdown({ target, pointerType, button, shiftKey }: PointerEvent): void {
     pressed = null;
+    // It goes on marking, in `onmousedown`.
+    if (shiftKey) return;
+    across = null;
     const part = parts[areas().findIndex((area) => area === target)];
     if (part && parts.length > 1 && pointerType === 'mouse' && button === 0)
       pressed = { ...part, offset: -1 };
+  }
+
+  /** What stands at this height, which is never the words of a picture. */
+  function textAt(y: number): { over: Part; area: HTMLElement } | null {
+    const all = parts.flatMap((over, index) => {
+      const area = areas()[index];
+      return area && !over.isWords ? [{ over, area }] : [];
+    });
+    return all.find(({ area }) => y < area.getBoundingClientRect().bottom) ?? all.at(-1) ?? null;
+  }
+
+  /** With Shift a press marks from the caret to where it is, also in another field. */
+  function onmousedown(event: MouseEvent): void {
+    const { target, button, shiftKey, clientX: x, clientY: y } = event;
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!shiftKey || button !== 0 || !part || !area || area !== document.activeElement) return;
+    if (!(target instanceof HTMLTextAreaElement) || (!across && target === area)) return;
+    const found = textAt(y);
+    if (!found) return;
+    event.preventDefault();
+    const offset = placeNear(copyOf(found.area), found.over.text, { x, y });
+    selectTo({ ...part, offset: anchorOf(area) }, { ...found.over, offset });
   }
 
   function onpointermove({ clientX: x, clientY: y, buttons }: PointerEvent): void {
@@ -573,12 +597,9 @@
     const own = areas()[parts.findIndex((part) => pressed && isIn(pressed, part))];
     if (!own) return;
     if (pressed.offset < 0) pressed.offset = anchorOf(own);
-    const all = parts.filter(({ isWords }) => !isWords);
-    const areaOf = (part: Part) => areas()[parts.indexOf(part)];
-    const over =
-      all.find((part) => y < (areaOf(part)?.getBoundingClientRect().bottom ?? 0)) ?? all.at(-1);
-    const area = over && areaOf(over);
-    if (!area) return;
+    const found = textAt(y);
+    if (!found) return;
+    const { over, area } = found;
     const { top, bottom } = own.getBoundingClientRect();
     if (area === own || (pressed.isWords && y >= top && y < bottom)) {
       if (!across) return;
@@ -597,6 +618,7 @@
     box.addEventListener('cut', oncopy, { signal });
     box.addEventListener('paste', onpaste, { signal });
     box.addEventListener('pointerdown', onpointerdown, { signal });
+    box.addEventListener('mousedown', onmousedown, { signal });
     const area = box.closest<HTMLElement>('[data-drop]') ?? box;
     area.addEventListener('dragover', ondragover, { signal });
     area.addEventListener('drop', ondrop, { signal });

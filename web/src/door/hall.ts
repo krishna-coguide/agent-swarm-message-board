@@ -295,7 +295,7 @@ export function narrowHall(width: number, height: number, kept: boolean): Hall {
       x: host + (kept ? 102 : 38),
       y: top - 75,
       height: 66,
-      width: width - host - (kept ? 148 : 98),
+      width: width - host - (kept ? 148 : 98 - 9 * tight),
     },
     drop: 88 - 20 * tight,
     wall: `M-2 ${floor}H${width + 2}`,

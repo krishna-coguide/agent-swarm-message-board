@@ -293,7 +293,7 @@
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
               onsit={(name, topics) => room.moving.sit(name, topics)}
             />
-          {:else if nobody !== null && choice}
+          {:else if nobody !== null && view?.item === null && choice}
             {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
@@ -315,7 +315,7 @@
             <Window
               board={shown}
               {choice}
-              {view}
+              view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}

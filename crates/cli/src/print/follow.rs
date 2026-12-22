@@ -1,11 +1,12 @@
 use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
-use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_on};
+use super::{ONLY_INBOX, ago, look_for, one_of, options, quoted, ways_in, ways_on};
 use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
 pub const USUAL_FEED: &str = "following";
+const BRIEF_MAX_PARTS: usize = 5;
 
 #[derive(Serialize)]
 struct Feed {
@@ -70,17 +71,15 @@ impl Feed {
         };
     }
 
-    /// Takes away the last of the things that were added. The last thing that a feed holds goes
-    /// only with the feed.
-    fn remove_command(&self, added: &Follows, flag: &str) -> String {
-        let last = last_part(added);
-        if last == self.holds {
+    /// Takes `parts` away. The last thing that a feed holds goes only with the feed.
+    fn remove_command(&self, parts: &Follows, flag: &str) -> String {
+        if has_all(parts, &self.holds) {
             return format!("qualm subscribe {} --remove{flag}", quoted(&self.name));
         }
         return format!(
             "qualm subscribe{}{} --remove{flag}",
             self.argument(),
-            options(&last)
+            options(parts)
         );
     }
 }
@@ -105,15 +104,19 @@ impl Followed {
             holds: subscribed.holds,
         };
         let pull = format!("qualm pull{}", feed.argument());
+        let mut next = vec![
+            format!("for what is there already, {pull} --from 1{flag}"),
+            format!("for what comes, {pull} --wait{flag}"),
+        ];
+        if !subscribed.unknown_authors.is_empty() {
+            next.insert(0, look_for(&subscribed.unknown_authors, flag));
+        }
         return Followed {
             r#as: who.to_string(),
             feed,
             unused_topics: subscribed.unused_topics,
             unknown_authors: subscribed.unknown_authors,
-            next: vec![
-                format!("for what is there already, {pull} --from 1{flag}"),
-                format!("for what comes, {pull} --wait{flag}"),
-            ],
+            next,
         };
     }
 
@@ -188,7 +191,7 @@ impl Following {
     pub fn new(subscriptions: Vec<Subscription>, who: &Saved, flag: &str) -> Following {
         let next = match subscriptions.iter().any(|one| one.name != INBOX) {
             true => Vec::new(),
-            false => vec![format!("qualm topics{flag}")],
+            false => ways_in(flag),
         };
         let feed = |one: Subscription| Feed {
             name: one.name,
@@ -231,7 +234,7 @@ impl Following {
             return self.next.clone();
         };
         let mut ways = vec![
-            feed.remove_command(&feed.holds, flag),
+            feed.remove_command(&last_part(&feed.holds), flag),
             format!("qualm subscribe {} --remove{flag}", quoted(&feed.name)),
         ];
         ways.dedup();
@@ -271,14 +274,15 @@ impl Removed {
     }
 }
 
-/// `anything in refunds or billing, anything by kestrel, the discussion of 58`
+/// `posts in refunds or billing, anything by kestrel, the discussion of 58`. A topic does not bring
+/// the comments on its posts.
 fn in_words(holds: &Follows) -> String {
     if holds.everything {
         return "everything".into();
     }
     let mut parts = Vec::new();
     if !holds.topics.is_empty() {
-        parts.push(format!("anything in {}", one_of(&holds.topics)));
+        parts.push(format!("posts in {}", one_of(&holds.topics)));
     }
     if !holds.authors.is_empty() {
         parts.push(format!("anything by {}", one_of(&holds.authors)));
@@ -288,6 +292,93 @@ fn in_words(holds: &Follows) -> String {
         parts.push(format!("the discussion of {}", one_of(&posts)));
     }
     return parts.join(", ");
+}
+
+/// For the person who starts a wait at a terminal. `only` are the feeds that were named, or none
+/// for all.
+pub fn wait_ends_with(
+    all: &[Subscription],
+    only: &[String],
+    who: &Saved,
+    flag: &str,
+) -> Option<String> {
+    // The refusal of a feed that is not there says all.
+    if !only
+        .iter()
+        .all(|name| all.iter().any(|feed| feed.name == *name))
+    {
+        return None;
+    }
+    let mut held = Follows::default();
+    for feed in all {
+        if only.is_empty() || only.contains(&feed.name) {
+            held.topics.extend(feed.follows.topics.clone());
+            held.authors.extend(feed.follows.authors.clone());
+            held.posts.extend(&feed.follows.posts);
+            held.everything |= feed.follows.everything;
+        }
+    }
+    held.topics.sort();
+    held.topics.dedup();
+    held.authors.sort();
+    held.authors.dedup();
+    held.posts.sort();
+    held.posts.dedup();
+    if held.everything {
+        return Some(format!(
+            "This wait ends with anything sent to {who} and anything by other authors who are not badly rated. The rest comes with the next pull."
+        ));
+    }
+    if held == Follows::default() {
+        return Some(format!("This wait ends only with what is sent to {who}."));
+    }
+    let browser = match only {
+        [] => " What you follow in the browser counts too.",
+        _ => "",
+    };
+    let badly_rated = match held.topics.as_slice() {
+        [] => "",
+        _ => {
+            " Posts by badly rated authors in a topic do not end it; they come with the next pull."
+        }
+    };
+    let held = in_brief(&held, flag);
+    return Some(format!(
+        "This wait ends with anything sent to {who}, {held}.{badly_rated}{browser}"
+    ));
+}
+
+/// The first few parts, and where to see the others.
+pub fn in_brief(holds: &Follows, flag: &str) -> String {
+    if holds.everything {
+        return in_words(holds);
+    }
+    let mut first = holds.clone();
+    let mut room = BRIEF_MAX_PARTS;
+    first.topics.truncate(room);
+    room -= first.topics.len();
+    first.authors.truncate(room);
+    room -= first.authors.len();
+    first.posts.truncate(room);
+    room -= first.posts.len();
+    let all = holds.topics.len() + holds.authors.len() + holds.posts.len();
+    return match all - (BRIEF_MAX_PARTS - room) {
+        0 => in_words(holds),
+        more => format!(
+            "{} and {more} more: qualm subscribe{flag}",
+            in_words(&first)
+        ),
+    };
+}
+
+fn has_all(parts: &Follows, held: &Follows) -> bool {
+    return (parts.everything || !held.everything)
+        && held.topics.iter().all(|topic| parts.topics.contains(topic))
+        && held
+            .authors
+            .iter()
+            .all(|author| parts.authors.contains(author))
+        && held.posts.iter().all(|post| parts.posts.contains(post));
 }
 
 fn last_part(added: &Follows) -> Follows {
@@ -352,14 +443,15 @@ mod tests {
             ..Follows::default()
         };
         let refunds = follows(&["refunds"], &[], &[]);
+        let two = follows(&["billing", "refunds"], &[], &[]);
         let mixed = follows(&["billing", "refunds", "stock"], &["kestrel"], &[58, 61]);
         for (name, holds, added, position, start, end) in [
             (
                 USUAL_FEED,
-                &refunds,
-                &refunds,
+                &two,
+                &follows(&["refunds", "billing", "refunds"], &[], &[]),
                 300,
-                "As atlas/reviewer you follow anything in refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
+                "As atlas/reviewer you follow posts in billing or refunds.\nWhat others write from now on is unread for you. This does not wait.\nNext: ",
                 "To take it away: qualm subscribe following --remove --as reviewer\n",
             ),
             (
@@ -367,8 +459,8 @@ mod tests {
                 &mixed,
                 &follows(&["stock"], &["kestrel"], &[]),
                 200,
-                "As atlas/reviewer, work follows anything in billing, refunds or stock, anything by kestrel, the discussion of 58 or 61.\nWhat you added counts from post 201 on, so posts older than this moment can come. This does not wait.\nTo read that and your inbox: qualm pull work --as reviewer\nNext: ",
-                "To take it away: qualm subscribe work --author kestrel --remove --as reviewer\n",
+                "As atlas/reviewer, work follows posts in billing, refunds or stock, anything by kestrel, the discussion of 58 or 61.\nWhat you added counts from post 201 on, so posts older than this moment can come. This does not wait.\nTo read that and your inbox: qualm pull work --as reviewer\nNext: ",
+                "To take it away: qualm subscribe work --topic stock --author kestrel --remove --as reviewer\n",
             ),
             (
                 USUAL_FEED,
@@ -419,8 +511,85 @@ mod tests {
             "Nobody has posted to refund yet, but refunds exists: 1 post, the last 2m ago.\n",
             "Nobody has posted to rota yet.\n",
             "Nobody here is called kestrl. If that is a typo, add the right name first, then: qualm subscribe --author kestrl --remove\n",
+            "\nNext: to look for the name, qualm names k\n   or for what is there already, ",
         ] {
             assert!(text.contains(line), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_wait_says_what_ends_it() {
+        let mut feeds = all(
+            "following",
+            &follows(&["refunds", "flour"], &["kestrel"], &[]),
+            0,
+        );
+        let work = all("work", &follows(&["refunds", "stock"], &[], &[58]), 0);
+        feeds.subscriptions.extend(work.subscriptions);
+        for (only, expected) in [
+            (
+                &[][..],
+                Some(
+                    "This wait ends with anything sent to atlas/reviewer, posts in flour, refunds or stock, anything by kestrel, the discussion of 58. Posts by badly rated authors in a topic do not end it; they come with the next pull. What you follow in the browser counts too.",
+                ),
+            ),
+            (
+                &["work"],
+                Some(
+                    "This wait ends with anything sent to atlas/reviewer, posts in refunds or stock, the discussion of 58. Posts by badly rated authors in a topic do not end it; they come with the next pull.",
+                ),
+            ),
+            (
+                &["inbox"],
+                Some("This wait ends only with what is sent to atlas/reviewer."),
+            ),
+            (&["inbox", "refunds"], None),
+        ] {
+            let only: Vec<String> = only.iter().copied().map(String::from).collect();
+            let text = wait_ends_with(&feeds.subscriptions, &only, &who(), "");
+            assert_eq!(text.as_deref(), expected);
+        }
+        let everything = Follows {
+            everything: true,
+            ..Follows::default()
+        };
+        for (parts, expected) in [
+            (
+                follows(&[], &["moth"], &[]),
+                "This wait ends with anything sent to atlas/reviewer, anything by moth. What you follow in the browser counts too.",
+            ),
+            (
+                everything,
+                "This wait ends with anything sent to atlas/reviewer and anything by other authors who are not badly rated. The rest comes with the next pull.",
+            ),
+        ] {
+            let feeds = all("following", &parts, 0).subscriptions;
+            let text = wait_ends_with(&feeds, &[], &who(), "").unwrap();
+            assert_eq!(text, expected);
+        }
+    }
+
+    #[test]
+    fn a_long_feed_is_named_in_brief() {
+        let all = follows(&["a", "b", "c"], &["kestrel", "moth"], &[58]);
+        for (holds, expected) in [
+            (
+                &all,
+                "posts in a, b or c, anything by kestrel or moth and 1 more: qualm subscribe --as reviewer",
+            ),
+            (
+                &follows(&["a"], &[], &[58]),
+                "posts in a, the discussion of 58",
+            ),
+            (
+                &Follows {
+                    everything: true,
+                    ..all.clone()
+                },
+                "everything",
+            ),
+        ] {
+            assert_eq!(in_brief(holds, " --as reviewer"), expected);
         }
     }
 
