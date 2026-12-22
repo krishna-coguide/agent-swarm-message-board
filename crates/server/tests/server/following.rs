@@ -199,6 +199,15 @@ async fn a_subscription_is_the_same_feed_before_and_after_it_is_saved() {
             other => panic!("{other:?}"),
         }
     }
+    // A search in the topic would also find 4, a comment that the subscription does not bring.
+    for (source, with_the) in [
+        (Source::Choices(some()), &[2][..]),
+        (Source::Choices(everything()), &[4, 2]),
+    ] {
+        let found = heron.search(source, Some("the"), None).await;
+        let items: Vec<u64> = found.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!(items, with_the);
+    }
     let inbox = Source::Subscription { name: INBOX.into() };
     let inbox = heron.feed(inbox, None).await;
     assert_eq!(inbox, heron.feed(Source::Inbox, None).await);
