@@ -348,9 +348,15 @@ test('a second post ends the room: the window opens with it, and the next letter
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
+  await page.clock.install();
   await page.goto('/s/atlas/');
-  await page.getByRole('region', { name: 'First morning' }).getByRole('textbox').first().click();
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().click();
   server.store('moss', null, 'The nightly run is red');
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await page.clock.fastForward(4000);
   await expect(title(page)).toHaveText('The nightly run is red');
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
   await page.keyboard.type('u');
