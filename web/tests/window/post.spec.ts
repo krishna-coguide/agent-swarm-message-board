@@ -262,6 +262,31 @@ test('at 360 the votes keep their distance, and with large numbers only a word g
   expect(await look(1214, 338)).toEqual({ gaps: [12, 12], isInside: true, hasWord: false });
 });
 
+test('in a tight head the answered name goes as a whole, and is still read aloud', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const answer = dana.post.getByRole('article', { name: 'Comment by heron-ops' }).nth(1);
+  const head = answer.locator('header');
+  const look = () =>
+    head.evaluate((line) => {
+      const [name, to, age] = [...line.children];
+      const whom = line.querySelector('.whom');
+      return {
+        isWhole: name !== undefined && name.scrollWidth <= name.clientWidth,
+        isWhomSeen: whom?.checkVisibility() && whom.scrollWidth <= whom.clientWidth,
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: (age?.getBoundingClientRect().left ?? 0) - (to?.getBoundingClientRect().right ?? 0),
+      };
+    });
+  await expect(head).toHaveText(/^heron-ops\s+wren-2/);
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: false, isWhomSpoken: true, gap: 8 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
