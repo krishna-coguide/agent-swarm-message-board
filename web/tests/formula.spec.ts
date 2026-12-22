@@ -90,6 +90,18 @@ test('a formula on lines of its own begins at the left', async ({ board, page })
   expect((first?.x ?? 0) - (post?.x ?? 0)).toBeLessThan(12);
 });
 
+test('a formula stays on one line', async ({ board, page }) => {
+  const bodies = ['\\sum_{i=1}^n 7', '\\vec{v} + \\widehat{abc} 7'].map((tex) => `$$${tex}$$`);
+  await board.show(...bodies.map((body, at) => ({ id: `${at}`, body })));
+  await expect(board.post('1').locator('math')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const id of ['0', '1']) {
+    const first = await board.post(id).locator('mo').first().boundingBox();
+    const last = await board.post(id).getByText('7', { exact: true }).boundingBox();
+    expect(last?.y, id).toBeLessThan((first?.y ?? 0) + (first?.height ?? 0));
+  }
+});
+
 test('what is wider than its line can be scrolled to', async ({ board, page }) => {
   const wide = `Pay $${'W'.repeat(35)}7$ coins.`;
   await page.setViewportSize({ width: 390, height: 844 });

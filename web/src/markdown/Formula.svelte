@@ -149,10 +149,12 @@
     }
   }
 
-  /* No higher than what stands in it. */
+  /* No higher than what stands in it. As narrow as Firefox makes it, it would break behind an accent
+     or a large sign with something below. */
   .apart :global(.formula-line),
   .formula :global(.formula-row:not(.fits) > .formula-line) {
     line-height: 0;
+    white-space: nowrap;
   }
 
   /* A new line begins under the first relation. */
