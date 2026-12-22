@@ -234,4 +234,7 @@ export type Sent = {
   /** Puts a refused or queued text back into its draft, before what was written there meanwhile. */
   takeBack(): void;
   throwAway(): void;
+  /** Of a refused one: if another tab has sent it, taken it back or thrown it away and this page has
+   * not heard of it, it leaves now. */
+  look(): void;
 };

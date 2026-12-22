@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
-  import type { Board, Draft } from '../board/board';
+  import type { Board, Draft, Sent } from '../board/board';
   import { LIMITS } from '../board/contract';
   import { unturned } from '../markdown/hidden';
   import { stoppedAt } from '../parts/age';
@@ -18,7 +18,7 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { firstIn, isPost, type PostSent } from './sent';
+  import { firstIn, isPost, type PostSent, sendWith } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
@@ -318,9 +318,8 @@
   const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
     key === 'Enter' && (ctrlKey || metaKey);
 
-  function sendOut(call: PostSent['call'], about: number | null): void {
-    const sent = board.send(call, null, about);
-    if (!isPost(sent)) return;
+  function follow(sent: Sent | null): void {
+    if (!sent || !isPost(sent)) return;
     own = sent;
     onsent(sent, asked?.author ?? null);
   }
@@ -331,29 +330,17 @@
     change({});
     const { title, body, topics, new_topics } = draft;
     reading = false;
-    sendOut(
-      {
-        type: 'post',
-        title: title.trim(),
-        body,
-        topics: [...topics],
-        new_topics: [...new_topics],
-        files: board.uploads(null).attached,
-      },
-      draft.about,
-    );
+    const call: PostSent['call'] = {
+      type: 'post',
+      title: title.trim(),
+      body,
+      topics: [...topics],
+      new_topics: [...new_topics],
+      files: board.uploads(null).attached,
+    };
+    follow(board.send(call, null, draft.about));
     Object.assign(draft, NOTHING);
     board.uploads(null).startAnew();
-  }
-
-  /** The refused text goes out by itself, whatever has been written in the draft meanwhile. It is
-   * dropped last, so that it is never nowhere. */
-  function sendAgain(
-    refused: PostSent,
-    changed: { topics: string[]; new_topics?: string[] },
-  ): void {
-    sendOut({ ...refused.call, ...changed }, refused.about);
-    refused.throwAway();
   }
 
   function postIn(name: string, isNew: boolean): void {
@@ -361,10 +348,10 @@
     const { topic } = sent.state.refusal;
     const topics = sent.call.topics.filter((other) => other !== topic && other !== name);
     const { new_topics } = sent.call;
-    sendAgain(
-      sent,
-      isNew ? { topics, new_topics: [...new_topics, name] } : { topics: [...topics, name] },
-    );
+    const chosen = isNew
+      ? { topics, new_topics: [...new_topics, name] }
+      : { topics: [...topics, name] };
+    follow(sendWith(board, sent, chosen));
   }
 
   async function throwAway(): Promise<void> {

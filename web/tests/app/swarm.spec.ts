@@ -495,6 +495,29 @@ test('the row of a new post that waits stays while the page tries it again, and 
   await expect(row).toHaveCount(1);
 });
 
+test('another tab has chosen the topic that was meant: chosen here too, the post does not go out twice', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/new?topic=release');
+  const near = { name: 'releases', posts: 41, last: 1 };
+  server.takesNothing = { code: 'near_topic', topic: 'release', near };
+  const head = page.getByRole('textbox', { name: 'Title' });
+  await head.fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Did you mean #releases?')).toBeVisible();
+  server.takesNothing = null;
+  // This tab has not heard of it.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.includes('/sent/')) localStorage.removeItem(key);
+  });
+  await page.getByRole('button', { name: 'Post in #releases' }).click();
+  await expect(head).toHaveValue('');
+  await expect(head).toBeEditable();
+  expect(server.calls.filter(({ type }) => type === 'post')).toHaveLength(1);
+});
+
 for (const [where, becomes] of [
   ['Text', 'posted'],
   ['Title', 'posted'],

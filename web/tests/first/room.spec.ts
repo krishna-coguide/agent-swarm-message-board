@@ -568,6 +568,28 @@ test('the choice of a topic does not send what is begun under New post', async (
   expect(await page.evaluate(() => window.board.draft(null).title)).toBe('Nightly');
 });
 
+test('a topic that another tab has chosen already sends nothing twice', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(() => {
+    const near = { name: 'hello', posts: 3, last: 1 };
+    window.board.fate = { code: 'near_topic', topic: 'helo', near };
+  });
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('helo');
+  await page.keyboard.press('Control+Enter');
+  const choice = dana.room.getByRole('button', { name: 'Post in #hello' });
+  await expect(choice).toBeVisible();
+  await page.evaluate(() => {
+    const { board } = window;
+    board.fate = 'stored';
+    const [sent] = board.unsettled;
+    if (sent) sent.look = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+  });
+  await choice.click();
+  await expect(choice).toHaveCount(0);
+  expect(await page.evaluate(() => window.board.items.length)).toBe(0);
+});
+
 test('a post with a text never goes out from here without it', async ({ dana, page }) => {
   const asked = page.getByRole('textbox', { name: 'Reply to heron' });
   const texts = () => page.evaluate(() => window.board.items.map(({ body }) => body));
@@ -1365,6 +1387,32 @@ test('a letter in an answer that another tab has posted takes no word from the n
   await page.keyboard.type('!');
   await expect(dana.line).toHaveValue('Where is the rota?');
 });
+
+for (const what of ['title', 'topic'] as const)
+  test(`a letter in the ${what} of a first post that another tab has posted takes no word from the next one`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open();
+    await openLate(dana, 'Good morning');
+    await page.evaluate(() => {
+      const { board } = window;
+      const draft = board.draft(null);
+      const [sent] = board.unsettled;
+      if (sent) sent.takeBack = () => board.forget(sent as Parameters<typeof board.forget>[0]);
+      // This tab hears of it only when it looks.
+      draft.look = () => {
+        Object.assign(draft, { title: 'Nightly', topics: ['hello'], look: () => false });
+        return true;
+      };
+    });
+    const topic = page.getByRole('textbox', { name: 'Topic' });
+    await (what === 'title' ? dana.line : topic).press('!');
+    await expect(dana.line).toHaveValue('Nightly');
+    await expect(topic).toHaveValue('hello');
+    const topics = () => page.evaluate(() => [...window.board.draft(null).topics]);
+    expect(await topics()).toEqual(['hello']);
+  });
 
 test('an answer to the title on the table waits there, and taken back it stays there', async ({
   dana,

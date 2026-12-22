@@ -16,6 +16,7 @@
   import { sleeps } from '../parts/sleeps';
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
+  import { isPost as isPostSent, sendWith } from '../writing/sent';
   import Invite from './Invite.svelte';
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
@@ -308,23 +309,16 @@
     else if (isOtherBegun) onnewpost?.();
     else {
       const own = morning.ownOf(next.replaceAll(/\s*\n\s*/g, ' '));
-      regain();
-      draft.title = own;
+      if (regain()) draft.title = own;
     }
   }
 
   function writeAnswer(next: string): void {
     const before = line;
     const letter = sent;
-    regain();
-    let rest = '';
-    if (sent !== letter) {
-      draft.look();
-      // Another tab has posted it or thrown it away. What stands there now is another text.
-      if (!draft.body.startsWith(before)) return;
-      // What was begun elsewhere meanwhile stands below it now.
-      rest = draft.body.slice(before.length);
-    }
+    if (!regain()) return;
+    // What was begun elsewhere meanwhile stands below it now.
+    const rest = sent === letter ? '' : draft.body.slice(before.length);
     begin();
     draft.body = next ? next + rest : rest.trimStart();
     if (rest) void keepCaret();
@@ -341,10 +335,15 @@
     area.setSelectionRange(selectionStart, selectionStart);
   }
 
-  /** With the first change what has waited is a draft again. */
-  function regain(): void {
-    if (!sent || !isLate) return;
+  /** With the first change what has waited is a draft again. False if another tab has posted it or
+   * thrown it away: what stands there now is another text, and is not to be changed. */
+  function regain(): boolean {
+    if (!sent || !isLate) return true;
+    const { call } = sent;
     sent.takeBack();
+    draft.look();
+    const isHers = call.type !== 'post' || draft.title === call.title;
+    return isHers && draft.body.startsWith(call.body);
   }
 
   /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
@@ -419,10 +418,8 @@
 
   /** Nothing was stored, because the topic is nearly like another one. She chooses, and it goes. */
   function sendIn(topics: { topics: string[]; new_topics: string[] }): void {
-    if (sent?.call.type !== 'post') return;
-    const refused = sent;
-    board.send({ ...sent.call, ...topics }, null);
-    refused.throwAway();
+    if (!sent || !isPostSent(sent)) return;
+    sendWith(board, sent, topics);
     focus();
   }
 
@@ -497,8 +494,12 @@
 
   const topicOnly = namesOnly((name) => {
     if (isOtherBegun) return onnewpost?.();
+    if (!regain()) {
+      // It can be the same as before, and then nobody else takes her letter out.
+      if (topicField) topicField.value = topic;
+      return;
+    }
     hasChosen = true;
-    regain();
     Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
   });
 
