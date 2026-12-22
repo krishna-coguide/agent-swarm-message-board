@@ -291,8 +291,11 @@ pub fn files_door(context: Context) -> Router {
 }
 
 /// Whoever opens the address of a file that is gone would take an empty page for a broken server. A
-/// picture or a script gets the bare 404. Firefox asks in the same way for a download, but it does
-/// not save a 404, so the page does not land on a disk under the name of the file.
+/// picture or a script gets the bare 404. Browsers say what they ask for only over https and to
+/// their own machine, so elsewhere everybody gets the bare one.
+///
+/// Firefox does not save the page under the name of the file. After a click on Save it asks as if it
+/// opened the address, but then it saves no 404. "Save link as" saves one, but asks for `empty`.
 async fn with_page_for_people(request: Request, next: Next) -> Response {
     let asked_for = request.headers().get("sec-fetch-dest");
     let is_opened = asked_for.is_some_and(|what| *what == "document");
