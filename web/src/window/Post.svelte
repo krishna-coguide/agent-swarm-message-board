@@ -11,7 +11,7 @@
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import { ownFiles } from '../parts/files';
-  import { countIn } from '../markdown/hidden';
+  import { countIn, unturned } from '../markdown/hidden';
   import Opened from '../markdown/Opened.svelte';
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
@@ -601,7 +601,7 @@
 {/snippet}
 
 {#if isLine}
-  <Which {title} {post} {count} onclick={showPost} />
+  <Which title={unturned(title)} {post} {count} onclick={showPost} />
 {/if}
 <div
   data-key="Space"
@@ -614,7 +614,7 @@
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={title} />{/if}
+      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={unturned(title)} />{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}
