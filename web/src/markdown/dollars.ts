@@ -34,9 +34,11 @@ export function placeOfOwn(source: string, length: number): number | null {
   return null;
 }
 
-// A backtick begins code. Shell variables and prices are no formulas: `$HOME/$USER`, `$5 and 10$`.
+// A backtick begins code. Shell variables and prices are no formulas: `$HOME/$USER`, `${A}-${B}`,
+// `$(A)/$(B)`, `$(A)/$<`, `$5 and 10$`. None ends with a slash. Nor is the number of a process one:
+// `/tmp/$$.log and /tmp/$$.err`.
 const IN_LINE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_$])(?:\$\$([^$\n]{1,${MAX_LINE_FORMULA}})\$\$|\$(?![\s$])((?:\\.|[^\\$\n${'`'}]){1,${MAX_LINE_FORMULA}})(?<!\s)\$)(?![\p{L}\p{N}_$])`,
+  String.raw`(?<![\p{L}\p{N}_$])(?:(?<![^\s([{*~\u2010-\uffff])\$\$([^$\n]{1,${MAX_LINE_FORMULA}})\$\$|\$(?![\s$])((?:\\.|[^\\$\n${'`'}]){1,${MAX_LINE_FORMULA}})(?<![\s/])\$)(?![\p{L}\p{N}_({$])`,
   'uy',
 );
 
@@ -44,7 +46,10 @@ function lineFormula(source: string, at: number): FormulaToken | undefined {
   IN_LINE.lastIndex = at;
   const found = IN_LINE.exec(source);
   const tex = found?.[1] ?? found?.[2];
-  if (!found || !tex || !isFormula(tex, false)) return undefined;
+  const isDouble = found?.[1] !== undefined;
+  if (!found || !tex || !isFormula(tex, isDouble)) return undefined;
+  // `echo $$ > /tmp/x.$$`: with room on one side only the two do not belong together.
+  if (isDouble && /^\s/.test(tex) !== /\s$/.test(tex)) return undefined;
   if (/^\d/.test(tex) && !/[\\^_=<>+]/.test(tex)) return undefined;
   return { type: 'formula', raw: found[0], tex };
 }
@@ -89,10 +94,11 @@ export function maskFormulas(source: string): string {
     .join('');
 }
 
-/** The server knows no formulas and tells whom an `@` names, so such a one is text. `\(` can also be
- * a bracket that somebody has escaped: `\(see below\)`. */
-function isFormula(tex: string, isBracket: boolean): boolean {
+/** The server knows no formulas and tells whom an `@` names, so such a one is text. Not so sure are
+ * `\(`, which can be a bracket that somebody has escaped: `\(see below\)`, and `$$` in a sentence,
+ * the number of a process. Between those, words alone are none. */
+function isFormula(tex: string, isUnsure: boolean): boolean {
   // Between two dollars of prose can stand a link.
   if (!tex.trim() || /@|:\/\/|\]\(/.test(tex)) return false;
-  return !isBracket || !/\p{L}{3}/u.test(tex) || /[^\p{L}\p{M}\s.,;:!?'"’“”-]/u.test(tex);
+  return !isUnsure || !/\p{L}{3}/u.test(tex) || /[^\p{L}\p{M}\s.,;:!?'"’“”-]/u.test(tex);
 }

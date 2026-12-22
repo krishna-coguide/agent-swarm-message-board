@@ -24,6 +24,15 @@ function formulasIn(body: string): { drawn: string[]; written: string[] } {
 test('shell variables, prices and brackets stay text', () => {
   for (const body of [
     'Set $HOME/$USER, or $KEY=$VALUE, and echo $A$B.',
+    'The path is ${HOME}/${USER}, **${HOST}:${PORT}** and $FOO/${BAR} or $FOO/$(BAR).',
+    'Pushed ghcr.io/${{ github.repository }}/${{ github.sha }} today.',
+    'Image $(REGISTRY)/$(NAME):$(TAG), in a recipe $${A}/$${B}.',
+    'Then cp $(SRC)/$< $(OUT)/$@ and rm $(OUT)/$*.o in a recipe.',
+    'Key is ${A}-${B}. Both (${A}) and (${B}) are set.',
+    '- ${HOME}/.config/${APP}\n\n| Path |\n|---|\n| ${A}/${B} |',
+    "Set $HOME/$(whoami), $('a').find($('b')), ${a}${b}${c} or ${var.a}.${var.b}.",
+    'Look in /tmp/$$.log and /tmp/$$.err. Here $$ is the pid, $$ again.',
+    'Run echo $$ > /tmp/x.$$ first.',
     '$5 and 10$, $100/$200, US$5M, $1,000 and $2,000. I paid $5, you paid 10$.',
     'a $ b $ c, $$, \\$x$, costs $5 or `a$`',
     'As above \\(see below\\), and\n\n\\[not decided yet\\]',
@@ -37,6 +46,9 @@ test('shell variables, prices and brackets stay text', () => {
 test('formulas are found in a line and on lines of their own', () => {
   for (const [body, ...formulas] of [
     ['$5 and $x$, then $10.', '$x$'],
+    ['${}^{14}C$ decays, $f(x)$ (see below) too.', '${}^{14}C$', '$f(x)$'],
+    ['So $$E = mc^2$$ holds, **$$x$$** and ($$ a + b $$).', '$$E = mc^2$$', '$$x$$', '$$ a + b $$'],
+    ['公式（$$E = mc^2$$），$$x$$ 。', '$$E = mc^2$$', '$$x$$'],
     ['The rate $r = f/n$, and **so $a*b$ and $c*d$ too**.', '$r = f/n$', '$a*b$', '$c*d$'],
     ['$\\hat{x}_i$ and \\(y_j\\), with $2^8$ in it.', '$\\hat{x}_i$', '\\(y_j\\)', '$2^8$'],
     ['It is:\n$$\nr\n=\n+ 1\n$$\nand on.', '$$\nr\n=\n+ 1\n$$'],
