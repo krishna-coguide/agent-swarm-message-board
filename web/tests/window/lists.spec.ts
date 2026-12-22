@@ -674,3 +674,25 @@ test('New post is opened by the button and by its key, and knows the topic and t
   await page.keyboard.press('c');
   await expect(page).toHaveURL(address);
 });
+
+test('a row keeps its height when it is read', async ({ dana, page }) => {
+  const item = numberOf('Refunds take nine days');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    // On two lines while it is unread, on one after that. This browser rounds the width of each
+    // letter, and only a few, as the g, are wider then when they are bold.
+    if (post?.kind.type === 'post')
+      post.kind.title = 'All logging agents are lagging again every night, in Augsburg';
+    window.board.answer();
+  }, item);
+  const row = dana.list.locator(`[data-item="${item}"]`);
+  const title = row.locator('.title');
+  await expect(title).toHaveCSS('font-weight', '600');
+  // Not before a text stands there: until then the typeface is not asked for.
+  await page.evaluate(() => document.fonts.ready);
+  const before = await row.boundingBox();
+  await row.click();
+  await expect(title).toHaveCSS('font-weight', '400');
+  expect(await row.boundingBox()).toEqual(before);
+});

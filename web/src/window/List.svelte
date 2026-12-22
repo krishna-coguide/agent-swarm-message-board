@@ -356,6 +356,7 @@
             draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
             isOpen={row.listed.item === open}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+            round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
