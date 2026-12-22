@@ -474,6 +474,8 @@
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
+        isOutdated={board.isOutdated}
+        hasUnkept={board.hasUnkept}
         {reading}
         onread={read}
         ontell={tell}

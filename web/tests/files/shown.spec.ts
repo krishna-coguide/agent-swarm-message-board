@@ -81,10 +81,10 @@ test('what only calls itself a picture is a row: not asked for, not drawn, not r
   const other = { kind: { type: 'other' } } as const;
   await post.open([
     shown('shot.png', other, 'The page as it was.'),
-    shown('page.png', { ...other, size: 3_250_585 }),
+    shown('page.png', { kind: { type: 'too_large' }, size: 3_250_585 }),
   ]);
   await expect(page.getByText('The page as it was.')).toBeVisible();
-  await expect(page.getByText('3.1 MB')).toBeVisible();
+  await expect(page.getByText('3.1 MB, too large to show here')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Save shot.png' })).toHaveAttribute(
     'download',
     'shot.png',

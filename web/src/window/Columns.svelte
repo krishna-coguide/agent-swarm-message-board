@@ -7,6 +7,9 @@
   import type { Snippet } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
+  import { openedAt } from '../files/opened';
+  import Opened from '../files/Opened.svelte';
+  import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
@@ -22,7 +25,8 @@
     list: Snippet<[isTouched: boolean]>;
     /** What the list is called. */
     name: string;
-    open: { board: Board; item: number } | null;
+    /** `file` is read in the place of the post. */
+    open: { board: Board; item: number; file: number | undefined } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
     /** A name that nobody has. Then nothing is open either. */
@@ -72,6 +76,15 @@
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
   let post = $state<Post>();
+  let page = $state<Opened>();
+
+  /** The address of an item in this list, or of a file that goes with it. */
+  function placeOf(item: number, file?: number): string {
+    const query = new URLSearchParams({ item: String(item), ...(file && { file: String(file) }) });
+    return `${closed}${closed.includes('?') ? '&' : '?'}${query}`;
+  }
+  setPlace(placeOf);
+  const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
   function step(by: 1 | -1) {
     const rows = [...(root?.querySelectorAll<HTMLAnchorElement>('a[data-item]') ?? [])];
@@ -87,7 +100,8 @@
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
-    if (width === 'phone' && (open || lost)) goTo(closed, 'push');
+    if (open && opened) goTo(placeOf(open.item), 'push');
+    else if (width === 'phone' && (open || lost)) goTo(closed, 'push');
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (back !== null) goTo(back, 'push');
   }
@@ -121,6 +135,7 @@
       post?.use();
   }
 
+  /** What is read in the place of the post turns its pages, and the keys of the post rest. */
   function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
     const pressed = target instanceof Element ? target.closest('button, a') : null;
     switch (key) {
@@ -131,19 +146,22 @@
       case 'ArrowUp':
         return () => step(-1);
       case ' ':
-        return pressed?.matches('button') ? undefined : () => post?.turn(shiftKey ? -1 : 1);
+        return pressed?.matches('button')
+          ? undefined
+          : () => (page ?? post)?.turn(shiftKey ? -1 : 1);
       case 'PageDown':
-        return () => post?.turn(1);
+        return () => (page ?? post)?.turn(1);
       case 'PageUp':
-        return () => post?.turn(-1);
+        return () => (page ?? post)?.turn(-1);
       case 'Enter':
+        if (opened) return;
         return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
       case 'u':
-        return repeat ? undefined : () => post?.press('up');
+        return repeat || opened ? undefined : () => post?.press('up');
       case 'd':
-        return repeat ? undefined : () => post?.press('down');
+        return repeat || opened ? undefined : () => post?.press('down');
       case 'r':
-        return () => post?.write();
+        return opened ? undefined : () => post?.write();
       case 'c':
         return () => goTo(newPost, 'push');
       case 'n':
@@ -165,7 +183,7 @@
 >
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
-    {#if width === 'phone'}
+    {#if width === 'phone' && !opened}
       <button type="button" class="back" onclick={() => goTo(closed, 'push')}>
         <Icon name="back" size={20} />{name}
       </button>
@@ -182,20 +200,28 @@
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
     {:else if open && key !== null}
       {#key key}
-        <Post
-          bind:this={post}
-          board={open.board}
-          item={open.item}
-          isWhole={whole.includes(key)}
-          {isUnasked}
-          isInInbox={isInbox}
-          besideAuthor={author}
-          isCovering={width === 'phone'}
-          {covered}
-          onunfold={unfold}
-          ontouch={() => (isTouched = true)}
-        />
+        <!-- It stays as it is while a file is read in its place. -->
+        <div class={{ whole: true, under: opened }} inert={opened !== null}>
+          <Post
+            bind:this={post}
+            board={open.board}
+            item={open.item}
+            isWhole={whole.includes(key)}
+            {isUnasked}
+            isInInbox={isInbox}
+            besideAuthor={author}
+            isCovering={width === 'phone'}
+            {covered}
+            onunfold={unfold}
+            ontouch={() => (isTouched = true)}
+          />
+        </div>
       {/key}
+      {#if opened}
+        {#key opened.file.name}
+          <Opened bind:this={page} swarm={open.board.swarm} {opened} back={placeOf(open.item)} />
+        {/key}
+      {/if}
     {/if}
   </section>
 </div>
@@ -208,11 +234,27 @@
   }
 
   .post {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     background: var(--sheet);
+  }
+
+  .whole {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Out of sight for the browser too, or what comes in under a file would count as read. */
+  .under {
+    position: absolute;
+    translate: -200vw;
+    visibility: hidden;
+    inset: 0;
   }
 
   .stepping :global(a[aria-current]:focus-visible) {
