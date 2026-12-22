@@ -6,6 +6,7 @@
   import type { UploadState } from '../board/uploads.svelte';
   import { partsOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
+  import { isDrawn } from '../writing/Enclosure.svelte';
   import { readText } from '../writing/marks';
   import { remarksOn } from '../writing/remarks';
   import Text from '../writing/Text.svelte';
@@ -18,6 +19,8 @@
     draft: Draft;
     /** On its way, or it may be. */
     sent: Sent | null;
+    isLocked: boolean;
+    onwrite: (text: string) => void;
     /** Offered after a bare `@`. */
     people: string[];
     /** The picture lies beside the sentence, and only her words stand in the line. */
@@ -36,6 +39,8 @@
     on,
     draft,
     sent,
+    isLocked,
+    onwrite,
     people,
     isApart,
     lie,
@@ -54,10 +59,14 @@
       .files.map(({ name }) => name)
       .filter((name) => uploads.list.some(({ upload }) => upload.name === name)),
   );
-  /** Files lie there, and nothing is written yet. */
-  const isUnsaid = $derived.by(() => {
+  /** What is seen of the first file, as long as nothing is written. A style would need `~ *` inside
+   * `:has`, which Firefox and WebKit ask anew for everything that is drawn on the page. */
+  const unsaid = $derived.by((): 'row' | 'picture' | 'name' | null => {
     const { texts, files } = splitPieces(draft.body, uploads.names);
-    return !sent && files.length > 0 && !texts.some(Boolean) && !files[0]?.words;
+    if (sent || !files.length || texts.some(Boolean) || files[0]?.words) return null;
+    if (files.find(({ name }) => name === lying[0])?.words === null) return 'row';
+    const first = uploads.list.find(({ upload }) => upload.name === lying[0]);
+    return first && isDrawn(first.upload, first.state) ? 'picture' : 'name';
   });
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
@@ -146,8 +155,9 @@
 
   /** The next picture lies there once she has taken out the one before, and gets its words. */
   function write(text: string): void {
-    draft.body = isApart ? besideFirst(text) : text;
-    if (draft.body !== text) void tick().then(goOn);
+    const next = isApart ? besideFirst(text) : text;
+    onwrite(next);
+    if (next !== text) void tick().then(goOn);
   }
 
   function besideFirst(text: string): string {
@@ -200,14 +210,17 @@
 
 {const more = $derived((sent?.call ?? draft).files.length - 1)}
 <div
-  class={{ files: true, apart: isApart, bare: isUnsaid, ...(!isApart && isCut) }}
+  class={{ files: true, apart: isApart, bare: unsaid === 'row', ...(!isApart && isCut) }}
   bind:this={box}
   {@attach watchEdges}
   {@attach mark}
   {@attach isApart && followPresses}
   {@attach isApart && lie}
 >
-  {#if isApart && isUnsaid}<span class="says" aria-hidden="true">{label}</span>{/if}
+  <!-- Beside a picture the line asks what it shows. -->
+  {#if isApart && unsaid && unsaid !== 'picture'}
+    <span class="says" aria-hidden="true">{label}</span>
+  {/if}
   <Text
     bind:this={field}
     bind:text={() => sent?.call.body ?? draft.body, write}
@@ -220,8 +233,8 @@
     find={names.find}
     known={(name) => names.exists(name) === true}
     reading={false}
-    isLocked={sent !== null}
-    isOffline={board.offlineSince !== null}
+    {isLocked}
+    isStuck={board.offlineSince !== null || board.uploads(on).isCrowdedOut}
     isSaidBeside
     ontouch={() => {}}
     {onsend}
@@ -357,19 +370,14 @@
     line-height: 24px;
 
     /* As long as nothing is written her line is the one above it. */
-    &.bare :global(.parts > .empty:first-child:has(+ .row)) {
+    &.bare :global(.parts > .empty:first-child) {
       height: auto;
     }
 
-    /* Beside a picture the line asks what it shows. */
     .says {
       position: absolute;
       color: var(--text-3);
       pointer-events: none;
-    }
-
-    &:has(:global(.parts > figure:not(:is(figure, .row) ~ *) .picture)) .says {
-      display: none;
     }
 
     .more,

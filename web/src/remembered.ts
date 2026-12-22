@@ -3,6 +3,8 @@
 //   name/atlas              the name used in atlas
 //   last                    the swarm that was open last
 //   of/atlas/dana/...       what the window keeps for dana in atlas
+//   of/atlas/dana/unsaved   she may have lost the only copy of her password
+//   of/atlas/dana/untried   here she made a new password, and nobody has used it
 // One entry for each swarm: with one list, two tabs that join at the same moment lose one.
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
@@ -48,6 +50,20 @@ export function forget({ swarm, name }: Remembered): void {
   // Last, because the other tabs hear of this one.
   localStorage.removeItem(nameKey(swarm));
 }
+
+type Mark = 'unsaved' | 'untried';
+
+export function mark({ swarm, name }: Remembered, what: Mark, stands: boolean): void {
+  try {
+    if (stands) localStorage.setItem(keyOf(swarm, name, what), '');
+    else localStorage.removeItem(keyOf(swarm, name, what));
+  } catch {
+    // The browser has no room, and she is not asked.
+  }
+}
+
+export const isMarked = ({ swarm, name }: Remembered, what: Mark): boolean =>
+  localStorage.getItem(keyOf(swarm, name, what)) !== null;
 
 /** Calls when another tab has signed out of the swarm. Returns what ends the listening. */
 export function onForgotten(swarm: string, then: () => void): () => void {

@@ -5,13 +5,14 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
-  import { together, type Turned, Visit } from './visit.svelte';
+  import { type Inside, type Renewed, together, type Turned, Visit } from './visit.svelte';
   import { TROUBLES } from './words';
 
   type Props = {
@@ -31,6 +32,15 @@
     joined?: (swarm: string) => void;
     /** Nobody else is in the swarm. */
     isFirst?: boolean;
+    /** Too many were open under her name, and there is room again. */
+    hasRoom?: boolean;
+    inside: Inside;
+    /** She is signed in, and the server has taken a new password. */
+    renewal?: Renewed | null;
+    /** The line to the swarm was refused, because the password is another one now. */
+    isAway?: boolean;
+    /** It has waited a while for another tab that holds a new password. */
+    waitsForTab?: boolean;
   };
   let {
     swarm,
@@ -41,15 +51,29 @@
     enter,
     joined = () => {},
     isFirst = false,
+    hasRoom = false,
+    inside,
+    renewal = null,
+    isAway = false,
+    waitsForTab = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
-  const visit = untrack(() => new Visit(swarm, refusal, comesBack, wasIn, enter, joined));
+  const visit = untrack(
+    () => new Visit(swarm, refusal, comesBack, wasIn, enter, joined, inside, renewal),
+  );
+  $effect(() => {
+    if (hasRoom) visit.goThrough();
+  });
+  $effect(() => {
+    if (isAway) untrack(() => void end(() => visit.lineEnded()));
+  });
   const narrow = new MediaQuery('max-width: 1279px');
 
   const step = $derived(visit.step);
   const isBack = $derived(visit.as === 'back');
   const isWaiting = $derived(step.at === 'sending' && step.slow);
+  const renewed = $derived(step.at === 'renewed' ? step : null);
   const showsPassword = $derived(
     step.at === 'unanswered' ||
       step.at === 'joined' ||
@@ -67,6 +91,9 @@
 
   const title = $derived.by(() => {
     if (step.at === 'closed') return 'This swarm is closed';
+    if (step.at === 'crowded') return 'Qualm';
+    if (renewed)
+      return renewed.stage === 'unsaved' ? 'Did you save your password?' : 'New password';
     if (visit.hasNewKey) return 'The door has a new key';
     return `${isBack ? 'Sign in to' : 'Join'} ${swarm === null ? 'a swarm' : `the ${swarm} swarm`}`;
   });
@@ -78,6 +105,7 @@
   let ownField = $state<HTMLInputElement>();
   let formHeight = $state(0);
   let isShown = $state(false);
+  let copiedAt = $state<string | null>(null);
 
   // The door in the wall stands beside a field, so the typeface has to be there first.
   let level = $state<number | null>(null);
@@ -148,11 +176,24 @@
 
   async function afterAnswer(door: typeof visit.as) {
     await tick();
-    if (visit.as !== door && visit.hasNewKey) measure();
+    if (visit.as !== door && (visit.hasNewKey || renewed)) measure();
     if (step.at !== 'form' || (visit.as === door && !told)) return;
     const field = told?.field === 'name' ? nameField : keyField;
     field?.focus();
     if (told?.field) field?.select();
+  }
+
+  async function makeAnew() {
+    await visit.makeNew();
+    await tick();
+    measure();
+  }
+
+  /** The key can have changed meanwhile, and then its field stands there. */
+  async function end(how: () => Promise<void>) {
+    const door = visit.as;
+    await how();
+    await afterAnswer(door);
   }
 
   async function comeIn() {
@@ -207,7 +248,7 @@
     if (!event.clipboardData) return;
     event.clipboardData.setData('text/plain', visit.credential);
     event.preventDefault();
-    visit.saved = true;
+    visit.setSaved(true);
   }
 
   // The clipboard of the browser is there only over https, this way everywhere.
@@ -216,7 +257,8 @@
     const { type } = ownField;
     ownField.type = 'text';
     ownField.select();
-    visit.saved = document.execCommand('copy');
+    visit.setSaved(document.execCommand('copy'));
+    copiedAt = renewed?.stage ?? null;
     if (!visit.saved) {
       // It stays marked, to be copied by hand.
       isShown = true;
@@ -224,6 +266,7 @@
       return;
     }
     ownField.type = type;
+    ownField.setSelectionRange(0, 0);
     getSelection()?.removeAllRanges();
   }
 </script>
@@ -277,6 +320,52 @@
   </div>
 {/snippet}
 
+{#snippet copyButton(kind: 'main' | 'quiet')}
+  <button type="button" class={kind} onclick={copy}>
+    <Icon name="copy" size={17} />Copy password
+  </button>
+{/snippet}
+
+<!-- Two swarms can have a dana, and browsers keep one password for each user name. -->
+{#snippet own(user: string, label: string)}
+  <input
+    class="heard"
+    autocomplete="username"
+    readonly
+    tabindex="-1"
+    aria-hidden="true"
+    value={user}
+  />
+  <div class="label"><label for="own">{label}</label></div>
+  <div class="field own">
+    <input
+      id="own"
+      type={isShown ? 'text' : 'password'}
+      autocomplete="new-password"
+      aria-describedby="about-own"
+      readonly
+      value={visit.credential}
+      bind:this={ownField}
+      oncopy={put}
+      onkeydown={onlyNew}
+    />
+    <button type="button" class="show" onclick={() => (isShown = !isShown)}>
+      <Icon name={isShown ? 'eyeoff' : 'eye'} />{isShown ? 'Hide' : 'Show'}
+    </button>
+  </div>
+{/snippet}
+
+{#snippet makeNew(isIn: boolean)}
+  <button
+    type="button"
+    class="quiet"
+    disabled={!isIn || visit.making === 'waiting'}
+    onclick={makeAnew}
+  >
+    {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
+  </button>
+{/snippet}
+
 {#snippet go(text: string)}
   {#if trouble === 'old_page'}
     <button type="button" class="main" onclick={() => location.reload()}>Load again</button>
@@ -298,6 +387,7 @@
       win: true,
       narrow: narrow.current,
       closed: step.at === 'closed',
+      crowded: step.at === 'crowded',
       empties: scene.empties,
     }}
     bind:this={win}
@@ -313,6 +403,13 @@
           Nobody can join or sign in any more. If somebody sent you here, ask them where to go.
         </p>
         <p><a class="elsewhere" href="/enter">Join another swarm</a></p>
+      {:else if step.at === 'crowded'}
+        {@render sign('The', swarm)}
+        <h1>This swarm is open<br />ten times as {visit.name}.</h1>
+        <p class="say">
+          Windows count, and agents that wait as {visit.name}.<br />
+          When there is room, this page opens by itself.
+        </p>
       {:else if step.at === 'asking'}
         <div style:min-height={narrow.current ? null : `${formHeight}px`} class="asking">
           {@render sign(isBack ? 'You are signing in to the' : 'You are joining the', swarm)}
@@ -330,6 +427,127 @@
             Stay as {step.others[0]}
           </button>
         </div>
+      {:else if renewed?.stage === 'replaced'}
+        {const { isIn, hasNewer, swarm } = $derived(renewed)}
+        <div class="renewed">
+          {@render sign(isIn ? 'You are in the' : 'The', swarm)}
+          <h1 tabindex="-1" {@attach takeFocus}>
+            This one has ended.<br />A newer one works.
+          </h1>
+          <p class="keep" role="alert">
+            {#if visit.making === 'no answer'}
+              No answer yet.
+              {hasNewer ? 'If you saved the newer one, it may have ended.' : 'Nothing has changed.'}
+            {:else if visit.making === 'failed'}
+              Something went wrong here. Nothing has changed.
+            {:else if isIn}
+              You are still signed in here.
+              {#if hasNewer}
+                If you saved the newer one, keep it. Making another one ends it.
+              {/if}
+            {:else if waitsForTab}
+              <Elsewhere />
+            {/if}
+          </p>
+          <button type="button" class="main" disabled={!isIn} onclick={() => visit.goBack()}>
+            Back to {swarm}
+          </button>
+          {@render makeNew(isIn)}
+        </div>
+      {:else if renewed?.stage === 'unsaved'}
+        <div>
+          {@render sign('You are in the', renewed.swarm)}
+          <h1 tabindex="-1" {@attach takeFocus}>Did you save your password?</h1>
+          <p class="keep" role="alert">
+            {#if visit.making === 'no answer'}
+              No answer yet. Nothing has changed.
+            {:else if visit.making === 'failed'}
+              Something went wrong here. Nothing has changed.
+            {:else}
+              It was shown only once. If you don't have it, make&nbsp;a&nbsp;new&nbsp;one.
+            {/if}
+          </p>
+          <button type="button" class="main" onclick={() => visit.goBack()}>
+            It is saved, go in
+          </button>
+          {@render makeNew(true)}
+        </div>
+      {:else if renewed}
+        {const { stage, swarm } = $derived(renewed)}
+        <form
+          class="renewed"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void end(() => visit.endOld());
+          }}
+        >
+          {@render sign(stage === 'cut' ? 'The' : 'You are in the', swarm)}
+          <!-- What she pressed is gone with the page before. -->
+          {#key stage === 'ending' ? 'both' : stage}
+            <h1 tabindex="-1" {@attach takeFocus}>
+              {#if stage === 'cut' || (renewed.stage === 'ending' && renewed.late)}
+                The new one works.<br />The old one may, too.
+              {:else if stage === 'ended'}
+                The old one has ended.<br />Only this one works.
+              {:else}
+                A new password.<br />The old one still works.
+              {/if}
+            </h1>
+          {/key}
+          {@render own(`${swarm}/${visit.name}`, 'Your new password')}
+          <p class="keep" id="about-own">
+            {#if stage === 'cut'}
+              {visit.saved
+                ? 'The old one ends when the connection is back.'
+                : 'Copy it before you close this page.'}
+            {:else if stage === 'ended'}
+              Every other browser and agent that was signed in as {visit.name} needs this one now.
+            {:else if renewed.stage === 'both' && renewed.failed}
+              <span class="strong">Something went wrong here. Nothing has changed.</span>
+            {:else}
+              The old one ends as soon as this one is used. Every other browser and agent signed in
+              as {visit.name} then needs it too.
+            {/if}
+          </p>
+          {#if stage === 'cut'}
+            {#if !visit.saved}{@render copyButton('main')}{/if}
+            <button type="button" class={visit.saved ? 'main' : 'quiet'} disabled>
+              Waiting for the connection
+            </button>
+            {#if visit.saved}{@render copyButton('quiet')}{/if}
+          {:else if stage === 'ended'}
+            <button type="button" class="main" onclick={() => visit.goBack()}>
+              Back to {swarm}
+            </button>
+            {@render copyButton('quiet')}
+            {#if copiedAt === 'ended' && visit.saved}<p class="foot">Copied.</p>{/if}
+          {:else}
+            {#if !visit.saved}{@render copyButton('main')}{/if}
+            <button
+              type="submit"
+              class={visit.saved ? 'main' : 'quiet'}
+              disabled={renewed.stage === 'ending' && renewed.slow}
+              onclick={onlyNew}
+              onkeydown={onlyNew}
+            >
+              {visit.askedToSave && !visit.saved
+                ? 'It is saved, end the old one'
+                : 'End the old one'}
+            </button>
+            {#if visit.saved}<p class="foot">Copied. Save it in a password manager.</p>{/if}
+            <p class="foot">
+              Not now?
+              <button
+                type="button"
+                class="link"
+                disabled={stage === 'ending'}
+                onclick={() => visit.goBack()}
+              >
+                Back to {swarm}
+              </button>
+            </p>
+          {/if}
+        </form>
       {:else if showsPassword}
         <form
           style:min-height={narrow.current ? null : `${formHeight}px`}
@@ -341,7 +559,7 @@
           {#if step.at === 'joined'}
             {@render sign(isOutside ? 'You have joined the' : 'You are in the', step.swarm)}
           {:else}
-            {@render sign('You are joining the', swarm)}
+            {@render sign(visit.isRenewal ? 'The' : 'You are joining the', swarm)}
           {/if}
           <h1 tabindex="-1" {@attach takeFocus}>
             {#if !narrow.current}
@@ -356,32 +574,10 @@
             {/if}
             Keep your password.
           </h1>
-          <!-- Two swarms can have a dana, and browsers keep one password for each user name. -->
-          <input
-            class="heard"
-            autocomplete="username"
-            readonly
-            tabindex="-1"
-            aria-hidden="true"
-            value={step.at === 'joined' ? `${step.swarm}/${visit.name}` : visit.name}
-          />
-          <div class="label"><label for="own">Your password</label></div>
-          <div class="field own">
-            <input
-              id="own"
-              type={isShown ? 'text' : 'password'}
-              autocomplete="new-password"
-              aria-describedby="about-own"
-              readonly
-              value={visit.credential}
-              bind:this={ownField}
-              oncopy={put}
-              onkeydown={onlyNew}
-            />
-            <button type="button" class="show" onclick={() => (isShown = !isShown)}>
-              <Icon name={isShown ? 'eyeoff' : 'eye'} />{isShown ? 'Hide' : 'Show'}
-            </button>
-          </div>
+          {@render own(
+            step.at === 'joined' ? `${step.swarm}/${visit.name}` : visit.name,
+            'Your password',
+          )}
           <p class="keep" id="about-own">
             {#if step.at === 'unanswered'}
               Not confirmed. Retrying is safe.
@@ -404,26 +600,24 @@
             {#if visit.saved}
               <p class="foot">Copied.</p>
             {:else}
-              <button type="button" class="quiet" onclick={copy}>
-                <Icon name="copy" size={17} />Copy password
-              </button>
+              {@render copyButton('quiet')}
             {/if}
-            <p class="foot">
-              Wrong name? <button
-                type="button"
-                class="link"
-                onclick={(event) => {
-                  if (!isRepeated(event)) void startOver();
-                }}
-                onkeydown={onlyNew}
-              >
-                Start over
-              </button>
-            </p>
+            {#if !visit.isRenewal}
+              <p class="foot">
+                Wrong name? <button
+                  type="button"
+                  class="link"
+                  onclick={(event) => {
+                    if (!isRepeated(event)) void startOver();
+                  }}
+                  onkeydown={onlyNew}
+                >
+                  Start over
+                </button>
+              </p>
+            {/if}
           {:else if step.at !== 'joined'}
-            <button type="button" class="main" onclick={copy}>
-              <Icon name="copy" size={17} />Copy password
-            </button>
+            {@render copyButton('main')}
             {#if visit.saved}<p class="foot">Copied.</p>{/if}
           {:else if step.kept === 'old page'}
             {#if visit.saved}
@@ -431,9 +625,7 @@
                 Load again
               </button>
             {:else}
-              <button type="button" class="main" onclick={copy}>
-                <Icon name="copy" size={17} />Copy password
-              </button>
+              {@render copyButton('main')}
               <button type="button" class="quiet" onclick={() => location.reload()}>
                 Load again
               </button>
@@ -446,9 +638,7 @@
               Copied. Save it in a password manager. In the terminal it is called credential.
             </p>
           {:else}
-            <button type="button" class="main" onclick={copy}>
-              <Icon name="copy" size={17} />Copy password
-            </button>
+            {@render copyButton('main')}
             <button type="submit" class="quiet" onclick={onlyNew} onkeydown={onlyNew}>
               {#if step.kept === 'yes'}
                 {visit.askedToSave ? 'It is saved, go in' : 'Go in'}
@@ -583,6 +773,12 @@
     display: grid;
     grid-template-columns: 480px 1fr;
     position: relative;
+  }
+
+  /* As high as the form for joining, so that the headline and the door in the wall are at the same
+     place. */
+  .renewed {
+    min-height: 460px;
   }
 
   .brand {
@@ -758,6 +954,7 @@
     margin: -6px 0 24px;
     line-height: 21px;
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
 
   .main,
@@ -780,7 +977,8 @@
     color: var(--on-new);
   }
 
-  .main:disabled {
+  .main:disabled,
+  .quiet:disabled {
     background: var(--field);
     box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--text-3);
@@ -823,8 +1021,13 @@
     margin: 0 0 10px;
   }
 
-  .closed h1 {
+  .closed h1,
+  .crowded h1 {
     margin-bottom: 18px;
+  }
+
+  .crowded :is(h1, .say) {
+    overflow-wrap: anywhere;
   }
 
   .say {
@@ -861,6 +1064,10 @@
   /* It stands on the room, whose lamp is out by day too. */
   .narrow .brand.out {
     color: #f3f3f4;
+  }
+
+  .narrow .renewed {
+    min-height: 0;
   }
 
   .narrow .door {
@@ -944,6 +1151,10 @@
     margin-top: 10px;
   }
 
+  .narrow .renewed :is(.quiet, .foot) + .foot {
+    margin-top: 22px;
+  }
+
   .narrow .asking h1 {
     margin-bottom: 22px;
   }
@@ -956,7 +1167,7 @@
     margin-top: 0;
   }
 
-  .narrow.closed h1 {
+  .narrow:is(.closed, .crowded) h1 {
     margin-bottom: 18px;
   }
 

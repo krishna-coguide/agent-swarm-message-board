@@ -6,10 +6,11 @@
 
 <!-- WebKit does not focus a box because it scrolls: without a tab stop the keyboard cannot. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div role="group" aria-label={name} tabindex="0">{@render children()}</div>
+<div class="scroll-box" role="group" aria-label={name} tabindex="0">{@render children()}</div>
 
 <style>
-  div {
+  /* A formula in a sentence that is too wide gets it from Safe.svelte. */
+  :global(.scroll-box) {
     --fade: 0px;
 
     overflow-x: auto !important;

@@ -52,7 +52,8 @@ export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): To
           if (!/^ {0,3}(?:=+|-+)[ \t]*$/m.test(paragraph)) return undefined;
         }
         // A line with nothing but `=` can stand in a formula.
-        const end = hasFormulas ? placeOfOwn(source) : null;
+        const all = hasFormulas && this.rules.block.lheading.exec(source)?.[0];
+        const end = all ? placeOfOwn(source, all.length) : null;
         return end !== null && Tokenizer.prototype.lheading.call(this, source.slice(0, end));
       },
       // The first that is asked at every line.
@@ -60,7 +61,9 @@ export function lex(body: string, maxCells = MAX_CELLS, hasFormulas = false): To
         return (hasFormulas && asCode(ownFormula(source))) || false;
       },
       paragraph(source) {
-        const end = hasFormulas ? placeOfOwn(source) : null;
+        // Looking on to the next empty line at each paragraph took seconds for a file of 1 MiB.
+        const all = hasFormulas && this.rules.block.paragraph.exec(source)?.[0];
+        const end = all ? placeOfOwn(source, all.length) : null;
         return end !== null && Tokenizer.prototype.paragraph.call(this, source.slice(0, end));
       },
       escape(source) {

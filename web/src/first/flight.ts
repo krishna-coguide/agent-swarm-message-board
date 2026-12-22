@@ -1,155 +1,200 @@
 import { mount, unmount } from 'svelte';
 import { prefersReducedMotion } from 'svelte/motion';
-import { type Box, PASSAGE_MS, type Traveller } from './Passage.svelte';
-import Passage from './Passage.svelte';
+import { OWN } from '../parts/intoWords';
+import { copyOf, type Old, tileOf } from './cover';
+import Passage, { type Scene, type Seated } from './Passage.svelte';
+import PassageOnPhone, { type Line, type PhoneScene } from './PassageOnPhone.svelte';
 import { poseOf } from './pose';
-
-const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
+import type { Tile } from './ways';
 
 const one = (selector: string) => document.querySelector<HTMLElement>(selector);
-function boxOf(element: Element): Box {
-  const { x, y, width, height } = element.getBoundingClientRect();
-  return { x, y, width, height };
+const wordsIn = (element: Element) => element.textContent.trim().replace(/\s+/g, ' ');
+/** The last sentence on the table was the title. */
+const isRead = (sentence: Line | null, title: Element) =>
+  sentence !== null && wordsIn(sentence.copy) === wordsIn(title);
+/** Its words alone, as they stand there: outside of what surrounds them they would lose their looks. */
+function lineOf(element: HTMLElement): Line {
+  const { fontSize, fontWeight, letterSpacing, lineHeight, color } = getComputedStyle(element);
+  const words = document.createRange();
+  words.selectNodeContents(element);
+  const old = copyOf(element);
+  Object.assign(old.copy.style, { fontSize, fontWeight, letterSpacing, lineHeight });
+  return {
+    ...old,
+    color,
+    size: parseFloat(fontSize),
+    width: words.getBoundingClientRect().width,
+    isOne: old.tile.height < 1.5 * parseFloat(lineHeight),
+  };
 }
 
-/** Where somebody is in the window: at his post, or in the field, where only the reader is. On the
- * phone there is only the list. */
-function placeOf(name: string, hasPost: boolean): Traveller['to'] {
-  const own = `[data-name="${name}"]`;
-  const places: [as: 'head' | 'face', selector: string][] = hasPost
-    ? [
-        ['head', `.post .by ${own}`],
-        ['face', `.post form ${own}`],
-      ]
-    : [['face', `a[data-item] ${own}`]];
-  for (const [as, selector] of places) {
-    const pose = poseOf(one(selector));
-    if (pose) return { as, pose };
-  }
-  return null;
-}
+const HOMES = ['post', 'field', 'side'] as const;
 
-/** Lets `present` put the window in the place of the room, while the table becomes its reply field
- * and everybody goes to his place there. The window stands whole from the first moment; what moves
- * is drawn over it, and a key or a press only takes that away. */
-export async function flyInto(present: () => Promise<void>): Promise<void> {
+/** So long after the room is out of sight a press can still be meant for it. */
+const AIMED_MS = 1_000;
+
+/** The room as it stood. */
+type Before = {
+  birds: Seated[];
+  table: Old;
+  /** The side, or the bar of the phone. */
+  nav: Old;
+  sentence: Line | null;
+};
+
+function lookAround(): Before | null {
+  const [table, nav, sentence] = [one('.table'), one('nav'), one('.table .words p')];
+  if (!table || !nav) return null;
   const birds = [...document.querySelectorAll<SVGElement>('[data-bird]')].flatMap((picture) => {
     const from = poseOf(picture);
-    return from ? [{ name: picture.dataset.bird ?? '', from }] : [];
+    const [x = 0, y = 0] = (picture.dataset.look ?? '').split(' ').map(Number);
+    return from
+      ? [{ name: picture.dataset.bird ?? '', from, look: [x, y] as [number, number] }]
+      : [];
   });
-  const [side, words, before] = [one('nav'), one('.table form'), one('.table')];
-  const old = [side, words].flatMap((element) => {
-    if (!element) return [];
-    const copy = element.cloneNode(true) as HTMLElement;
-    const { x, y, width, height } = boxOf(element);
-    copy.inert = true;
-    copy.ariaHidden = 'true';
-    Object.assign(copy.style, {
-      position: 'fixed',
-      zIndex: '3',
-      left: `${x}px`,
-      top: `${y}px`,
-      width: `${width}px`,
-      height: `${height}px`,
-      margin: '0',
-    });
-    return [{ copy, isSide: element === side }];
-  });
-  const from = before && boxOf(before);
+  return {
+    birds,
+    table: copyOf(table),
+    nav: copyOf(nav),
+    sentence: sentence && lineOf(sentence),
+  };
+}
+
+/** Lets `present` put the window in the place of the room, with `post` open, or on the phone in the
+ * list. Everybody goes home then: whoever has written it to his post, she to the field for her
+ * reply, and the others to their faces at the left. Without a post everything stands at once. */
+export async function flyInto(post: number | null, present: () => Promise<void>): Promise<void> {
+  const before = lookAround();
 
   await present();
+  /** When the room went out of sight. */
+  let gone = performance.now();
+  const enter = () =>
+    (one('.post form textarea') ?? one('.list h1'))?.focus({ preventScroll: true });
   // What she stood at in the room is gone with it. A word she begins now would be single keys to the
   // window, and vote.
-  if (document.activeElement === document.body) {
-    (one('.post form textarea') ?? one('.list h1'))?.focus();
-    const next = new AbortController();
+  const isLost = document.activeElement === document.body;
+  if (isLost) enter();
+  const next = new AbortController();
+  const press = (event: KeyboardEvent) => {
+    if (!event.repeat) next.abort();
     // A key still held down from the room is no letter.
-    const press = (event: KeyboardEvent) => (event.repeat ? event.preventDefault() : next.abort());
-    window.addEventListener('keydown', press, { capture: true, signal: next.signal });
-  }
+    else if (isLost) event.preventDefault();
+  };
+  window.addEventListener('keydown', press, { capture: true, signal: next.signal });
+  // Where her line stood there may be bare ground now, and with a press on it she means the line.
+  const lead = (event: MouseEvent) => {
+    const isOwn = event.target instanceof Element && event.target.closest(OWN);
+    if (isOwn || performance.now() - gone > AIMED_MS) return;
+    event.preventDefault();
+    enter();
+  };
+  window.addEventListener('mousedown', lead, { capture: true, signal: next.signal });
   const frame = one('.frame');
-  if (prefersReducedMotion.current || !from || !frame) return;
+  if (post === null || prefersReducedMotion.current || !before || !frame) return;
+  // With the keyboard of a phone the room goes away under it, and there is nothing to be seen.
+  if (frame.style.height) return;
 
-  const post = one('.post form') && one('.post');
-  const target = one(post ? '.post form' : 'main');
-  if (!target) return;
-  const passage = mount(Passage, {
-    target: frame,
-    props: {
-      travellers: birds.map((bird) => ({
-        ...bird,
-        to: placeOf(bird.name, post !== null),
-      })),
-      table: { from, to: boxOf(target), isList: !post },
-      post: post && boxOf(post),
-    },
+  const ended = new AbortController();
+  const { signal } = ended;
+  const onend = () => ended.abort();
+  const isPhone = frame.dataset.width === 'phone';
+  const scene = isPhone ? null : sceneIn(before);
+  const phone = isPhone ? phoneSceneIn(before, post) : null;
+  if (!scene && !phone) return;
+  const passage = scene
+    ? mount(Passage, { target: frame, props: { scene, onend } })
+    : phone && mount(PassageOnPhone, { target: frame, props: { scene: phone, onend } });
+  gone = Infinity;
+  // Not before the end of a press, or its click would go through to the window.
+  for (const event of ['keydown', 'click', 'pointercancel', 'resize'])
+    window.addEventListener(event, onend, { capture: true, signal });
+  signal.addEventListener('abort', () => {
+    gone = performance.now();
+    if (passage) void unmount(passage);
   });
-  for (const { copy } of old) frame.append(copy);
+}
 
-  const moves: Animation[] = [];
-  /** Hidden or as `first` says until it begins. */
-  function move(
-    elements: Iterable<Element>,
-    [delay, duration]: [number, number],
-    first: Keyframe = { opacity: 0 },
-    last: Keyframe = {},
-  ): void {
-    for (const element of elements)
-      moves.push(element.animate([first, last], { delay, duration, easing: EASE, fill: 'both' }));
-  }
-  const all = (selector: string) => document.querySelectorAll(selector);
+/** Null if no post is open: then everything just stands there. */
+function sceneIn({ birds, table, nav, sentence }: Before): Scene | null {
+  const [main, list, form] = [one('main'), one('.list'), one('.post form')];
+  const [side, heading] = [one('nav'), one('.post h1')];
+  if (!main || !list || !form || !side || !heading) return null;
 
-  for (const { copy, isSide } of old)
-    move([copy], isSide ? [50, 350] : [0, 220], { opacity: 1 }, { opacity: 0 });
-  // Search, Inbox and Feed stay where they are.
-  move(all('nav:not([inert]) .lists :is(h2, h2 ~ *)'), [450, 400]);
-  if (post) {
-    const box = boxOf(post);
-    const inset = [
-      from.y - box.y,
-      box.x + box.width - from.x - from.width,
-      box.y + box.height - from.y - from.height,
-      from.x - box.x,
-    ].map((px) => `${px}px`);
-    move(
-      [post],
-      [100, 1100],
-      {
-        clipPath: `inset(${inset.join(' ')} round 36px 36px 0 0)`,
-        backgroundColor: 'var(--ground)',
-      },
-      { clipPath: 'inset(0 round 0 12px 12px 0)' },
-    );
-    move(all('.list'), [900, 500]);
-    move(all('.post h1'), [850, 350]);
-    // They stand there when whoever flies has arrived.
-    move(all('.post form, .post .by [data-name]'), [PASSAGE_MS, 1]);
-    move(
-      all('.post .by > :not([data-name]), .post h1 ~ :not(.by), .post form > :not(.me)'),
-      [1450, 400],
-    );
-  } else {
-    move(all('main a[data-item] [data-name]'), [PASSAGE_MS, 1]);
-    // The faces have landed before the words come, or they would cross them.
-    move(all('.list'), [1300, 300]);
-  }
+  const author = one('.post .by [data-name]')?.dataset.name;
+  // Of two that are equally large it is the one who has written.
+  const sizeOf = ({ name, from }: Seated) => from.width * from.height + Number(name === author);
+  const most = Math.max(...birds.map(sizeOf));
+  const homeOf = (bird: Seated): Scene['birds'][number]['home'] => {
+    const face = `[data-name="${bird.name}"]`;
+    const isLarge = sizeOf(bird) === most;
+    const places = {
+      post: one(`.post .by ${face}`),
+      field: form.querySelector(face),
+      side: [...side.querySelectorAll(`.moving ${face}`)].find(isInSight),
+    };
+    for (const home of HOMES) {
+      const to = poseOf(places[home]);
+      if (to) return { home, to, isLarge };
+    }
+    return null;
+  };
+  // Always the same order: whoever comes first keeps his way.
+  const all = birds
+    .map((bird) => ({ ...bird, home: homeOf(bird) }))
+    .sort(({ home: one }, { home: other }) => {
+      if (!one || !other) return Number(!one) - Number(!other);
+      const by = HOMES.indexOf(one.home) - HOMES.indexOf(other.home);
+      return by || one.to.x - other.to.x || one.to.y - other.to.y;
+    });
 
-  let isMounted = true;
-  const timer = setTimeout(() => {
-    isMounted = false;
-    void unmount(passage);
-  }, PASSAGE_MS);
-  const end = new AbortController();
-  await new Promise<void>((resolve) => {
-    const enough = () => resolve();
-    window.addEventListener('keydown', enough, { capture: true, signal: end.signal });
-    window.addEventListener('pointerdown', enough, { capture: true, signal: end.signal });
-    window.addEventListener('resize', enough, { signal: end.signal });
-    void Promise.all(moves.map(({ finished }) => finished)).then(enough, enough);
-  });
-  end.abort();
-  clearTimeout(timer);
-  if (isMounted) void unmount(passage);
-  for (const animation of moves) animation.cancel();
-  for (const { copy } of old) copy.remove();
+  const faces = [...side.querySelectorAll('.moving [data-name]')].filter(isInSight);
+  return {
+    birds: all,
+    faces: faces.map(tileOf),
+    room: tileOf(main),
+    list: tileOf(list),
+    side: { ...nav, seen: changedIn(side, nav.tile) },
+    table,
+    field: tileOf(form),
+    title: isRead(sentence, heading) ? copyOf(heading) : null,
+  };
+}
+
+/** The piece of the side that is another one in the window. Search, Inbox and Feed stay, and her name
+ * at the foot, unless it becomes a strip. */
+function changedIn(side: Element, before: Tile): Tile {
+  const [feed, foot] = [side.querySelector('.lists > :nth-child(2)'), side.querySelector('.me')];
+  if (!feed || !foot || tileOf(side).width !== before.width) return before;
+  const y = feed.getBoundingClientRect().bottom;
+  return { ...before, y, height: tileOf(foot).y - y };
+}
+
+/** What finds no room on its line wraps below it, out of sight. */
+function isInSight(face: Element): boolean {
+  const crowd = face.closest('.crowd')?.getBoundingClientRect();
+  return crowd !== undefined && face.getBoundingClientRect().bottom <= crowd.bottom;
+}
+
+function phoneSceneIn({ birds, table, nav, sentence }: Before, post: number): PhoneScene | null {
+  const row = one(`a[data-item="${post}"]`);
+  const [title, face] = [
+    row?.querySelector<HTMLElement>('.title'),
+    row?.querySelector<SVGElement>('[data-name]'),
+  ];
+  const to = poseOf(face);
+  const author = birds.find(({ name }) => name === face?.dataset.name);
+  if (!title || !to || !author) return null;
+  const there = lineOf(title);
+  return {
+    author: { ...author, to },
+    others: birds.filter((bird) => bird !== author),
+    table,
+    bar: nav,
+    title: { from: (sentence ?? table).tile, to: there.tile },
+    line:
+      sentence?.isOne && there.isOne && isRead(sentence, title)
+        ? { from: sentence, to: there }
+        : null,
+  };
 }

@@ -122,6 +122,44 @@ for (const [item, width, what] of [
   });
 }
 
+test('the comment she came for stays there also if the browser tells the widths in the head after the last text', async ({
+  dana,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.isLate = true;
+    const { ResizeObserver } = window;
+    const measured: (() => void)[] = [];
+    window.measure = () => {
+      for (const tell of measured.splice(0)) tell();
+    };
+    window.ResizeObserver = class extends ResizeObserver {
+      constructor(tell: ResizeObserverCallback) {
+        super((entries, observer) => {
+          const isHead = entries.some(({ target }) => target.closest('.by'));
+          if (isHead && window.isMeasuredLate) measured.push(() => tell(entries, observer));
+          else tell(entries, observer);
+        });
+      }
+    };
+  });
+  await page.setViewportSize({ width: 820, height: 844 });
+  await dana.open('?later&silent&item=4155');
+  const comment = dana.post.locator('[data-comment="4155"]');
+  await expect(comment.locator('.first')).not.toBeEmpty();
+  const before = await comment.boundingBox();
+
+  await page.evaluate(() => {
+    window.isMeasuredLate = true;
+    window.board.answer();
+  });
+  await expect(comment.getByRole('button', { name: /^Reply/ })).toBeEnabled();
+  await expect(dana.post.locator('.first, .markdown:empty')).toHaveCount(0);
+  await expect(dana.post.locator('.comments.coming')).toHaveCount(0);
+  await page.evaluate(() => window.measure());
+  expect(await comment.boundingBox()).toEqual(before);
+});
+
 test('letters after "r" are no keys while the conversation is on its way, and then the caret is in the field', async ({
   dana,
   page,
@@ -412,6 +450,57 @@ test('what she answers stands from the first moment where it will stand once sto
   expect(await place()).toEqual(before);
 });
 
+for (const [width, height] of [
+  [390, 700],
+  [1440, 480],
+] as const)
+  test(`what waits below a comment taller than the window stays in sight until it is posted, ${width}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await dana.open('?silent');
+    await page.evaluate(() => {
+      const { board } = window;
+      const hers = board.items.find((known) => known.item === 4110);
+      if (!hers) throw new Error('It is not in data.json.');
+      hers.body = 'It stops at the same table again. '.repeat(90);
+      board.answer();
+      navigation.navigate('/s/platform/?item=4110');
+    });
+    const comment = dana.post.locator('[data-comment="4110"]');
+    await comment.getByRole('button', { name: /^Reply/ }).click();
+    const field = dana.post.getByRole('textbox');
+    await expect(field).toBeFocused();
+    await page.evaluate(() => (window.board.fate = 'silence'));
+    await field.fill('Then I look at that table. '.repeat(6));
+    await field.press('Control+Enter');
+    const sent = page.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+    await expect(dana.post.getByRole('button', { name: /later$/ })).toBeAttached();
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    const turn = (type: 'queued' | 'refused') =>
+      page.evaluate((type) => {
+        const limit = 'swarm_items';
+        const state =
+          type === 'queued'
+            ? { type, limit, until: Date.now() + 840_000, isAgain: false }
+            : { type, refusal: { code: 'over_limit', limit, seconds: 840 } };
+        Object.assign(window.board.unsettled[0] ?? {}, { state });
+      }, type);
+    // Above the field there are two lines more now.
+    await turn('queued');
+    await expect(sent.getByRole('button', { name: 'Take back' })).toBeInViewport({ ratio: 1 });
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    await turn('refused');
+    await expect(sent.getByText('Not posted yet')).toBeVisible();
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => (window.board.fate = 'stored'));
+    await sent.getByRole('button', { name: 'Post', exact: true }).click();
+    await expect(dana.post.getByRole('button', { name: /later$/ })).toBeAttached();
+    await expect(sent).toBeInViewport({ ratio: 1 });
+  });
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open();
@@ -639,6 +728,58 @@ test('a new comment waits if it would push down what is not confirmed', async ({
   await expect(dana.post.getByRole('button', { name: '1 new' })).toBeVisible();
 });
 
+test('what is new waits below hers and the offer to follow, moves neither, and comes in above hers', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('I am calling them.');
+  await page.keyboard.press('Control+Enter');
+  const wait = (isAgain: boolean) =>
+    page.evaluate((isAgain) => {
+      const until = Date.now() + 840_000;
+      const state = { type: 'queued', limit: 'items', until, isAgain } as const;
+      Object.assign(window.board.unsettled[0] ?? {}, { state });
+    }, isAgain);
+  await wait(false);
+  const hers = dana.post.getByRole('article', { name: /not posted yet/ });
+  const offer = dana.post.getByRole('button', { name: 'Follow this post' });
+  const pill = dana.post.getByRole('button', { name: / new$/ });
+  await expect(hers.getByRole('button', { name: 'Take back' })).toBeInViewport({ ratio: 1 });
+  await expect(offer).toBeInViewport({ ratio: 1 });
+  const places = async () => [await hers.boundingBox(), await offer.boundingBox()];
+  const before = await places();
+
+  await arrive(page, 'I have it too.');
+  await expect(pill).toHaveText('1 new');
+  await expect(pill).not.toBeInViewport();
+  expect(await places()).toEqual(before);
+  await arrive(page, 'So do I.');
+  await expect(pill).toHaveText('2 new');
+  // The page follows hers, and not what is new.
+  await wait(true);
+  await expect(hers).toBeVisible();
+  expect(await places()).toEqual(before);
+
+  await pill.click();
+  await expect(pill).toHaveCount(0);
+  await expect(dana.post.getByText('I have it too.')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByText('So do I.')).toBeInViewport({ ratio: 1 });
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
+
+  // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  await hers.getByRole('button', { name: 'Take back' }).click();
+  await expect(hers).toHaveCount(0);
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  await expect(pill).toHaveText('1 new');
+  const [above, below] = [await pill.boundingBox(), await offer.boundingBox()];
+  expect(above?.y).toBeLessThan(below?.y ?? 0);
+});
+
 /**
  * The texts come only when the test lets them. And as WebKit does whenever nothing else moves, the
  * browser says nothing of the size of what cannot be seen, but for the first time. Nor does the page
@@ -796,6 +937,7 @@ test.describe('by finger and by mouse', () => {
     for (const [name, texts] of [
       ['Throw it away', ['The first one.', 'The last one.']],
       ['Change it', ['The first one.', 'The last one.']],
+      ['Take back', ['The first one.', 'The last one.']],
       // What she tries again can be refused at once, and then the button comes in the place of Retry.
       ['Retry', ['The last one.']],
     ] as const)
@@ -817,7 +959,12 @@ test.describe('by finger and by mouse', () => {
           await expect(sent).toHaveCount(index + 1);
         }
         await expect(sent.locator('.markdown:empty')).toHaveCount(0);
-        await page.evaluate(() => (window.board.fate = { code: 'not_found' }));
+        await page.evaluate((isWaiting) => {
+          window.board.fate = { code: 'not_found' };
+          const until = Date.now() + 840_000;
+          const state = { type: 'queued', limit: 'items', until, isAgain: false } as const;
+          if (isWaiting) for (const sent of window.board.unsettled) Object.assign(sent, { state });
+        }, name === 'Take back');
         const placeOf = async (name: string) => {
           const box = await sent.first().getByRole('button', { name, exact: true }).boundingBox();
           if (!box) throw new Error(`${name} is not there.`);
@@ -833,9 +980,9 @@ test.describe('by finger and by mouse', () => {
         await press();
         await expect(sent).toHaveCount(1);
         await expect(sent).toContainText('The last one.');
-        const isChange = name === 'Change it';
-        await expect(dana.post.getByRole('textbox')).toHaveValue(isChange ? 'The first one.' : '');
-        const under = await placeOf(isChange ? name : 'Throw it away');
+        const isHers = name === 'Change it' || name === 'Take back';
+        await expect(dana.post.getByRole('textbox')).toHaveValue(isHers ? 'The first one.' : '');
+        const under = await placeOf(isHers ? name : 'Throw it away');
         expect(at[0]).toBeGreaterThan(under.x);
         expect(at[0]).toBeLessThan(under.x + under.width);
         expect(at[1]).toBeGreaterThan(under.y);

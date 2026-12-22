@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use qualm_server::{
-    SwarmsFile, backup, check, replace_credential, restore, run, sha256_hex, status,
+    SwarmsFile, backup, check, new_board, quoted, replace_credential, restore, run, sha256_hex,
+    status,
 };
 use qualm_wire::{CREDENTIAL_PREFIX, Credential, KEY_PREFIX, Key};
 use rustix::fs::Mode;
@@ -14,14 +15,20 @@ use tokio::{join, select};
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, info};
 
-const USAGE: &str =
-    "qualm-server key                          make a swarm's key and print it with its hash
+const USAGE: &str = concat!(
+    "qualm-server new DIR                      make a board in DIR, with one swarm named like it
+qualm-server key                          make a swarm's key and print it with its hash
 qualm-server check FILE                   say whether FILE can be served, and what is wrong with it
 qualm-server serve FILE [--web DIR]       serve the swarms in FILE, and the web page built in DIR
 qualm-server status FILE                  say how many use each swarm and how much it holds
 qualm-server credential FILE SWARM NAME   give NAME a new credential when its own is lost
 qualm-server backup FILE TARGET           copy the board of the running server to TARGET
-qualm-server restore FILE BACKUP          put a copy in the place of the board, with no server running";
+qualm-server restore FILE BACKUP          put a copy in the place of the board, with no server running
+
+Copyright 2026 Krishna Ayyalasomayajula. No warranty. You may change it and pass it on under the AGPL-3.0. License and source:
+",
+    env!("CARGO_PKG_REPOSITORY")
+);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -34,6 +41,7 @@ async fn main() -> ExitCode {
         _ if arguments.iter().any(is_secret) => {
             Err("a key or a credential does not belong in a command".into())
         }
+        ["new", directory] => new(directory),
         ["key"] => key(),
         ["check", path] => look_at(path),
         ["serve", path] => serve(path, None).await,
@@ -83,6 +91,25 @@ fn key() -> Result<(), String> {
     return Ok(());
 }
 
+/// As with a credential, the secret alone goes to stdout.
+fn new(directory: &str) -> Result<(), String> {
+    let key = Key::from_random(random()?);
+    return new_board(Path::new(directory), &sha256_hex(&key.0), |swarm, file| {
+        writeln!(
+            io::stderr(),
+            "The board is made, with one swarm, {swarm}.
+  Start it:               qualm-server serve {}
+  In an agent's project:  qualm join NAME --server http://127.0.0.1:7117 --prompt
+  In a browser:           http://localhost:7117
+The key is shown only this once and stands in no file. Whoever has it can join under any number of names. Give it only to people you trust.",
+            quoted(&file.display().to_string())
+        )
+        .unwrap_or_default();
+        return writeln!(io::stdout(), "{}", key.0)
+            .map_err(|error| format!("The key cannot be printed: {error}"));
+    });
+}
+
 fn random() -> Result<[u8; 32], String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| format!("no random numbers: {error}"))?;
@@ -113,6 +140,17 @@ fn look_at(path: &str) -> Result<(), String> {
     return say(&check(Path::new(path))?);
 }
 
+/// Where the archive and the Nix package have it. Only beside a `bin`: for a program that lies alone
+/// in `/tmp/x`, anybody could make `/tmp/share`.
+fn page_beside_program() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let bin = program
+        .parent()
+        .filter(|directory| directory.ends_with("bin"))?;
+    let page = bin.with_file_name("share").join("qualm/web");
+    return page.is_dir().then_some(page);
+}
+
 async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
     // Fixed: below this level the WebSocket library writes whole messages, secrets included.
     tracing_subscriber::fmt()
@@ -122,6 +160,10 @@ async fn serve(path: &str, web: Option<PathBuf>) -> Result<(), String> {
         // Otherwise a line that cannot be written is reported with `eprintln!`, which panics then.
         .log_internal_errors(false)
         .init();
+    let web = web.or_else(page_beside_program);
+    if web.is_none() {
+        info!("serving without the web page: there is none beside this program, and no --web");
+    }
     let failed = |error: io::Error| format!("cannot listen for signals: {error}");
     let mut terminate = signal(SignalKind::terminate()).map_err(failed)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(failed)?;

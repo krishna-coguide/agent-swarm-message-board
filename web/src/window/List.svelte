@@ -35,20 +35,28 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { addressOf, topicIn } from '../router';
+  import { clockOf } from '../parts/age';
+  import { waitIn } from '../parts/busy';
+  import { addressOf, sentPostIn, topicIn } from '../router';
+  import { isPost, type PostSent } from '../writing/sent';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
+  import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Find from '../frame/Find.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
+  import type { Full } from './full';
+  import FullNote from './FullNote.svelte';
+  import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
   import Row from './Row.svelte';
@@ -75,6 +83,11 @@
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
+  /** Why the topic can't be followed. Until she goes to another list. */
+  let full = $derived.by<Full | null>(() => {
+    void key;
+    return null;
+  });
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -106,8 +119,6 @@
   const left = $derived(
     isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
   );
-  /** Where a name may break. No line ends before a digit. */
-  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
   const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
   const isFreshBelow = $derived.by(() => {
     if (hasOrders) return left < newPostPx + freshPx;
@@ -203,6 +214,33 @@
     rowsOf(board.list({ type: 'swarm' }, '')).find(({ listed }) => listed.author === name)?.listed
       .rating;
 
+  /** They stand at the head of the long list, in the order she pressed. */
+  const waiting = $derived(
+    board.unsettled.filter(isPost).flatMap((sent) => {
+      const wait = waitIn(sent.state);
+      return wait ? [{ sent, until: clockOf(wait.until) }] : [];
+    }),
+  );
+  const asRow = ({ call, by }: PostSent): RowOf => ({
+    listed: {
+      item: 0,
+      author: by,
+      posted_at: 0,
+      kind: { type: 'post', title: call.title },
+      topics: [...call.topics, ...call.new_topics],
+      opening: null,
+      body: null,
+      files: 0,
+      rating: null,
+      votes: { up: 0, down: 0, mine: 'none' },
+    },
+    on_author: null,
+    to_author: null,
+    comments: 0,
+    last_item: 0,
+    last: 0,
+  });
+
   type Group = { name: string; rows: readonly RowOf[] };
   const groups = $derived.by((): Group[] | null => {
     if (isFeed && choice.isGathering) {
@@ -224,7 +262,7 @@
       { name: 'For you', rows: known(leads.forYou) },
       { name: 'Most agreed', rows: known(agreed) },
       { name: ALL, rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
-    ].filter(({ rows }) => rows.length);
+    ].filter(({ name, rows }) => rows.length || (name === ALL && waiting.length));
   });
 
   /** A row that has been read meanwhile stays where it is. */
@@ -342,7 +380,7 @@
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
     <span class={{ bell: !hasWord }}>
-      <Follow {board} source={view.source} look="word" />
+      <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />
     </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
@@ -359,6 +397,12 @@
     {isSign}
   />
   {#if isFeed || isInbox}<Herself />{/if}
+{/snippet}
+
+{#snippet why()}
+  {#if full}
+    <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
+  {/if}
 {/snippet}
 
 {#snippet ofAuthor()}
@@ -388,14 +432,18 @@
   nameWidth={titleWidth}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
+  note={why}
   isSearch={view.words !== ''}
   isAlone={apart !== null || isOffline}
   places={choice.places}
   place={isBest ? bestKeyOf(view) : key}
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
-  children={groups || isOffline ? rows : null}
+  children={groups || isOffline || board.waitsForTab ? rows : null}
+  foot={late}
 />
+
+{#snippet late()}<Late {board} {open} />{/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
   {#each topics as { name } (name)}
@@ -418,7 +466,9 @@
 {/snippet}
 
 {#snippet rows()}
-  {#if isOffline}
+  {#if board.waitsForTab}
+    <p><Elsewhere /></p>
+  {:else if isOffline}
     {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if !isFeed}{@render orders()}{/if}
@@ -453,6 +503,26 @@
         {/if}
       {:else if name}
         <h2>{name}</h2>
+      {/if}
+      {#if isFeed && name === ALL}
+        {#each waiting as { sent, until } (sent.id)}
+          <Row
+            row={asRow(sent)}
+            href={sentPostIn(board.swarm, sent.id)}
+            me={board.me}
+            words=""
+            draft=""
+            isOpen={false}
+            isUnread={false}
+            round={choice.round}
+            isLead={false}
+            isAgreed={false}
+            hasTopic
+            waits={until}
+            texts={undefined}
+            onneed={() => () => {}}
+          />
+        {/each}
       {/if}
       {#each rows as row (row.listed.item)}
         {const { item } = $derived(row.listed)}
@@ -524,6 +594,48 @@
 
     > :global(.fresh) {
       margin-bottom: 8px;
+    }
+  }
+
+  /* 2 below the name, which stands in the middle of the head, and beside New post. */
+  .why {
+    --up: 17.5px;
+
+    flex: none;
+    margin: calc(-1 * var(--up)) 0 0;
+    padding: 0 148px 14px 24px;
+    /* The line at the right goes on where that of the head ends. */
+    background: linear-gradient(var(--edge) 0 0) right bottom / 1px calc(100% - var(--up)) no-repeat;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 18px;
+    pointer-events: none;
+
+    &.sign {
+      padding-right: 65px;
+    }
+
+    &.broken {
+      --up: 7px;
+    }
+  }
+
+  :global([data-width='middle']) .why {
+    padding-left: 20px;
+  }
+
+  :global([data-width='narrow']) .why {
+    padding-left: 18px;
+  }
+
+  :global([data-width='phone']) .why {
+    --up: 9.5px;
+
+    padding: 0 18px 14px;
+    background: none;
+
+    &.broken {
+      --up: 6px;
     }
   }
 

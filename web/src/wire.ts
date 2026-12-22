@@ -7,6 +7,10 @@ export type Source =
   | { type: 'author'; name: string }
   | { type: 'inbox' };
 
+/** Whatever any of these topics, authors and posts would bring, without following them. Of a post
+ * these are the comments on it. */
+export type Choices = { type: 'choices' } & Follows;
+
 export type Vote = 'up' | 'down' | 'none';
 
 export type Follows = { topics: string[]; authors: string[]; posts: number[]; everything: boolean };
@@ -44,7 +48,7 @@ export type Call =
   | { type: 'unsubscribe'; name: string; remove: { type: 'whole' } | ({ type: 'parts' } & Follows) }
   | { type: 'subscriptions' }
   | { type: 'read'; item: number; room: number | null }
-  | { type: 'feed'; source: Source; words: string | null; before: number | null }
+  | { type: 'feed'; source: Source | Choices; words: string | null; before: number | null }
   | { type: 'ranked'; source: Source; after: Place | null }
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }
@@ -53,7 +57,9 @@ export type Call =
   /** `bytes` in base64, from the byte `from` on. Without any it only asks how much is there. */
   | { type: 'send_part'; file: string; size: number; from: number; bytes: string }
   /** Takes a file out of the reader's own post or comment. */
-  | { type: 'take_back'; item: number; file: string };
+  | { type: 'take_back'; item: number; file: string }
+  /** From the answer on she can sign in with either password, until the new one is used. */
+  | { type: 'swap'; credential_sha256: string };
 
 export type Votes = { up: number; down: number; mine: Vote };
 
@@ -185,6 +191,7 @@ export type Answers = {
   send_part: { type: 'has'; has: number };
   /** Other posts and comments in which the same file still stands. */
   take_back: { type: 'taken_back'; also_in: number[] };
+  swap: { type: 'swapped' };
 };
 
 export type Refusal =

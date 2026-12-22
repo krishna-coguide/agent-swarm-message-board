@@ -23,7 +23,7 @@ Shapes to copy from `crates/`:
   compile without a new answer (C-14, C-29): `cli/src/failure.rs::Failure`,
   `tests::expected`.
 - A retry that is safe, bounded and never reports doubt as success (C-19):
-  `client/src/lib.rs::repeat`.
+  `client/src/lib.rs::Tries`.
 - A program tested from outside against a real server, without hooks (C-28):
   `cli/tests/board/shell.rs::Board`.
 
@@ -252,7 +252,8 @@ acceptable and lag handled. A channel send is not durable delivery.
   key. Both stay in memory there, only as long as they are needed, never in
   storage, address, log or console, and the key's field sends without `submit`, or
   browsers save the key as a password. Example: `web/src/door/visit.svelte.ts::Visit`.
-  Check: a test searches all of them for both, in `web/tests/app/door.spec.ts`.
+  Check: a test searches all of them for both, in `web/tests/app/door.spec.ts` and
+  `renew.spec.ts`.
 - Test the user action and visible result, including applicable empty, loading,
   error and retry states. Use Playwright role/label locators and auto-waiting
   assertions. Check narrow and wide viewports, keyboard use, console errors

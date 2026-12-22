@@ -1,7 +1,7 @@
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
-import { Connection, type Heard, socketOf } from './connection';
+import { Connection, type Heard, hold, socketOf } from './connection';
 import { LIMITS } from './contract';
 import { joinPieces, splitPieces } from '../parts/fileLine';
 import type { DraftFile } from './board';
@@ -11,7 +11,7 @@ import { isOtherPhoto, type Remark, withoutPlace } from './place';
 import type { File as Kept } from '../wire';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
-type Holder = { body: string; files: readonly DraftFile[] };
+type Holder = { body: string; files: readonly DraftFile[]; look(): boolean };
 
 export type UploadState =
   | 'waiting'
@@ -32,14 +32,26 @@ export class Uplink {
   private readonly calls = new Calls();
   private connection: Connection | undefined;
   private jobs = $state.raw(0);
+  /** So many are open under her name that there is no room for this line. It asks on by itself. */
+  isCrowdedOut = $state.raw(false);
   private last: Promise<void> = Promise.resolve();
+  /** Held while something goes up. */
+  private readonly lock: string;
+  private letGo = () => {};
   /** By hash, everything this page has sent up, until its text is stored. */
   private sources: readonly { file: string; source: Blob }[] = [];
 
   constructor(
     private readonly swarm: string,
     private readonly me: string,
-  ) {}
+  ) {
+    this.lock = `up/${swarm}/${me}`;
+  }
+
+  /** Until no tab of hers in this browser sends anything up: then the server has all that comes. */
+  async othersDone(): Promise<void> {
+    await navigator.locks.request(this.lock, () => {});
+  }
 
   /** So many files go up or wait their turn, and closing the page would lose them. */
   get goingUp(): number {
@@ -58,34 +70,51 @@ export class Uplink {
     this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
   }
 
-  /** For a text on its way whose files the server has let go. False if one of them cannot come. */
-  async bring(hashes: readonly string[]): Promise<boolean> {
+  /** For a text on its way whose files the server has let go. False if one of them cannot come, or not
+   * before `signal`: then no more of it goes up. */
+  async bring(hashes: readonly string[], signal: AbortSignal): Promise<boolean> {
     if (!hashes.every((file) => this.source(file))) return false;
-    for (const file of hashes) {
-      const sent = { name: '', size: 0, file, kind: null, remarks: [] };
-      const upload = new Upload('', null, sent, this.source(file));
-      await upload.begin(this, () => {});
-      if (upload.stage !== 'there' || upload.hash !== file) return false;
-    }
-    return true;
+    // Another file can be before them, and take longer.
+    const over = new Promise<false>((resolve) =>
+      signal.addEventListener('abort', () => resolve(false)),
+    );
+    const bringAll = async () => {
+      for (const file of hashes) {
+        const sent = { name: '', size: 0, file, kind: null, remarks: [] };
+        const upload = new Upload('', null, sent, this.source(file));
+        await upload.begin(this, () => {}, signal);
+        if (upload.stage !== 'there' || upload.hash !== file) return false;
+      }
+      return true;
+    };
+    return Promise.race([bringAll(), over]);
   }
 
   /** One after the other: two at once would only share the way, and both be read into memory. */
   run(job: () => Promise<void>): Promise<void> {
+    if (this.jobs === 0) this.letGo = hold(this.lock);
     this.jobs += 1;
     this.connect();
     this.last = this.last.then(job).finally(() => {
       this.jobs -= 1;
-      if (this.jobs === 0) this.close();
+      if (this.jobs > 0) return;
+      this.letGo();
+      this.close();
     });
     return this.last;
   }
 
-  /** How much of the file the server has now. Null if it refuses. After a lost connection the same
-   * part goes out again: one that does not fit is not written. */
-  async send(file: string, size: number, from: number, bytes: Uint8Array): Promise<number | null> {
+  /** How much of the file the server has now. Null if it refuses, or after `signal`. After a lost
+   * connection the same part goes out again: one that does not fit is not written. */
+  async send(
+    file: string,
+    size: number,
+    from: number,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<number | null> {
     const call = { type: 'send_part', file, size, from, bytes: inBase64(bytes) } as const;
-    const reply = await this.calls.ask(call);
+    const reply = await this.calls.ask(call, { signal }).catch(() => 'lost' as const);
     return reply !== 'lost' && reply.type === 'has' ? reply.has : null;
   }
 
@@ -94,13 +123,16 @@ export class Uplink {
     if (this.connection || this.jobs === 0) return;
     const connection = new Connection(socketOf(this.swarm), {
       welcomed: (name) => {
+        this.isCrowdedOut = false;
         // Another name has signed in, and nothing goes out under it that this one has chosen.
         if (name !== this.me) this.close();
         else this.calls.connected((id, call) => connection.call(id, call));
       },
       heard: (message) => this.heard(message),
       lost: () => this.calls.disconnected(),
+      crowdedOut: (limit) => (this.isCrowdedOut = limit === 'connections'),
       shutOut: () => {
+        this.isCrowdedOut = false;
         this.connection = undefined;
       },
     });
@@ -110,6 +142,7 @@ export class Uplink {
 
   /** Also for good, with the board. */
   close(): void {
+    this.isCrowdedOut = false;
     this.connection?.close();
     this.connection = undefined;
   }
@@ -181,15 +214,19 @@ export class Upload {
     return this.stage === 'empty' || this.stage === 'too_large';
   }
 
-  begin(uplink: Uplink, changed: () => void): Promise<void> {
+  async begin(uplink: Uplink, changed: () => void, signal?: AbortSignal): Promise<void> {
     this.run += 1;
     const { run } = this;
+    const isOver = () => run !== this.run || signal?.aborted === true;
     this.stage = 'waiting';
+    // Another tab may have its bytes, and be sending them.
+    if (!this.source) await uplink.othersDone();
+    if (run !== this.run) return;
     return uplink.run(async () => {
-      if (run !== this.run) return;
+      if (isOver()) return;
       this.stage = 'sending';
-      const stage = await this.bring(uplink, () => run !== this.run, changed);
-      if (run !== this.run) return;
+      const stage = await this.bring(uplink, isOver, changed, signal);
+      if (isOver()) return;
       this.stage = stage;
       changed();
     });
@@ -204,6 +241,7 @@ export class Upload {
     uplink: Uplink,
     isOver: () => boolean,
     changed: () => void,
+    signal?: AbortSignal,
   ): Promise<'there' | 'gone' | 'failed'> {
     // Read each time: ten of them are a quarter of a gigabyte. One that was changed on the disk
     // meanwhile cannot be read any more.
@@ -226,7 +264,7 @@ export class Upload {
     let isAgain = false;
     while (!isOver()) {
       const part = cut?.bytes.subarray(from, from + LIMITS.file_part_max_bytes);
-      const has = await uplink.send(hash, size, from, part ?? new Uint8Array());
+      const has = await uplink.send(hash, size, from, part ?? new Uint8Array(), signal);
       if (has === null) return 'failed';
       this.sent = has;
       if (has === size) return 'there';
@@ -276,6 +314,11 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
+  /** They wait until another window or agent of hers is closed. */
+  get isCrowdedOut(): boolean {
+    return this.uplink.isCrowdedOut;
+  }
+
   /** As the others will see them, also what is not there yet. */
   get shown(): Kept[] {
     return shownOf(this.list);
@@ -314,21 +357,35 @@ export class Uploads {
   /** For one that is gone: under the same name, at the same place. */
   async again(name: string, chosen: File): Promise<void> {
     this.find(name)?.take(await asSent(chosen));
-    this.start();
+    this.begin();
+    this.tell();
   }
 
   /** Those whose lines the text has now, in its order. */
   keep(names: readonly string[]): void {
-    const { uplink, draft } = this;
+    const { draft } = this;
+    // Then `follow` has kept them.
+    if (draft.look()) return;
     draft.files = draft.files.filter(({ name }) => names.includes(name));
-    const back = draft.files
-      .filter(({ name }) => !this.find(name))
-      .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
-    this.had = [...this.had, ...back];
-    this.wanted = names;
-    this.free = this.free.filter((name) => !names.includes(name));
-    for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
-    this.start();
+    this.hold(names);
+    this.tell();
+  }
+
+  /** Another tab has written the text. Nothing is written back, or two tabs that know different things
+   * of one file would correct each other for ever. */
+  follow(): void {
+    const { body, files } = this.draft;
+    // A name can stand for another file by now. Only of one that goes up from here the draft does not
+    // know the hash yet.
+    const isSame = ({ name, hash, source }: Upload) => {
+      const file = files.find((other) => other.name === name)?.file;
+      const isOurs = source !== null && this.wanted.includes(name);
+      return file === undefined || file === (hash ?? '') || (file === '' && isOurs);
+    };
+    for (const upload of this.had) if (!isSame(upload)) upload.stop();
+    this.had = this.had.filter(isSame);
+    this.hold(splitPieces(body, this.names).files.map(({ name }) => name));
+    if (body === '') this.had = [];
   }
 
   /** The text is on its way, and the next one begins without its files. */
@@ -359,21 +416,41 @@ export class Uploads {
     return this.had.find((upload) => upload.name === name);
   }
 
-  private start(): void {
-    for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
-      if (upload.stage === 'new') upload.begin(this.uplink, this.changed);
-    }
-    this.changed();
+  private hold(names: readonly string[]): void {
+    const back = this.draft.files
+      .filter(({ name }) => names.includes(name) && !this.find(name))
+      .map((file) => new Upload(file.name, null, file, this.uplink.source(file.file)));
+    this.had = [...this.had, ...back];
+    this.wanted = names;
+    this.free = this.free.filter((name) => !names.includes(name));
+    for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
+    this.begin();
   }
 
-  private readonly changed = () => {
+  private begin(): void {
+    for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
+      if (upload.stage === 'new') void upload.begin(this.uplink, this.changed);
+    }
+  }
+
+  /** Tells the draft which files stand in the text now. */
+  private tell(): void {
     // A refused text may have come back while nobody has looked at its lines yet.
     const unseen = this.draft.files.filter(({ name }) => !this.find(name));
     this.draft.files = [...unseen, ...this.attached];
+  }
+
+  /** By itself, and perhaps long after she has gone on in another tab: it adds nothing to the draft. */
+  private readonly changed = () => {
+    this.draft.look();
+    const now = this.attached;
+    this.draft.files = this.draft.files.map(
+      (file) => now.find(({ name }) => name === file.name) ?? file,
+    );
   };
 }
 
-export type SentUploads = Pick<Uploads, 'names' | 'list' | 'adding' | 'shown'>;
+export type SentUploads = Pick<Uploads, 'names' | 'list' | 'isCrowdedOut' | 'adding' | 'shown'>;
 
 /** The files of a text that is on its way or refused, only to be shown. */
 export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUploads {
@@ -390,6 +467,7 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
   return {
     names: files.map(({ name }) => name),
     list,
+    isCrowdedOut: false,
     adding: [],
     get shown() {
       return shownOf(list);

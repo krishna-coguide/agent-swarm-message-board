@@ -13,7 +13,7 @@
   {#if part.kind === 'text' && around.isOpened}
     <Opened text={part.text} isExact />
   {:else if part.kind === 'text'}
-    {part.text}
+    {part.drawn ?? part.text}
   {:else}
     <span class={part.classes}><Code parts={part.children} /></span>
   {/if}

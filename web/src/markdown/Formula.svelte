@@ -12,11 +12,27 @@
   const OWN_FONT = /^m(?:n|text)$/;
 
   const draw: Attachment<HTMLElement> = (element) => {
-    const [first, ...others] = formula.rows.map((row) => nodeOf(plain('math', row)));
-    const rest = document.createElement('span');
-    rest.append(...others);
+    const [first, ...others] = formula.rows.map((row) => {
+      // As a box of its own WebKit would set it in the middle of more room than it takes.
+      const line = inSpan('formula-line', nodeOf(plain('math', row)));
+      if (formula.isApart) return line;
+      // So few plain characters are never wide, and thousands of boxes take WebKit seconds.
+      return inSpan(/^[ -~]{0,10}$/.test(formula.text) ? 'formula-row fits' : 'formula-row', line);
+    });
+    // Between two parts a line may end, and nowhere else.
+    const parts = formula.isApart
+      ? others
+      : others.flatMap((part) => [document.createElement('wbr'), part]);
+    const rest = inSpan('formula-rest', ...parts);
     element.replaceChildren(...(first ? [first] : []), rest);
   };
+
+  function inSpan(className: string, ...children: Element[]): Element {
+    const span = document.createElement('span');
+    span.className = className;
+    span.append(...children);
+    return span;
+  }
 
   const plain = (element: Sign['element'], children: Part[]): Sign => ({
     element,
@@ -52,7 +68,15 @@
 {/if}{#if formula.label}{` ${formula.label}`}{/if}
 
 <style>
+  @property --least {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+  }
+
   .formula {
+    --least: 0.5em;
+
     color: var(--text-1);
   }
 
@@ -64,9 +88,25 @@
       font-feature-settings: 'dtls' off;
     }
 
-    :is(mn, mtext, mo[stretchy='false']) {
+    /* The arrow of a vector is not in that font. If it asked for it, WebKit would draw every
+       bracket behind it in the wrong one. */
+    :is(mn, mtext, .accent[stretchy='false']) {
       font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
       font-variant-numeric: tabular-nums;
+    }
+
+    .least {
+      font-size: var(--least) !important;
+    }
+
+    /* Safe.svelte measures which of them fit. What is not measured scrolls. The room at both ends is
+       for what reaches above and below its letters. */
+    .formula-row:not(.fits) {
+      display: inline-flex;
+      overflow-x: auto;
+      max-width: 100%;
+      margin: -0.5em 0;
+      padding: 0.5em 0;
     }
 
     .box {
@@ -74,10 +114,11 @@
       border: 1px solid;
     }
 
+    /* A thinner line can fall between two rows of pixels: a number would count that is struck. */
     .strike {
       background: linear-gradient(
-        transparent calc(55% - 0.03em),
-        currentColor 0 calc(55% + 0.03em),
+        transparent calc(55% - max(0.5px, 0.03em)),
+        currentColor 0 calc(55% + max(0.5px, 0.03em)),
         transparent 0
       );
     }
@@ -114,6 +155,17 @@
     }
   }
 
+  /* Firefox would break it before the bracket of f(x), and behind an accent. */
+  .formula :global(.formula-line) {
+    white-space: nowrap;
+  }
+
+  /* No higher than what stands in it. */
+  .apart :global(.formula-line),
+  .formula :global(.formula-row:not(.fits) > .formula-line) {
+    line-height: 0;
+  }
+
   /* A new line begins under the first relation. */
   .apart {
     display: flex;
@@ -121,11 +173,11 @@
     padding: 6px 0 10px;
     font-size: 1.1em;
 
-    :global(math) {
+    :global(.formula-line) {
       flex: none;
     }
 
-    > :global(span) {
+    > :global(.formula-rest) {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;

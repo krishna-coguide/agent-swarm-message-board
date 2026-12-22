@@ -1,3 +1,4 @@
+import { hyphensIn } from '../parts/name';
 import { followTypeface } from '../parts/typeface';
 
 type Room = {
@@ -45,9 +46,26 @@ const lineIn = ({ width, isPhone, line }: Room) =>
 /** From three on, what the table leaves free at its sides. */
 export const edgeOf = (width: number) => (width < 800 ? 32 : 40);
 
-function widthOf(words: string, { size, track }: Letters): number {
+// The sides of the table, the widest button and the gap before it, and the frame around the name.
+const BESIDE_NAME_PX = 40 + 117 + 51;
+
+/** The name of a topic on the phone, where it takes a second line rather than the place of a button.
+ * It breaks at the hyphen nearest to its middle. */
+export function linesOf(name: string, width: number): string[] {
+  followTypeface();
+  const middle = name.length / 2;
+  const [at] = hyphensIn(name).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+  const isLong = widthOf(name, { size: 16, track: 0 }, 500) > width - BESIDE_NAME_PX;
+  return isLong && at ? [name.slice(0, at), name.slice(at)] : [name];
+}
+
+function widthOf(
+  words: string,
+  { size, track }: Pick<Letters, 'size' | 'track'>,
+  weight = 600,
+): number {
   const pen = new OffscreenCanvas(0, 0).getContext('2d');
   if (!pen) return Infinity;
-  pen.font = `600 ${size}px 'Hanken Grotesk'`;
+  pen.font = `${weight} ${size}px 'Hanken Grotesk'`;
   return pen.measureText(words).width + [...words].length * track * size;
 }

@@ -1,6 +1,6 @@
 import temml from 'temml';
 import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
-import { countIn } from './hidden';
+import { BLANK, countIn, unturnedIn } from './hidden';
 import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
 
 // What Temml makes. It calls the function that gives it unstable: a test holds its shape.
@@ -32,11 +32,14 @@ const COPYING = new Set('mathllap llap equilibriumRight equilibriumLeft cancelto
 export function readFormula(raw: string, tex: string, isOwn: boolean): Formula | null {
   if (countIn(raw, true)) return null;
   const labels: string[] = [];
-  const unnamed = tex.replace(/\\label\s*\{[^{}]*\}|\\[^]/g, (found) => {
-    if (!found.startsWith('\\label')) return found;
-    labels.push(found);
-    return '';
-  });
+  // In formulas nothing is written from right to left but words, and those turn by themselves.
+  const unnamed = unturnedIn([tex], false)
+    .join('')
+    .replace(/\\label\s*\{[^{}]*\}|\\[^]/g, (found) => {
+      if (!found.startsWith('\\label')) return found;
+      labels.push(found);
+      return '';
+    });
   // Temml has lines only in a table: a `\\\\` without one would run two of them into each other.
   const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
   const signs =
@@ -56,6 +59,10 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
   const names = Array.from(tex.matchAll(COMMAND), ([, name = '']) => name);
   if (names.some((name) => HIDING.has(name) || name.includes('@'))) return null;
   if (names.filter((name) => COPYING.has(name)).length > MAX_COPIES) return null;
+  // Temml fills short rows up to the widest, and only then could we count.
+  const rows = tex.split(/\\\\|\\cr(?![a-zA-Z])/);
+  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_ELEMENTS)
+    return null;
   // In TeX the rest of the line would be a comment.
   const source = tex.replace(/\\[^]|%/g, (found) => (found === '%' ? '\\%' : found));
   try {
@@ -64,9 +71,9 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
       throwOnError: true,
       trust: false,
       maxExpand: 200,
-      maxSize: [2.5, 20],
+      maxSize: [MAX_LENGTH_EM, 20],
     }) as Node;
-    const signs = new Signs().read(tree);
+    const signs = new Signs(isOwn).read(tree);
     return isWhole(source, signs) ? signs : null;
   } catch {
     return null;
@@ -130,7 +137,7 @@ const SETTINGS: Record<Setting, RegExp> = {
   symmetric: IS,
 };
 const BORDER = /^0\.\d+em (?:solid|dashed|double) ?$/;
-const STYLES: Record<Exclude<SignStyle, 'marginLeft'>, RegExp> = {
+const STYLES: Record<SignStyle, RegExp> = {
   borderBottom: BORDER,
   borderLeft: BORDER,
   borderRight: BORDER,
@@ -139,23 +146,42 @@ const STYLES: Record<Exclude<SignStyle, 'marginLeft'>, RegExp> = {
   paddingLeft: LENGTH,
   paddingRight: LENGTH,
 };
+// Our font has no such sign, and in the one behind it WebKit finds no large form and draws nothing.
+const NEVER_LARGE = /[\u2a07\u2a08\u2a0a\u2a0b\u2a0d-\u2a10\u2a12-\u2aff]/;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
-// A gap to the left as `\!` makes it. More would lay one sign over another.
-const MAX_GAP_EM = 0.1667;
-const MAX_GAPS_EM = 1;
+const STROKE = '\u0338';
+// Of the last three Chromium draws only the stroke, and between 6 and 2 it would read 6/2.
+const LONE_STROKE = /(?:^|[\u23b0\u23b1\u24c8])\u0338/;
+const ABOVE_OR_BELOW = /^m(?:under|over|underover)$/;
+const SCRIPTS = /^(?:msu[bp]|msubsup|mover|munder|munderover|mmultiscripts|mroot)$/;
+// As in TeX: what stands above that which stands above is small, and nothing is smaller.
+const LEAST = 2;
+// Of an empty place, however it is made. Behind a wider one nobody looks for more.
+const MAX_ROOM_EM = 2;
+// Of a length that somebody has written. Only Temml has longer ones, for its arrows.
+const MAX_LENGTH_EM = 2.5;
+// Temml puts signs that nobody sees behind the name of a function.
+const VISIBLE = new RegExp(`[^${BLANK}\\p{Default_Ignorable_Code_Point}]`, 'u');
+const BLANK_OR_WORD = new RegExp(`([${BLANK}])|[^${BLANK}]+`, 'gu');
+const EM: Record<string, number> = { em: 1, ex: 0.45, pt: 0.1, px: 0.07 };
 
-/** Temml's tree as one of ours. What ours has no word for is left out. */
+/** Temml's tree as one of ours. What ours has no word for is left out: a gap to the left, too. Many
+ * of them would carry a sign over the one before it, and people would read 35 where 53 is written. */
 class Signs {
   private elements = 0;
-  private gaps = 0;
+  /** Since the last sign that one can see. */
+  private room = 0;
 
-  read(node: Node, level = 1): Part[] {
-    if (typeof node.text === 'string' && !node.children) return [node.text];
+  constructor(private readonly isOwn: boolean) {}
+
+  /** `depth` counts how often it is made smaller. */
+  read(node: Node, level = 1, depth = 0): Part[] {
+    if (typeof node.text === 'string' && !node.children) return [this.readText(node.text)];
     if (node.href !== undefined) throw new RangeError('a link');
     const { type, children = [] } = node;
-    if (!type) return children.flatMap((child) => this.read(child, level));
+    if (!type) return children.flatMap((child) => this.read(child, level, depth));
 
     this.elements += 1;
     if (this.elements > MAX_ELEMENTS || level > MAX_LEVELS) throw new RangeError('too large');
@@ -171,35 +197,116 @@ class Signs {
     if (type === 'mspace' && 'mathbackground' in attributes) throw new RangeError('a box');
     const classes = node.classes ?? [];
     const isLine = classes.includes('tml-cancel') || classes.includes('tml-cancelto');
+    const settings = settingsOf(type, attributes);
+    const own = Number(settings.scriptlevel ?? depth);
+    if (depth > LEAST) delete settings.scriptlevel;
+    // In a line each fraction is made smaller, whatever it says.
+    else depth = this.isOwn ? own : Math.max(depth, own);
+    const depthOf = (at: number) =>
+      depth +
+      Number(type === 'mfrac' || (at > 0 && SCRIPTS.test(type))) +
+      Number(at > 0 && type === 'mroot');
+    if (type === 'mspace' && settings.width) {
+      const ems = emsOf(settings.width);
+      settings.width = `${ems > MAX_LENGTH_EM ? ems : this.take(ems)}em`;
+    }
+    // A browser tells their children by their number: without one, 5 to the power of 2 reads 52.
+    const isCounted = type === 'mfrac' || SCRIPTS.test(type);
+    // Some only hold a place, and we draw the line of others ourselves.
+    const drawn =
+      type === 'mphantom' || isLine
+        ? []
+        : children.flatMap((child, at) => {
+            const parts = this.read(child, level + 1, depthOf(at));
+            return isCounted && (parts.length !== 1 || typeof parts[0] === 'string')
+              ? [rowOf(parts)]
+              : parts;
+          });
+    // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
+    const isEmpty = !VISIBLE.test(wordsOf(drawn));
+    // Over nothing the dot of an accent would stand between two digits, and nobody has written 5.3.
+    // What somebody has put above nothing comes in a row of its own.
+    if (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign))
+      throw new RangeError('an accent over nothing');
+    // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
+    if (
+      type === 'mn' &&
+      drawn.some((part) => typeof part === 'string' && /^\u2044|\u2044$/.test(part))
+    )
+      throw new RangeError('a fraction of nothing');
+    if (isEmpty && type === 'mi') return [];
+    if (isEmpty && isCounted && type !== 'mroot') return drawn;
+    if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
+    // Of a sign that can stretch WebKit draws only the first character, and "does not follow" would
+    // read "follows".
+    if (type === 'mo' && wordsOf(drawn).includes(STROKE)) settings.stretchy = 'false';
+    if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
-        element: ROWS.has(type) ? 'mrow' : (type as Sign['element']),
-        settings: settingsOf(type, attributes),
-        styles: this.stylesOf(node),
-        looks: looksOf(node),
-        // They only hold a place, and we draw the line ourselves.
+        element: elementOf(type, drawn.length),
+        settings,
+        styles:
+          isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
+        looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
+        // One empty row parts two others. Many would carry the rest out of sight.
         children:
-          type === 'mphantom' || isLine
-            ? []
-            : children.flatMap((child) => this.read(child, level + 1)),
+          type === 'mtable'
+            ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
+            : drawn,
       },
     ];
   }
 
-  private stylesOf({ style = {}, attributes = {} }: Node): Sign['styles'] {
-    const styles: Sign['styles'] = {};
-    for (const [name, rule] of Object.entries(STYLES) as [keyof typeof STYLES, RegExp][]) {
-      const value = style[name];
-      if (typeof value === 'string' && rule.test(value)) styles[name] = value;
-    }
-    if (attributes.style === 'font-weight:bold') styles.fontWeight = 'bold';
-    const gap = /^-(0?\.\d+)em$/.exec(String(style.marginLeft))?.[1];
-    if (gap && Number(gap) <= MAX_GAP_EM && this.gaps + Number(gap) <= MAX_GAPS_EM) {
-      this.gaps += Number(gap);
-      styles.marginLeft = `-${gap}em`;
-    }
-    return styles;
+  private readText(text: string): string {
+    // `\not` before nothing: the stroke would go through the sign before it.
+    if (LONE_STROKE.test(text)) throw new RangeError('a stroke through nothing');
+    return text.replace(BLANK_OR_WORD, (part, blank?: string) => {
+      if (blank) {
+        // The widest of them is one em, and an ordinary one a quarter.
+        const ems = /[ \u00a0]/.test(blank) ? 0.25 : 1;
+        return this.take(ems) === ems ? blank : '';
+      }
+      if (VISIBLE.test(part)) this.room = 0;
+      return part;
+    });
   }
+
+  private take(ems: number): number {
+    const taken = Math.min(ems, MAX_ROOM_EM - this.room);
+    this.room += taken;
+    return taken;
+  }
+}
+
+function elementOf(type: string, count: number): Sign['element'] {
+  if (ROWS.has(type)) return 'mrow';
+  // So Temml says it of `\overbrace` with something below and above.
+  return type === 'mover' && count === 3 ? 'munderover' : (type as Sign['element']);
+}
+
+const rowOf = (children: Part[]): Sign => ({
+  element: 'mrow',
+  settings: {},
+  styles: {},
+  looks: [],
+  children,
+});
+
+const isOwnSign = (part: Part) =>
+  typeof part === 'object' && part.element === 'mo' && hasSign(part);
+
+const hasSign = (part?: Part) => part !== undefined && VISIBLE.test(wordsOf([part]));
+
+const emsOf = (length: string) => parseFloat(length) * (EM[length.replace(/[\d.]+/, '')] ?? 0);
+
+function stylesOf({ style = {}, attributes = {} }: Node): Sign['styles'] {
+  const styles: Sign['styles'] = {};
+  for (const [name, rule] of Object.entries(STYLES) as [SignStyle, RegExp][]) {
+    const value = style[name];
+    if (typeof value === 'string' && rule.test(value)) styles[name] = value;
+  }
+  if (attributes.style === 'font-weight:bold') styles.fontWeight = 'bold';
+  return styles;
 }
 
 function settingsOf(type: string, attributes: Record<string, unknown>): Sign['settings'] {
@@ -208,6 +315,8 @@ function settingsOf(type: string, attributes: Record<string, unknown>): Sign['se
     const value = attributes[name];
     if (value !== undefined && rule.test(String(value))) settings[name] = String(value);
   }
+  // WebKit leaves out about every third line that is thinner, and 163 stands above 3980.
+  if (type === 'mfrac') settings.linethickness ??= '1px';
   if (type === 'mspace')
     for (const name of ['width', 'height'] as const) {
       const value = String(attributes[name]);
@@ -225,6 +334,7 @@ function looksOf({ type, attributes = {}, classes = [], style = {} }: Node): Loo
   }
   // `\cancelto`, and `\boxed` with its kin.
   if (classes.includes('menclose')) looks.push('strike-up');
+  if (style.mathDepth === '0') looks.push('accent');
   if (style.border) looks.push('box');
   if (style.textAlign === 'left') looks.push('tml-left');
   return looks;
@@ -277,24 +387,50 @@ const SETTING = new RegExp(
     String.raw`\\fcolorbox\s*${COLOUR}\s*${COLOUR}`,
     String.raw`\\smash\s*\[[tb]\]`,
     String.raw`(?<=\\genfrac\s*(?:\{[^{}]*\}\s*){3})\{[0-3]?\}`,
-    String.raw`[-+]?(?:\d+\.?\d*|\.\d+)\s*(?:em|ex|mu|pt|px|mm|cm|in|pc|bp|dd|cc|nd|nc|sp)(?![a-zA-Z])`,
+    String.raw`(?<![\d.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:em|ex|mu|pt|px|mm|cm|in|pc|bp|dd|cc|nd|nc|sp)(?![a-zA-Z])`,
     String.raw`\\(?:[a-zA-Z]+|[^])`,
   ].join('|'),
   'g',
 );
 
 /** Whether each letter and digit of the source is drawn, as often as it is written. Below the names
- * in `HIDING`, and not instead of them: the letters of `\sin` stand in for hidden ones. */
+ * in `HIDING`, which could also hide a minus or a name of one's own. What a command draws by itself
+ * counts as written, or the letters of `\sin` would stand in for hidden ones. */
 function isWhole(source: string, signs: Part[]): boolean {
   const drawn = countLetters(wordsOf(signs));
-  const written = countLetters(source.replace(SETTING, ' '));
+  const ownWords = Array.from(source.matchAll(COMMAND), ([, name = '']) => drawnBy(name));
+  const written = countLetters(source.replace(SETTING, ' ') + ownWords.join(' '));
   return [...written].every(([letter, count]) => (drawn.get(letter) ?? 0) >= count);
 }
 
 function countLetters(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   // A drawn letter is often one of its own: a script L, a bold x.
-  for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}]/gu) ?? [])
+  // And without its stroke "not in" would read "in".
+  for (const letter of text.normalize('NFKD').match(/[\p{L}\p{N}\u0338]/gu) ?? [])
     counts.set(letter, (counts.get(letter) ?? 0) + 1);
   return counts;
+}
+
+const known = new Map([['not', STROKE]]);
+/** What a command draws by itself, as `\sin` does. */
+function drawnBy(name: string): string {
+  let words = known.get(name);
+  if (words !== undefined) return words;
+  words = '';
+  for (const args of ['', '{}', '{}{}']) {
+    try {
+      const tree = temml.__renderToMathMLTree(`\\${name}${args}`, {
+        throwOnError: true,
+        trust: false,
+        maxExpand: 200,
+      }) as Node;
+      words = wordsOf(new Signs(true).read(tree));
+      break;
+    } catch {
+      // It takes more of them.
+    }
+  }
+  known.set(name, words);
+  return words;
 }

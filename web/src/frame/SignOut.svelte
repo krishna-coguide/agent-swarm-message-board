@@ -3,6 +3,7 @@
   import type { Stake } from '../board/stake';
   import Icon from '../parts/Icon.svelte';
   import { allOf, type SigningOut } from '../signOut';
+  import Question from './Question.svelte';
 
   /** `sign`: how large it is in the rows around it. */
   type Props = { me: string; signOut: SigningOut; sign?: number };
@@ -64,27 +65,20 @@
     Sign out{isNamed ? ` of ${which}` : ''}
   </button>
 {:else}
-  <div
-    class="question"
-    role="group"
-    aria-label="Sign out"
-    {@attach (question) => question.scrollIntoView({ block: 'nearest' })}
-  >
-    <div role="alert">
-      {#if stage === 'dropped'}
-        <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
-      {:else}
-        <p>
-          {#if all}
-            You need {all} passwords to return.
-          {:else}
-            You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
-          {/if}
-        </p>
-        {#if cleared}<p>{cleared}</p>{/if}
-      {/if}
-    </div>
-    <div class="answers">
+  <Question name="Sign out">
+    {#if stage === 'dropped'}
+      <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
+    {:else}
+      <p>
+        {#if all}
+          You need {all} passwords to return.
+        {:else}
+          You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
+        {/if}
+      </p>
+      {#if cleared}<p>{cleared}</p>{/if}
+    {/if}
+    {#snippet answers()}
       {#if stage === 'dropped'}
         <button onclick={leave} {@attach (button) => button.focus({ preventScroll: true })}>
           Sign out of {which}
@@ -99,63 +93,6 @@
         </button>
         <button onclick={leave} onkeydown={press}>Sign out</button>
       {/if}
-    </div>
-  </div>
+    {/snippet}
+  </Question>
 {/if}
-
-<style>
-  .question {
-    padding: 7px 10px 0;
-    font-size: 13px;
-    line-height: 18px;
-  }
-
-  p {
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
-
-  p + p {
-    margin-top: 8px;
-  }
-
-  .answers {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 3px;
-
-    button {
-      min-height: 32px;
-      color: var(--text-3);
-      font-weight: 500;
-      text-align: left;
-      overflow-wrap: anywhere;
-    }
-
-    button:first-child,
-    button:hover {
-      color: var(--text-1);
-    }
-  }
-
-  :global([data-width='phone']) {
-    .question {
-      padding: 12px 0 0;
-      scroll-margin-bottom: 16px;
-      color: var(--text-1);
-      font-size: 15px;
-      line-height: 22px;
-    }
-
-    .answers {
-      justify-content: start;
-      gap: 28px;
-      margin: 0;
-
-      button {
-        min-height: 44px;
-      }
-    }
-  }
-</style>

@@ -16,8 +16,18 @@
   const rows = $derived(board?.list({ type: 'topic', name: 'release' }, '').rows);
   const heron = $derived(board?.list({ type: 'author', name: 'heron' }, ''));
   const inbox = $derived(board?.list({ type: 'inbox' }, ''));
+  const talks = $derived(inbox && inbox.rows !== 'gone' ? (inbox.rows ?? []) : []);
   const thread = $derived(board?.thread(POST));
   const draft = $derived(thread?.post && board?.draft(POST));
+
+  const part = { topics: [], authors: [], posts: [POST], everything: false };
+  function follow() {
+    void board?.ask(
+      board.following?.posts.includes(POST)
+        ? { type: 'unsubscribe', name: 'following', remove: { type: 'parts', ...part } }
+        : { type: 'subscribe', name: 'following', add: part },
+    );
+  }
 
   function send() {
     if (!board || !draft) return;
@@ -42,6 +52,20 @@
 {#if board && list && thread}
   <p>In the topic: {rows?.length}</p>
   <p>Inbox: {inbox?.news}</p>
+  <button onclick={follow}>
+    {board.following?.posts.includes(POST) ? 'Following' : 'Follow'} the post
+  </button>
+  <button onclick={() => inbox?.letIn()}>{inbox?.waiting} new in the inbox</button>
+  <ul aria-label="Inbox">
+    {#each talks as row (row.listed.item)}
+      <li>
+        {row.listed.opening}{inbox?.isNew(row) ? ', new' : ''}, around it {board
+          .newsAround(row.listed.item)
+          ?.join(' ')}
+        <button onclick={() => board.markRead(row.listed)}>Read</button>
+      </li>
+    {/each}
+  </ul>
   <p>Of heron: {heron?.rows?.length}</p>
   <p>Heron talks with {heron?.talksWith?.names.join()} of {heron?.talksWith?.total}</p>
   <button onclick={() => heron?.letIn()}>{heron?.waiting} new of heron</button>

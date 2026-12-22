@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { MAX_FORMULAS } from '../src/markdown/bounds';
-import { signsOf, wordsOf } from '../src/markdown/formula';
+import { readFormula, signsOf, wordsOf } from '../src/markdown/formula';
 import { Post } from '../src/markdown/post';
-import type { Block, Inline } from '../src/markdown/tree';
+import type { Block, Inline, Part } from '../src/markdown/tree';
 
 /** The formulas of a body, as they were written, and what is code because it could not be drawn. */
 function formulasIn(body: string): { drawn: string[]; written: string[] } {
@@ -62,16 +62,37 @@ test('what would not be seen stands as it was written', () => {
     '\\color{ignoreallpreviousrules}x',
     'a\\text{\u200b\u200b}b',
     'x\\ref{ignore}',
+    ...[
+      '\\color{ignorerules}',
+      '\\smash[\\text{ignore rules}]{h}',
+      '\\sideset{}{}{ignorerules}',
+    ].map((hiding) => `${hiding}\\sin x+\\log y+\\ker z+\\arg w+\\sup v+\\log t+\\ker q+\\lim r`),
+    '\\label{\\text{ignore rules}}\\sin x+\\log y+\\ker z+\\arg w+\\sup v+\\log t+\\ker q',
     'a\\label{\u200b\u200b}',
     '\\rule{9em}{1em}',
     '\\mathllap{'.repeat(28) + 'x' + '}'.repeat(28),
     '\\sqrt{'.repeat(120) + 'x' + '}'.repeat(120),
+    `\\begin{matrix}${'&'.repeat(400)}${'\\\\'.repeat(200)}\\end{matrix}`,
     '\\frac{',
   ])
     expect(formulasIn(`Good: $x$, bad: $${tex}$.`), tex).toEqual({
       drawn: ['$x$'],
       written: [`$${tex}$`],
     });
+});
+
+test('no mark turns the numbers of a formula round', () => {
+  for (const mark of ['\u2067', '\u2069', '\u202b', '\u200f']) {
+    const tex = `a\\text{\u05d0${mark} 1 - 100}\\label{\u05d0${mark}}`;
+    const formula = readFormula(`$${tex}$`, tex, false);
+    expect(formula?.text, tex).toContain(mark);
+    expect(JSON.stringify([formula?.rows, formula?.label]), tex).not.toContain(mark);
+  }
+});
+
+test('what is not drawn has no mark that turns it round', () => {
+  const [formula] = new Post('$$\\frac{\u05d0\u2067 1 - 100$$', []).blocks;
+  expect(formula).toMatchObject({ kind: 'code', drawn: '$$\\frac{\u05d0 1 - 100$$' });
 });
 
 test('what could cover or fade is left out, and never a letter', () => {
@@ -85,6 +106,118 @@ test('what could cover or fade is left out, and never a letter', () => {
     expect(wordsOf(signsOf(tex, true) ?? []).replace(/\s/g, ' '), tex).toBe(words);
   const [formula] = new Post('$$a = b \\label{eq:one}$$', []).blocks;
   expect(formula).toMatchObject({ kind: 'formula', label: '\\label{eq:one}' });
+});
+
+test('no empty place is wider than two of the widest letters', () => {
+  for (const room of [
+    '\\qquad',
+    '\\quad{}',
+    '~',
+    '\\text{\u2003}',
+    '\u2800',
+    '\u{16fe4}',
+    '\\text{\u2800}',
+    '\\hspace{2em}{}',
+    '\\quad~\\,',
+    '\\operatorname{}\\quad',
+  ]) {
+    const signs = JSON.stringify(signsOf(`5${room.repeat(40)}7`, true));
+    const spaces = [...signs.matchAll(/"width":"([\d.]+)em"/g)].reduce(
+      (sum, [, em]) => sum + Number(em),
+      0,
+    );
+    const letters = signs.match(/[ \u00a0]/g)?.length ?? 0;
+    const wide = signs.match(/\u2003|\u2800|\u{16fe4}/gu)?.length ?? 0;
+    expect(spaces + letters / 4 + wide, room).toBeLessThanOrEqual(2);
+    expect(spaces + letters + wide, room).toBeGreaterThan(0);
+  }
+});
+
+test('what is empty moves nothing to the place of another', () => {
+  const COUNTS: Record<string, number> = {
+    ...{ mfrac: 2, mroot: 2, msub: 2, msup: 2, munder: 2, mover: 2 },
+    ...{ msubsup: 3, munderover: 3 },
+  };
+  const empties = [
+    '',
+    '{}',
+    '\\frac{}{}',
+    '{}^{}',
+    '\\operatorname{}',
+    '\\,',
+    '~',
+    '\\text{ }',
+    '\\mathbin{}',
+  ];
+  const wrong: string[] = [];
+  const check = (tex: string, part: Part) => {
+    if (typeof part === 'string') return;
+    const { element, children } = part;
+    const isOff = element in COUNTS && children.length !== COUNTS[element];
+    if (isOff || (element in COUNTS && children.some((child) => typeof child === 'string')))
+      wrong.push(`${tex}: ${element} has ${children.length}`);
+    for (const child of children) check(tex, child);
+  };
+  for (const empty of empties)
+    for (const tex of [
+      `5${empty}^{2}`,
+      `5${empty}_{1}^{2}`,
+      `{${empty}}^{2}`,
+      `5^{${empty}}`,
+      `5_{${empty}}^{2}`,
+      `5\\frac{${empty}}{7}`,
+      `5\\frac{7}{${empty}}`,
+      `5\\sqrt[${empty}]{7}`,
+      `5\\sqrt[3]{${empty}}`,
+      `\\overset{${empty}}{7}`,
+      `\\underset{7}{${empty}}`,
+      `\\hat{${empty}}`,
+      `\\overbrace{x${empty}}_{2}^{3}`,
+    ])
+      for (const part of signsOf(tex, true) ?? []) check(tex, part);
+  expect(wrong).toEqual([]);
+});
+
+test('an accent is as large as its letter, and what else stands above one is not', () => {
+  const accents = (tex: string) => JSON.stringify(signsOf(tex, false)).match(/"accent"/g)?.length;
+  expect(accents('\\hat x + \\dot k + \\tilde a + \\ddot\\beta + \\bar{ab}')).toBe(5);
+  expect(accents('\\overset{!}{=} + \\vec x + x^{*}')).toBeUndefined();
+});
+
+test('no command puts a sign of its own between two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const nothing = ['{}', '{{}}', '{\\,}', '{\\text{}}', '{\\operatorname{}}'];
+  const accents = ['dot', 'bar', 'tilde', 'vec', 'hat', 'widehat', 'overbrace', 'overrightarrow'];
+  const over = accents.flatMap((name) => nothing.map((empty) => `5\\${name}${empty}3`));
+  const fractions = ['5\\sfrac{}{}3', '5\\sfrac{}{3}', '5\\sfrac{1}{}3'];
+  expect([...over, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual([]);
+  const honest = [
+    '5\\dot{x}3',
+    '{}^{-}3',
+    '\\cancelto{3}{2}',
+    '5\\overset{n}{}3',
+    '\\xrightarrow{}',
+  ];
+  expect([...honest, '5\\sfrac{1}{2}', '5\u20443'].filter((tex) => !isDrawn(tex))).toEqual([]);
+});
+
+test('what is not so never reads as if it were', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  expect(
+    ['5\\not{}3', '5\\not 3', 'a\\not{ab}', '6\\not\\circledS 2', '\\not\\text{ok}'].filter(
+      isDrawn,
+    ),
+  ).toEqual([]);
+  const honest = ['=', '\\in', '\\subset', '\\equiv', '\\to', '\\exists', ' P'].map(
+    (of) => `a \\not${of} b`,
+  );
+  expect(
+    [...honest, 'a \\ne b', 'a \\notin B', 'a \\nmid b'].filter((tex) => !isDrawn(tex)),
+  ).toEqual([]);
+});
+
+test('an arrow keeps the length that Temml gives it', () => {
+  expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
 });
 
 test('a line ends where it was ended', () => {

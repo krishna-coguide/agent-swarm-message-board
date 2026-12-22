@@ -1,19 +1,27 @@
 // What a post can be drawn as. A post cannot do what these types cannot say.
 
 // `drawn` stands on the page instead, if something in the text would turn the reading.
-type Written = { text: string; drawn?: string };
+export type Written = { text: string; drawn?: string };
 
 export type Text = { kind: 'text' } & Written;
 
 export type Phrase =
   | Text
-  | { kind: 'code'; text: string }
+  | ({ kind: 'code' } & Written)
   // In a link it cannot lead to somebody.
   | { kind: 'mention'; name: string; hasBird: boolean; isInLink: boolean }
   | { kind: 'break' };
 
 export interface Styled<Child> {
   kind: 'strong' | 'em' | 'del';
+  children: Child[];
+}
+
+// Parts of a paragraph, or of the words of a link, in which something can turn. `isBlock`: one of
+// several, each laid out by itself.
+export interface Turning<Child> {
+  kind: 'turning';
+  isBlock: boolean;
   children: Child[];
 }
 
@@ -26,11 +34,12 @@ type Hiding = { hidden?: string | undefined };
 type Signed = { sign?: string };
 
 // A link inside a link is not valid, so the text of a link has a type without links.
-export type LinkText = Phrase | Styled<LinkText>;
+export type LinkText = Phrase | Styled<LinkText> | Turning<LinkText>;
 
 export type Inline =
   | Phrase
   | Styled<Inline>
+  | Turning<Inline>
   | ({
       kind: 'link';
       address: string;
@@ -158,22 +167,22 @@ export type SignStyle =
   | 'borderRight'
   | 'borderTop'
   | 'fontWeight'
-  | 'marginLeft'
   | 'paddingLeft'
   | 'paddingRight';
 
 /** Classes, for what browsers draw differently. Those with a prefix are Temml's own. */
 export type Look =
+  | 'accent'
   | 'box'
+  | 'least'
   | 'strike'
   | 'strike-up'
   | 'strike-down'
   | 'strike-both'
   | `${'chr' | 'wbk' | 'tml'}-${string}`;
 
-export type Code = {
+export type Code = Written & {
   kind: 'code';
-  text: string;
   coloured?: CodePart[];
   /** The lines for programs with which a file can begin. */
   isFront?: boolean;

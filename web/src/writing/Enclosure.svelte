@@ -1,3 +1,12 @@
+<script module lang="ts">
+  const isOnTheWay = (state: UploadState) => state === 'waiting' || state === 'sending';
+  const isKept = (state: UploadState) => isOnTheWay(state) || state === 'there';
+
+  /** A picture from her own machine is seen in any case. */
+  export const isDrawn = ({ source, hash }: Pick<Upload, 'source' | 'hash'>, state: UploadState) =>
+    source !== null || (hash !== null && isKept(state));
+</script>
+
 <script lang="ts">
   import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -16,7 +25,7 @@
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
-    isOffline: boolean;
+    isStuck: boolean;
     /** The field for what the picture shows. */
     words: Snippet;
     takeOut: () => void;
@@ -30,14 +39,14 @@
     swarm,
     isMarked,
     isLocked,
-    isOffline,
+    isStuck,
     words,
     takeOut,
     again,
   }: Props = $props();
 
-  const isOnItsWay = $derived(status === 'waiting' || status === 'sending');
-  const isIn = $derived(isOnItsWay || status === 'there');
+  const isOnItsWay = $derived(isOnTheWay(status));
+  const isIn = $derived(isKept(status));
   const isPicture = $derived(file.words !== null);
   const size = $derived.by(() => {
     if (isOnItsWay) return sentOf(upload.sent, upload.size);
@@ -90,7 +99,7 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={stem + ending}>
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isStuck) }} title={stem + ending}>
     <span>{stem}</span>{ending}
   </span>
 {/snippet}
@@ -122,7 +131,7 @@
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
-    {#if upload.source || (upload.hash && isIn)}
+    {#if isDrawn(upload, status)}
       <div
         class={{ picture: true, begins: shape && isVeryTall(shape) }}
         style:--wide={shape?.width}

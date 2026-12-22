@@ -48,3 +48,201 @@ test('the parts of a formula stand from left to right also in Hebrew', async ({ 
     .evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().left));
   expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
 });
+
+test('signs stand in their order, and no empty place hides the rest', async ({ board }) => {
+  const rooms = [
+    '\\!'.repeat(6),
+    '\\mathbin{}'.repeat(90),
+    '\\ '.repeat(300),
+    '\\quad{}'.repeat(90),
+    '{}_{}^{}'.repeat(90),
+    '\\frac{}{}'.repeat(90),
+    '\\operatorname{}'.repeat(60),
+  ];
+  await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {
+    id: '7',
+    body: `$$\\begin{matrix}x${'&'.repeat(60)}7\\end{matrix}$$`,
+  });
+  for (const id of ['0', '1', '2', '3', '4', '5', '6', '7']) {
+    const [from, to] = await Promise.all(
+      ['x', '7'].map((sign) => board.post(id).getByText(sign, { exact: true }).boundingBox()),
+    );
+    if (!from || !to) throw new Error('not drawn');
+    expect(to.x, id).toBeGreaterThan(from.x + from.width - 1);
+    expect(to.x, id).toBeLessThan(from.x + 80);
+    expect(Math.abs(to.y - from.y), id).toBeLessThan(10);
+  }
+});
+
+test('empty rows of a table carry nothing out of sight', async ({ board }) => {
+  await board.show({ body: `Pay $\\begin{matrix}x${'\\\\'.repeat(60)}7\\end{matrix}$ coins.` });
+  const [above, below] = await Promise.all(
+    ['x', '7'].map((sign) => board.post().getByText(sign, { exact: true }).boundingBox()),
+  );
+  expect((below?.y ?? 0) - (above?.y ?? 0)).toBeLessThan(80);
+});
+
+test('a formula on lines of its own begins at the left', async ({ board, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.show({ body: `$$P${'\\left(\\frac{a}{b}\\right)'.repeat(12)}7$$` });
+  const first = await board.post().getByText('P', { exact: true }).boundingBox();
+  const post = await board.post().locator('.markdown').boundingBox();
+  expect((first?.x ?? 0) - (post?.x ?? 0)).toBeLessThan(12);
+});
+
+test('a formula stays on one line', async ({ board, page }) => {
+  const bodies = ['\\sum_{i=1}^n 7', '\\vec{v} + \\widehat{abc} 7'].map((tex) => `$$${tex}$$`);
+  await board.show(...bodies.map((body, at) => ({ id: `${at}`, body })));
+  await expect(board.post('1').locator('math')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const id of ['0', '1']) {
+    const first = await board.post(id).locator('mo').first().boundingBox();
+    const last = await board.post(id).getByText('7', { exact: true }).boundingBox();
+    expect(last?.y, id).toBeLessThan((first?.y ?? 0) + (first?.height ?? 0));
+  }
+});
+
+test('a line never ends before the bracket of f(x)', async ({ board, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lengths = Array.from({ length: 30 }, (_, at) => at + 30);
+  await board.show(...lengths.map((n) => ({ id: `${n}`, body: `${'i'.repeat(n * 2)} $f(x)$` })));
+  await expect(page.locator('math')).toHaveCount(30);
+  await page.evaluate(() => document.fonts.ready);
+  const torn = await page.locator('math').evaluateAll((all) =>
+    all.flatMap((math) => {
+      const tops = [...math.querySelectorAll('mi, mo')].map(
+        (one) => one.getBoundingClientRect().top,
+      );
+      return Math.max(...tops) - Math.min(...tops) > 12 ? [math.closest('article')?.innerText] : [];
+    }),
+  );
+  expect(torn).toEqual([]);
+});
+
+test('no part of a formula lies on the one before it', async ({ board }) => {
+  await board.show({ body: `$$${'\\vec{E}'.repeat(40)}7 = 1$$` });
+  const [last, next] = ['7', '='].map((sign) => board.post().getByText(sign, { exact: true }));
+  await expect(async () => {
+    const [before, after] = [await last?.boundingBox(), await next?.boundingBox()];
+    expect(after?.x).toBeGreaterThanOrEqual((before?.x ?? 0) + (before?.width ?? 0) - 0.1);
+  }).toPass({ timeout: 5_000 });
+});
+
+test('what is wider than its line can be scrolled to', async ({ board, page }) => {
+  const wide = `Pay $${'W'.repeat(35)}7$ coins.`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.show({ body: 'Pay $x + 7$ coins.' });
+  const last = board.post().getByText('7', { exact: true });
+  await expect(last).toBeInViewport();
+  await board.show({ body: wide });
+  await expect(last).toBeAttached();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  // In a window that was wide at first, and in what stands around it.
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await board.show({
+    body: `**${wide}**\n\n### ${wide}\n\n> - ${wide}\n\n[${wide}](https://shop.example)`,
+  });
+  await expect(last).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const one of await last.all()) {
+    await one.scrollIntoViewIfNeeded();
+    await expect(one).toBeInViewport();
+  }
+});
+
+test('a formula is measured again once its font is there', async ({ board, page }) => {
+  await page.route('**/latin-modern-math*', async (route) => {
+    await expect(board.post().locator('math')).toBeAttached();
+    await route.continue();
+  });
+  const isThere = page.waitForResponse('**/latin-modern-math*');
+  // In another font it has room.
+  await page.setViewportSize({ width: 640, height: 844 });
+  await board.show({ body: `Pay $\\boxed{${'\\sum '.repeat(30)}7}$ coins.` });
+  await isThere;
+  await expect(async () => {
+    // What reaches out of the post is cut off, also if the window has room for it.
+    const ends = await board.post().evaluate((post) => {
+      const last = [...post.querySelectorAll('mn')].at(-1);
+      last?.scrollIntoView({ inline: 'nearest' });
+      return [last, post.querySelector('.markdown')].map(
+        (one) => one?.getBoundingClientRect().right,
+      );
+    });
+    expect(ends[0]).toBeLessThanOrEqual((ends[1] ?? 0) + 1);
+  }).toPass({ timeout: 5_000 });
+});
+
+test('nothing in a formula is too small to read', async ({ board }) => {
+  const deep = '\\frac{'.repeat(7) + '7' + '}{b}'.repeat(7);
+  const small = '\\scriptscriptstyle\\frac{\\frac{7}{y}}{z}';
+  await board.show({
+    body: `One $${deep}$, $${small}$, $x^{x^{x^{x^{7}}}}$.\n\n$$${deep}$$\n\n$$${small}$$`,
+  });
+  const signs = board.post().getByText('7', { exact: true });
+  await expect(signs).toHaveCount(5);
+  const sizes = await signs.evaluateAll((all) =>
+    all.map((one) => parseFloat(getComputedStyle(one).fontSize)),
+  );
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(7.5);
+});
+
+test('a large sign that our font does not have is drawn', async ({ board }) => {
+  await board.show({ body: '$$\\fint f$$' });
+  const sign = board.post().locator('mo').first();
+  await expect(sign).toBeVisible();
+  await board.page.evaluate(() => document.fonts.ready);
+  const drawn = await sign.screenshot();
+  await sign.evaluate((mo) => (mo as HTMLElement).style.setProperty('color', 'transparent'));
+  expect(drawn.equals(await sign.screenshot())).toBe(false);
+});
+
+test.describe('on an ordinary screen', () => {
+  test.use({ deviceScaleFactor: 1 });
+
+  test('a fraction has its line wherever it stands', async ({ board }) => {
+    await board.show({ body: '$$\\frac{163}{3980}$$' });
+    const fraction = board.post().locator('mfrac');
+    await expect(fraction).toBeVisible();
+    await fraction.evaluate((mfrac) => {
+      for (const part of mfrac.children)
+        (part as HTMLElement).style.setProperty('visibility', 'hidden');
+    });
+    for (let tenth = 0; tenth < 10; tenth += 1) {
+      const pictures = [];
+      for (const color of ['red', 'transparent']) {
+        await fraction.evaluate(
+          (mfrac, [color, top]) => {
+            (mfrac as HTMLElement).style.setProperty('color', color);
+            mfrac.closest('article')?.style.setProperty('margin-top', top);
+          },
+          [color, `${tenth / 10}px`] as const,
+        );
+        pictures.push(await fraction.screenshot());
+      }
+      expect(pictures[0]?.equals(pictures[1] ?? Buffer.of()), `${tenth}`).toBe(false);
+    }
+  });
+});
+
+test('what does not follow is struck through', async ({ board, page }) => {
+  const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
+  await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));
+  await expect(page.locator('mo')).toHaveCount(arrows.length);
+  await page.evaluate(() => document.fonts.ready);
+  for (const id of arrows) {
+    const arrow = board.post(id).locator('mo');
+    const struck = await arrow.screenshot();
+    await arrow.evaluate((mo) => (mo.textContent = mo.textContent.normalize('NFD').charAt(0)));
+    expect(struck.equals(await arrow.screenshot()), id).toBe(false);
+  }
+});
+
+test('a number that is struck out has its line', async ({ board }) => {
+  await board.show({ id: 'struck', body: '$x = \\sout{100}$' }, { id: 'plain', body: '$x = 100$' });
+  const [struck, plain] = await Promise.all(
+    ['struck', 'plain'].map((id) => board.post(id).locator('mn').screenshot()),
+  );
+  expect(struck?.equals(plain ?? Buffer.of())).toBe(false);
+});

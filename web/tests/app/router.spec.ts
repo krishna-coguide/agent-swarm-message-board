@@ -21,7 +21,7 @@ test('every place has one address, and the address leads back to it', () => {
   expect(at(topicsOf('atlas'))).toEqual({ type: 'topics', swarm: 'atlas' });
   for (const about of [null, 52])
     for (const topic of [null, 'refund-rules']) {
-      const page = { type: 'new', swarm: 'atlas', about, topic };
+      const page = { type: 'new', swarm: 'atlas', about, topic, sent: null };
       expect(at(newPostIn('atlas', about, topic))).toEqual(page);
     }
 });

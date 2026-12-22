@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import type { Board, List, Refused } from '../board/board';
+import { nowhere, type Stood } from '../board/stood';
 import type { View } from '../router';
 import type { Answers, Row, Source } from '../wire';
 import { Names } from '../writing/told.svelte';
@@ -21,22 +22,12 @@ export const keyOf = ({ source, words }: View) => JSON.stringify([source, words]
  * there when somebody comes back from another page. */
 export class Choice {
   readonly #board: Board;
-  /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
-   * read by now. */
-  lastOpen: number | null = null;
+  readonly #stood: Stood;
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
   readonly #names: Names;
   /** The members whose names begin with a word of this search. */
   #members = $state.raw<Record<string, string[]>>({});
-  /** How far each list was scrolled when it was left. */
-  readonly places: Record<string, number> = {};
-  /** As `Columns` says. */
-  readonly kept: { whole: string[]; key: string | null; top: number } = {
-    whole: [],
-    key: null,
-    top: 0,
-  };
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -62,11 +53,28 @@ export class Choice {
     return ranked && hasRows ? untrack(() => this.#leads(ranked)) : null;
   });
 
-  constructor(board: Board) {
+  constructor(board: Board, stood = nowhere()) {
     this.#board = board;
+    this.#stood = stood;
     this.#names = new Names((call, signal) => board.ask(call, signal));
     // What the board looks at while it asks must not make this anew.
     untrack(() => void this.again());
+  }
+
+  get lastOpen(): number | null {
+    return this.#stood.lastOpen;
+  }
+
+  set lastOpen(item: number | null) {
+    this.#stood.lastOpen = item;
+  }
+
+  get places(): Stood['places'] {
+    return this.#stood.places;
+  }
+
+  get kept(): Stood['kept'] {
+    return this.#stood.kept;
   }
 
   get beforeSearch(): number | null {
@@ -165,7 +173,10 @@ export class Choice {
     const numbers = (rows: readonly Row[], most: number) =>
       rows.slice(0, most).map(({ listed }) => listed.item);
     const inbox = this.#board.list(INBOX, '');
-    const calls = rowsOf(inbox).filter((row) => inbox.isNew(row) || isOpen(row));
+    // What is said to her comes first.
+    const calls = rowsOf(inbox)
+      .filter((row) => inbox.isNew(row) || isOpen(row))
+      .toSorted((a, b) => Number(inbox.isOnlyFollowed(a)) - Number(inbox.isOnlyFollowed(b)));
     if (this.#isMany) this.#calls ??= numbers(calls, calls.length);
     const forYou = this.#calls ?? numbers(calls, MOST_LEADS);
     // A post that still waits behind "3 new" does not come in here by another way.

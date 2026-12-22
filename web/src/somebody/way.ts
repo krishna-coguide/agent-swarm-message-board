@@ -1,4 +1,4 @@
-import { addressOf, goTo, pageAt, underneath } from '../router';
+import { addressOf, goTo, pageAt, returnTo } from '../router';
 import { nameOf } from '../window/List.svelte';
 
 export type WayBack = { label: string; go: () => void };
@@ -17,7 +17,7 @@ export function wayBack(
   for (const entry of navigation.entries().slice(0, here).reverse()) {
     const page = pageAt(new URL(entry.url ?? location.href));
     if (!('swarm' in page) || page.swarm !== swarm) continue;
-    const go = () => void navigation.traverseTo(underneath(entry).key);
+    const go = () => returnTo(entry);
     if (page.type === 'topics') return { label: 'All topics', go };
     if (page.type !== 'window') continue;
     const { source, item: opened } = page.view;

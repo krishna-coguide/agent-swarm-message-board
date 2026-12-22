@@ -18,8 +18,9 @@ export type Page =
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
-  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in. */
-  | { type: 'new'; swarm: string; about: number | null; topic: string | null }
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in.
+   * `sent` is a post of hers that is not stored yet, by its `id`. */
+  | { type: 'new'; swarm: string; about: number | null; topic: string | null; sent: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -64,7 +65,8 @@ export function pageAt(address: URL): Page {
     if (topics) return { type: 'topics', swarm };
     const topic = url.searchParams.get('topic');
     const isName = topic !== null && IS_NAME.test(topic);
-    return { type: 'new', swarm, about: item, topic: isName ? topic : null };
+    const sent = url.searchParams.get('sent');
+    return { type: 'new', swarm, about: item, topic: isName ? topic : null, sent };
   }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {
@@ -126,6 +128,10 @@ export function newPostIn(
   return `/s/${swarm}/new${query.size ? `?${query}` : ''}`;
 }
 
+/** Opens a post of hers that is not stored yet, only in this browser. */
+export const sentPostIn = (swarm: string, id: string): string =>
+  `/s/${swarm}/new?${new URLSearchParams({ sent: id })}`;
+
 function pathOf(source: Source): string {
   switch (source.type) {
     case 'swarm':
@@ -169,17 +175,25 @@ export function pressBack(event: MouseEvent, address: string): void {
 }
 
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
- * the next Back leads on instead of in again. */
+ * the next Back leads on instead of in again, unless she came to it by an address. */
 export function goBackTo(address: string): void {
   const { href } = new URL(address, location.href);
   const before =
     'navigation' in window && navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1];
-  if (before && before.url === href) navigation.traverseTo(underneath(before).key);
+  if (before && before.url === href) returnTo(before);
   else goTo(address, 'push');
 }
 
+/** An entry from before the page was loaded would load it anew, and stop whatever waits or is on its
+ * way. Its address shows the same. */
+export function returnTo(entry: NavigationHistoryEntry): void {
+  const { key, url, sameDocument } = underneath(entry);
+  if (sameDocument || !url) navigation.traverseTo(key);
+  else goTo(url, 'push');
+}
+
 /** The page itself: what lay over it has entries of its own behind it, at the same address. */
-export function underneath(entry: NavigationHistoryEntry): NavigationHistoryEntry {
+function underneath(entry: NavigationHistoryEntry): NavigationHistoryEntry {
   const before = navigation.entries()[entry.index - 1];
   return before?.url === entry.url ? underneath(before) : entry;
 }

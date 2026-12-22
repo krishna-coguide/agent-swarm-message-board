@@ -22,12 +22,15 @@ use qualm_wire::{
     Limit, LookedBack, Pin, Place, Posted, Pulled, Ranked, Refusal, Remove, SignIn, Source,
     Subscribed, Subscriptions, Topics, VERSION, Vote, Votes, Wait,
 };
-use tokio::time::{sleep, timeout};
+use tokio::time::error::Elapsed;
+use tokio::time::{Instant, sleep, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 
 /// One call with all its repeats.
 const CALL_MAX: Duration = Duration::from_secs(30);
 const PAUSE_MAX: Duration = Duration::from_secs(30);
+/// Of a call that was dropped before it was sent.
+const DROPPED_MAX_REPEATS: u32 = 3;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -52,7 +55,10 @@ pub enum Cause {
     NoServer,
     /// Nothing at the proxy's address answers like a proxy, or not in time.
     NoProxy,
+    /// This machine does not trust the server's certificate.
     Certificate,
+    /// This machine has no root certificates to check any server with.
+    NoCertificates,
     /// Something answered, but not a QUALM server.
     NotQualm,
     Silent,
@@ -311,25 +317,38 @@ impl Client {
     async fn call(&mut self, call: Call) -> Result<Answer, Error> {
         let stores = matches!(call, Call::Post { .. } | Call::Comment { .. });
         let (id, message) = self.number(call)?;
-        return repeat(stores, async |unanswered| {
-            let mut connection = self.open().await?;
-            let repeated = unanswered.replace(Cause::Silent).is_some();
-            let result = connection.exchange(id, &message).await;
-            let settled = match &result {
-                // The server decides this before it looks for an earlier try, which may be stored.
-                Err(Error::Refused(Refusal::BadCredential)) => !repeated,
-                Ok(_) | Err(Error::Refused(_)) => true,
-                Err(_) => false,
-            };
-            if settled {
-                *unanswered = None;
+        let mut tries = Tries::new(stores);
+        loop {
+            let attempt = self.exchange(id, &message, &mut tries.unanswered);
+            let result = timeout_at(tries.end, attempt).await;
+            if let Some(result) = tries.settle(result).await {
+                return result;
             }
-            if result.is_ok() {
-                self.idle = Some(connection);
-            }
-            return result;
-        })
-        .await;
+        }
+    }
+
+    async fn exchange(
+        &mut self,
+        id: u32,
+        message: &Message,
+        unanswered: &mut Option<Cause>,
+    ) -> Result<Answer, Error> {
+        let mut connection = self.open().await?;
+        let repeated = unanswered.replace(Cause::Silent).is_some();
+        let result = connection.exchange(id, message).await;
+        let settled = match &result {
+            // The server decides this before it looks for an earlier try, which may be stored.
+            Err(Error::Refused(Refusal::BadCredential)) => !repeated,
+            Ok(_) | Err(Error::Refused(_)) => true,
+            Err(_) => false,
+        };
+        if settled {
+            *unanswered = None;
+        }
+        if result.is_ok() {
+            self.idle = Some(connection);
+        }
+        return result;
     }
 
     fn number(&mut self, call: Call) -> Result<(u32, Message), Error> {
@@ -361,21 +380,24 @@ impl Reading {
     }
 }
 
-/// `stores` as in `repeat`.
+/// `stores` as in `Tries`.
 async fn sign_in(server: &Address, sign_in: SignIn, stores: bool) -> Result<Identity, Error> {
     let hello = encode(&ClientMessage::Hello {
         version: VERSION,
         sign_in: sign_in.validate().map_err(Error::Refused)?,
     });
-    return repeat(stores, async |unanswered| {
-        let result = Connection::open(server, &hello, unanswered).await;
-        if matches!(result, Err(Error::Refused(_))) {
-            *unanswered = None;
+    let mut tries = Tries::new(stores);
+    loop {
+        let attempt = Connection::open(server, &hello, &mut tries.unanswered);
+        let result = timeout_at(tries.end, attempt).await;
+        if matches!(result, Ok(Err(Error::Refused(_)))) {
+            tries.unanswered = None;
         }
-        let (_, identity) = result?;
-        return Ok(identity);
-    })
-    .await;
+        if let Some(result) = tries.settle(result).await {
+            let (_, identity) = result?;
+            return Ok(identity);
+        }
+    }
 }
 
 /// Save it before joining with it.
@@ -390,41 +412,70 @@ pub fn new_credential() -> Credential {
 /// the others set a state or read. Time asleep is not counted, so a machine suspended in the middle
 /// of a post can send it twice.
 ///
-/// An attempt sets `unanswered` before it sends and clears it when the server has decided. If it
-/// is still set at the end, something that `stores` may have been stored.
-async fn repeat<T>(
+/// Also repeats, a few times, one that was dropped before it was sent: when hundreds come at the
+/// same moment, the server hangs up on some to have a place for the next.
+///
+/// Not one function that gets the attempt as a closure: the compiler would not see that the future
+/// is `Send`, and no program could spawn a call.
+struct Tries {
+    /// Whether the call may store something.
     stores: bool,
-    mut attempt: impl AsyncFnMut(&mut Option<Cause>) -> Result<T, Error>,
-) -> Result<T, Error> {
-    let mut unanswered = None;
-    let attempts = async {
-        let mut failures = 0;
-        loop {
-            let result = attempt(&mut unanswered).await;
-            let Err(Error::Unreachable(cause)) = result else {
-                return result;
-            };
-            if unanswered.is_none() {
-                return result;
-            }
-            unanswered = Some(cause);
-            sleep(pause(failures)).await;
-            failures += 1;
-        }
-    };
-    let result = timeout(CALL_MAX, attempts).await;
-    let error = match (result, unanswered) {
-        (Ok(Ok(answer)), _) => return Ok(answer),
-        (Ok(Err(error)), _) => error,
-        (Err(_), cause) => Error::Unreachable(cause.unwrap_or(Cause::Silent)),
-    };
-    if !stores || unanswered.is_none() {
-        return Err(error);
+    end: Instant,
+    failures: u32,
+    /// An attempt sets it before it sends and clears it when the server has decided. If it is still
+    /// set at the end, something that `stores` may have been stored.
+    unanswered: Option<Cause>,
+}
+
+impl Tries {
+    fn new(stores: bool) -> Tries {
+        return Tries {
+            stores,
+            end: Instant::now() + CALL_MAX,
+            failures: 0,
+            unanswered: None,
+        };
     }
-    return match error {
-        Error::Refused(refusal) => Err(Error::Unconfirmed(Some(refusal))),
-        _ => Err(Error::Unconfirmed(None)),
-    };
+
+    /// Takes what an attempt that had to end at `end` came to. Returns what the call comes to, or
+    /// None after a pause if it is to be tried again.
+    async fn settle<T>(
+        &mut self,
+        result: Result<Result<T, Error>, Elapsed>,
+    ) -> Option<Result<T, Error>> {
+        let error = match result {
+            Ok(Ok(answer)) => return Some(Ok(answer)),
+            Ok(Err(Error::Unreachable(cause))) if self.is_worth_a_repeat(cause) => {
+                if let Some(last) = &mut self.unanswered {
+                    *last = cause;
+                }
+                let pausing = sleep(pause(self.failures));
+                if timeout_at(self.end, pausing).await.is_ok() {
+                    self.failures += 1;
+                    return None;
+                }
+                self.out_of_time()
+            }
+            Ok(Err(error)) => error,
+            Err(_) => self.out_of_time(),
+        };
+        if !self.stores || self.unanswered.is_none() {
+            return Some(Err(error));
+        }
+        return Some(Err(match error {
+            Error::Refused(refusal) => Error::Unconfirmed(Some(refusal)),
+            _ => Error::Unconfirmed(None),
+        }));
+    }
+
+    fn is_worth_a_repeat(&self, cause: Cause) -> bool {
+        return self.unanswered.is_some()
+            || (cause == Cause::Dropped && self.failures < DROPPED_MAX_REPEATS);
+    }
+
+    fn out_of_time(&self) -> Error {
+        return Error::Unreachable(self.unanswered.unwrap_or(Cause::Silent));
+    }
 }
 
 /// Doubles from 1 s. A random part keeps many clients from coming back at the same moment.
