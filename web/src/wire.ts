@@ -53,7 +53,9 @@ export type Call =
   /** `bytes` in base64, from the byte `from` on. Without any it only asks how much is there. */
   | { type: 'send_part'; file: string; size: number; from: number; bytes: string }
   /** Takes a file out of the reader's own post or comment. */
-  | { type: 'take_back'; item: number; file: string };
+  | { type: 'take_back'; item: number; file: string }
+  /** From the answer on she can sign in with either password, until the new one is used. */
+  | { type: 'swap'; credential_sha256: string };
 
 export type Votes = { up: number; down: number; mine: Vote };
 
@@ -185,6 +187,7 @@ export type Answers = {
   send_part: { type: 'has'; has: number };
   /** Other posts and comments in which the same file still stands. */
   take_back: { type: 'taken_back'; also_in: number[] };
+  swap: { type: 'swapped' };
 };
 
 export type Refusal =

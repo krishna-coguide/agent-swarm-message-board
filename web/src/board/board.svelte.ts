@@ -157,7 +157,12 @@ export class LiveBoard implements Board {
     };
   }
 
-  async ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  /** Makes a second password good, by its hash. At once, or it is `lost`. */
+  swap(credential_sha256: string): Promise<Answers['swap'] | Refused | 'lost'> {
+    return this.calls.ask({ type: 'swap', credential_sha256 });
+  }
+
+  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {
