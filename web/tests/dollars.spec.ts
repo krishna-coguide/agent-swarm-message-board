@@ -72,6 +72,7 @@ test('what would not be seen stands as it was written', () => {
     '\\rule{9em}{1em}',
     '\\mathllap{'.repeat(28) + 'x' + '}'.repeat(28),
     '\\sqrt{'.repeat(120) + 'x' + '}'.repeat(120),
+    `\\begin{matrix}${'&'.repeat(400)}${'\\\\'.repeat(200)}\\end{matrix}`,
     '\\frac{',
   ])
     expect(formulasIn(`Good: $x$, bad: $${tex}$.`), tex).toEqual({

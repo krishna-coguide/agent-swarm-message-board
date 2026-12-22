@@ -56,6 +56,10 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
   const names = Array.from(tex.matchAll(COMMAND), ([, name = '']) => name);
   if (names.some((name) => HIDING.has(name) || name.includes('@'))) return null;
   if (names.filter((name) => COPYING.has(name)).length > MAX_COPIES) return null;
+  // Temml fills short rows up to the widest, and only then could we count.
+  const rows = tex.split(/\\\\|\\cr(?![a-zA-Z])/);
+  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_ELEMENTS)
+    return null;
   // In TeX the rest of the line would be a comment.
   const source = tex.replace(/\\[^]|%/g, (found) => (found === '%' ? '\\%' : found));
   try {
@@ -277,7 +281,7 @@ const SETTING = new RegExp(
     String.raw`\\fcolorbox\s*${COLOUR}\s*${COLOUR}`,
     String.raw`\\smash\s*\[[tb]\]`,
     String.raw`(?<=\\genfrac\s*(?:\{[^{}]*\}\s*){3})\{[0-3]?\}`,
-    String.raw`[-+]?(?:\d+\.?\d*|\.\d+)\s*(?:em|ex|mu|pt|px|mm|cm|in|pc|bp|dd|cc|nd|nc|sp)(?![a-zA-Z])`,
+    String.raw`(?<![\d.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:em|ex|mu|pt|px|mm|cm|in|pc|bp|dd|cc|nd|nc|sp)(?![a-zA-Z])`,
     String.raw`\\(?:[a-zA-Z]+|[^])`,
   ].join('|'),
   'g',
