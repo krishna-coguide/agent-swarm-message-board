@@ -164,6 +164,8 @@
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
+  /** What was folded away and comes back is read anew, and until then nobody sees it. */
+  const forget = (item: number) => () => hiddenIn.delete(item);
   // Of a post that is only a line nothing is in front of her.
   const hidden = $derived(
     [...(post && !isLine ? [post] : []), ...comments].reduce(
@@ -584,7 +586,10 @@
             }}
           />
         {:else}
-          <div {@attach (!isComment || isTried) && hiddenIn.has(part.item) && readOnceSeen(part)}>
+          <div
+            {@attach () => untrack(() => forget(part.item))}
+            {@attach (!isComment || isTried) && hiddenIn.has(part.item) && readOnceSeen(part)}
+          >
             <Comment
               {board}
               comment={part}
@@ -639,7 +644,10 @@
 {/snippet}
 
 {#snippet text(post: Item)}
-  <div class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}>
+  <div
+    class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}
+    {@attach () => untrack(() => forget(post.item))}
+  >
     <Body
       body={post.body}
       mentions={post.mentions}

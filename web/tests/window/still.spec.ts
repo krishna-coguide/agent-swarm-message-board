@@ -136,6 +136,37 @@ test('the comment somebody came for stays where it is, also if all others have r
   await expect.poll(top).toBe(before);
 });
 
+test('what was folded away counts as read only once its text is there again', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open('?silent');
+  await letTextsCome(page);
+  // They have room only as long as they are empty.
+  const later = [4162, 4165, 4170];
+  await page.evaluate((later) => {
+    const { board } = window;
+    for (const known of board.items)
+      if (later.includes(known.item)) known.body = 'The lock was held by nobody. '.repeat(60);
+    board.answer();
+    navigation.navigate('/s/platform/?item=4159');
+  }, later);
+  const more = dana.post.getByRole('button', { name: '3 later' });
+  await expect(more).toBeVisible();
+  await page.evaluate(() => (window.holdsTexts = true));
+  await more.click();
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(3);
+  // By then the browser has said what is in sight.
+  await page.evaluate(
+    () => new Promise((done) => new IntersectionObserver(done).observe(document.body)),
+  );
+  expect(await isRead(page, 4162)).toBe(false);
+  await letTextsCome(page);
+  await expect.poll(() => isRead(page, 4162)).toBe(true);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open('?item=4159');

@@ -39,19 +39,21 @@
   // Only the names, so that a file that has gone does not make the post be read again. No name has
   // a line break in it.
   const fileNames = $derived(files.map(({ name }) => name).join('\n'));
-  const reading = $derived(
-    read(
+  const reading = $derived.by(() => {
+    const left = getAbortSignal();
+    return read(
       {
         body: text,
         mentions: names.split(' '),
         files: fileNames ? fileNames.split('\n') : [],
       },
-      getAbortSignal(),
+      left,
     ).then((blocks) => {
-      onhidden?.(blocks ? countInTree(blocks) : countIn(text, true));
+      // If it has gone meanwhile nobody sees it.
+      if (!left.aborted) onhidden?.(blocks ? countInTree(blocks) : countIn(text, true));
       return blocks;
-    }),
-  );
+    });
+  });
   setAround({
     get swarm() {
       return swarm;
