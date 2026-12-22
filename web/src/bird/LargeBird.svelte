@@ -71,7 +71,7 @@
     : -unit} {unit}) translate(-21.5 -19.5)"
 >
   <!-- Cut out as in `Head`. -->
-  <clipPath id="{id}-head"><path d={HEAD_LARGE} /></clipPath>
+  <clipPath id="{id}-head"><path d={HEAD_LARGE} /><path d="M0 0h.01v.01z" /></clipPath>
   <clipPath id="{id}-lower"><path d="{beak.opens} L60 {tip} V70 H14Z" /></clipPath>
   <clipPath id="{id}-upper"><path d="{beak.opens} L60 {tip} V-30 H14Z" /></clipPath>
   <path
