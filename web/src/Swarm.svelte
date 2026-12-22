@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
   import First from './first/First.svelte';
@@ -29,14 +29,12 @@
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
     session: LiveSession;
     morning: Morning | null;
-    /** The door stands before it. All of it stays as it was, and nobody can do anything. */
-    isBehind: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, isBehind, seat, uncover }: Props = $props();
+  let { page, session, morning, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -57,7 +55,8 @@
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
-  const isStill = $derived(!board || isBehind);
+  /** Nobody is let in yet. */
+  const isStill = $derived(!board);
   const width = followWidth();
   /** On the page of all topics the field "Search" finds one of them. */
   const finding = $derived.by((): Finding | undefined => {
@@ -146,10 +145,7 @@
     return isOut;
   }
 
-  // Counted from when the door goes: whoever signs in has stood before it for long.
-  $effect(() => {
-    if (isBehind) return;
-    isSlow = false;
+  onMount(() => {
     const timer = setTimeout(() => (isSlow = true), QUICK_MS);
     return () => clearTimeout(timer);
   });

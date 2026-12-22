@@ -75,6 +75,10 @@ export class Items {
     return held;
   }
 
+  clear(): void {
+    this.held.clear();
+  }
+
   private of(named: Named): Held {
     this.newest = Math.max(this.newest, named.item);
     const known = this.held.get(named.item);
