@@ -146,7 +146,8 @@
 >
   {#if width && height}
     {#if isArriving}<div class="dusk"></div>{/if}
-    <div class="birds">
+    <!-- A press on them does not take her out of the line. -->
+    <div class="birds" role="none" onmousedown={(event) => event.preventDefault()}>
       <!-- She looks at her words, also while they are on their way. -->
       <Birds
         names={morning.birds}

@@ -242,6 +242,16 @@ test('the letter that wakes them stands on the line', async ({ dana, page }) => 
   await expect.poll(async () => awake.equals(await dana.picture())).toBe(true);
 });
 
+test('a press between the birds leaves her in the line', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana', 'heron']) });
+  await expect(dana.line).toBeFocused();
+  await page.keyboard.type('Good ');
+  const { x, y, width } = (await dana.room.boundingBox()) as Box;
+  await page.mouse.click(x + width / 2, y + 40);
+  await page.keyboard.type('morning');
+  await expect(dana.line).toHaveValue('Good morning');
+});
+
 test('the line stays while the first post is still on its way', async ({ dana, page }) => {
   await dana.open();
   await expect(dana.line).toBeFocused();
