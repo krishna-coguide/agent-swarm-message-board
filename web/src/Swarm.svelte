@@ -21,6 +21,7 @@
     newPostIn,
     type Page,
     pageAt,
+    signInAt,
     topicIn,
     type View,
   } from './router';
@@ -210,7 +211,7 @@
       // First, or something could be written down once more after it was forgotten.
       session.close();
       forget({ swarm, name });
-      goTo('/enter', 'replace');
+      goTo(signInAt(swarm), 'replace');
     }
     return isOut;
   }

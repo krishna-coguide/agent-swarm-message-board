@@ -17,6 +17,8 @@
     /** Null at the server's bare address: only the key knows which swarm it opens. */
     swarm: string | null;
     refusal: Turned;
+    /** Somebody has just signed out here, and may come back. */
+    isBack?: boolean;
     /** `seat` is there for the very first one, who sees everybody leave. Then it is called within the
      * press, and this goes on until it is taken away. */
     enter: (swarm: string, seat: Seat | null) => void;
@@ -25,10 +27,17 @@
     /** Nobody else is in the swarm. */
     isFirst?: boolean;
   };
-  let { swarm, refusal, enter, joined = () => {}, isFirst = false }: Props = $props();
+  let {
+    swarm,
+    refusal,
+    isBack: comesBack = false,
+    enter,
+    joined = () => {},
+    isFirst = false,
+  }: Props = $props();
 
   // One person at one door. Another address makes another door.
-  const visit = untrack(() => new Visit(swarm, refusal, enter, joined));
+  const visit = untrack(() => new Visit(swarm, refusal, comesBack, enter, joined));
   const narrow = new MediaQuery('max-width: 1279px');
 
   const step = $derived(visit.step);
