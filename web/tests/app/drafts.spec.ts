@@ -98,7 +98,7 @@ for (const [what, becomes] of [
     await one.evaluate(() => window.dispatchEvent(new Event('online')));
     // What was on its way would go before this.
     const since = () => server.calls.slice(before).map(({ type }) => type);
-    await expect.poll(since).toContain('swarm');
+    await expect.poll(since).toContain('subscriptions');
     expect(since()).not.toContain('comment');
     expect(server.items.slice(1).map(({ body }) => body)).toEqual(becomes);
     await expect(one.getByText(/^Not (posted|confirmed)/)).toHaveCount(0);
