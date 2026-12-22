@@ -90,6 +90,8 @@
     if (width === 'phone' && open !== null) go({ ...view, item: null }, 'push');
     else if (view.words) go({ ...view, words: '', item: open }, 'push');
     else if (isTyping(event)) (event.target as HTMLElement).blur();
+    else if (view.source.type === 'author' && view.item !== null)
+      go({ ...view, item: null }, 'push');
     else if (view.source.type !== 'swarm')
       go({ source: { type: 'swarm' }, words: '', item: open }, 'push');
   }
