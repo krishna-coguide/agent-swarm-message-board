@@ -2,7 +2,8 @@
   import type { Width } from './width';
 
   export type Search = Pick<Finding, 'hear'> & {
-    /** On the middle widths, while somebody searches. */
+    /** On the middle widths, while somebody searches: at the head of the list, or of the page that
+     * finds something of its own. */
     isAtHead: boolean;
     /** Back to where she was when she began. */
     leave: () => void;
@@ -135,25 +136,28 @@
   let cameFrom: string | null = null;
   const here = () => location.pathname + location.search;
 
-  /** On the middle widths one searches at the head of the list. The side would lie over it. */
+  /** On the middle widths one searches at the head of what stands there. The side would lie over it. */
   function ask(): void {
     isUnfolded = false;
     isAsked = true;
     if (isFinding || isEmpty) return;
     cameFrom = here();
     isEmpty = true;
-    if (!hasList) go(FEED, 'push');
+    if (!hasList && !finding) go(FEED, 'push');
   }
 
   /** Always in the whole swarm, also beside one topic. */
   function hear(words: string): void {
     if (!isFinding && !isEmpty) cameFrom = here();
     isEmpty = words === '';
-    go({ ...FEED, words }, isFinding ? 'replace' : 'push');
+    if (finding) finding.hear(words);
+    else go({ ...FEED, words }, isFinding ? 'replace' : 'push');
   }
 
   function leave(): void {
     isEmpty = false;
+    // She has been on the same page all the time.
+    if (finding) return;
     if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
@@ -203,7 +207,7 @@
       return () => (isUnfolded = false);
     }
     if (isTyping(event)) return;
-    if (event.key === '/' && isStrip && !finding) return ask;
+    if (event.key === '/' && isStrip) return ask;
     if (event.key === '/') return () => (field ? field.focus() : side?.find());
     if (event.key === '?' && width !== 'phone') return () => keys?.toggle();
   }
@@ -268,7 +272,7 @@
         leave,
         isAsked,
         onfocus: () => (isAsked = false),
-        isAtHead: isStrip && (isEmpty || isFinding),
+        isAtHead: isStrip && (isEmpty || isFinding || Boolean(finding?.words)),
       },
     })}
   </main>
