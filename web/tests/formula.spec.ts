@@ -150,6 +150,16 @@ test('nothing in a formula is too small to read', async ({ board }) => {
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(7.5);
 });
 
+test('a large sign that our font does not have is drawn', async ({ board }) => {
+  await board.show({ body: '$$\\fint f$$' });
+  const sign = board.post().locator('mo').first();
+  await expect(sign).toBeVisible();
+  await board.page.evaluate(() => document.fonts.ready);
+  const drawn = await sign.screenshot();
+  await sign.evaluate((mo) => (mo as HTMLElement).style.setProperty('color', 'transparent'));
+  expect(drawn.equals(await sign.screenshot())).toBe(false);
+});
+
 test('a number that is struck out has its line', async ({ board }) => {
   await board.show({ id: 'struck', body: '$x = \\sout{100}$' }, { id: 'plain', body: '$x = 100$' });
   const [struck, plain] = await Promise.all(

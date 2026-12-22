@@ -146,6 +146,8 @@ const STYLES: Record<SignStyle, RegExp> = {
   paddingLeft: LENGTH,
   paddingRight: LENGTH,
 };
+// Our font has no such sign, and in the one behind it WebKit finds no large form and draws nothing.
+const NEVER_LARGE = /[\u2a07\u2a08\u2a0a\u2a0b\u2a0d-\u2a10\u2a12-\u2aff]/;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
@@ -212,6 +214,7 @@ class Signs {
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
     if (isEmpty && (type === 'mfrac' || (type !== 'mroot' && SCRIPTS.test(type)))) return drawn;
+    if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
