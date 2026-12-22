@@ -33,10 +33,22 @@
     /** Both only beside the first morning: see Side. */
     onnewpost?: () => void;
     invite?: Snippet;
+    /** Without the ground and the edge of a sheet, for a page that brings its own. */
+    isBare?: boolean;
     /** What stands beside the side. The frame stays when it changes. */
     children: Snippet<[Room]>;
   };
-  let { board, view, go, swarms, signOut, onnewpost, invite, children }: Props = $props();
+  let {
+    board,
+    view,
+    go,
+    swarms,
+    signOut,
+    onnewpost,
+    invite,
+    isBare = false,
+    children,
+  }: Props = $props();
 
   setNow(followClock());
 
@@ -101,7 +113,9 @@
       bind:isUnfolded
     />
   {/if}
-  <main>{@render children({ width, isUnfolded, moveAgain: () => moving.again() })}</main>
+  <main class={{ bare: isBare }}>
+    {@render children({ width, isUnfolded, moveAgain: () => moving.again() })}
+  </main>
   {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
   <Keys />
 </div>
@@ -124,6 +138,12 @@
     border-radius: 12px;
     background: var(--list);
     box-shadow: var(--float);
+  }
+
+  .bare {
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
   }
 
   :is([data-width='middle'], [data-width='narrow']).strip {
