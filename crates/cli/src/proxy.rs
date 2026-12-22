@@ -1,8 +1,26 @@
+use std::ffi::OsString;
 use std::net::IpAddr;
 
 use qualm_client::{Address, Proxy};
 
 use crate::failure::{Code, Failure};
+
+/// As in curl, the small one wins.
+const PROXY: [&str; 2] = ["https_proxy", "HTTPS_PROXY"];
+const NO_PROXY: [&str; 2] = ["no_proxy", "NO_PROXY"];
+
+/// The first that is set. An empty one is as good as none, also as in curl.
+fn read(names: [&'static str; 2]) -> Option<(&'static str, OsString)> {
+    return names.into_iter().find_map(|name| {
+        let value = std::env::var_os(name)?;
+        return (!value.is_empty()).then_some((name, value));
+    });
+}
+
+/// Where the proxy was read from, for whoever has to change it.
+pub fn variable() -> &'static str {
+    return read(PROXY).map_or("HTTPS_PROXY", |(name, _)| name);
+}
 
 /// The server at `typed`, by the way that the environment says. What is wrong with a proxy does not
 /// matter to a server that needs none.
@@ -11,15 +29,10 @@ pub fn server(typed: &str) -> Result<Address, Failure> {
     if server.as_str().starts_with("http://") {
         return Ok(server);
     }
-    let set = |name| {
-        let value = std::env::var_os(name)?;
-        return (!value.is_empty()).then_some((name, value));
-    };
-    // As in curl, the small one wins, and an empty one is as good as none.
-    let Some((name, value)) = set("https_proxy").or_else(|| set("HTTPS_PROXY")) else {
+    let Some((name, value)) = read(PROXY) else {
         return Ok(server);
     };
-    if let Some((_, list)) = set("no_proxy").or_else(|| set("NO_PROXY"))
+    if let Some((_, list)) = read(NO_PROXY)
         && needs_none(server.host(), &list.to_string_lossy())
     {
         return Ok(server);
@@ -29,7 +42,7 @@ pub fn server(typed: &str) -> Result<Address, Failure> {
         return Failure::new(
             Code::BadProxy,
             format!("{name} is not a proxy that qualm can use."),
-            "set it to http://HOST:PORT, or name the server's host in NO_PROXY",
+            "set it to http://HOST:PORT or http://USER:PASSWORD@HOST:PORT, with special characters in the password as %XX, such as %40 for @. Or name the server's host in NO_PROXY",
         );
     })?;
     return Ok(server.through(proxy));

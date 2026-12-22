@@ -114,6 +114,7 @@ class History {
       topics: ['a'],
       body: '',
       mentions: [],
+      files: [],
       rating: null,
       votes: { up: 0, down: 0, mine: 'none' },
     };
@@ -192,7 +193,7 @@ class History {
         const older = this.items.filter((item) => isPost(item) && item.item < before).reverse();
         const rows = older.slice(0, PAGE);
         const next = older.length > PAGE ? (rows.at(-1)?.item ?? null) : null;
-        return { type: 'feed', rows: rows.map(rowOf), next };
+        return { type: 'feed', rows: rows.map(rowOf), next, mine: null };
       }
       case 'read': {
         const item = this.items[call.item - 1];
@@ -360,9 +361,11 @@ async function everyPromise(): Promise<void> {
 }
 
 const rowOf = (item: Item): Row => ({
-  listed: { ...item, opening: '', body: null },
+  listed: { ...item, opening: '', body: null, files: 0 },
   topics: item.topics,
+  on_author: null,
   comments: 0,
+  last_item: 0,
   last: 0,
 });
 

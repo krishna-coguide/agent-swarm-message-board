@@ -11,9 +11,10 @@ const test = base.extend<{ support: Server }>({
     const seen = support.store('heron', null, 'Seen last time');
     support.store('heron', null, 'Night shift');
     support.store('dana', null, 'Her own');
+    const read = support.store('heron', null, 'Read in a topic');
     await support.open(page);
     await page.addInitScript(
-      ({ item, posted_at }) => {
+      ({ item, posted_at, read }) => {
         if (localStorage.length > 0) return;
         const letter = {
           id: 'one',
@@ -25,10 +26,15 @@ const test = base.extend<{ support: Server }>({
           refusal: null,
         };
         localStorage.setItem('name/support', 'dana');
+        localStorage.setItem('of/support/dana/read', JSON.stringify([read]));
         localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
         localStorage.setItem('of/support/dana/opened/swarm/', JSON.stringify({ item, posted_at }));
       },
-      { item: seen.item, posted_at: seen.posted_at },
+      {
+        item: seen.item,
+        posted_at: seen.posted_at,
+        read: { item: read.item, posted_at: read.posted_at },
+      },
     );
     await use(support);
   },

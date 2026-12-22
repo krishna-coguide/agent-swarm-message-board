@@ -112,7 +112,7 @@ export class LiveList implements List, Live {
 
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
-    return this.source.type !== 'inbox' || !this.shared.isRead(row);
+    return !this.shared.isRead(row);
   }
 
   private setMark(newest: Named | undefined): void {

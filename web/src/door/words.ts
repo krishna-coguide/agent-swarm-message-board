@@ -38,6 +38,9 @@ export function meaningOf(
     case 'position_unknown':
     case 'not_found':
     case 'own_item':
+    case 'not_yours':
+    case 'files_missing':
+    case 'takes_no_files':
     case 'cannot_store':
     case 'malformed':
       return 'our_fault';

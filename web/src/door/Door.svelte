@@ -137,6 +137,13 @@
     await afterAnswer('new');
   }
 
+  // "Is it saved?" is asked by the first press. A double click or a key held down is no answer to it.
+  const isRepeated = (event: MouseEvent | KeyboardEvent) =>
+    event instanceof MouseEvent ? event.detail > 1 : event.repeat && event.key === 'Enter';
+  function onlyNew(event: MouseEvent | KeyboardEvent) {
+    if (isRepeated(event)) event.preventDefault();
+  }
+
   // By `submit`, or no browser offers to save the password.
   async function goIn() {
     visit.goIn(isFirst && !prefersReducedMotion.current ? (room?.seatInView() ?? null) : null);
@@ -333,6 +340,7 @@
               value={visit.credential}
               bind:this={ownField}
               oncopy={() => (visit.saved = true)}
+              onkeydown={onlyNew}
             />
             <button type="button" class="show" onclick={() => (isShown = !isShown)}>
               {isShown ? 'Hide' : 'Show'}
@@ -363,7 +371,16 @@
               <button type="button" class="quiet" onclick={copy}>Copy password</button>
             {/if}
             <p class="foot">
-              Wrong name? <button type="button" class="link" onclick={startOver}>Start over</button>
+              Wrong name? <button
+                type="button"
+                class="link"
+                onclick={(event) => {
+                  if (!isRepeated(event)) void startOver();
+                }}
+                onkeydown={onlyNew}
+              >
+                Start over
+              </button>
             </p>
           {:else if step.at !== 'joined'}
             <button type="button" class="main" onclick={copy}>Copy password</button>
@@ -380,7 +397,7 @@
               </button>
             {/if}
           {:else if visit.saved}
-            <button type="submit" class="main">
+            <button type="submit" class="main" onclick={onlyNew} onkeydown={onlyNew}>
               {step.kept === 'yes' ? 'Go in' : 'Sign in'}
             </button>
             <p class="foot">
@@ -388,7 +405,7 @@
             </p>
           {:else}
             <button type="button" class="main" onclick={copy}>Copy password</button>
-            <button type="submit" class="quiet">
+            <button type="submit" class="quiet" onclick={onlyNew} onkeydown={onlyNew}>
               {#if step.kept === 'yes'}
                 {visit.askedToSave ? 'It is saved, go in' : 'Go in'}
               {:else}
