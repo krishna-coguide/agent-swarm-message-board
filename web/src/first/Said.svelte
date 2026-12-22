@@ -9,12 +9,23 @@
   import Icon from '../parts/Icon.svelte';
   import { addressOf } from '../router';
   import type { Item, Listed } from '../wire';
-  import { isOneLine, lettersFor } from './letters';
-  import { spokenIn, wordsOf } from './words';
+  import { cutOff } from './cutOff';
+  import { type Laid, linkedIn } from './laid';
+  import { edgeOf, isOneLine, lettersFor } from './letters';
+  import Lies from './Lies.svelte';
+  import { spokenIn } from './words';
 
   type Props = {
     board: Board;
     now: Item | Listed;
+    /** What he says, and what he lays there. */
+    laid: Laid;
+    /** Where his part of the table ends, if what he lays there lies beside it. */
+    side: number | null;
+    /** The birds make room for what lies below the sentence. */
+    isGiving: boolean;
+    /** Around what everybody looks at. */
+    lie: Attachment<HTMLElement>;
     before: Item | undefined;
     /** Whom the line below answers, if somebody else has spoken since it was begun. */
     addressee: string | null;
@@ -36,6 +47,10 @@
   let {
     board,
     now,
+    laid,
+    side,
+    isGiving,
+    lie,
     before,
     addressee,
     waiting,
@@ -49,44 +64,42 @@
   }: Props = $props();
 
   const REST_HEIGHT = 28;
-  // The highest one.
-  const PICTURE = 112;
-  const PICTURE_PHONE = 72;
-  // Longer than this it is no sentence any more.
-  const SENTENCE_CHARS = 120;
 
-  const words = $derived(wordsOf(now));
-  const pictures = $derived('mentions' in now ? now.files.length : 0);
-  const isLong = $derived(
-    isBrief || [...words].length > SENTENCE_CHARS || words.includes('\n') || pictures > 0,
-  );
-  // Its first paragraph, without the marks nobody sees: they would make it look longer.
-  const first = $derived(
-    words.split(/\n\s*(?:\n|[-+*>#`|]|\d+[.)])/, 1)[0]?.replaceAll(/[*_`]/g, '') ?? '',
-  );
+  const isLying = $derived(laid.files.length > 0 || laid.text !== '');
+  /** The sentence before gives way to it. */
+  const isAlone = $derived(isBrief || isLying);
+  const edge = $derived(edgeOf(width));
+  const GAP = 24;
   const roomFor = ({ kind }: Item | Listed) => ({
     width,
     isPhone,
     isAnswer: kind.type === 'comment',
+    line: side === null ? undefined : side - edge,
   });
-  const letters = $derived(lettersFor(first, roomFor(now)));
-  // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
+  // Without the marks nobody sees: they would make it look longer.
+  const letters = $derived(lettersFor(laid.sentence.replaceAll(/[*_`]/g, ''), roomFor(now)));
+  // With more the table would cut off the beaks. On the phone whoever speaks makes room for it.
   const most = $derived.by(() => {
-    if (isBrief) return 2 * letters.line;
-    if (isPhone) return 3 * letters.line + (pictures ? PICTURE_PHONE + 10 : 0);
-    return pictures ? 178 : 174;
+    if (isBrief || side !== null) return 2 * letters.line;
+    return isPhone || isLying ? 3 * letters.line : 174;
   });
-  const mostCut = $derived(isPhone || isBrief ? most : most - REST_HEIGHT);
+  const mostCut = $derived(
+    isBrief || side !== null || isPhone || isLying ? most : most - REST_HEIGHT,
+  );
+  let isCut = $state(false);
   const rest = $derived(
     addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: now.item }),
   );
-
-  const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
+  /** Of the sentence. */
+  let high = $state(0);
+  const ONE_LINE = 54;
 
   ownFiles(
     () => board,
     () => ('mentions' in now ? now : null),
   );
+
+  const lasts = (ms: number) => (prefersReducedMotion.current ? 0 : ms);
 
   /** From where it stood large to its place in the small line. */
   function shrink(node: HTMLElement, item: Item): TransitionConfig {
@@ -118,40 +131,11 @@
     duration: isSeated ? lasts(170) : 0,
     css: (left) => `position: absolute; top: 0; width: ${node.offsetWidth}px; opacity: ${left}`,
   });
-
-  /** Where the last line ends that is shown whole. Null if all of it is. */
-  let cut = $state<number | null>(null);
-
-  // The text is drawn a moment later than it stands here, and anew when the room changes.
-  const measure: Attachment<HTMLElement> = (text) => {
-    const watch = new ResizeObserver(() => {
-      // On the wide table the birds stay, and a picture gets smaller for what is around it.
-      const sentence = text.querySelector('p:first-child:not(.files *)')?.clientHeight ?? 0;
-      const rest = text.querySelector('.files ~ *') ? REST_HEIGHT : 0;
-      const left = Math.max(48, Math.min(PICTURE, most - sentence - 12 - rest));
-      text.style.setProperty('--picture-height', `${isPhone ? PICTURE_PHONE : left}px`);
-      text.style.setProperty('--caption-lines', `${isPhone ? 2 : Math.floor((left - 17) / 28)}`);
-      const { top, height } = text.getBoundingClientRect();
-      if (height <= most) {
-        cut = null;
-        return;
-      }
-      const lines = document.createRange();
-      lines.selectNodeContents(text);
-      const figure = text.querySelector('figure')?.getBoundingClientRect();
-      const ends = [...lines.getClientRects(), figure ?? []]
-        .flat()
-        .map(({ bottom }) => bottom - top);
-      cut = Math.max(0, ...ends.filter((end) => end <= mostCut + 1));
-    });
-    watch.observe(text);
-    return () => watch.disconnect();
-  };
 </script>
 
 <!-- What was said last is large. When somebody answers it goes up and gets small. -->
 <div class="now">
-  {#each before && !isLong ? [before] : [] as item (item.item)}
+  {#each before && !isAlone ? [before] : [] as item (item.item)}
     <!-- It has been spoken before. -->
     <p class="who before" aria-live="off" out:sink>
       <b in:appear>{item.author}</b>
@@ -159,7 +143,7 @@
     </p>
   {/each}
 </div>
-<div class="now">
+<div class={{ now: true, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
     <div in:rise out:sink>
       <p class="who">
@@ -182,34 +166,56 @@
           </span>
         {/if}
       </p>
-      <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
-      <div
-        class={{ words: true, alone: !before || isLong, brief: isBrief }}
-        style:max-height={cut && `${cut}px`}
-        onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
-      >
+      {#if laid.sentence}
+        <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
         <div
+          class={{
+            words: true,
+            alone: (!before || isAlone) && side === null,
+            brief: isBrief,
+            lying: isLying,
+          }}
           style:--letter-size="{letters.size}px"
           style:--letter-line="{letters.line}px"
           style:--letter-track="{letters.track}em"
-          {@attach measure}
+          bind:clientHeight={high}
+          onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
+          {@attach cutOff(most, (cut) => (isCut = cut), mostCut)}
         >
-          {#if item.kind.type === 'post'}
-            <p>{words}</p>
-          {:else if 'mentions' in item}
+          {#if 'mentions' in item && item.kind.type === 'comment'}
             <Body
-              body={words}
+              body={[laid.sentence, laid.links].filter(Boolean).join('\n\n')}
               mentions={item.mentions}
-              swarm={item.files.length ? board.swarm : null}
-              files={item.files}
+              files={linkedIn(laid.sentence, item.files)}
+              swarm={linkedIn(laid.sentence, item.files).length ? board.swarm : null}
             />
+          {:else}
+            <div><p>{laid.sentence}</p></div>
           {/if}
         </div>
-      </div>
+      {/if}
+      {#if isLying && !isBrief && 'mentions' in item}
+        <div class="thing" style:left={side && `${side + GAP - edge}px`}>
+          <Lies
+            {item}
+            {laid}
+            swarm={board.swarm}
+            beside={side && width - side - GAP - edge}
+            taken={laid.sentence ? Math.max(0, high - ONE_LINE) : 0}
+            {isGiving}
+            {isPhone}
+            {isCut}
+            {rest}
+            {lie}
+          />
+        </div>
+      {/if}
     </div>
   {/each}
 </div>
-{#if cut !== null}<a href={rest}>Read the rest<Icon name="unfold" /></a>{/if}
+{#if isCut && (!isLying || isBrief)}
+  <a class="rest" href={rest}>Read the rest<Icon name="unfold" /></a>
+{/if}
 
 <style>
   .who {
@@ -251,14 +257,27 @@
     position: relative;
   }
 
+  /* The sentence stands where it does with the one before above it, and beside it the thing hangs from
+   * the edge of the table. */
+  .aside {
+    height: 113px;
+    margin-top: 36px;
+
+    &.only .who {
+      padding-top: 39px;
+    }
+
+    .thing {
+      position: absolute;
+      top: -61px;
+    }
+  }
+
   .words {
     overflow: hidden;
     min-height: 54px;
     margin-top: 1px;
     overflow-wrap: anywhere;
-    --body-size: 17px;
-    --body-line: 28px;
-    --text-body: var(--text-1);
 
     &.alone {
       margin-top: 4px;
@@ -266,10 +285,6 @@
 
     &.brief {
       margin-top: 0;
-
-      :global(.markdown > p:first-child ~ *) {
-        display: none;
-      }
     }
 
     > div > p,
@@ -284,66 +299,8 @@
     }
 
     /* Here words are only words, whatever becomes of them. */
-    :global(.markdown > .undrawn) {
+    :global(.markdown > :is(.undrawn, .written:not(:first-child))) {
       display: none;
-    }
-
-    :global(.markdown > * + *) {
-      margin-top: 10px;
-    }
-
-    :global(.markdown > p:first-child + *) {
-      margin-top: 8px;
-    }
-
-    :global(.markdown > p.undrawn + *) {
-      margin-top: 0;
-    }
-
-    :global(.markdown li + li) {
-      margin-top: 0;
-    }
-
-    /* Only the first one, and large it leads to the others. */
-    :global(.files > * ~ :not(dialog)) {
-      display: none;
-    }
-
-    :global(.markdown > p + .files) {
-      margin-top: 12px;
-    }
-
-    :global(.files > figure:first-child) {
-      display: flex;
-      gap: 20px;
-      align-items: flex-start;
-      margin: 0;
-    }
-
-    :global(figure .print) {
-      flex: none;
-      float: none;
-      width: min(
-        var(--wide) * 1px,
-        var(--picture-width, 214px),
-        var(--picture-height) * var(--wide) / var(--high)
-      );
-      max-width: none;
-      margin: 0;
-    }
-
-    :global(figcaption) {
-      margin-top: -5px;
-      color: var(--text-1);
-    }
-
-    :global(figcaption p:not(.small)) {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: var(--caption-lines);
-      line-clamp: var(--caption-lines);
-      overflow: hidden;
-      text-wrap: pretty;
     }
   }
 
@@ -388,37 +345,8 @@
         margin-top: 4px;
       }
 
-      &:has(:global(figure)) {
+      &.alone.lying {
         margin-top: 5px;
-      }
-
-      --picture-width: 138px;
-
-      :global(.markdown > p + .files) {
-        margin-top: 10px;
-      }
-
-      :global(.files > figure:first-child) {
-        gap: 14px;
-      }
-
-      :global(figure:not(.few) .print) {
-        width: min(
-          var(--wide) * 1px,
-          var(--picture-width),
-          var(--picture-height) * var(--wide) / var(--high)
-        );
-        margin: 0;
-        border-radius: 7px;
-      }
-
-      :global(figcaption p:not(.small)) {
-        line-height: 24px;
-      }
-
-      :global(figcaption .small) {
-        margin-top: 2px;
-        line-height: 20px;
       }
     }
   }

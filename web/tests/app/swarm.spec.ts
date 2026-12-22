@@ -423,31 +423,26 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await expect(room.getByText('It is red.')).toBeVisible();
 });
 
-test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+test('a document lies on the table, opens in its place, and Back leads to the table', async ({
+  page,
+}) => {
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
+  const file = { file: 'a'.repeat(64), name: 'plan.md', size: 2048 };
+  const comment = server.store('heron', 1, 'I wrote it down.\n\n[plan.md](plan.md)');
+  comment.files = [{ ...file, kind: { type: 'markdown' }, state: 'there' }];
   await server.open(page);
-  await page.clock.install();
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ body: '# The plan\n\nOne port each.' }),
+  );
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
-  const line = room.getByRole('textbox', { name: 'Reply to heron' });
-  await line.fill('Where');
-  server.store('heron', 1, '[night.log](<night.log>)').files = [
-    {
-      file: 'a'.repeat(64),
-      name: 'night.log',
-      size: 2048,
-      kind: { type: 'other' },
-      state: 'there',
-    },
-  ];
-  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
-  await page.clock.fastForward(10_000);
-  await expect(line).toHaveValue('Where');
-  await line.fill('');
-  await page.clock.fastForward(2000);
-  await expect(title(page)).toHaveText('Good morning');
-  await expect(page.getByText('night.log')).toBeVisible();
+  await room.getByRole('link', { name: 'plan.md, 2 KB' }).click();
+  await expect(page.getByRole('heading', { name: 'The plan' })).toBeVisible();
+  await expect(page.getByText('One port each.')).toBeVisible();
+  await page.goBack();
+  await expect(room.getByText('I wrote it down.')).toBeVisible();
+  await expect(room.getByRole('link', { name: 'plan.md, 2 KB' })).toBeVisible();
 });
 
 test('a picture lies on the table, and nobody takes it away while she looks at it', async ({
@@ -572,6 +567,28 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveTitle('(1) Qualm');
   await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
+});
+
+test('where she came for a comment one row is lit: its own, or else that of its post', async ({
+  page,
+  server,
+}) => {
+  const other = server.store('moss', 20, 'At noon');
+  await page.goto(`/s/atlas/?item=${other.item}`);
+  const lit = page.locator('.rows a[aria-current]');
+  await expect(lit).toHaveText(/^\s*Night 19/);
+  // Her words are in the field, and not at the row as well.
+  await reply(page).fill('Half a line');
+  await expect(lit).not.toContainText('Half a line');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Night 18');
+  await expect(lit).toHaveText(/^\s*Night 18/);
+
+  // Under "For you" it has a row, and its post stands further down.
+  const { item } = server.store('moss', 20, '@dana at noon');
+  await page.goto(`/s/atlas/?item=${item}`);
+  await expect(lit).toHaveText(/@dana at noon/);
 });
 
 test('in a new browser new is what came to her after her own last word', async ({

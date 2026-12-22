@@ -909,6 +909,38 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('beside a rating the small line takes two at most, and the name stays whole', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.rating = { good: 12, bad: 48, badly: true };
+  }, CHECKOUT);
+  const line = dana.list.getByRole('link', { name: /^Checkout failed/ }).locator('.facts');
+  const look = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    return line.evaluate(async (line) => {
+      await new Promise(requestAnimationFrame);
+      const [name, warning, age] = [...line.querySelectorAll('b, .badly, time')].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      if (!name || !warning || !age) throw new Error('something is missing');
+      const middle = (name.top + name.bottom) / 2;
+      const next = [warning, age].find(({ top }) => top < middle);
+      return {
+        height: line.clientHeight,
+        isBelow: warning.top > middle,
+        gap: Math.round((next?.left ?? 0) - name.right),
+      };
+    });
+  };
+  expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
+  expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
+  expect(await cutIn(line.locator('b'))).toEqual([]);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');

@@ -1,13 +1,18 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { cubicInOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
+  import { setPlace } from '../files/shown';
   import { followOver } from '../parts/over';
+  import { addressOf } from '../router';
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
   import type { Seat } from './seat';
-  import { spokenIn, wordsOf } from './words';
+  import { laidIn } from './laid';
+  import { isStacked, sideOf, type Thing } from './places';
+  import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
   import { isOneLine } from './letters';
   import Table from './Table.svelte';
@@ -43,9 +48,9 @@
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
-  // On the phone that has room for one line of what was said.
-  const SAID_HEIGHT = 85;
-  const LINE_HEIGHT = 72;
+  // That has room for one line of what was said, and one of hers.
+  const SAID_HEIGHT = $derived(isPhone ? 85 : 149);
+  const LINE_HEIGHT = $derived(isPhone ? 72 : 55);
 
   let room = $state<HTMLElement>();
   let width = $state(0);
@@ -59,17 +64,26 @@
     if (isPhone) return TABLE.phone;
     return morning.speakers.length ? TABLE.said : TABLE.empty;
   });
-  const more = $derived(
-    isPhone ? Math.max(0, above - SAID_HEIGHT + (morning.holdsFiles ? below - LINE_HEIGHT : 0)) : 0,
-  );
+  // A long text is measured once before it is cut, and nobody gets smaller than nothing.
+  const more = $derived.by(() => {
+    const own = morning.holdsFiles ? below - LINE_HEIGHT : 0;
+    return Math.min((height - taken) / 3, Math.max(0, above - SAID_HEIGHT + own));
+  });
   const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
+  const side = $derived(sideOf(space, morning.birds.length));
+  const isGiving = $derived(
+    isPhone || (morning.birds.length > 2 ? side === null : isStacked(space)),
+  );
   /** From three on the table is as long as the room. */
   const isLong = $derived(!isPhone && morning.birds.length > 2);
 
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
   function syllablesOf(name: string): number {
-    const own = morning.said.filter(({ author }) => author === name).map(spokenIn);
+    // Whoever only shows something says nothing.
+    const own = morning.said
+      .filter(({ author }) => author === name)
+      .map((item) => laidIn(item).sentence);
     if (name === board.me) own.push(morning.line);
     if (name === morning.news?.author) own.push(wordsOf(morning.news));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
@@ -90,6 +104,36 @@
     const tile = { x: from.x - left, y: from.y - top, size: from.size };
     return { tile, at: cubicInOut(Math.min(1, passed.current / GROW_MS)) };
   });
+
+  // Back leads from there to the table.
+  setPlace((item, file) => {
+    const post = addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item });
+    return `${post}&file=${file}`;
+  });
+
+  /** What everybody looks at, where it will lie. */
+  let thing = $state.raw<Thing | null>(null);
+  const lie: Attachment<HTMLElement> = (box) => {
+    const look = () => {
+      const it = box.querySelector<HTMLElement>('.print, .row') ?? box;
+      let [left, top] = [0, 0];
+      for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
+        left += at.offsetLeft;
+        top += at.offsetTop;
+        at = at.offsetParent;
+      }
+      thing = { left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 };
+    };
+    const watch = new ResizeObserver(look);
+    // It moves with the table, which grows, and with the sentence.
+    for (const part of [box, box.closest('form'), box.closest('.table')]) {
+      if (part) watch.observe(part);
+    }
+    return () => {
+      watch.disconnect();
+      thing = null;
+    };
+  };
 
   function arrive(delay: number, duration: number): void {
     void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
@@ -212,6 +256,7 @@
       <Birds
         names={morning.birds}
         {space}
+        {thing}
         speakers={morning.speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
@@ -220,7 +265,18 @@
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
-    <Table {board} {morning} {width} {isPhone} {onnewpost} bind:above bind:below />
+    <Table
+      {board}
+      {morning}
+      {width}
+      {isPhone}
+      {side}
+      {isGiving}
+      {lie}
+      {onnewpost}
+      bind:above
+      bind:below
+    />
   {/if}
 </section>
 

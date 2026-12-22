@@ -1,4 +1,4 @@
-import type { Board, Draft, DraftFile, Sent } from '../board/board';
+import type { Board, Draft, Sent } from '../board/board';
 import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
@@ -6,8 +6,8 @@ const MOST_BIRDS = 10;
 const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
- * text, and no file but pictures in the answers. Whoever is there sits around a table on which the
- * last sentence stands. */
+ * text and without files. Whoever is there sits around a table on which the last sentence stands, and
+ * what he lays there with it. */
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
@@ -212,13 +212,8 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    const answers = [...this.said.slice(1), ...this.waiting];
-    const isPicture = ({ kind }: Pick<DraftFile, 'kind'>) => kind?.type === 'picture';
-    const hasFile =
-      post?.files.length ||
-      !answers.every(({ files }) => files.every(isPicture)) ||
-      !(this.sent?.call ?? this.draft).files.every(isPicture);
-    return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
+    const isPlain = post?.body === '' && !post.files.length;
+    return isPlain && !hasGap && speakers.length <= MOST_BIRDS;
   }
 
   #isWritten(on: number | null): boolean {

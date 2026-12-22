@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import Large from './Large.svelte';
   import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
@@ -10,7 +10,17 @@
   import Taking from './Taking.svelte';
 
   /** Files that stand directly after one another. */
-  let { shown }: { shown: Shown[] } = $props();
+  type Props = {
+    shown: Shown[];
+    /** Draws them where there is less room than in a post, each with `one`. */
+    arranged?: Snippet<
+      [
+        one: Snippet<[it: Shown, isSmall?: boolean, extras?: Snippet]>,
+        openNamed: (name: string) => void,
+      ]
+    >;
+  };
+  let { shown, arranged }: Props = $props();
 
   const owner = getOwner();
   const takingOf = (file?: File) => (file && owner?.taking?.(file)) ?? null;
@@ -24,6 +34,11 @@
 
   function open({ file }: Shown, at = 0): void {
     opened = { name: file.name, taking: takingOf(file), at };
+  }
+
+  function openNamed(name: string): void {
+    const found = shown.find(({ file }) => file.name === name);
+    if (found) open(found);
   }
 
   function step(by: 1 | -1) {
@@ -44,7 +59,7 @@
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
 </script>
 
-{#snippet one(it: Shown, isSmall = false)}
+{#snippet one(it: Shown, isSmall = false, extras?: Snippet)}
   {#if it.file.state !== 'there'}
     <div class={{ gone: true, alone: !it.sentence }}>
       {#if it.sentence}<p>{it.sentence}</p>{/if}
@@ -62,6 +77,7 @@
       waits={it.waits}
       motion={motionOf(it)}
       onlarge={(at) => open(it, at)}
+      {extras}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -78,19 +94,23 @@
 {/snippet}
 
 <div class="files">
-  <!-- No two files of a post have the same name. -->
-  {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
-    {#if small}
-      <div class="few">
-        {#each small as it (it.file.name)}{@render one(it, true)}{/each}
-      </div>
-      {#each small as { file } (file.name)}
-        {#if owner?.taking?.(file)}<div class="below"><Taking {file} isNamed /></div>{/if}
-      {/each}
-    {:else}
-      {@render one(first)}
-    {/if}
-  {/each}
+  {#if arranged}
+    {@render arranged(one, openNamed)}
+  {:else}
+    <!-- No two files of a post have the same name. -->
+    {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
+      {#if small}
+        <div class="few">
+          {#each small as it (it.file.name)}{@render one(it, true)}{/each}
+        </div>
+        {#each small as { file } (file.name)}
+          {#if owner?.taking?.(file)}<div class="below"><Taking {file} isNamed /></div>{/if}
+        {/each}
+      {:else}
+        {@render one(first)}
+      {/if}
+    {/each}
+  {/if}
   <!-- In here, or the text around gives it the distance of a paragraph. -->
   {#if large}
     <Large
