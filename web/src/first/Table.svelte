@@ -62,7 +62,8 @@
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
   let isAtEnd = $state(true);
 
-  const { said, sent, others, draft, line, silent, greeting, addressee } = $derived(morning);
+  const { said, spoken, sent, others, draft, line, silent, greeting, addressee } =
+    $derived(morning);
   /** What stands in the line. */
   const shown = $derived(line || greeting);
   const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
@@ -77,19 +78,29 @@
     return others[0] ? `${others[0]} has joined` : '';
   });
   const isSeated = $derived(morning.birds.length > 2);
-  // Whom the line answers changes with the sentence: until the one before has sat down it is his.
+  // Whom the line answers changes with the sentence, and with it where her words go: until the one
+  // before has sat down it is his.
   const SIT_MS = 170;
   let standing = $state.raw(untrack(() => now));
   $effect(() => {
     const next = now;
-    const isAtOnce = !untrack(() => isSeated) || prefersReducedMotion.current;
-    const timer = setTimeout(() => (standing = next), isAtOnce ? 0 : SIT_MS);
+    const settle = () => {
+      standing = next;
+      morning.settle();
+    };
+    if (!untrack(() => isSeated) || prefersReducedMotion.current) {
+      untrack(settle);
+      return;
+    }
+    const timer = setTimeout(settle, SIT_MS);
     return () => clearTimeout(timer);
   });
   const seen = $derived(isSeated ? standing : now);
   const answered = $derived.by(() => {
-    const at = said.findIndex(({ item }) => item === seen?.item);
-    return said.slice(0, at < 0 ? undefined : at + 1).findLast(({ author }) => author !== board.me);
+    const at = spoken.findIndex(({ item }) => item === seen?.item);
+    return spoken
+      .slice(0, at < 0 ? undefined : at + 1)
+      .findLast(({ author }) => author !== board.me);
   });
   const progress = $derived(sent?.state.type);
   const refusal = $derived(sent?.state.type === 'refused' ? sent.state.refusal : null);
@@ -134,7 +145,7 @@
     if (answered && seen && seen.author !== board.me) {
       return { words: `Reply to ${seen.author}` };
     }
-    if (!answered && others[0]) {
+    if (others[0] && !morning.heard.some(({ author }) => author !== board.me)) {
       return { name: others[0], words: ` has joined${isGreeted ? '' : '. Say hello'}` };
     }
     return { words: others.length ? 'Reply' : 'Say more' };
@@ -190,7 +201,7 @@
   const unheard = $derived.by(() => {
     // Beside a picture that is only shown, and tells nobody.
     if (sent || problem || (greeting && holds === null) || board.offlineSince !== null) return null;
-    const isToldAnyway = (name: string) => !isPost && said.some(({ author }) => author === name);
+    const isToldAnyway = (name: string) => !isPost && spoken.some(({ author }) => author === name);
     const called = findUnheard(
       line,
       others.filter((name) => !isToldAnyway(name)),

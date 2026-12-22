@@ -913,6 +913,32 @@ test('what she says stands before all before the title of another post, and that
   await expect(page.getByRole('heading', { name: 'The nightly is red', level: 1 })).toBeVisible();
 });
 
+test('until the title of another post has sat down a letter still answers the sentence before', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  const items = [post(1, 'heron', 'Good morning'), answer(2, 'moss', 'Anybody here?')];
+  await dana.open({ busy: joined(['dana', 'heron', 'moss']), items });
+  await page.clock.runFor(5000);
+  await dana.arrive(post(3, 'pip', 'Nightly'));
+  const title = dana.room.getByText('Nightly');
+  while (!(await title.count())) await page.clock.runFor(10);
+  await expect(dana.line).toHaveAccessibleName('Reply to moss');
+  await page.keyboard.type('I am');
+  await page.clock.runFor(10_000);
+  await expect(dana.line).toHaveAccessibleName('Reply to moss');
+  await page.keyboard.press('Control+Enter');
+  await expect
+    .poll(async () => (await dana.stored()).at(-1))
+    .toMatchObject({ words: 'I am', to: 2 });
+  // The title comes once hers is read.
+  await page.clock.runFor(4000);
+  await expect(title).toBeVisible();
+});
+
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
   await page.emulateMedia({ reducedMotion: 'reduce' });

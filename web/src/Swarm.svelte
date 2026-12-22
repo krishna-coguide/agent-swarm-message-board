@@ -192,14 +192,23 @@
     if (!leaving) return;
     const { post, isPhone } = leaving;
     leaving = null;
-    void flyInto(async () => {
+    const present = async () => {
       if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
         await navigation.transition?.finished;
       }
       if (morning) morning.isSeen = false;
       await tick();
-    });
+    };
+    // On the phone a title flies to its row, and her answer has none.
+    const last = morning?.said.at(-1);
+    if (!isPhone || last?.kind.type !== 'comment' || last.author !== shown?.me) {
+      void flyInto(present);
+      return;
+    }
+    void present().then(() =>
+      document.querySelector<HTMLElement>('.list h1')?.focus({ preventScroll: true }),
+    );
   }
 
   // Beside the window the window does it, which knows what is open.
