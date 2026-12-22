@@ -10,15 +10,20 @@
     word: string;
     /** It takes no press, and stays where it is. */
     isResting?: boolean;
-    onpress: () => void;
+    /** What this press does is said to her already, where it must not happen unsaid. */
+    isSaid?: boolean;
+    /** `wasSaid`: also when the press began. A hand that trembles can make it be said in the middle. */
+    onpress: (wasSaid: boolean) => void;
     /** Her pointer or the focus of her keyboard has come to it, or gone. Not a finger, which comes with
      * each tap, and not when it has moved under a pointer that lies still. */
     onpoint?: (isHere: boolean) => void;
   };
-  let { word, isResting = false, onpress, onpoint }: Props = $props();
+  let { word, isResting = false, isSaid = true, onpress, onpoint }: Props = $props();
 
-  /** What stood there when her pointer or a key went down, and has not come up yet. */
-  let begun: { word: string; isKey: boolean } | null = null;
+  type Begun = { word: string; isSaid: boolean; isKey: boolean };
+  /** How it stood when her pointer or a key went down, and has not come up yet. */
+  let begun: Begun | null = null;
+  const begin = (isKey: boolean) => (begun = { word, isSaid, isKey });
   const forget = () => (begun = null);
 
   let isOver = false;
@@ -34,19 +39,19 @@
   }
 
   function press({ detail }: MouseEvent): void {
-    const { word: meant = word, isKey = false } = begun ?? {};
-    forget();
     // A screen reader presses without either, as a key does, and what was begun before is not its own.
-    const isOld = meant !== word && isKey === (detail === 0);
+    const own = begun?.isKey === (detail === 0) ? begun : null;
+    forget();
+    if (isResting || (own && own.word !== word)) return;
     // The second one of a slow double click. A third one is meant.
-    if (!isResting && !isOld && detail !== 2) onpress();
+    if (detail !== 2) onpress(isSaid && (own?.isSaid ?? true));
   }
 
   function hearKey(event: KeyboardEvent): void {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     // Held down it presses again and again.
     if (event.repeat) event.preventDefault();
-    else begun = { word, isKey: true };
+    else begin(true);
   }
 
   const calm = (button: HTMLElement) => {
@@ -65,7 +70,7 @@
   <button
     type="button"
     aria-disabled={isResting}
-    onpointerdown={() => (begun = { word, isKey: false })}
+    onpointerdown={() => begin(false)}
     onfocus={({ currentTarget }) => point(isOver, currentTarget.matches(':focus-visible'))}
     onblur={() => {
       forget();
