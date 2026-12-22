@@ -84,9 +84,9 @@ fn a_status_lists_every_name_and_moves_nothing() {
         assert_eq!(
             shell.succeed(&["status"]),
             format!(
-                "atlas/reviewer  at {url}, which answers\n  inbox      nothing unread\n  following  1 unread\n\n\
+                "atlas/reviewer  at {url}, which answers\n  inbox      nothing unread\n  following  1 unread; posts in refunds\n\n\
                  atlas/tester  at {url}, which answers\n  inbox  nothing unread\n\
-                 You follow no topics, only your inbox.\nNext: qualm topics --as tester\n"
+                 You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as tester\n   or to choose what to follow, qualm topics --as tester\n"
             )
         );
     }
@@ -96,7 +96,13 @@ fn a_status_lists_every_name_and_moves_nothing() {
         one,
         json!({"names": [{
             "name": "atlas/reviewer", "server": board.url(),
-            "feeds": [{"name": "inbox", "unread": 0}, {"name": "following", "unread": 0}],
+            "feeds": [
+                {"name": "inbox", "unread": 0, "topics": [], "authors": [], "posts": [], "everything": false},
+                {
+                    "name": "following", "unread": 0,
+                    "topics": ["refunds"], "authors": [], "posts": [], "everything": false,
+                },
+            ],
             "again": 1, "next": []
         }]})
     );

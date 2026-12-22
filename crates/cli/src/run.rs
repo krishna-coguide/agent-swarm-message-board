@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use crate::args::{Acting, Args, Command, Kept, Limit};
 use crate::attach;
 use crate::failure::{Code, Failure, because};
 use crate::join;
-use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
+use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
 use crate::print::pull::{Asked, How, Pull, ROOM};
 use crate::print::skip::Skipped;
@@ -122,7 +122,19 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             topic,
             more,
             acting,
-        }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
+        }) => feed(Agent::sign_in(acting, json, typed)?, None, topic, more).await,
+        Some(Command::Search {
+            words,
+            topic,
+            more,
+            acting,
+        }) => {
+            // The server splits them at the same places.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let words = Some(words.join(" "));
+            feed(Agent::sign_in(acting, json, typed)?, words, topic, more).await
+        }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
@@ -835,21 +847,34 @@ async fn pull(
         }
         How::Pull | How::Peek => agent.client.pull(&reading).await,
         How::Wait | How::WaitAndPeek => {
-            // Whoever waits in the background would never learn why nothing comes.
-            if feeds.is_empty()
+            // A person who starts a wait is told what ends it. An agent would read it every time.
+            let is_person = io::stderr().is_terminal();
+            if (feeds.is_empty() || is_person)
                 && let Ok(all) = agent.client.subscriptions().await
-                && all.subscriptions.iter().all(|feed| feed.name == INBOX)
             {
-                let note = format!(
-                    "You follow no topics, so only an @name or an answer to you ends this wait. To follow one: qualm subscribe --topic TOPIC{}",
-                    agent.flag
-                );
-                tell(&print::note(&note, None, agent.json));
+                let all = all.subscriptions;
+                let is_only_inbox = all.iter().all(|feed| feed.name == INBOX);
+                // Whoever waits in the background would never learn why nothing comes.
+                let note = if feeds.is_empty() && is_only_inbox {
+                    Some(format!(
+                        "You follow no topics, so only an @name or an answer to you ends this wait. To choose some: qualm topics{}",
+                        agent.flag
+                    ))
+                } else if is_person {
+                    wait_ends_with(&all, &feeds, &agent.who, &agent.flag)
+                } else {
+                    None
+                };
+                if let Some(note) = note {
+                    tell(&print::note(&note, None, agent.json));
+                }
             }
             let link = |link| {
                 let note = match link {
                     Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
-                    Link::Back => "The server answers now.".into(),
+                    Link::Back => {
+                        "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into()
+                    }
                 };
                 tell(&print::note(&note, None, agent.json));
             };
@@ -937,15 +962,18 @@ async fn skip(mut agent: Agent, feeds: Vec<String>) -> Result<u8, Failure> {
         // It never skips more than was typed: without any name it would skip every feed.
         let next = match there.as_slice() {
             [] if all.subscriptions.iter().all(|feed| feed.name == INBOX) => {
-                format!("qualm topics{}", agent.flag)
+                print::ways_in(&agent.flag)
             }
-            [] => format!("qualm pull FEED --skip{}", agent.flag),
-            _ => print::again_without(&agent.typed, &gone),
+            [] => vec![format!("qualm pull FEED --skip{}", agent.flag)],
+            _ => vec![print::again_without(&agent.typed, &gone)],
         };
         let what = not_a_feed(name, &all.subscriptions);
         let have = feeds_in_words(&all.subscriptions);
-        let message = format!("{what} {have}");
-        return Err(Failure::new(Code::SubscriptionGone, message, next));
+        return Err(Failure {
+            code: Code::SubscriptionGone,
+            message: format!("{what} {have}"),
+            next,
+        });
     }
     let skipped = Skipped::new(&all, &feeds, &agent.who, &agent.flag);
     let read = Pulled {
@@ -1048,14 +1076,20 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     });
 }
 
-async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Result<u8, Failure> {
+async fn feed(
+    mut agent: Agent,
+    words: Option<String>,
+    topic: Option<String>,
+    more: Option<u64>,
+) -> Result<u8, Failure> {
     let source = match &topic {
         Some(name) => Source::Topic { name: name.clone() },
         None => Source::Swarm,
     };
-    let result = agent.client.feed(source, None, more).await;
+    let result = agent.client.feed(source, words.clone(), more).await;
     let rows = result.map_err(|error| agent.failed(error))?;
     let asked = Looking {
+        words,
         topic,
         before: more,
         flag: agent.flag.clone(),

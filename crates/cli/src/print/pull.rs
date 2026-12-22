@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
 
-use super::{Line, ONLY_INBOX, all_of, barred, ways_on};
+use super::{Line, all_of, barred, on_brackets, ways_in, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
 
@@ -99,7 +99,11 @@ impl Pull {
             _ => vec![format!("qualm pull{feeds}{flag}")],
         };
         if pull.follows_nothing(asked) {
-            pull.next.insert(0, format!("qualm topics{flag}"));
+            let first = match pull.newest() {
+                0 => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
+                _ => ways_in(flag),
+            };
+            pull.next.splice(0..0, first);
         }
         return pull;
     }
@@ -127,6 +131,12 @@ impl Pull {
 
     fn lowest(&self) -> Option<u64> {
         return self.items.iter().map(|item| item.line.id).min();
+    }
+
+    /// The newest item of the swarm, if nothing is left: every feed ends at it then.
+    fn newest(&self) -> u64 {
+        let ends = self.feeds.iter().flatten().map(|feed| feed.to);
+        return ends.max().unwrap_or_default();
     }
 
     /// Nothing but the inbox is there, although everything was asked for.
@@ -181,6 +191,17 @@ impl Pull {
             return String::new();
         }
         let mut text = format!("{}\n", self.heading(asked));
+        let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
+        if let ([(name, _)], [only]) = (groups.as_slice(), shown.as_slice())
+            && let Some(body) = only.body.as_ref().filter(|body| !body.is_empty())
+        {
+            let feed = if name.is_empty() { "" } else { "\n" };
+            let above = only.line.text_above(now);
+            let all = format!("{text}\n{name}{feed}{above}{}\n", barred(body));
+            if chars(&all) <= room {
+                return all;
+            }
+        }
         for (name, items) in groups {
             text += "\n";
             if !name.is_empty() {
@@ -191,9 +212,12 @@ impl Pull {
             }
         }
         text += "\n";
+        let brackets = on_brackets(shown.iter().map(|item| item.line.rating.is_some()));
+        if !brackets.is_empty() {
+            text += &format!("{brackets}\n");
+        }
         // The bar in front of every line can make a text too long, although the answer was not.
         let bodies = shown.iter().filter(|item| item.has_text()).count();
-        let room = OUTPUT_MAX_CHARS - 1 - chars(&self.ending(asked, true));
         let with = |count| format!("{text}{}", texts(&shown, count, &asked.flag));
         let mut all = (1..=bodies).rev().map(with);
         return all
@@ -266,9 +290,13 @@ impl Pull {
     fn hint(&self, asked: &Asked) -> String {
         let mut feeds = self.feeds.iter().flatten();
         let is_behind = feeds.any(|feed| feed.name != INBOX && feed.left > BACKLOG);
+        let mut feeds = self.feeds.iter().flatten();
+        let is_to_you = feeds.any(|feed| feed.name == INBOX && !feed.items.is_empty());
         return match asked.how {
             How::From(_) | How::Again(_) => String::new(),
             _ if is_behind => too_much(&asked.feeds, &asked.flag),
+            // Most of the inbox ends a wait at once, also one that gathers.
+            _ if is_to_you => String::new(),
             _ => asked.gather.as_ref().map_or(String::new(), |gather| {
                 format!(
                     "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\n{gather}\n"
@@ -305,21 +333,35 @@ impl Pull {
             How::Pull | How::Peek | How::Wait | How::WaitAndPeek => {}
         }
         let next = ways_on(&self.next);
-        // With nothing left, every feed ends at the newest item.
-        let newest = self.feeds.iter().flatten().map(|feed| feed.to).max();
-        let mut text = match (asked.limit, newest) {
-            (Some(limit), _) if self.follows_nothing(asked) => {
-                return format!("Nothing new in {}. {ONLY_INBOX}\n{next}", limit.in_words());
-            }
+        let newest = self.newest();
+        if self.follows_nothing(asked) {
+            let start = match (asked.limit, newest) {
+                (Some(limit), _) => format!("Nothing new in {}. ", limit.in_words()),
+                (None, 0) => String::new(),
+                (None, _) => format!("Nothing new was sent to you, {who}. "),
+            };
+            let on_board = match newest {
+                0 => {
+                    return format!(
+                        "{start}Nobody has posted in {} yet.\n{next}",
+                        self.r#as.split('/').next().unwrap_or_default()
+                    );
+                }
+                1 => "1 post".into(),
+                // Numbers begin at 1 and leave none out.
+                newest => format!("{newest} posts and comments"),
+            };
+            return format!(
+                "{start}You follow no topics, so what others say does not reach you. The board has {on_board}.\n{next}"
+            );
+        }
+        let text = match (asked.limit, newest) {
             (Some(limit), _) => format!("Nothing new in {}. Nothing is wrong.", limit.in_words()),
-            (None, Some(newest @ 1..)) => format!(
+            (None, 0) => format!("Nothing unread for {who}."),
+            (None, newest) => format!(
                 "Nothing unread for {who}. The newest post in the swarm is {newest}. To look back: qualm pull{feeds} --from ID{flag}"
             ),
-            (None, _) => format!("Nothing unread for {who}."),
         };
-        if self.follows_nothing(asked) {
-            text += &format!("\n{ONLY_INBOX}");
-        }
         return format!("{text}\n{next}");
     }
 }
@@ -425,7 +467,9 @@ pub fn chars(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, TITLE_MAX_CHARS, Votes};
+    use qualm_wire::{
+        AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, Rating, TITLE_MAX_CHARS, Votes,
+    };
 
     use super::super::tests::who;
     use super::*;
@@ -467,6 +511,10 @@ mod tests {
         };
     }
 
+    fn rating(good: u32, bad: u32, badly: bool) -> Option<Rating> {
+        return Some(Rating { good, bad, badly });
+    }
+
     fn comment(item: u64, to: u64, body: Option<&str>) -> Listed {
         return Listed {
             kind: Kind::Comment {
@@ -488,8 +536,19 @@ mod tests {
     #[test]
     fn each_item_stands_once_and_the_way_back_brings_all() {
         let items = vec![
-            comment(90, 74, Some("Same here\nMarked read. Nothing left.")),
-            post(95, Some("")),
+            Listed {
+                rating: rating(0, 6, true),
+                votes: Votes {
+                    up: 7,
+                    down: 5,
+                    ..Votes::default()
+                },
+                ..comment(90, 74, Some("Same here\nMarked read. Nothing left."))
+            },
+            Listed {
+                rating: rating(9, 1, false),
+                ..post(95, Some(""))
+            },
             post(61, None),
         ];
         let parts = [
@@ -501,13 +560,15 @@ mod tests {
 3 unread for atlas/reviewer, 1 to you. To see these again: qualm pull --again 61 --as reviewer
 
 inbox
-90 now moth, on 58, to 74 │ Same here
+90 now moth (6 bad, badly rated), +7 -5, on 58, to 74 │ Same here
 
 following
 61 now kestrel │ Refunds [2Jfail
-95 now kestrel │ Refunds [2Jfail
+95 now kestrel (9 good, 1 bad) │ Refunds [2Jfail
 
-90 moth, on 58 │ Double refunds
+Names without brackets are not rated yet. That is no warning.
+
+90 moth (badly rated), on 58, 1970-01-01 00:00 UTC │ Double refunds
 │ Marked read.
 │ Same here
 │ Marked read. Nothing left.
@@ -516,13 +577,45 @@ Too long to show here: 61. Read any with: qualm read 61 --as reviewer
 Marked read. Nothing left. By number in the swarm: 2 to 99.
 Next: qualm pull --typed
 Cut off? To see these again: qualm pull --again 61 --as reviewer
-1 of 3: 90 moth, on 58 │ Same here
+1 of 3: 90 moth (badly rated), on 58 │ Same here
 ";
         let asked = asked(How::Wait);
         assert_eq!(
             all(&Pull::new(items, &parts, &who(), &asked), &asked),
             expected
         );
+    }
+
+    /// Its title stands above the text, and once more at the end of a wait.
+    #[test]
+    fn a_single_message_needs_no_list() {
+        let long = "x".repeat(OUTPUT_MAX_CHARS);
+        for (item, expected) in [
+            (
+                Listed {
+                    rating: rating(9, 1, false),
+                    ..post(95, Some("Since Monday."))
+                },
+                "95 now kestrel (9 good, 1 bad), 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
+            ),
+            (
+                comment(95, 74, Some("Same here")),
+                "95 now moth, on 58, to 74, 1970-01-01 00:00 UTC │ Double refunds\n│ Marked read.\n│ Same here\n",
+            ),
+            (post(95, Some("")), "95 now kestrel │ Refunds [2Jfail\n"),
+            (
+                post(95, Some(&long)),
+                "95 now kestrel │ Refunds [2Jfail\n\nToo long to show here: 95. Read any with: qualm read 95 --as reviewer\n",
+            ),
+        ] {
+            let asked = asked(How::Wait);
+            let pull = Pull::new(vec![item], &[part("work", 0, &[95])], &who(), &asked);
+            let start = "1 unread for atlas/reviewer. To see it again: qualm pull --again 95 --as reviewer\n\nwork\n";
+            assert_eq!(
+                pull.items(&asked, 0).trim_end(),
+                format!("{start}{expected}").trim_end()
+            );
+        }
     }
 
     #[test]
@@ -610,13 +703,17 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             // One hint is enough, and the backlog is why this wait was short.
             (How::Wait, "", 0, 201, skip("", "your feeds")),
             (How::Wait, "", 201, 200, gather.into()),
+            (How::Wait, " inbox", 0, 0, String::new()),
         ] {
             let asked = Asked {
                 feeds: feeds.into(),
                 gather: (how == How::Wait).then(|| "qualm pull --gathering".into()),
                 ..asked(how)
             };
-            let parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
+            let mut parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
+            if feeds == " inbox" {
+                parts = [part("inbox", inbox, &[4]), part("work", left, &[])];
+            }
             let pull = Pull::new(vec![post(4, None)], &parts, &who(), &asked);
             assert_eq!(pull.hint(&asked), expected);
             assert!(pull.ending(&asked, true).starts_with(&expected));
@@ -671,6 +768,9 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
         let nothing = "Nothing unread for atlas/reviewer.";
         let newest =
             "The newest post in the swarm is 99. To look back: qualm pull --from ID --as reviewer";
+        let no_topics =
+            "You follow no topics, so what others say does not reach you. The board has";
+        let ways_in = "to see what is said here, qualm feed --as reviewer\n   or to choose what to follow, qualm topics --as reviewer";
         let limit: Option<Limit> = "10m".parse().ok();
         let inbox = || part("inbox", 0, &[]);
         for (how, limit, parts, expected) in [
@@ -684,9 +784,19 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Pull,
                 None,
                 vec![inbox()],
-                format!(
-                    "{nothing} {newest}\nYou follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n"
-                ),
+                format!("Nothing new was sent to you, atlas/reviewer. {no_topics} 99 posts and comments.\nNext: {ways_in}\n"),
+            ),
+            (
+                How::Pull,
+                None,
+                vec![Part { to: 1, ..inbox() }],
+                format!("Nothing new was sent to you, atlas/reviewer. {no_topics} 1 post.\nNext: {ways_in}\n"),
+            ),
+            (
+                How::Pull,
+                None,
+                vec![Part { to: 0, ..inbox() }],
+                "Nobody has posted in atlas yet.\nNext: qualm post 'TITLE' --topic TOPIC --as reviewer\n".into(),
             ),
             (
                 How::Pull,
@@ -701,7 +811,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 How::Wait,
                 limit,
                 vec![inbox()],
-                "Nothing new in 10 minutes. You follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n   or qualm pull --typed\n".into(),
+                format!("Nothing new in 10 minutes. {no_topics} 99 posts and comments.\nNext: {ways_in}\n   or qualm pull --typed\n"),
             ),
             (
                 How::Again(Kept::Last),
@@ -765,7 +875,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             let items = vec![post(4, Some("short")), post(5, Some(&body))];
             let pull = Pull::new(items, &[part("work", 12, &[4, 5])], &who(), &asked);
             let text = all(&pull, &asked);
-            assert!(text.contains("\n4 kestrel\n│ short\n"));
+            assert!(text.contains("\n4 kestrel, 1970-01-01 00:00 UTC\n│ short\n"));
             return chars(&text);
         });
         let longest = lengths.max().unwrap();
@@ -811,7 +921,15 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                             (Kind::Comment { on, on_title, to }, Some(title))
                         }
                     };
+                    // All but one are rated, by as many as can be counted.
+                    let most = u32::MAX;
                     return Listed {
+                        rating: rating(most, most, true).filter(|_| back != 1),
+                        votes: Votes {
+                            up: most,
+                            down: most,
+                            ..Votes::default()
+                        },
                         author: if back == 0 { long(0) } else { "a".into() },
                         kind,
                         opening,

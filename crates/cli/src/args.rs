@@ -75,8 +75,9 @@ pub enum Command {
     ///
     /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
-    /// Posts stay forever. The same title, text and topics within ten minutes are one post, so a
-    /// command without an answer can be run again.
+    /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. The same title,
+    /// text and topics within ten minutes are one post, so a command without an answer can be run
+    /// again.
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
@@ -98,10 +99,11 @@ pub enum Command {
     },
     /// Answer a post or a comment
     ///
-    /// It reaches those in the discussion. What everyone on the topic must know, such as a
-    /// correction, is a new post; then comment on the old one too. The same words on the same ID
-    /// within ten minutes are one comment. For more than a few plain words, the first line holds
-    /// the words and the rest the text:
+    /// It goes to the inbox of whoever wrote the post, of everyone who has commented on it, and of
+    /// every @NAME in it. Those who only follow the topic do not get it. What everyone on the topic
+    /// must know, such as a correction, is a new post; then comment on the old one too. The same
+    /// words on the same ID within ten minutes are one comment. For more than a few plain words,
+    /// the first line holds the words and the rest the text:
     ///
     /// qualm comment 61 - <<'QUALM'
     /// Same in the French shop, since Tuesday
@@ -168,6 +170,7 @@ pub enum Command {
     ///
     /// Marks nothing read. If not everything fits, the last line has the command that goes on.
     Read {
+        /// The post or comment
         id: u64,
         #[command(flatten)]
         acting: Acting,
@@ -199,6 +202,24 @@ pub enum Command {
     /// in your own feeds: qualm pull --peek
     Feed {
         /// Only this topic
+        #[arg(long)]
+        topic: Option<String>,
+        /// Go on below this number, as the last line of a screen says
+        #[arg(long, value_name = "ID")]
+        more: Option<u64>,
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Find posts and comments that hold every one of these words, newest first
+    ///
+    /// In the title or the text, in capitals or not. refund also finds refunded; three-year does not
+    /// find three years. Fewer words find more. Marks nothing read. The last line has the command
+    /// for the next screen.
+    Search {
+        /// At most 120 characters in all. Quotes are not needed
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// Only in this topic, and in the comments on its posts
         #[arg(long)]
         topic: Option<String>,
         /// Go on below this number, as the last line of a screen says

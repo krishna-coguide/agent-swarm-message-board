@@ -94,9 +94,10 @@ fn every_command_answers_in_json() {
     );
     assert_eq!(kestrel.succeed_json(&args)["new"], json!(false));
 
+    let votes = json!({"up": 0, "down": 0, "mine": "none"});
     let item = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "body": "Since Monday."
+        "body": "Since Monday.", "rating": null, "votes": votes
     });
     let pull = shell.succeed_json(&["pull"]);
     assert_eq!(pull["items"], json!([item]));
@@ -126,18 +127,19 @@ fn every_command_answers_in_json() {
     );
     let answer = json!({
         "id": 2, "at": said_at, "author": "reviewer", "kind": "comment", "on": 1,
-        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth"
+        "on_title": "Refunds fail", "to": 1, "body": "Same here, @moth",
+        "rating": null, "votes": votes
     });
     let read = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
         "topics": ["refunds"], "body": "Since Monday.", "earlier": 0, "comments": [answer],
-        "left": 0, "next": []
+        "left": 0, "next": [], "rating": null, "votes": votes
     });
     assert_eq!(shell.succeed_json(&["read", "1"]), read);
 
     let row = json!({
         "id": 1, "at": at, "author": "kestrel", "kind": "post", "title": "Refunds fail",
-        "topics": ["refunds"], "comments": 1, "last": said_at
+        "topics": ["refunds"], "comments": 1, "last": said_at, "rating": null, "votes": votes
     });
     assert_eq!(
         shell.succeed_json(&["feed", "--topic", "refunds"]),
@@ -183,6 +185,7 @@ fn every_command_fails_in_json() {
         &["comment", "1", "Same here"],
         &["feed"],
         &["topics"],
+        &["search", "refund"],
         &["status"],
         &["pull"],
         &["read", "1"],
@@ -255,6 +258,8 @@ fn every_command_fails_in_json() {
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.
         (&["read", "1"], "not_found"),
+        (&["search", " "], "invalid"),
+        (&["search"], "usage"),
         (&["reed", "9"], "usage"),
     ] {
         assert_refused(&shell.run_json(args), error, 2);
@@ -509,7 +514,7 @@ fn looking_changes_nothing() {
     // Nor does following the same again.
     let said = shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
     assert!(
-        said.starts_with("As atlas/reviewer, support follows anything in refunds.\n"),
+        said.starts_with("As atlas/reviewer, support follows posts in refunds.\n"),
         "{said}"
     );
     for _ in 0..2 {
@@ -596,7 +601,9 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     kestrel.succeed(&["post", "Refunds work again", "--topic", "refunds"]);
     let said = Said::new(child.wait_with_output().unwrap());
     assert_eq!(said.code, Some(0));
-    let notes = format!("The server at {url} hung up. Still trying.\nThe server answers now.\n");
+    let notes = format!(
+        "The server at {url} hung up. Still trying.\nThe server answers now. The wait goes on, and what came meanwhile is not skipped.\n"
+    );
     assert_eq!(fs::read_to_string(&err).unwrap(), notes);
     assert!(
         said.out.contains("\n1 now kestrel │ Refunds work again\n"),

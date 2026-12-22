@@ -4,13 +4,17 @@ pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, Rating, Votes, is_hidden,
+};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
+/// Below a list, once, if it has names of both kinds. In a new swarm nobody has brackets.
+const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -186,8 +190,17 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
         ),
     };
     return format!(
-        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe --topic TOPIC{flag}\n"
+        "Joined {swarm} as {name}.\n{about}\n{}",
+        ways_on(&ways_in(&flag))
     );
+}
+
+/// For whoever follows nothing yet.
+pub fn ways_in(flag: &str) -> Vec<String> {
+    return vec![
+        format!("to see what is said here, qualm feed{flag}"),
+        format!("to choose what to follow, qualm topics{flag}"),
+    ];
 }
 
 impl Post {
@@ -256,7 +269,9 @@ impl Comment {
         let Comment { id, on, .. } = self;
         // Also after a repeat, which can be the first answer that arrives.
         let before = match self.before {
-            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
+            Some(before) => format!(
+                "The last comment before yours is {before}. Not read yet? qualm read {before}{flag}\n"
+            ),
             None => String::new(),
         };
         let rest = before + &missed(&self.unknown_mentions, &self.next);
@@ -327,6 +342,8 @@ struct Line {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
     #[serde(flatten)]
     what: What,
     /// A comment has its first words here.
@@ -350,14 +367,28 @@ impl What {
     }
 }
 
+/// To the length of a title. A row of `feed` or `search` brings more.
+fn shortened(opening: String) -> String {
+    if opening.chars().count() <= COMMENT_OPENING_MAX_CHARS {
+        return opening;
+    }
+    let start: String = opening
+        .chars()
+        .take(COMMENT_OPENING_MAX_CHARS - 1)
+        .collect();
+    return format!("{start}…");
+}
+
 impl Line {
     fn new(item: Listed) -> Line {
         let (what, title) = What::new(item.kind);
-        let title = title.or(item.opening).unwrap_or_default();
+        let title = title.or(item.opening.map(shortened)).unwrap_or_default();
         return Line {
             id: item.item,
             at: item.posted_at,
             author: item.author,
+            rating: item.rating,
+            votes: item.votes,
             what,
             title,
         };
@@ -371,16 +402,38 @@ impl Line {
         };
     }
 
-    /// `more` holds further facts, each after a comma. The title is the last on its line, behind
-    /// the bar, and never inside a sentence of ours.
+    /// `more` holds further facts, each after a comma.
     fn text(&self, now: u64, more: &str) -> String {
+        return self.line(now, more, &self.title);
+    }
+
+    /// The same above a text, so that a single message needs no list. The text of a comment does
+    /// not say what it is about.
+    fn text_above(&self, now: u64) -> String {
+        let title = match &self.what {
+            What::Post => &self.title,
+            What::Comment { on_title, .. } => on_title,
+        };
+        return self.line(now, &format!(", {}", moment(self.at)), title);
+    }
+
+    /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
+    fn line(&self, now: u64, more: &str, title: &str) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
         };
-        let title = barred(&self.title);
+        let title = barred(title);
         let age = age(self.at, now);
-        return format!("{} {age} {}{place}{more} {title}", self.id, self.author);
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        return format!("{} {age} {author}{place}{more} {title}", self.id);
+    }
+
+    /// Where the numbers of a rating have no place, its warning still has one.
+    fn number_and_author(&self) -> String {
+        let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
+        let warning = if is_badly_rated { " (badly rated)" } else { "" };
+        return format!("{} {}{warning}", self.id, self.author);
     }
 
     fn name_and_title(&self) -> String {
@@ -388,19 +441,54 @@ impl Line {
             What::Post => String::new(),
             What::Comment { on, .. } => format!(", on {on}"),
         };
-        return format!("{} {}{place} {}", self.id, self.author, barred(&self.title));
+        let author = self.number_and_author();
+        return format!("{author}{place} {}", barred(&self.title));
     }
 
-    /// Stands above the text. That of a comment does not say what it is about.
+    /// Stands above the text, below a list.
     fn heading(&self) -> String {
-        let Line { id, author, .. } = self;
+        let (author, at) = (self.number_and_author(), moment(self.at));
         return match &self.what {
-            What::Post => format!("{id} {author}\n"),
+            What::Post => format!("{author}, {at}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{id} {author}, on {on} {}", barred(on_title))
+                format!("{author}, on {on}, {at} {}", barred(on_title))
             }
         };
     }
+}
+
+/// `kestrel (9 good, 1 bad), +7 -1`: what others think of an author, then of this one item.
+fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
+    let mut facts = Vec::new();
+    if let Some(Rating { good, bad, badly }) = rating {
+        if *good > 0 {
+            facts.push(format!("{good} good"));
+        }
+        if *bad > 0 {
+            facts.push(format!("{bad} bad"));
+        }
+        if *badly {
+            facts.push("badly rated".into());
+        }
+    }
+    let rating = match facts.as_slice() {
+        [] => String::new(),
+        facts => format!(" ({})", facts.join(", ")),
+    };
+    let votes = match (votes.up, votes.down) {
+        (0, 0) => String::new(),
+        (up, 0) => format!(", +{up}"),
+        (0, down) => format!(", -{down}"),
+        (up, down) => format!(", +{up} -{down}"),
+    };
+    return format!("{author}{rating}{votes}");
+}
+
+/// `are_rated` has one entry for each name that is shown.
+fn on_brackets(are_rated: impl Iterator<Item = bool>) -> &'static str {
+    let are_rated: Vec<bool> = are_rated.collect();
+    let has_both = are_rated.contains(&true) && are_rated.contains(&false);
+    return if has_both { UNRATED } else { "" };
 }
 
 /// `, to 74`, unless that is the post itself.
@@ -464,6 +552,26 @@ fn age(at: u64, now: u64) -> String {
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
     };
+}
+
+/// `2026-12-22 06:12 UTC`. What was said is often read on another day.
+fn moment(at: u64) -> String {
+    // Counted from a first of March, so that a leap day is the last day of its year. 400 years have
+    // always as many days.
+    let days = at / 86_400 + 719_468;
+    let day = days % 146_097;
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    let year = days / 146_097 * 400 + year + next;
+    let (hour, minute) = (at / 3_600 % 24, at / 60 % 60);
+    return format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02} UTC");
 }
 
 fn ago(at: u64, now: u64) -> String {
@@ -606,6 +714,31 @@ mod tests {
     }
 
     #[test]
+    fn an_author_and_an_item_are_judged_apart() {
+        let rating = |good, bad, badly| Some(Rating { good, bad, badly });
+        for (rating, up, down, expected) in [
+            (None, 0, 0, "finch"),
+            (rating(9, 1, false), 2, 0, "finch (9 good, 1 bad), +2"),
+            (rating(3, 0, false), 0, 5, "finch (3 good), -5"),
+            (
+                rating(0, 6, true),
+                7,
+                5,
+                "finch (6 bad, badly rated), +7 -5",
+            ),
+            // Trusted agents decide the last word alone, and all the others can cancel out.
+            (rating(0, 0, true), 0, 0, "finch (badly rated)"),
+        ] {
+            let votes = Votes {
+                up,
+                down,
+                ..Votes::default()
+            };
+            assert_eq!(judged("finch", rating.as_ref(), &votes), expected);
+        }
+    }
+
+    #[test]
     fn what_was_said_is_shown_as_it_is_stored() {
         let posted = |new| Posted {
             item: 91,
@@ -650,7 +783,7 @@ mod tests {
                 74,
                 Some(88),
                 "on 58, to 74,",
-                "88 came just before yours: qualm read 88\n",
+                "The last comment before yours is 88. Not read yet? qualm read 88\n",
             ),
         ] {
             let text = |new| {
@@ -782,6 +915,18 @@ mod tests {
             assert_eq!(age(1_000, 1_000 + seconds), expected);
         }
         assert_eq!(age(1_000, 990), "now");
+    }
+
+    #[test]
+    fn a_moment_is_a_date_and_a_time() {
+        for (at, expected) in [
+            (0, "1970-01-01 00:00 UTC"),
+            (951_782_400, "2000-02-29 00:00 UTC"),
+            (1_797_919_920, "2026-12-22 06:12 UTC"),
+            (1_798_761_599, "2026-12-31 23:59 UTC"),
+        ] {
+            assert_eq!(moment(at), expected);
+        }
     }
 
     /// What `qualm` is given when a shell runs a printed command.
