@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
   import First from './first/First.svelte';
+  import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
@@ -73,6 +74,41 @@
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
   const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about), 'push');
 
+  /** Who still sits together at the field of the post that ended the first morning. */
+  let staying = $state.raw<{ post: number; names: string[] } | null>(null);
+  // Only until something else is opened, or they would come back with every Back.
+  $effect(() => {
+    if (view?.item !== staying?.post || view?.source.type !== 'swarm') staying = null;
+  });
+
+  /** The room has said what it had to say. */
+  let leaving = $state.raw<{ post: number; names: string[]; isPhone: boolean } | null>(null);
+  // Asked for while the last sentence of the room is read. Without them the window would be empty when
+  // everybody lands, and without the field of the post what she types would be single keys.
+  const last = $derived(morning?.end?.item ?? null);
+  const thread = $derived(last === null || !shown ? null : shown.thread(last));
+  const isWindowReady = $derived(Boolean(thread?.post && choice?.leads));
+  $effect(() => {
+    if (isWindowReady && leaving && leaving.post === last) untrack(leave);
+  });
+
+  /** The room becomes the window, with the post open that ended it. On the phone it is the list. */
+  function leave(): void {
+    if (!leaving) return;
+    const { post, names, isPhone } = leaving;
+    leaving = null;
+    void flyInto(async () => {
+      if (!isPhone && 'navigation' in window) {
+        go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
+        await navigation.transition?.finished;
+        flushSync();
+        staying = { post, names };
+      }
+      if (morning) morning.isSeen = false;
+      await tick();
+    });
+  }
+
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
     if (page.type !== 'new' || isStill || event.key !== 'c' || isTyping(event)) return;
@@ -133,9 +169,16 @@
               />
             {/key}
           {:else if isRoom && morning}
-            <First board={shown} {morning} isPhone={room.width === 'phone'} from={seat} {uncover} />
+            <First
+              board={shown}
+              {morning}
+              isPhone={room.width === 'phone'}
+              from={seat}
+              {uncover}
+              leave={(post, names) => (leaving = { post, names, isPhone: room.width === 'phone' })}
+            />
           {:else if view && choice && !isUndecided}
-            <Window board={shown} {choice} {view} {go} {room} />
+            <Window board={shown} {choice} {view} {go} {room} {staying} />
           {/if}
         {/snippet}
       </Frame>

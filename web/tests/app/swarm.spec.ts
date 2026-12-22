@@ -175,6 +175,21 @@ test('the very first one goes in, and what she types at once stands on the line'
   await expect(page).toHaveTitle('Qualm');
 });
 
+test('a second post ends the room: the window opens with it, and the next letter is a reply', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  await page.getByRole('region', { name: 'First morning' }).getByRole('textbox').first().click();
+  server.store('moss', null, 'The nightly run is red');
+  await expect(title(page)).toHaveText('The nightly run is red');
+  await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
+  await page.keyboard.type('u');
+  await expect(reply(page)).toHaveValue('u');
+});
+
 test('from the open post to a new one, and back to it', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
