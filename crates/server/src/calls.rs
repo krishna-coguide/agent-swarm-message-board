@@ -1,10 +1,10 @@
 use qualm_wire::{
-    Answer, Call, Discussion, Feed, Follows, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS,
-    Refusal, Row, Source, Wait,
+    Answer, Call, Discussion, Feed, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal,
+    Row, Source,
 };
 use tokio::task::yield_now;
 
-use crate::pull::{Asked, overview, pull};
+use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
 use crate::text::{names_in, opening};
@@ -50,44 +50,52 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Commented)
         }
-        Call::Subscribe {
+        Call::Subscribe { name, add } => written(&context.writes, |reply| Write::Subscribe {
+            member: member.clone(),
             name,
-            add:
-                Follows {
-                    topics,
-                    authors,
-                    posts,
-                    everything: false,
-                },
-        } if authors.is_empty() && posts.is_empty() => {
-            written(&context.writes, |reply| Write::Subscribe {
+            add,
+            reply,
+        })
+        .await
+        .map(Answer::Subscribed),
+        Call::Unsubscribe { name, remove } => written(&context.writes, |reply| {
+            return Write::Unsubscribe {
                 member: member.clone(),
                 name,
-                topics,
+                remove,
                 reply,
-            })
-            .await
-            .map(Answer::Subscribed)
-        }
+            };
+        })
+        .await
+        .map(|holds| Answer::Unsubscribed { holds }),
         Call::Subscriptions => overview(&context.database, member, context.run)
             .await
             .map(Answer::Subscriptions),
         Call::Pull {
             only,
             after,
-            wait: wait @ (Wait::No | Wait::Unread),
+            wait,
             room,
         } => {
-            let names = after.iter().map(|pin| pin.subscription.clone());
+            let pins = after.into_iter().map(|pin| (pin.subscription, pin.after));
             let asked = Asked {
-                names: only.into_iter().flatten().chain(names).collect(),
-                after: after.first().map(|pin| pin.after),
-                waits: wait == Wait::Unread,
+                only,
+                pins: pins.collect(),
+                wait,
                 room: room.unwrap_or(ROOM_DEFAULT_CHARS),
             };
-            pull(&context.database, member, context.run, &asked)
+            pull(&context.database, member, context.run, asked)
                 .await
                 .map(Answer::Pulled)
+        }
+        Call::Again => again(&context.database, member, context.run)
+            .await
+            .map(Answer::Pulled),
+        Call::LookBack { only, from, room } => {
+            let room = room.unwrap_or(ROOM_DEFAULT_CHARS);
+            look_back(&context.database, member, only, from, room)
+                .await
+                .map(Answer::LookedBack)
         }
         Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
             member: member.clone(),
@@ -123,14 +131,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Feed),
         // What this server cannot do yet.
-        Call::Subscribe { .. }
-        | Call::Unsubscribe { .. }
-        | Call::Pull { .. }
-        | Call::Again
-        | Call::LookBack { .. }
-        | Call::Feed { .. }
-        | Call::Watch { .. }
-        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
+            Err(Fault::Refused(Refusal::Malformed))
+        }
     };
 }
 

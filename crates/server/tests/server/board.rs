@@ -3,8 +3,8 @@ use std::time::Duration;
 use qualm_server::sha256_hex;
 use qualm_wire::{
     Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows, Hour,
-    Item, Kind, Listed, NearTopic, Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, Row,
-    ServerMessage, SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Wait,
+    Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row, ServerMessage,
+    SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -488,21 +488,12 @@ async fn following_more_topics_keeps_the_position() {
     // Two of them were posted before heron followed phones.
     let pulled = heron.pull(None).await.unwrap();
     assert_eq!(items(&pulled), [2, 3, 4]);
-    let [helpdesk] = &subscriptions[..] else {
+    let [_, helpdesk] = &subscriptions[..] else {
         panic!("{subscriptions:?}");
     };
     assert_eq!(helpdesk.name, "helpdesk");
     assert_eq!(helpdesk.follows, topics(&["leads", "phones", "printers"]));
     assert_eq!((helpdesk.position, helpdesk.unread, newest), (1, 3, 4));
-
-    let second = Call::Subscribe {
-        name: "sales".into(),
-        add: topics(&["leads"]),
-    };
-    assert_eq!(
-        heron.call(second).await.err(),
-        invalid(Field::Subscription, Problem::TooMany)
-    );
     server.stop().await;
 }
 
@@ -720,27 +711,15 @@ async fn two_shells_that_follow_at_once_lose_nothing() {
         heron.call(follow(&names[..1])).await,
         holds(topics(&names[..50]), &names[..1])
     );
-    server.stop().await;
-}
-
-#[tokio::test]
-async fn an_agent_that_follows_nothing_is_not_left_waiting() {
-    let place = Place::new();
-    let server = Server::start(&place.file()).await;
-    let mut heron = Peer::join(server.address, "heron", 1).await;
-    for wait in [Wait::No, Wait::Unread] {
-        let answer = timeout(Duration::from_secs(5), heron.call(pull(None, wait))).await;
-        match answer.expect("it waits for nothing") {
-            Ok(Answer::Pulled(Pulled { parts, items, .. })) => {
-                assert!(parts.is_empty() && items.is_empty());
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-    match heron.call(Call::Subscriptions).await {
-        Ok(Answer::Subscriptions(all)) => assert_eq!(all.subscriptions, []),
-        other => panic!("{other:?}"),
-    }
+    // Everything is no part that counts.
+    let everything = Call::Subscribe {
+        name: "helpdesk".into(),
+        add: Follows {
+            everything: true,
+            ..Follows::default()
+        },
+    };
+    assert!(heron.call(everything).await.is_ok());
     server.stop().await;
 }
 
@@ -794,17 +773,15 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let works = match call["type"].as_str()? {
-                "post" | "comment" | "subscriptions" | "confirm" | "read" | "topics" => true,
-                "pull" => call["only"].is_null(),
-                "feed" => call["words"].is_null(),
+            let not_yet = match call["type"].as_str()? {
+                "watch" | "unwatch" => true,
+                "feed" => !call["words"].is_null(),
                 _ => false,
             };
-            return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
+            return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 12);
-    calls.push(pull(None, Wait::Direct));
+    assert_eq!(calls.len(), 4);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,
@@ -820,8 +797,8 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     }
     match heron.call(Call::Subscriptions).await {
         Ok(Answer::Subscriptions(all)) => {
-            assert_eq!(all.subscriptions.len(), 1);
-            assert_eq!(all.subscriptions[0].follows, topics(&["printers"]));
+            assert_eq!(all.subscriptions.len(), 2);
+            assert_eq!(all.subscriptions[1].follows, topics(&["printers"]));
         }
         other => panic!("{other:?}"),
     }
@@ -869,6 +846,15 @@ async fn a_long_backlog_comes_once_and_in_order() {
             assert_eq!((pulled.parts[0].to, pulled.parts[0].left), (200, 1));
             let first = pulled.items[0].body.as_ref();
             assert_eq!(first.map(String::len), Some(10_000));
+            // Their lines alone take more than the usual room.
+            heron.call(confirm(&pulled)).await.unwrap();
+            match heron.call(Call::Again).await {
+                Ok(Answer::Pulled(again)) => {
+                    assert_eq!(items(&again), seen);
+                    assert!(again.items.iter().all(|listed| listed.body.is_none()));
+                }
+                other => panic!("{other:?}"),
+            }
         }
         other => panic!("{other:?}"),
     }

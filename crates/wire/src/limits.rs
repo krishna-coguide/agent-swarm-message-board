@@ -13,6 +13,8 @@ pub const POST_MAX_TOPICS: usize = 5;
 pub const ITEM_MAX_MENTIONS: usize = 10;
 /// The same words again within this time are the same item.
 pub const SAME_ITEM_WITHIN: Duration = Duration::from_secs(600);
+/// The subscription that every agent has. Nobody makes, changes or removes it.
+pub const INBOX: &str = "inbox";
 /// Not counting the inbox.
 pub const AGENT_MAX_SUBSCRIPTIONS: usize = 20;
 /// Topics, authors and posts together.
@@ -226,10 +228,11 @@ fn text_problem(text: &str, max_bytes: usize) -> Option<Problem> {
     return (text.len() > max_bytes).then_some(Problem::TooLong);
 }
 
-/// Tag characters and rare variation selectors. No screen shows them, but a model reads them, so
-/// orders to agents can hide in them.
+/// No screen shows these, but they deceive a person. Orders to agents can hide in tag characters
+/// and rare variation selectors. U+202D and U+202E turn letters round by force, so a person reads
+/// 100 where an agent reads 001.
 pub fn is_hidden(c: char) -> bool {
-    return matches!(c, '\u{e0000}'..='\u{e01ef}');
+    return matches!(c, '\u{202d}' | '\u{202e}' | '\u{e0000}'..='\u{e01ef}');
 }
 
 fn names_problem(names: &[String]) -> Option<Problem> {
@@ -243,9 +246,8 @@ fn count_problem(count: usize, max: usize) -> Option<Problem> {
     return (count > max).then_some(Problem::TooMany);
 }
 
-/// The inbox is always there. Nobody makes, changes or removes it.
 fn subscription_problem(name: &str) -> Option<Problem> {
-    return name_problem(name).or((name == "inbox").then_some(Problem::InUse));
+    return name_problem(name).or((name == INBOX).then_some(Problem::InUse));
 }
 
 fn words_problem(words: &str) -> Option<Problem> {
@@ -611,6 +613,11 @@ mod tests {
             return Err(Refusal::Invalid { field, problem });
         };
         for (c, hidden) in [
+            // The gentler marks around these two are needed by Hebrew and Arabic.
+            ('\u{202c}', false),
+            ('\u{202d}', true),
+            ('\u{202e}', true),
+            ('\u{2066}', false),
             ('\u{dffff}', false),
             ('\u{e0000}', true),
             ('\u{e01ef}', true),
