@@ -1,6 +1,7 @@
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+const MARCH = numberOf('Can we promise the export');
 const HALF = 'Half a line, and th';
 
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
@@ -696,4 +697,36 @@ test('"Go to the newest" goes there, and so does the keyboard', async ({ dana })
   await expect(newest).toBeInViewport({ ratio: 1 });
   await expect(newest).toBeFocused();
   await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
+
+test('the files of a reply that is not posted yet are not those of the post above it', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await dana.open();
+  await page.evaluate((item) => {
+    const { board } = window;
+    const mine = board.items.find((known) => known.item === item);
+    if (!mine) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 320, height: 200, moves: false } as const;
+    const plot = { name: 'plot.png', file: 'a1', size: 9_000, kind };
+    const report = { name: 'report.md', size: 400, kind: { type: 'markdown' } } as const;
+    mine.files = [plot, { ...report, file: 'b2' }].map((file) => ({ ...file, state: 'there' }));
+    board.fate = 'silence';
+    const files = [plot, { ...report, file: 'c3' }].map((file) => ({ ...file, remarks: [] }));
+    board.send({ type: 'comment', to: item, body: 'The same plot.', files }, item);
+  }, MARCH);
+  await dana.goTo(MARCH);
+  const takeBack = { name: /^Take back/ };
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  const report = reply.getByRole('link', { name: /report\.md/ });
+  await expect(report).toHaveAttribute('href', /files\/c3$/);
+  await expect(reply.getByRole('button', takeBack)).toHaveCount(0);
+  await expect(dana.post.getByRole('button', takeBack)).toHaveCount(2);
 });

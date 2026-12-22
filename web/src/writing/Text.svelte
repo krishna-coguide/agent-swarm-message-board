@@ -3,7 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
-  import { setOwner } from '../files/shown';
+  import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
@@ -84,13 +84,7 @@
     onfiles,
   }: Props = $props();
 
-  // What is read here is nobody's post yet.
-  setOwner({
-    author: '',
-    readAgain: () => {},
-    sourceOf: (name) =>
-      uploads.list.find(({ upload }) => upload.name === name)?.upload.source ?? null,
-  });
+  setUnsentOwner(() => uploads);
 
   let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);

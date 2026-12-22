@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import type { Taking } from '../board/takings.svelte';
+import type { Uploads } from '../board/uploads.svelte';
 import type { File } from '../wire';
 
 /** A file at its place in a text. */
@@ -36,6 +37,16 @@ type Owner = {
 const OWNER = Symbol('owner of files');
 export const setOwner = (owner: Owner) => setContext(OWNER, owner);
 export const getOwner = (): Owner | undefined => getContext(OWNER);
+
+/** Of a text that is nobody's post yet, also where it stands below one: nothing can be taken back or
+ * opened there, and what this page has of its files is drawn from here. */
+export const setUnsentOwner = (uploads: () => Pick<Uploads, 'list'>) =>
+  setOwner({
+    author: '',
+    readAgain: () => {},
+    sourceOf: (name) =>
+      uploads().list.find(({ upload }) => upload.name === name)?.upload.source ?? null,
+  });
 
 /** Where a file is read in the place of its post, in the list that is open. */
 type Place = (item: number, file: number) => string;
