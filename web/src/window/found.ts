@@ -32,7 +32,7 @@ const SENTENCE_BEFORE = 40;
 const MOST_CHARS = 280;
 
 /** The text from the beginning of the sentence in which the first word was found, or, if that is
- * far, from a little before the word. Whole words only. */
+ * far, from a little before the word. Whole words only, and in one line. */
 export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE): string {
   const at = firstIn(text, search);
   // Only what stands close before it is looked at, however long the text is.
@@ -41,6 +41,6 @@ export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE
   let from = 0;
   if (end !== undefined && most === CHARS_BEFORE) from = at - close.length + end;
   else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1, at);
-  const piece = text.slice(from, from + MOST_CHARS);
+  const piece = text.slice(from, from + MOST_CHARS).replace(/\s+/g, ' ');
   return from ? `… ${piece}` : piece;
 }
