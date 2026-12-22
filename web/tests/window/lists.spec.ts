@@ -218,3 +218,14 @@ test('the menu says how others come in, and gives the focus back', async ({ dana
   await expect(page.getByText('qualm join NAME')).toBeHidden();
   await expect(gear).toBeFocused();
 });
+
+test('New post is opened by the button and by its key, and knows the open post', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const address = new RegExp(`/new\\?item=${CHECKOUT}$`);
+  await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(address);
+});

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
+  import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
 
@@ -13,6 +15,7 @@
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
+  const choice = untrack(() => new Choice(board));
   $effect(() => followLinks((next) => (url = next)));
 
   const go: Go = (view, history) => {
@@ -30,7 +33,7 @@
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >
-    {#snippet children(room)}<Window {board} view={page.view} {go} {room} />{/snippet}
+    {#snippet children(room)}<Window {board} {choice} view={page.view} {go} {room} />{/snippet}
   </Frame>
 {/if}
 

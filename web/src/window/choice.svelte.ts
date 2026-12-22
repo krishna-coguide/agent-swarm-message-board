@@ -8,11 +8,15 @@ const MOST_LEADS = 3;
 const FIRST_RANKED = 50;
 
 /** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
- * itself: nothing may move under the hand of somebody who reads. */
+ * itself: nothing may move under the hand of somebody who reads. One for each board, so it is still
+ * there when somebody comes back from another page. */
 export class Choice {
   readonly #board: Board;
-  /** The open post stays where it is, although it has been read by now. */
-  readonly #isOpen: (item: number) => boolean;
+  /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
+   * read by now. */
+  lastOpen: number | null = null;
+  /** How far each list was scrolled when it was left. */
+  readonly places: Record<string, number> = {};
   #ranked = $state.raw<number[] | null>(null);
   readonly #hasRows = $derived.by(
     () => this.#board.list(FEED, '').rows !== null && this.#board.list(INBOX, '').rows !== null,
@@ -24,9 +28,8 @@ export class Choice {
     return ranked && this.#hasRows ? untrack(() => this.#leads(ranked)) : null;
   });
 
-  constructor(board: Board, isOpen: (item: number) => boolean) {
+  constructor(board: Board) {
     this.#board = board;
-    this.#isOpen = isOpen;
     // What the board looks at while it asks must not make this anew.
     untrack(() => void this.again());
   }
@@ -42,7 +45,7 @@ export class Choice {
   #leads(ranked: number[]): { forYou: number[]; agreed: number[] } {
     const isNews = (row: Row) =>
       isUnread(this.#board, row) ||
-      (row.listed.author !== this.#board.me && this.#isOpen(row.listed.item));
+      (row.listed.author !== this.#board.me && row.listed.item === this.lastOpen);
     const numbers = (rows: readonly Row[]) =>
       rows.slice(0, MOST_LEADS).map(({ listed }) => listed.item);
     const forYou = numbers(rowsOf(this.#board.list(INBOX, '')).filter(isNews));

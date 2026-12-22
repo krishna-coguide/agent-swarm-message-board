@@ -148,3 +148,27 @@ test('a new swarm opens as a room, and an address with a post as the window', as
   await page.getByRole('navigation', { name: 'Lists' }).getByRole('link', { name: 'Feed' }).click();
   await expect(title(page)).toHaveCount(0);
 });
+
+test('from the open post to a new one, and back to it', async ({ page, server }) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const rows = page.locator('.rows');
+  // The open post can be there before the list.
+  await expect(rows.getByText('Night 20')).toBeVisible();
+  await rows.evaluate((box) => {
+    box.scrollTo(0, 300);
+    // It is heard of with the next frame.
+    return new Promise(requestAnimationFrame);
+  });
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(/\/s\/atlas\/new\?item=1$/);
+  await page.keyboard.type('Night shift needs one more');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Refunds fail');
+  expect(await rows.evaluate((box) => box.scrollTop)).toBe(300);
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
+    'Night shift needs one more',
+  );
+  expect(server.items).toHaveLength(21);
+});

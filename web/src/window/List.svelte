@@ -20,7 +20,7 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
-  import { addressOf } from '../router';
+  import { addressOf, newPostIn } from '../router';
   import type { Row as RowOf } from '../wire';
   import { type Choice, isUnread, rowsOf } from './choice.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -88,12 +88,11 @@
   }
 
   // Where each list was left. Going back to one finds the same place.
-  const places: Record<string, number> = {};
   const atItsPlace = (key: string): Attachment<HTMLElement> =>
     function place(box) {
-      box.scrollTop = places[key] ?? 0;
+      box.scrollTop = choice.places[key] ?? 0;
       const keep = () => {
-        places[key] = box.scrollTop;
+        choice.places[key] = box.scrollTop;
       };
       box.addEventListener('scroll', keep, { passive: true });
       return () => box.removeEventListener('scroll', keep);
@@ -151,9 +150,13 @@
       </button>
     {/if}
     <Offline {board} />
-    <button class="new" aria-label="New post" disabled={!groups}>
+    <a
+      class={{ new: true, pale: !groups }}
+      href={newPostIn(board.swarm, open)}
+      aria-label="New post"
+    >
       <Icon name="pen" /><span>New post</span>
-    </button>
+    </a>
   </header>
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(key)}>
@@ -264,19 +267,19 @@
     background: var(--new);
     color: var(--on-new);
     font-weight: 600;
+    text-decoration: none;
   }
 
-  .new:enabled:hover {
+  .new:hover {
     filter: brightness(1.08);
   }
 
-  .new:enabled:active {
+  .new:active {
     transform: translateY(1px);
   }
 
-  .new:disabled {
+  .pale {
     opacity: 0.4;
-    cursor: default;
   }
 
   .rows {

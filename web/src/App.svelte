@@ -13,9 +13,9 @@
   );
 </script>
 
-{#if page.type === 'window'}
+{#if page.type === 'window' || page.type === 'new'}
   {#key page.swarm}
-    <Swarm swarm={page.swarm} view={page.view} />
+    <Swarm {page} />
   {/key}
 {:else if page.type === 'door'}
   {#key page.swarm}
