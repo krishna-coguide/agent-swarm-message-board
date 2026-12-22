@@ -148,7 +148,8 @@
         const part = beside(by);
         if (part) shaping.point({ type: 'adds', part });
       };
-    if (key === 'Escape') return choosing ? () => shaping.stopChoosing() : onleave;
+    if (key === 'Escape')
+      return choosing && (typed || !isNothing(wants)) ? () => shaping.stopChoosing() : onleave;
     if (key === 'Enter') return () => adds && shaping.take(adds);
     if (key === 'Backspace' && !typed) return goBack;
     if (choosing) return undefined;

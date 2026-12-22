@@ -133,6 +133,27 @@ test('the last word is out: the names stand there at once', async ({ page }) => 
   expect(await page.evaluate(() => window.opened.shaping.choosing)).toEqual({ typed: '' });
 });
 
+test('without a word the names stay, however often she presses Backspace', async ({ page }) => {
+  await open(page, 't=releases');
+  await field(page).focus();
+  for (let press = 0; press < 4; press += 1) await page.keyboard.press('Backspace');
+  await page.keyboard.type('cu');
+  for (let press = 0; press < 4; press += 1) await page.keyboard.press('Backspace');
+  await page.getByRole('button', { name: 'customers', exact: true }).click();
+  expect(await wants(page)).toBe('customers');
+});
+
+test('without a word Escape takes the letters first, and then she leaves', async ({ page }) => {
+  await open(page, 't=releases');
+  await field(page).focus();
+  for (const key of ['Backspace', 'Backspace', 'c', 'u', 'Escape']) await page.keyboard.press(key);
+  await expect(field(page)).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'customers', exact: true })).toBeVisible();
+  await expect(page).not.toHaveTitle('left');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveTitle('left');
+});
+
 test('nothing moves when she points or goes from word to word', async ({ page }) => {
   // So short that others stand behind them on the same line.
   await open(page, 't=ab cd ef');

@@ -71,7 +71,11 @@ export class Shaping {
   readonly isEnded = $derived.by(
     () => this.name !== null && (this.ended.has(this.name) || !this.around.feeds.has(this.name)),
   );
-  readonly choosing = $derived.by(() => (this.isEnded ? null : this.chooses));
+  /** Without a word there is nothing to do but choose. */
+  readonly choosing = $derived.by(() => {
+    if (this.isEnded) return null;
+    return this.chooses ?? (isNothing(this.wants) ? { typed: '' } : null);
+  });
   private readonly takenOut = $derived.by(() =>
     this.saw ? without(this.saw, this.wants) : NOTHING,
   );
@@ -254,8 +258,6 @@ export class Shaping {
     this.acts();
     this.done = done;
     this.set(wants);
-    // Then there is nothing to do but choose.
-    if (isNothing(wants)) this.chooses = { typed: '' };
   }
 
   private set(wants: Follows): void {
