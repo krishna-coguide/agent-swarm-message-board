@@ -487,6 +487,49 @@ async fn the_topics_are_the_same_after_a_restart() {
     server.stop().await;
 }
 
+#[tokio::test]
+async fn a_probable_typo_opens_no_topic() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let first = heron.post("Order 1182", "", &["refunds"]).await;
+    let refused = Err(Refusal::NearTopic {
+        topic: "refund".into(),
+        near: NearTopic {
+            name: "refunds".into(),
+            posts: 1,
+            last: first.posted_at,
+        },
+    });
+    let meant = |topics: &[&str], new_topics: &[&str]| Call::Post {
+        title: "Order 1190".into(),
+        body: String::new(),
+        topics: topics.iter().copied().map(String::from).collect(),
+        new_topics: new_topics.iter().copied().map(String::from).collect(),
+    };
+    for (topics, new_topics) in [
+        (&["refund"][..], &[][..]),
+        (&["orders", "refund"], &[]),
+        (&["refund"], &["orders"]),
+    ] {
+        assert_eq!(moth.call(meant(topics, new_topics)).await, refused);
+    }
+    match moth.call(meant(&["orders"], &["refund"])).await {
+        Ok(Answer::Posted(posted)) => {
+            // Nothing of the refused ones was stored.
+            assert_eq!((posted.item, posted.new), (2, true));
+            assert_eq!(posted.new_topics, ["orders", "refund"]);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Now both exist, and neither is a typo of the other.
+    let again = moth.post("Order 1190", "", &["orders", "refund"]).await;
+    assert_eq!((again.item, again.new), (2, false));
+    assert_eq!(heron.post("Order 1191", "", &["refund"]).await.item, 3);
+    server.stop().await;
+}
+
 /// All of them in the last hour.
 fn hours(items: u32, authors: u32) -> Vec<Hour> {
     let hour = |ago| match ago {
