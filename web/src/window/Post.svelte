@@ -247,17 +247,20 @@
     wasCovered = covered;
   });
 
-  // What she answers stays whole above the field, also while that grows. If she has scrolled it away,
-  // it stays away.
+  // What she answers stays whole above the field, also while that grows, or shows its beginning if it
+  // is taller. If she has scrolled it away, it stays away.
   const GAP_PX = 28;
+  const ABOVE_PX = 10;
   const answered = $derived(post ? board.draft(post.item).to : null);
   $effect(() => {
     if (answered === null || !scroll) return;
     const box = scroll;
     const hidden = () => {
       const comment = box.querySelector(`[data-comment="${answered}"]`);
-      const { bottom } = box.getBoundingClientRect();
-      return comment ? comment.getBoundingClientRect().bottom + GAP_PX - bottom : 0;
+      if (!comment) return 0;
+      const { top, bottom } = box.getBoundingClientRect();
+      const its = comment.getBoundingClientRect();
+      return Math.min(its.bottom + GAP_PX - bottom, its.top - ABOVE_PX - top);
     };
     let isWhole = true;
     let height = box.clientHeight;

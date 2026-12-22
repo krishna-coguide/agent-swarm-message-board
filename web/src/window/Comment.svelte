@@ -152,7 +152,8 @@
     gap: 0 14px;
     margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
-    scroll-margin-bottom: 24px;
+    /* Above it the colour behind the one she came for. */
+    scroll-margin: 10px 0 24px;
   }
 
   .said {
