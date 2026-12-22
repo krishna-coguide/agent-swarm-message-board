@@ -6,7 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
@@ -185,6 +185,9 @@
     event.stopPropagation();
   }}
   {@attach !isReading && intoWords(() => field?.focus())}
+  {@attach hearPress(() => {
+    if (left) touch();
+  })}
 >
   <span class="me"><Bird name={board.me} size={isPhone ? 28 : 26} /></span>
   <div
