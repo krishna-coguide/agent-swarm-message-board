@@ -26,7 +26,6 @@ const CASES = {
 };
 
 for (const [name, body] of Object.entries({
-  ...CASES,
   'all of these in one post': Object.values(CASES).join('\n\n'),
   'the post of the help': readFileSync(new URL('./rate.md', import.meta.url), 'utf8'),
 })) {

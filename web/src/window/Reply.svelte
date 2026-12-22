@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
+  import { tick, untrack } from 'svelte';
+  import { limits } from '../../../crates/wire/examples.json';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import type { Item } from '../wire';
@@ -9,25 +9,32 @@
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
   import { commentProblem } from '../parts/limits';
+  import Field from '../writing/Field.svelte';
+  import { followTold, Names } from '../writing/told.svelte';
 
   type Props = {
     board: Board;
     post: Item;
     /** Who wrote the comment that is answered. Null answers the post. */
     answers: string | null;
+    /** Offered after a bare `@`: who is here, and then who was in these topics last. */
+    people: string[];
+    /** Somebody else than the author has commented on the post. */
+    hasOthers: boolean;
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */
     came: number | null;
     /** It is being written, no longer only lying there. */
     ontouch: () => void;
     onsent: (sent: Sent) => void;
   };
-  let { board, post, answers, came, ontouch, onsent }: Props = $props();
+  let { board, post, answers, people, hasOthers, came, ontouch, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
   const whom = $derived(`Reply to ${answers ?? post.author}`);
-  let field = $state<HTMLTextAreaElement>();
+  let field = $state<Field>();
+  let isReading = $state(false);
 
   untrack(() => {
     if (!draft.body) draft.to = came;
@@ -42,14 +49,33 @@
   );
   let thrownAway = $state.raw<{ body: string; to: number | null } | null>(null);
   // Does the note fit behind the last word? If not, it stands below.
-  let isBehind = $state(true);
+  let isNoteBehind = $state(true);
 
-  const problem = $derived(commentProblem(draft.body));
+  const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
+  const written = followTold(names, () => ({
+    title: '',
+    body: draft.body,
+    unfinished: field?.unfinished() ?? null,
+  }));
+  const told = $derived(
+    [post.author, ...written.told].filter(
+      (name, index, all) => name !== board.me && all.indexOf(name) === index,
+    ),
+  );
+  const namesOver = $derived(written.named.length - limits.item_max_mentions);
+
+  const problem = $derived(
+    commentProblem(draft.body) ??
+      (namesOver > 0
+        ? `More than ${limits.item_max_mentions} names. Take ${namesOver} out.`
+        : null),
+  );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
 
-  export function focus(): void {
-    field?.focus({ preventScroll: true });
-    field?.setSelectionRange(draft.body.length, draft.body.length);
+  export async function focus(): Promise<void> {
+    isReading = false;
+    await tick();
+    field?.focus();
   }
 
   /** It is being written now, and no longer lies there pale. */
@@ -58,16 +84,16 @@
     ontouch();
   }
 
-  function send(event: Event): void {
-    event.preventDefault();
+  function send(): void {
     if (left) {
       touch();
-      focus();
+      void focus();
     } else if (canSend) {
       const call = { type: 'comment', to: draft.to ?? post.item, body: draft.body } as const;
       const sent = board.send(call, post.item);
       draft.body = '';
       draft.to = null;
+      isReading = false;
       onsent(sent);
     }
   }
@@ -77,41 +103,41 @@
     draft.body = '';
     draft.to = null;
     touch();
-    focus();
+    void focus();
   }
 
   function bringBack(): void {
     Object.assign(draft, thrownAway);
     thrownAway = null;
-    focus();
+    void focus();
   }
-
-  const measure: Attachment<HTMLElement> = (note) => {
-    const end = note.previousElementSibling as HTMLElement;
-    isBehind = note.offsetTop - end.offsetTop < note.offsetHeight / 2;
-  };
 </script>
 
-<form class={{ left, high: draft.body !== '' || thrownAway }} onsubmit={send}>
+<form
+  class={{ left, high: draft.body !== '' || thrownAway }}
+  onsubmit={(event) => {
+    event.preventDefault();
+    send();
+  }}
+>
   <span class="me"><Bird name={board.me} size={26} /></span>
-  <!-- The copy has the height of the text, and the field takes it. -->
-  <div class="field">
-    <div class="copy" aria-hidden="true">
-      {draft.body}<span>&#8203;</span>{#if left && isBehind}<b {@attach measure}>{left}</b>{/if}
-    </div>
-    <textarea
+  <div class={{ box: true, reading: isReading }}>
+    <Field
       bind:this={field}
-      rows="1"
-      placeholder={whom}
-      aria-label={whom}
-      bind:value={draft.body}
-      oninput={() => {
+      bind:text={draft.body}
+      bind:isNoteBehind
+      label={whom}
+      note={left}
+      {people}
+      find={names.find}
+      known={(name) => names.exists(name) === true}
+      reading={isReading}
+      ontouch={() => {
         touch();
         thrownAway = null;
       }}
-      onkeydown={(event) => {
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) send(event);
-      }}></textarea>
+      onsend={send}
+    />
   </div>
   <!-- What was written to the comment somebody came for stays an answer to it. -->
   {#if draft.to !== null && !(draft.to === came && draft.body)}
@@ -124,10 +150,20 @@
       <Icon name="close" />
     </button>
   {/if}
+  {#if draft.body && !left}
+    <button
+      type="button"
+      class="see"
+      aria-label={isReading ? 'Write' : 'Read it'}
+      onclick={() => (isReading ? focus() : (isReading = true))}
+    >
+      <Icon name={isReading ? 'pen' : 'eye'} size={18} />
+    </button>
+  {/if}
   <button class="send" aria-label="Send" disabled={!canSend}><Icon name="send" /></button>
   {#if left}
     <p class="foot">
-      <span class={{ spoken: isBehind }}>{left}.</span>
+      <span class={{ spoken: isNoteBehind }}>{left}.</span>
       Nobody has seen this. Only this browser has it.
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
@@ -137,16 +173,30 @@
     </p>
   {:else if problem}
     <p class="hint problem" role="status">{problem}</p>
+  {:else if draft.body && isOffline}
+    <p class="hint">No connection. What you wrote stays here.</p>
   {:else if draft.body}
-    <p class="hint">
-      {#if isOffline}
-        No connection. What you wrote stays here.
-      {:else}
-        It stays for good, so no secrets. <span class="how">{SEND_KEYS} sends it</span>
-      {/if}
-    </p>
+    <div class="hint">
+      <div>
+        <p role="status">{@render whoIsTold()}</p>
+        <p>It stays for good, so no secrets.</p>
+      </div>
+      <span class="how">{SEND_KEYS}</span>
+    </div>
   {/if}
 </form>
+
+{#snippet whoIsTold()}
+  {#if written.nobody.length}
+    <b>Nobody here is called {written.nobody.join(', ')}.</b>
+  {:else if told.length || hasOthers}
+    {#each told as name, index (name)}
+      {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
+    {/each}
+    {#if hasOthers}{told.length ? ' and everyone' : 'Everyone'} who commented here{/if}
+    will be told.
+  {/if}
+{/snippet}
 
 <style>
   form {
@@ -171,62 +221,33 @@
   }
 
   .me {
-    margin-bottom: 3px;
+    align-self: flex-start;
+    margin-top: 3px;
   }
 
-  .field {
-    display: grid;
+  .box {
     flex: 1;
     min-width: 0;
     max-height: 160px;
+    /* Room for the line that Field draws at the left of a wrapped quote. */
+    margin-left: -10px;
+    padding: 5px 0 5px 10px;
     overflow-y: auto;
     scrollbar-width: thin;
     font-size: 15px;
     line-height: 22px;
   }
 
-  .copy,
-  textarea {
-    grid-area: 1 / 1;
-    padding: 5px 0;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
+  .reading {
+    max-height: 220px;
 
-  .copy {
-    visibility: hidden;
-
-    b {
-      margin-left: 8px;
-      padding: 2px 7px 3px;
-      border-radius: 6px;
-      background: var(--on);
-      color: var(--text-1);
-      font-size: 13px;
-      font-weight: 500;
-      visibility: visible;
-      white-space: nowrap;
-    }
-  }
-
-  textarea {
-    color: var(--text-1);
-    resize: none;
-    transition: color 0.18s;
-
-    &:focus-visible {
-      outline: 0;
-    }
-
-    &::placeholder {
-      color: var(--text-3);
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    :global(.markdown > * + *) {
+      margin-top: 9px;
     }
   }
 
   .close,
+  .see,
   .send {
     display: grid;
     flex: none;
@@ -236,13 +257,22 @@
     border-radius: 8px;
   }
 
-  .close {
+  .close,
+  .see {
     color: var(--text-3);
 
     &:hover {
       background: var(--on);
       color: var(--text-1);
     }
+  }
+
+  .see {
+    color: var(--text-2);
+  }
+
+  .see + .send {
+    margin-left: -6px;
   }
 
   .send {
@@ -257,11 +287,19 @@
   }
 
   .hint {
+    display: flex;
     flex-basis: 100%;
+    gap: 6px;
+    align-items: flex-end;
     margin: -8px 0 0 38px;
     color: var(--text-3);
     font-size: 12.5px;
     line-height: 18px;
+  }
+
+  .hint b {
+    color: var(--text-1);
+    font-weight: 600;
   }
 
   .problem {
@@ -270,7 +308,8 @@
   }
 
   .how {
-    margin-left: 3px;
+    flex: none;
+    margin-left: auto;
   }
 
   .foot {
@@ -310,11 +349,6 @@
         0 -18px 18px 6px var(--sheet);
     }
 
-    textarea {
-      color: color-mix(in srgb, var(--text-1) 60%, var(--field));
-      caret-color: var(--text-1);
-    }
-
     .send:enabled {
       background: var(--hover);
       color: var(--text-2);
@@ -334,23 +368,20 @@
       margin: 0 10px 10px;
     }
 
-    .field {
+    .box {
+      padding-block: 7px;
       font-size: 16px;
     }
 
-    .copy,
-    textarea {
-      padding: 7px 0;
-    }
-
     .close,
+    .see,
     .send {
       width: 36px;
       height: 36px;
     }
 
     .me {
-      margin-bottom: 5px;
+      margin-top: 5px;
     }
 
     .how {

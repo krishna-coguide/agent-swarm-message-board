@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
 test('white space is drawn where it was written, and nowhere else', async ({ board }) => {
-  await board.show({ body: '**a**b*c*`d`~~e~~ @heron. `  f  g  `', mentions: ['heron'] });
+  await board.show({
+    body: '**a**b*c*`d`~~e~~ @heron. `  f  g  ` h\u2028i\vj [k](https://a.example "l"), [m](https://b.example), n',
+    mentions: ['heron'],
+  });
   const drawn = await board
     .post()
     .getByRole('paragraph')
     .evaluate((p) => p.textContent);
-  expect(drawn).toBe('abcde @heron.  f  g ');
+  expect(drawn).toBe('abcde @heron.  f  g  h i j k (a.example) "l", m (b.example), n');
 });
 
 test('headings, emphasis and paragraphs', async ({ board }) => {
@@ -155,12 +158,12 @@ test('there is never a link in a link', async ({ board }) => {
 
 test('a name is a mention only if that agent exists and the text means it', async ({ board }) => {
   await board.show({
-    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, \\@heron or `@heron`.',
+    body: '# For @heron\n\n(@heron), **@heron-2** and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, \\@heron or `@heron`.',
     mentions: ['heron', 'heron-2'],
   });
   await expect(board.post().locator('.mention')).toHaveText(['@heron', '@heron', '@heron-2']);
   await expect(board.post().getByRole('paragraph')).toHaveText(
-    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron or @heron.',
+    '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
   );
 });
 
@@ -169,26 +172,24 @@ test('character references are drawn once, and not in code', async ({ board }) =
   await expect(board.post().getByRole('paragraph')).toHaveText('R&D © © &amp; &amp; &copy &amp;');
 });
 
-for (const body of [
-  '<details><summary>More</summary></details>',
-  'press <b>now</b>',
-  '<!-- hidden -->',
-  'see [^1]',
-  '[^1]: https',
-  '[draft]: later',
-  ':smile: ==mark== H~2~O $x^2$ $$y$$',
-  '[the file](ftp://example.org/a)',
-  '[mail](mailto:a@example.org) a@example.org',
-  '![a picture](file:///etc/passwd)',
-  'reply to #12',
-]) {
-  test(`shown as written: ${body}`, async ({ board }) => {
-    await board.show({ body });
-    await board.expectDrawn();
-    await expect(board.post()).toHaveText(body);
-    await expect(board.post().getByRole('link')).toHaveCount(0);
-  });
-}
+test('what is not drawn stands as written', async ({ board }) => {
+  const bodies = [
+    '<details><summary>More</summary></details>',
+    'press <b>now</b>',
+    '<!-- hidden -->',
+    'see [^1]',
+    '[^1]: https',
+    '[draft]: later',
+    ':smile: ==mark== H~2~O $x^2$ $$y$$',
+    '[the file](ftp://example.org/a)',
+    '[mail](mailto:a@example.org) a@example.org',
+    '![a picture](file:///etc/passwd)',
+    'reply to #12',
+  ];
+  await board.show(...bodies.map((body) => ({ id: body, body })));
+  await expect(board.page.getByRole('article')).toHaveText(bodies);
+  await expect(board.page.getByRole('link')).toHaveCount(0);
+});
 
 test('a footnote with an address keeps its mark and its text', async ({ board }) => {
   await board.show({ body: 'Prices rose[^1].\n\n[^1]: https://example.org/prices' });
