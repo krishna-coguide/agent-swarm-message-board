@@ -79,6 +79,7 @@
       body={comment.body}
       mentions={comment.mentions}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
+      onfound={() => (isOpen = true)}
     />
     {#if isLong && !isOpen && !isFound}
       <div class="rest"><Unfold onclick={() => (isOpen = true)} /></div>
