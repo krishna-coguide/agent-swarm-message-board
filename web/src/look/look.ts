@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { IconName } from '../parts/Icon.svelte';
 
 // The choice belongs to this browser and not to a name: it stays when somebody signs out.

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Taking } from '../../src/board/takings.svelte';
 import type { Shown } from '../../src/files/shown';
 import type { File } from '../../src/wire';

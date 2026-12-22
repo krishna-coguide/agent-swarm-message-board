@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Box } from './sheet';
 
 /** Draws a part of the way: 0 is where it began, 1 where it ends. */

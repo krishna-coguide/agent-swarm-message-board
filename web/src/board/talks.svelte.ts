@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Held } from './held.svelte';
 import { hear, letIn, readTalks, type Talk, type Talks } from './followed';
 import type { Shared } from './shared';

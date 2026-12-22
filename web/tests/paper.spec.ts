@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test } from '@playwright/test';
 import type { File } from '../src/wire';
 import { whatIsNotSeen } from './seen';

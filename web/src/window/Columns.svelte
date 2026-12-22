@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   /** Two swarms give out the same numbers. */
   export const keyOf = (swarm: string, item: number) => `${swarm} ${item}`;

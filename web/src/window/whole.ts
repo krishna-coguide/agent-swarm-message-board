@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Attachment } from 'svelte/attachments';
 
 const partsIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-whole]')];

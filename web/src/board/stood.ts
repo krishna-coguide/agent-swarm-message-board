@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** Where she was in the window. It outlives the rows while she is sent away for a moment, and goes with
  * them when the server refuses her: it names topics, people and what she searched for. */
 export type Stood = {

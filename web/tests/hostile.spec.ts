@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from './board';
 
 // Everything the tree can be drawn as, and nothing else. A picture is made by a click alone.

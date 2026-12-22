@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 //! Talks to a QUALM server: signs in, reconnects, repeats what is safe to repeat, and waits.
 //!
 //! The WebSocket library writes whole messages to `log` at trace level. A program that installs a

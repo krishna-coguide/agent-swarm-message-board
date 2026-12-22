@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { MarkedToken, Token } from 'marked';
 import { lex, namesInPlain } from '../markdown/lex';
 
