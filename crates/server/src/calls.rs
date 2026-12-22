@@ -178,7 +178,7 @@ async fn feed(
     })
     .await?;
     let connection = connect(&context.database)?;
-    let standing = member.standing.borrow().clone();
+    let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
     for post in page.posts {
         let found = item(&connection, member, &standing, post.item).await?;

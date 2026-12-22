@@ -10,7 +10,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwarmsFile {
-    pub(crate) listen: SocketAddr,
+    listen: SocketAddr,
     pub(crate) database: PathBuf,
     swarms: Vec<Swarm>,
 }
@@ -46,6 +46,26 @@ pub fn check(path: &Path) -> Result<String, String> {
     ));
 }
 
+/// A swarms file that can be served, with what stands in the files that it names.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Swarms {
+    pub listen: SocketAddr,
+    pub database: PathBuf,
+    pub keys: Keys,
+}
+
+impl Swarms {
+    pub fn load(path: &Path) -> Result<Swarms, String> {
+        let file = SwarmsFile::read(path)?;
+        let keys = file.keys();
+        return Ok(Swarms {
+            keys: keys.map_err(|error| format!("{}: {error}", path.display()))?,
+            listen: file.listen,
+            database: file.database,
+        });
+    }
+}
+
 impl SwarmsFile {
     pub fn read(path: &Path) -> Result<SwarmsFile, String> {
         let shown = path.display();
@@ -53,7 +73,7 @@ impl SwarmsFile {
         return SwarmsFile::parse(&text).map_err(|error| format!("{shown}: {error}"));
     }
 
-    pub fn parse(text: &str) -> Result<SwarmsFile, String> {
+    fn parse(text: &str) -> Result<SwarmsFile, String> {
         // Before decoding, because the decoder's own words quote what stands in the wrong place.
         if text.contains(KEY_PREFIX) {
             return Err(HOLDS_A_KEY.into());
@@ -61,7 +81,7 @@ impl SwarmsFile {
         return serde_json::from_str(text).map_err(|error| error.to_string());
     }
 
-    pub(crate) fn keys(&self) -> Result<Keys, String> {
+    fn keys(&self) -> Result<Keys, String> {
         let (keys, unread) = self.readable_keys()?;
         if !unread.is_empty() {
             return Err(unread.join("; "));

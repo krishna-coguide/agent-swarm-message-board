@@ -63,7 +63,7 @@ pub async fn pull(
     mut asked: Asked,
 ) -> Result<Pulled, Fault> {
     // Listen before looking, or a post stored in between wakes nobody.
-    let mut news = member.news.subscribe();
+    let mut news = member.room.news.subscribe();
     loop {
         let moment = one_moment(database).await?;
         let look = look(&moment, member, &mut asked).await?;
@@ -91,7 +91,7 @@ pub async fn pull(
 pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pulled, Fault> {
     let moment = one_moment(database).await?;
     let parts = last_return(&moment, member.agent).await?;
-    let standing = member.standing.borrow().clone();
+    let standing = member.room.standing.borrow().clone();
     let mut items: Vec<Listed> = Vec::new();
     for number in parts.iter().flat_map(|part| &part.items) {
         if items.iter().any(|line| line.item == *number) {
@@ -256,7 +256,7 @@ async fn fill(
     parts: Vec<(Part, BTreeSet<u64>)>,
     room: u32,
 ) -> Result<(Vec<Part>, Vec<Listed>), Fault> {
-    let standing = member.standing.borrow().clone();
+    let standing = member.room.standing.borrow().clone();
     let mut filling = Filling::new(parts, room);
     while let Some((place, number)) = filling.next() {
         let line = line(moment, member, &standing, number).await?;
@@ -303,25 +303,23 @@ mod tests {
 
     use qualm_wire::Follows;
     use tokio::join;
-    use tokio::sync::{broadcast, mpsc, watch};
+    use tokio::sync::{broadcast, mpsc};
     use tokio::time::timeout;
 
     use super::*;
-    use crate::board::Board;
+    use crate::board::tests::empty_board;
+    use crate::rooms::Room;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, to_sql};
     use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
-        let (news, _) = broadcast::channel(2);
         let heron = Member {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            key_sha256: "1".into(),
-            news: news.clone(),
-            standing: watch::channel(Arc::default()).1,
+            room: Room::new("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -416,11 +414,11 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let (news, _) = broadcast::channel(8);
+        let room = Arc::new(Room::new("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
-                key_sha256: "1".into(),
+                room: room.clone(),
                 name: name.into(),
                 credential_sha256: name.into(),
                 reply,
@@ -429,9 +427,7 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
-                key_sha256: "1".into(),
-                news: news.clone(),
-                standing: watch::channel(Arc::default()).1,
+                room: room.clone(),
             });
         };
         return Ok([join("heron").await?, join("moth").await?]);
@@ -442,7 +438,7 @@ mod tests {
     async fn a_look_sees_one_moment() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
-        let boards = HashMap::from([("atlas".into(), Board::default())]);
+        let boards = HashMap::from([("atlas".into(), empty_board())]);
         let (writes, queued) = mpsc::channel(1);
         let looking = async {
             let [heron, moth] = heron_and_moth(&writes).await?;
@@ -505,7 +501,7 @@ mod tests {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let connection = database.connect().unwrap();
-        let boards = HashMap::from([("atlas".into(), Board::default())]);
+        let boards = HashMap::from([("atlas".into(), empty_board())]);
         let (writes, queued) = mpsc::channel(1);
         let posting = async {
             let [heron, moth] = heron_and_moth(&writes).await?;

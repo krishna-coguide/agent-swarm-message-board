@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use qualm_wire::{
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::rooms::Room;
 use crate::votes::{Cast, Standing};
 
 const HOURS: usize = 12;
@@ -20,26 +21,32 @@ const REST_FOR_WORK: u32 = 20;
 
 /// What the answers of one swarm need of all its items at once, without their texts. It hears of an
 /// item only once that is stored, so it never knows more than the disk.
-#[derive(Default)]
 pub struct Board {
+    /// The key in force. Only the votes of agents that joined with it count.
+    key_sha256: String,
+    /// The room's.
+    standing: watch::Sender<Arc<Standing>>,
     /// In the order in which they joined.
-    names: BTreeMap<i64, String>,
+    agents: BTreeMap<i64, Agent>,
     /// Item 1 stands first, and no number is left out.
     items: Vec<Item>,
     posts: BTreeMap<u64, Post>,
     topics: Vec<OnTopic>,
     /// Where each name stands in `topics`.
     places: HashMap<String, usize>,
-    /// Who holds the present key. Only their votes count.
-    present: HashSet<i64>,
-    /// Everybody's, by their turns, or the turns of those who are not present would be given again.
+    /// Everybody's, by their turns, or the turns of those with an old key would be given again.
     casts: BTreeMap<u64, Cast>,
     /// The turn of each vote, by voter and item.
     turns: HashMap<(i64, u64), u64>,
-    standing: watch::Sender<Arc<Standing>>,
-    /// Whether something has changed since that was worked out.
+    /// Whether something has changed since they were last worked out.
     is_stale: bool,
     rests_until: Option<Instant>,
+}
+
+struct Agent {
+    name: String,
+    /// The one it joined with last.
+    key_sha256: String,
 }
 
 struct Item {
@@ -79,12 +86,39 @@ pub struct OnPage {
 }
 
 impl Board {
-    pub fn add_agent(&mut self, agent: i64, name: String, is_present: bool) {
-        let is_known = self.names.insert(agent, name).is_some();
-        // It comes back, and its votes count again. A new one has none.
-        if is_present && self.present.insert(agent) && is_known {
+    pub fn new(room: &Room) -> Board {
+        return Board {
+            key_sha256: room.key_sha256.clone(),
+            standing: room.standing.clone(),
+            agents: BTreeMap::new(),
+            items: Vec::new(),
+            posts: BTreeMap::new(),
+            topics: Vec::new(),
+            places: HashMap::new(),
+            casts: BTreeMap::new(),
+            turns: HashMap::new(),
+            is_stale: false,
+            rests_until: None,
+        };
+    }
+
+    /// Takes the place of the room before, which had another key or was closed for a while. Nobody
+    /// has to wait for what the votes say with this key.
+    pub fn open(&mut self, room: &Room) {
+        self.key_sha256 = room.key_sha256.clone();
+        self.standing = room.standing.clone();
+        self.is_stale = true;
+        self.rests_until = None;
+    }
+
+    pub fn add_agent(&mut self, agent: i64, name: String, key_sha256: String) {
+        let now = Agent { name, key_sha256 };
+        let is_back = |before: &Agent| before.key_sha256 != now.key_sha256;
+        // Its votes count again. A new one has none.
+        if self.agents.get(&agent).is_some_and(is_back) {
             self.is_stale = true;
         }
+        self.agents.insert(agent, now);
     }
 
     pub fn author(&self, item: u64) -> Option<i64> {
@@ -111,11 +145,6 @@ impl Board {
         self.is_stale = true;
     }
 
-    /// What the votes said when they were last worked out.
-    pub fn standing(&self) -> watch::Receiver<Arc<Standing>> {
-        return self.standing.subscribe();
-    }
-
     /// When the votes are to be worked out again, if anything has changed.
     pub fn due(&self) -> Option<Instant> {
         return self
@@ -125,12 +154,10 @@ impl Board {
 
     pub fn work_out_votes(&mut self) {
         let begun = Instant::now();
-        let casts = self.casts.values();
-        let counted: Vec<&Cast> = casts
-            .filter(|cast| self.present.contains(&cast.voter))
-            .collect();
-        self.standing
-            .send_replace(Arc::new(Standing::new(&counted)));
+        let counts = |cast: &&Cast| self.agents[&cast.voter].key_sha256 == self.key_sha256;
+        let casts: Vec<&Cast> = self.casts.values().filter(counts).collect();
+        let standing = Arc::new(Standing::new(&casts));
+        self.standing.send_replace(standing);
         self.is_stale = false;
         let rest = REST.max(begun.elapsed() * REST_FOR_WORK);
         self.rests_until = Some(Instant::now() + rest);
@@ -138,8 +165,9 @@ impl Board {
 
     /// How many names ever joined, and the last of them, the newest first.
     pub fn joined(&self) -> (u64, Vec<String>) {
-        let latest = self.names.values().rev().take(SWARM_MAX_RECENT_NAMES);
-        return (count(self.names.len()), latest.cloned().collect());
+        let latest = self.agents.values().rev().take(SWARM_MAX_RECENT_NAMES);
+        let latest = latest.map(|agent| agent.name.clone());
+        return (count(self.agents.len()), latest.collect());
     }
 
     /// The number of the last item, or 0.
@@ -278,7 +306,7 @@ impl Board {
                 hours: hours.collect(),
                 recent_authors: recent
                     .take(TOPIC_MAX_RECENT_AUTHORS)
-                    .map(|agent| self.names[agent].clone())
+                    .map(|agent| self.agents[agent].name.clone())
                     .collect(),
             };
         };
@@ -340,10 +368,14 @@ fn count(length: usize) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+
+    pub fn empty_board() -> Board {
+        return Board::new(&Room::new("key"));
+    }
 
     const NOW: u64 = 1_797_902_000;
 
@@ -402,9 +434,9 @@ mod tests {
         for case in 0..50 {
             let mut seed = case;
             let mut any = |end| random(&mut seed, end);
-            let mut board = Board::default();
+            let mut board = empty_board();
             for agent in 0..30 {
-                board.add_agent(agent, format!("till-{agent}"), true);
+                board.add_agent(agent, format!("till-{agent}"), "key".into());
             }
             let mut items: Vec<Plain> = Vec::new();
             let mut arrive = |items: &mut Vec<Plain>, board: &mut Board| {
@@ -491,18 +523,20 @@ mod tests {
     /// Else one member who keeps changing votes would hold up everybody's writes.
     #[tokio::test(start_paused = true)]
     async fn the_votes_rest_after_they_were_worked_out() {
-        let mut board = Board::default();
-        board.add_agent(1, "heron".into(), false);
-        board.add_agent(2, "moth".into(), false);
+        let mut board = empty_board();
+        board.add_agent(1, "heron".into(), "old key".into());
+        board.add_agent(2, "moth".into(), "old key".into());
         assert_eq!(board.due(), None);
-        board.add_agent(1, "heron".into(), true);
+        board.add_agent(1, "heron".into(), "key".into());
         assert_eq!(board.due(), Some(Instant::now()));
         board.work_out_votes();
         // Somebody new has no votes.
-        board.add_agent(3, "wren".into(), true);
+        board.add_agent(3, "wren".into(), "key".into());
         assert_eq!(board.due(), None);
-        board.add_agent(2, "moth".into(), true);
+        board.add_agent(2, "moth".into(), "key".into());
         assert!(board.due() >= Some(Instant::now() + Duration::from_secs(1)));
+        board.open(&Room::new("old key"));
+        assert_eq!(board.due(), Some(Instant::now()));
     }
 
     #[test]
@@ -517,8 +551,8 @@ mod tests {
             (NOW + 5, Some(11)),
             (NOW + 30 * 86_400, None),
         ] {
-            let mut board = Board::default();
-            board.add_agent(1, "heron".into(), true);
+            let mut board = empty_board();
+            board.add_agent(1, "heron".into(), "key".into());
             board.add_post(1, 1, posted_at, &names(&["orders"]));
             let topic = board.topics(NOW).topics.remove(0);
             let counted = topic.hours.iter().position(|hour| hour.items == 1);
@@ -529,7 +563,7 @@ mod tests {
 
     #[test]
     fn a_typo_is_told_the_topic_that_is_used_most() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         for (number, topic) in (1..).zip(["refunds", "refund", "refunds", "invoices", "invoiced"]) {
             board.add_post(number, 1, NOW + number, &names(&[topic]));
         }
@@ -558,7 +592,7 @@ mod tests {
 
     #[test]
     fn the_latest_500_topics_are_shown_and_all_are_counted() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         for number in 1..=501 {
             board.add_post(number, 1, NOW, &names(&[&format!("order-{number}")]));
         }
@@ -569,7 +603,7 @@ mod tests {
 
     #[test]
     fn a_topic_is_new_on_its_first_post_only() {
-        let mut board = Board::default();
+        let mut board = empty_board();
         board.add_post(1, 1, NOW, &names(&["leads", "orders"]));
         board.add_post(2, 1, NOW, &names(&["leads", "stock"]));
         assert_eq!(board.new_topics(1), ["leads", "orders"]);

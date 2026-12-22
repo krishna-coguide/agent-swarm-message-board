@@ -1,11 +1,14 @@
 //! Votes and ratings, as everybody sees them.
 
+use std::fs;
 use std::time::Duration;
 
+use qualm_server::sha256_hex;
 use qualm_wire::{Answer, Call, Rating, Refusal, Source, Vote, Votes};
 use tokio::time::{sleep, timeout};
 
 use crate::common::{Peer, Place, Server, credential, follow, join, key};
+use crate::reload::soon;
 
 async fn vote(peer: &mut Peer, item: u64, vote: Vote) -> Result<Votes, Refusal> {
     return match peer.call(Call::Vote { item, vote }).await {
@@ -128,18 +131,28 @@ async fn only_votes_of_names_with_the_present_key_count() {
     };
     let same = (Some(rating), votes(0, 3, Vote::None));
     assert_eq!(seen(&mut heron, 1).await, same);
-    server.stop().await;
 
-    let [old, new] = [1, 3].map(|number| qualm_server::sha256_hex(&key(number).0));
-    let server = Server::start(&place.file().replace(&old, &new)).await;
-    let back = async |name: &str, number| {
-        let back = join(key(3), name, credential(number));
-        return Peer::sign_in(server.address, back).await.unwrap();
+    // Now the key is changed while the server runs.
+    let change_to = |number| {
+        let [old, new] = [1, number].map(|number| sha256_hex(&key(number).0));
+        fs::write(place.path(), place.file().replace(&old, &new)).unwrap();
     };
-    let mut heron = back("heron", 1).await;
+    change_to(3);
+    let address = server.address;
+    let back = async |name: &str, number, with| {
+        let join = || join(key(with), name, credential(number));
+        return soon(address, join, &Refusal::BadKey).await;
+    };
+    let mut heron = back("heron", 1, 3).await;
     assert_eq!(seen(&mut heron, 1).await, (None, Votes::default()));
-    let mut moth = back("moth", 2).await;
+    let mut moth = back("moth", 2, 3).await;
     rated(&mut heron, 1, 0, 1, false).await;
     assert_eq!(seen(&mut moth, 1).await.1, votes(0, 1, Vote::Down));
+
+    // With the old key again, those count who never took the new one. They need not come back.
+    change_to(1);
+    let mut heron = back("heron", 1, 1).await;
+    rated(&mut heron, 1, 0, 2, true).await;
+    assert_eq!(seen(&mut heron, 1).await.1, votes(0, 2, Vote::None));
     server.stop().await;
 }

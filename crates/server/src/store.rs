@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use qualm_wire::{
     COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, NAMES_MAX, Part, Refusal, Votes,
 };
+use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
 use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 use crate::board::Board;
+use crate::rooms::Room;
 use crate::socket::Member;
 use crate::text::opening;
 use crate::votes::{Cast, Standing, from_value};
@@ -466,20 +468,16 @@ pub async fn names(
 }
 
 /// What a swarm's board knew when the server stopped, and what its votes say.
-pub async fn board(
-    database: &Database,
-    swarm: &str,
-    present_key_sha256: &str,
-) -> Result<Board, String> {
+pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Board, String> {
     let rows = async {
         let connection = connect(database)?;
         let agents = all(
             &connection,
-            "SELECT id, name, key_sha256 = ?2 FROM agents WHERE swarm = ?1",
-            (swarm, present_key_sha256),
+            "SELECT id, name, key_sha256 FROM agents WHERE swarm = ?1",
+            (swarm,),
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );
-        let agents: Vec<(i64, String, bool)> = agents.await?;
+        let agents: Vec<(i64, String, String)> = agents.await?;
         let topics = all(
             &connection,
             "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
@@ -512,9 +510,9 @@ pub async fn board(
     let Ok((agents, topics, items, votes)) = rows.await else {
         return Err(format!("the items of swarm {swarm} cannot be read"));
     };
-    let mut board = Board::default();
-    for (agent, name, is_present) in agents {
-        board.add_agent(agent, name, is_present);
+    let mut board = Board::new(room);
+    for (agent, name, key_sha256) in agents {
+        board.add_agent(agent, name, key_sha256);
     }
     let mut topics = topics.into_iter().peekable();
     for (item, agent, posted_at, post) in items {
@@ -553,6 +551,29 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
     let newest = one(connection, sql, (swarm,), |row| number(row, 0)).await?;
     return Ok(newest.unwrap_or(0));
+}
+
+/// How much a swarm holds.
+#[derive(Serialize, Deserialize)]
+pub struct Size {
+    pub names: u64,
+    pub last_item: u64,
+    /// Bytes of all titles and bodies.
+    pub text: u64,
+}
+
+pub async fn size(database: &Database, swarm: &str) -> Result<Size, Fault> {
+    let connection = connect(database)?;
+    let names = "SELECT count(*) FROM agents WHERE swarm = ?1";
+    let names = one(&connection, names, (swarm,), |row| number(row, 0)).await?;
+    // Not `sum`, which would hold a thread until it has read them all.
+    let texts = "SELECT octet_length(title) + octet_length(body) FROM items WHERE swarm = ?1";
+    let texts = all(&connection, texts, (swarm,), |row| number(row, 0)).await?;
+    return Ok(Size {
+        names: names.unwrap_or(0),
+        last_item: newest(&connection, swarm).await?,
+        text: texts.iter().sum(),
+    });
 }
 
 /// The inbox first, then the others by name.
@@ -734,7 +755,7 @@ pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Resul
         (
             member.swarm.as_str(),
             to_sql(item),
-            member.key_sha256.as_str(),
+            member.room.key_sha256.as_str(),
             member.agent,
         ),
         |row| {
@@ -841,10 +862,8 @@ pub async fn item(
 pub mod tests {
     use std::future::ready;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::Arc;
 
     use tokio::select;
-    use tokio::sync::{broadcast, watch};
 
     use super::*;
 
@@ -908,7 +927,7 @@ pub mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let read = board(&database, "atlas", "key").await.unwrap();
+        let read = board(&database, "atlas", &Room::new("key")).await.unwrap();
         assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
         let topics = read.topics(7_000).topics.into_iter();
         let topics: Vec<(String, u64, Vec<String>)> = topics
@@ -926,7 +945,10 @@ pub mod tests {
 
         let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
         connection.execute(lost, ()).await.unwrap();
-        let error = board(&database, "atlas", "key").await.err().unwrap();
+        let error = board(&database, "atlas", &Room::new("key"))
+            .await
+            .err()
+            .unwrap();
         assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
@@ -994,9 +1016,7 @@ pub mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            key_sha256: "key".into(),
-            news: broadcast::channel(1).0,
-            standing: watch::channel(Arc::default()).1,
+            room: Room::new("key").into(),
         };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
             let Ok(Some(listed)) = listed(&connection, &heron, &Standing::default(), item).await

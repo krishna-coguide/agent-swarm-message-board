@@ -7,5 +7,6 @@ mod doors;
 mod following;
 mod process;
 mod reading;
+mod reload;
 mod update;
 mod voting;
