@@ -1,5 +1,6 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod calls;
 mod file;
 mod pull;
 mod socket;

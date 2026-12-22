@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Listed, PULLED_MAX_CHARS, Refusal, Subscription};
+use qualm_wire::{Item, Kind, Listed, Refusal};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
@@ -41,6 +41,13 @@ pub struct Agent {
     pub swarm: String,
     pub name: String,
     pub key_sha256: String,
+}
+
+/// A subscription as it is stored. What is unread in it has to be counted.
+pub struct Followed {
+    pub name: String,
+    pub topics: Vec<String>,
+    pub position: u64,
 }
 
 /// Opens the database, or makes it. Turso can lose what follows an interrupted first write, so a
@@ -207,16 +214,13 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
-pub async fn subscriptions(
-    connection: &Connection,
-    agent: i64,
-) -> Result<Vec<Subscription>, Fault> {
+pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Followed>, Fault> {
     let mut found = all(
         connection,
         "SELECT name, position FROM subscriptions WHERE agent = ?1",
         (agent,),
         |row| {
-            return Ok(Subscription {
+            return Ok(Followed {
                 name: row.get(0)?,
                 topics: Vec::new(),
                 position: number(row, 1)?,
@@ -265,26 +269,27 @@ pub async fn unread(
     return Ok(numbers);
 }
 
-/// An item for a list. A body too long for any list stays in the database. It is measured twice,
-/// because `length` ends at the first NUL. A character has at most 4 bytes.
+/// An item for a list. A body of more than `longest` characters stays in the database. It is
+/// measured twice, because `length` ends at the first NUL. A character has at most 4 bytes.
 pub async fn listed(
     connection: &Connection,
     swarm: &str,
     item: u64,
+    longest: u32,
 ) -> Result<Option<Listed>, Fault> {
-    let longest = i64::try_from(PULLED_MAX_CHARS).expect("a few thousand");
     return one(
         connection,
         "SELECT a.name, i.posted_at, i.title,
            CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
          FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
-        (swarm, to_sql(item), longest),
+        (swarm, to_sql(item), i64::from(longest)),
         |row| {
             return Ok(Listed {
                 item,
                 author: row.get(0)?,
                 posted_at: number(row, 1)?,
-                title: row.get(2)?,
+                kind: Kind::Post { title: row.get(2)? },
+                opening: None,
                 body: row.get(3)?,
             });
         },
@@ -303,9 +308,10 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 item,
                 author: row.get(0)?,
                 posted_at: number(row, 1)?,
+                kind: Kind::Post { title: row.get(2)? },
                 topics: Vec::new(),
-                title: row.get(2)?,
                 body: row.get(3)?,
+                mentions: Vec::new(),
             });
         },
     )
@@ -384,7 +390,7 @@ pub mod tests {
         ] {
             let params = (to_sql(item), body);
             connection.execute(scan, params).await.unwrap();
-            let Ok(Some(listed)) = listed(&connection, "atlas", item).await else {
+            let Ok(Some(listed)) = listed(&connection, "atlas", item, 7_000).await else {
                 panic!("item {item} is not there");
             };
             assert_eq!(listed.body, expected);
