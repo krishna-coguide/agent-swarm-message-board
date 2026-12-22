@@ -10,8 +10,10 @@
     /** It does not stand at its file. */
     isNamed?: boolean;
     isOffered?: boolean;
+    /** Something is said of a picture, and that stays. */
+    hasSentence?: boolean;
   };
-  let { file, children, isNamed = false, isOffered = true }: Props = $props();
+  let { file, children, isNamed = false, isOffered = true, hasSentence = true }: Props = $props();
 
   const owner = getOwner();
   const taking = $derived(owner?.taking?.(file) ?? null);
@@ -93,7 +95,7 @@
   <div class="lines" role="group" aria-label="Take back {file.name}">
     <p>
       {file.kind.type === 'picture'
-        ? 'Take the picture out of this post for good? Your sentence stays.'
+        ? `Take the picture out of this post for good?${hasSentence ? ' Your sentence stays.' : ''}`
         : 'Take the file out of this post for good? What you wrote stays.'}
     </p>
     <p class="answers">
@@ -147,11 +149,10 @@
     }
 
     p + .answers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
       margin-top: 8px;
-    }
-
-    .answers button + button {
-      margin-left: 16px;
     }
   }
 
@@ -191,7 +192,7 @@
     /* Room for a finger. */
     &::after {
       position: absolute;
-      inset: -9px -8px;
+      inset: -9px -8px -7px;
       content: '';
     }
 
@@ -203,6 +204,11 @@
     &:disabled {
       opacity: 0.5;
     }
+  }
+
+  /* No press above their word: the second of two in haste hits the question. */
+  .answers button::after {
+    inset: 0 -8px -9px;
   }
 
   .small :global(:is(span:not(.name), button) + button),
@@ -220,14 +226,24 @@
 
   :global([data-width='phone']) {
     .lines {
+      font-size: 14px;
       line-height: 20px;
+    }
+
+    .lines p + .answers {
+      gap: 14px 28px;
+      margin-top: 14px;
+    }
+
+    .answers button::after {
+      inset: 0 -10px -24px;
     }
 
     .small {
       line-height: 26px;
     }
 
-    :is(.lines, .small) :global(button) {
+    .small :global(button) {
       font-size: 14px;
     }
   }
