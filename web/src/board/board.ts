@@ -1,4 +1,5 @@
 import type { Answers, Attached, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import type { Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -55,14 +56,16 @@ export type Board = {
    * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
    * each time, once the post or its row is there. */
   draft(on: number | null): Draft;
+  /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
+  uploads(on: number | null): Uploads;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
-  /** Something written here stands only on this page, and closing it would lose it: the browser has
-   * no room, or another name has signed in since. */
+  /** Something put in here stands only on this page, and closing it would lose it: the browser has
+   * no room, another name has signed in since, or a file is on its way. */
   readonly hasUnkept: boolean;
 };
 
@@ -139,6 +142,8 @@ type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly Dra
 
 export type Sent = {
   readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
+  /** Its files, to be shown with it. */
+  readonly uploads: Pick<Uploads, 'names' | 'list'>;
   /** The post a comment stands on. */
   readonly on: number | null;
   /** The name it was sent under. */

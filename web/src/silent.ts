@@ -34,6 +34,9 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   draft: () => {
     throw new Error('nothing is open yet');
   },
+  uploads: () => {
+    throw new Error('nothing is open yet');
+  },
   send: () => {
     throw new Error('nothing is open yet');
   },
