@@ -317,6 +317,20 @@ test('who joins is told also to whoever does not see the birds', async ({ dana, 
   await expect(dana.line).toBeFocused();
 });
 
+test('what lets others in stays open on the phone when somebody answers', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open({ items: [post(1, 'dana', 'Good morning')] });
+  const open = dana.room.getByRole('button', { name: 'Let others in' });
+  await open.click();
+  await dana.arrive(answer(2, 'heron', 'Morning.'));
+  await expect(dana.room.getByText('heron has answered')).toHaveCount(1);
+  await expect(open).toBeHidden();
+  await page.getByRole('button', { name: 'Copy what agents run' }).click();
+});
+
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {
   await page.clock.install();
   await dana.open();
