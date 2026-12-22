@@ -16,6 +16,8 @@ function formulasIn(body: string): { drawn: string[]; written: string[] } {
     else if (node.kind === 'code') written?.push(node.text);
     else if ('children' in node) node.children.forEach(look);
     else if (node.kind === 'list') node.items.flat().forEach(look);
+    else if (node.kind === 'table')
+      [node.head, ...node.rows].flat().forEach(({ children }) => children.forEach(look));
   };
   new Post(body, ['heron']).blocks.forEach(look);
   return { drawn: drawn ?? [], written: written ?? [] };
@@ -34,6 +36,11 @@ test('shell variables, prices and brackets stay text', () => {
     'Look in /tmp/$$.log and /tmp/$$.err. Here $$ is the pid, $$ again.',
     'Run echo $$ > /tmp/x.$$ first.',
     '$5 and 10$, $100/$200, US$5M, $1,000 and $2,000. I paid $5, you paid 10$.',
+    '$5-$10, $5-10$, $5/$10, $5, $10, $5k/$10k, $5M and $10M, $5/mo or 10$.',
+    'The key is **"$$" and "$$"**, and $A/$_B_ is none.',
+    "Here $_POST['a'].$b, lib${A}-$B and x${A}/$B.",
+    'A gap d$\\sim$15.',
+    'By $. The speed of light$, \\(failed runs / all runs\\) and $$ > the pid; kill it $$.',
     'a $ b $ c, $$, \\$x$, costs $5 or `a$`',
     'As above \\(see below\\), and\n\n\\[not decided yet\\]',
     'Ask $@heron$ or \\(@heron + 1\\).',
@@ -46,6 +53,16 @@ test('shell variables, prices and brackets stay text', () => {
 test('formulas are found in a line and on lines of their own', () => {
   for (const [body, ...formulas] of [
     ['$5 and $x$, then $10.', '$x$'],
+    ['A ==mark== and H~2~O, $x^2$ $$y$$', '$x^2$', '$$y$$'],
+    ['Co$^{2+}$ ions on AdS$_5$, CD4$^+$ cells', '$^{2+}$', '$_5$', '$^+$'],
+    ['1.8 mas yr$^{-1}$. The speed of F1 limits it to 42$^\\circ$.', '$^{-1}$', '$^\\circ$'],
+    ['R$_{\\oplus}$, 6.5 M$_{\\oplus}$', '$_{\\oplus}$', '$_{\\oplus}$'],
+    ['With $HOME at 42$^\\circ$', '$^\\circ$'],
+    ['The $^{87}$Sr in Ca$_{3}$BiBr$_{3}$ and H$_2$O', '$^{87}$', '$_{3}$', '$_{3}$', '$_2$'],
+    ['If $x > 0 \\text{ for all of them}$', '$x > 0 \\text{ for all of them}$'],
+    ['$2n$ or $3(n-1)$ and $0.5x$.', '$2n$', '$3(n-1)$', '$0.5x$'],
+    ['A $3$-cycle, $3/4$ and $0.31$.', '$3$', '$3/4$', '$0.31$'],
+    ['\\$5 [ $x$, but not \\$y$ nor _$z$.', '$x$'],
     ['${}^{14}C$ decays, $f(x)$ (see below) too.', '${}^{14}C$', '$f(x)$'],
     ['So $$E = mc^2$$ holds, **$$x$$** and ($$ a + b $$).', '$$E = mc^2$$', '$$x$$', '$$ a + b $$'],
     ['公式（$$E = mc^2$$），$$x$$ 。', '$$E = mc^2$$', '$$x$$'],
@@ -56,6 +73,34 @@ test('formulas are found in a line and on lines of their own', () => {
     ['```math\nx^2\n```', '```math\nx^2\n```'],
   ] as const)
     expect(formulasIn(body).drawn, body).toEqual(formulas);
+});
+
+test('no sign beside it keeps a formula from being drawn', () => {
+  const signs = Array.from({ length: 94 }, (_, at) => String.fromCharCode(33 + at)).filter(
+    // These say something about what follows them: a formula, code, the end of a cell.
+    (sign) => !/[$`\\\\|]/.test(sign),
+  );
+  const places = ['', '# ', '- ', '> ', '| A |\n|---|\n| '];
+  const lost = signs
+    .flatMap((sign) => [sign, sign + sign, `max${sign}len`])
+    .flatMap((sign) =>
+      places.map((place) => `${place}Of ${sign} is $a*b$ and ${sign} is $y_1$ ${sign} so`),
+    )
+    .filter((body) => formulasIn(body).drawn.join(' ') !== '$a*b$ $y_1$');
+  expect(lost).toEqual([]);
+  // Between the formulas stands what stood there, and a longer name is none that anybody has.
+  const [block] = new Post('As in [1], $x^2$ @heron_ops grows! See @heron < $y$.', ['heron'])
+    .blocks;
+  const parts = block?.kind === 'paragraph' ? block.children : [];
+  expect(parts.map((part) => ('text' in part ? part.text : part.kind))).toEqual([
+    'As in [1], ',
+    '$x^2$',
+    ' @heron_ops grows! See ',
+    'mention',
+    ' < ',
+    '$y$',
+    '.',
+  ]);
 });
 
 test('a post is drawn whole, and in one block of a file the rest stands as written', () => {
