@@ -41,6 +41,9 @@
     return isKnown ? untrack(gather) : null;
   });
 
+  /** Another one with each of these: the rows may be from an earlier visit until the first answer. */
+  const opening = $derived([round, list.talksWith]);
+
   function gather(): Around {
     return {
       talksWith: list.talksWith ?? NOBODY,
@@ -208,7 +211,7 @@
           {rows}
           href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
           isHeld={held === row.listed.item}
-          {round}
+          round={opening}
         />
       {/each}
       {#if list.hasMore}{#key rows.length}<div {@attach goesOn}></div>{/key}{/if}
