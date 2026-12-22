@@ -16,7 +16,7 @@
   const start = $derived(question.indexOf(name));
 </script>
 
-<div class="asked">
+<div class="asked" data-part="leaves">
   <p class="question">
     {#if start < 0}
       {question}

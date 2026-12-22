@@ -11,8 +11,10 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import type { Board } from '../board/board';
   import type { Width } from '../frame/width';
+  import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
   import { isPost, type PostSent } from './sent';
   import { sheetPath, type Step } from './sheet';
@@ -38,15 +40,13 @@
   let last = $state.raw(untrack(() => board.unsettled.find(isPost)));
   /** Whom it was to tell when it was sent. */
   let lastTold = $state.raw<string[]>([]);
+  let lastAsker = $state.raw<string | null>(null);
   const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
 
-  $effect(() => {
-    if (posted !== null && last) untrack(() => onsit(board.me, last?.call.topics ?? []));
-  });
-
-  function follow(sent: PostSent, told: string[]): void {
+  function follow(sent: PostSent, told: string[], asker: string | null): void {
     last = sent;
     lastTold = told;
+    lastAsker = asker;
   }
 
   const size = $derived<Size>(width === 'phone' ? 'phone' : areaWidth >= 1020 ? 'wide' : 'small');
@@ -63,16 +63,44 @@
     }[size],
   );
   const step = $derived.by((): Step => {
-    if (size === 'wide') return { width: textLeft - 50, height: 168, round: 28, inner: 40 };
-    if (size === 'small') return { width: textLeft - 26, height: 110, round: 28, inner: 28 };
+    if (size === 'wide')
+      return { width: textLeft - 50, height: 168, round: 28, inner: 40, corner: 28 };
+    if (size === 'small')
+      return { width: textLeft - 26, height: 110, round: 28, inner: 28, corner: 28 };
     return posted === null
-      ? { width: 86, height: 82, round: 20, inner: 20 }
-      : { width: 118, height: 112, round: 24, inner: 24 };
+      ? { width: 86, height: 82, round: 20, inner: 20, corner: 20 }
+      : { width: 118, height: 112, round: 24, inner: 24, corner: 24 };
   });
-  const outline = $derived(sheetPath(areaWidth, areaHeight, size === 'phone' ? 24 : 12, step));
+  const outline = $derived(
+    sheetPath(
+      { left: 0, top: 0, right: areaWidth, bottom: areaHeight },
+      size === 'phone' ? 24 : 12,
+      step,
+    ),
+  );
+
+  let area: HTMLElement;
+  /** From here "Posted." comes. Null: it stands there at once. */
+  let stood = $state.raw<Stood | null>(null);
+  /** The sheet on its way. */
+  let opening = $state.raw<string | null>(null);
+
+  // Before anything of the cards is taken away.
+  $effect.pre(() => {
+    if (posted === null || prefersReducedMotion.current) return;
+    if (untrack(() => size) !== 'phone') stood = untrack(() => lookAt(area));
+  });
+
+  async function arrive(places: Places, openBeak: (degrees: number) => void): Promise<void> {
+    if (!stood) return;
+    const stands = { ...places, step, width: areaWidth, height: areaHeight };
+    await move(area, stood, stands, { sheet: (path) => (opening = path), beak: openBeak });
+    opening = null;
+  }
 </script>
 
 <section
+  bind:this={area}
   aria-label="New post"
   data-size={size}
   style:--text-left="{textLeft}px"
@@ -81,7 +109,9 @@
   bind:clientHeight={areaHeight}
 >
   {#if areaWidth > 0 && (posted !== null || size === 'phone')}
-    <svg width={areaWidth} height={areaHeight} aria-hidden="true"><path d={outline} /></svg>
+    <svg width={areaWidth} height={areaHeight} aria-hidden="true">
+      <path d={opening ?? outline} />
+    </svg>
   {/if}
   {#if last && posted !== null}
     <Posted
@@ -94,6 +124,9 @@
         mentions: lastTold,
       }}
       {size}
+      asker={lastAsker}
+      arrive={stood && arrive}
+      {onsit}
       onfeed={onclose}
       {onopen}
     />

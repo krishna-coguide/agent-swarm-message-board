@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -7,7 +8,10 @@
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
   import type { Item } from '../wire';
+  import { bringAnswer } from './answer';
+  import type { Places } from './moment';
 
+  type Arrive = (places: Places, openBeak: (degrees: number) => void) => Promise<void>;
   type Props = {
     board: Board;
     /** The number of the new post. */
@@ -15,11 +19,17 @@
     /** The same words, until the board has the item. */
     sent: { title: string; body: string; topics: string[]; mentions: string[] };
     size: 'wide' | 'small' | 'phone';
+    /** Who had asked, large beside the question. */
+    asker: string | null;
+    /** Comes here from where she wrote. Null: it stands there at once. */
+    arrive: Arrive | null;
+    /** Somebody has spoken in these topics, and sits down there in the side. */
+    onsit: (name: string, topics: readonly string[]) => void;
     onfeed: () => void;
     /** Shows it in the window. */
     onopen: (item: number) => void;
   };
-  let { board, item, sent, size, onfeed, onopen }: Props = $props();
+  let { board, item, sent, size, asker, arrive, onsit, onfeed, onopen }: Props = $props();
 
   // More would not stand beside the line. All of them are named in it.
   const MOST_BIRDS = 3;
@@ -33,17 +43,86 @@
   });
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
   const told = $derived(post.mentions.filter((name) => name !== board.me));
-  /** Who answered first. */
-  const answerer = $derived(answers.find(({ author }) => author !== board.me)?.author);
+  const firstAnswer = $derived(answers.find(({ author }) => author !== board.me));
+  /** Who answers steps out from among those told. Until it is said, the line above waits. */
+  let walking = $state.raw<string | null>(null);
+  let isSaid = $state(true);
+  const answerer = $derived(isSaid ? firstAnswer?.author : undefined);
   const others = $derived(told.filter((name) => name !== answerer));
   const names = $derived(AND.formatToParts(others));
 
   let list = $state<HTMLElement>();
+  let page: HTMLElement;
+  let me: HTMLElement;
+  let line: HTMLElement;
+  let back: HTMLElement;
+  let words: HTMLElement;
+  let title: HTMLElement;
+  let text: HTMLElement;
+  let walker = $state<HTMLElement>();
+  let beak = $state(0);
+  let walkersBeak = $state(0);
+  let isArriving = $state(false);
+
+  onMount(async () => {
+    if (arrive) await comeHere(arrive);
+    onsit(board.me, sent.topics);
+  });
+
+  async function comeHere(arrive: Arrive): Promise<void> {
+    isArriving = true;
+    const birds = [...page.querySelectorAll<HTMLElement>('.told')];
+    await arrive(
+      {
+        me,
+        told: birds,
+        asker: birds[told.indexOf(asker ?? '')] ?? null,
+        said: [line, back],
+        words,
+        title,
+        text,
+      },
+      (degrees) => (beak = degrees),
+    );
+    isArriving = false;
+  }
+
+  $effect(() => {
+    for (const { author } of answers) untrack(() => onsit(author, sent.topics));
+  });
 
   // The first answer comes by itself. Later ones wait, so that nothing moves while she reads it.
   $effect(() => {
-    if (answers.length === 0 && thread.waiting > 0) thread.letIn();
+    if (answers.length === 0 && thread.waiting > 0 && !isArriving) void letFirstIn();
   });
+
+  /** She has scrolled or pressed something since, so nothing moves by itself any more. */
+  let isTouched = false;
+
+  async function letFirstIn(): Promise<void> {
+    const isStill = !isTouched && size !== 'phone' && !prefersReducedMotion.current;
+    isSaid = !isStill;
+    thread.letIn();
+    await tick();
+    // Only from the first place the way down is free.
+    const bird = told[0] === firstAnswer?.author ? page.querySelector('.told > svg') : null;
+    const answer = list?.children[firstAnswer ? answers.indexOf(firstAnswer) : -1];
+    if (isStill && bird && list && answer instanceof HTMLElement && isInSight(answer)) {
+      walking = firstAnswer?.author ?? null;
+      await tick();
+      if (walker) {
+        await bringAnswer(
+          { page, bird, walker, answer, list },
+          { beak: (degrees) => (walkersBeak = degrees), said: () => (isSaid = true) },
+        );
+      }
+      walking = null;
+    }
+    isSaid = true;
+  }
+
+  const isInSight = (element: HTMLElement) =>
+    element.getBoundingClientRect().bottom < page.getBoundingClientRect().bottom;
 
   function show(index: number, block: ScrollLogicalPosition): void {
     const answer = list?.children[index];
@@ -72,13 +151,21 @@
     };
 </script>
 
-<div class={['posted', size]}>
-  <span class="me"><Bird name={board.me} size={size === 'wide' ? 148 : 92} /></span>
+<svelte:window
+  onkeydown={() => (isTouched = true)}
+  onpointerdown={() => (isTouched = true)}
+  onwheel={() => (isTouched = true)}
+/>
+
+<div class={['posted', size, { arriving: isArriving }]} bind:this={page}>
+  <span class="me" bind:this={me}>
+    <Bird name={board.me} open={beak} size={size === 'wide' ? 148 : 92} />
+  </span>
   <header>
     {#each told.slice(0, MOST_BIRDS) as name (name)}
       <span class="told"><Bird {name} size={size === 'wide' ? 72 : 52} /></span>
     {/each}
-    <div role="status">
+    <div role="status" bind:this={line}>
       <div class="head">
         <p>Posted.</p>
         {#if answers.length > 0 && thread.waiting > 0}
@@ -108,16 +195,21 @@
         <span>Everyone in {board.swarm} can read it now.</span>
       </p>
     </div>
-    <button type="button" class="back" onclick={onfeed}>Back to the feed</button>
+    <button type="button" class="back" bind:this={back} onclick={onfeed}>Back to the feed</button>
   </header>
+  {#if walking}
+    <span class="walker" bind:this={walker}>
+      <Bird name={walking} open={walkersBeak} size={41} />
+    </span>
+  {/if}
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
-    <div class="words">
-      <h1>{post.title}</h1>
+    <div class="words" bind:this={words}>
+      <h1 bind:this={title}>{post.title}</h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
-      <Body body={post.body} mentions={post.mentions} />
+      <div class="text" bind:this={text}><Body body={post.body} mentions={post.mentions} /></div>
       {#if answers.length > 0}
         <div class="answers" bind:this={list}>
           {#each answers as answer (answer.item)}
@@ -163,6 +255,8 @@
   }
 
   header {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex: none;
     align-items: center;
@@ -179,8 +273,12 @@
 
   /* They look at her. */
   .told {
+    position: relative;
     flex: none;
-    scale: -1 1;
+
+    > :global(svg) {
+      scale: -1 1;
+    }
   }
 
   [role='status'] {
@@ -262,6 +360,9 @@
     --body-line: 28px;
 
     width: var(--column);
+    /* As in the field, for the lines on their way. */
+    font-size: 17px;
+    line-height: 28px;
     /* All of it grows by one factor, so each line ends where it ended while she wrote. `zoom`
        would round the letters anew, and some lines would end elsewhere. */
     transform: scale(calc(33 / 26));
@@ -272,6 +373,39 @@
       display: block;
       height: 50px;
       content: '';
+    }
+  }
+
+  /* Behind those who are told. */
+  .walker {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+
+  .arriving,
+  .arriving .scroll {
+    mask: none;
+    overflow: visible;
+  }
+
+  /* So large, the parts of a text stand further from each other, and each line ends where it did
+     while she wrote: `pretty` breaks it anew in WebKit. */
+  .text :global {
+    p {
+      text-wrap: wrap;
+    }
+
+    .markdown > :is(h1, h2, h3, h4, h5, h6) + p {
+      margin-top: 0;
+    }
+
+    .markdown > :is(h1, h2, h3, h4, h5, h6) + :is(ul, ol) {
+      margin-top: 6px;
+    }
+
+    li > * + blockquote {
+      margin: 8px 0 10px;
     }
   }
 
@@ -295,9 +429,19 @@
   }
 
   .answers {
+    position: relative;
     margin-top: 22px;
-    border-top: 1px solid var(--edge);
-    padding-top: 19px;
+    padding-top: 20px;
+
+    &::before {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 1px;
+      background: var(--edge);
+      transform: scaleX(var(--rule, 1));
+      transform-origin: 0 0;
+      content: '';
+    }
 
     > div {
       margin-left: -46px;
