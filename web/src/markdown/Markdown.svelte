@@ -1,10 +1,16 @@
 <script lang="ts">
-  import { getAbortSignal } from 'svelte';
+  import { getAbortSignal, type Snippet } from 'svelte';
   import Blocks from './Blocks.svelte';
   import { read } from './reader';
   import Text from './Text.svelte';
 
-  let { body, mentions }: { body: string; mentions: string[] } = $props();
+  type Props = {
+    body: string;
+    mentions: string[];
+    /** Stands there while the post is read. */
+    waiting?: Snippet;
+  };
+  let { body, mentions, waiting }: Props = $props();
 
   // Derived strings stop here if they are equal. So a parent that hands over new objects with
   // the same body and the same names does not make the post be read and drawn again.
@@ -13,18 +19,15 @@
   const reading = $derived(read({ body: text, mentions: names.split(' ') }, getAbortSignal()));
 </script>
 
-{#snippet source()}
+{#snippet undrawn()}
+  <p>This post could not be drawn. Here it is as it was written.</p>
   <pre class="source"><Text text={body} /></pre>
 {/snippet}
 
-{#snippet undrawn()}
-  <p>This post could not be drawn. Here it is as it was written.</p>
-  {@render source()}
-{/snippet}
-
 <div class="markdown">
+  <!-- Not the source while it is read: many long ones at once freeze the page. -->
   {#await reading}
-    {@render source()}
+    {@render waiting?.()}
   {:then blocks}
     {#if blocks}
       <svelte:boundary>
@@ -46,6 +49,13 @@
        keeps the focus ring of a link at the edge. */
     overflow: clip;
     overflow-clip-margin: 0.25rem;
+  }
+
+  /* As in Text.svelte, for coloured code and code in a line. If ordinary text ever gets a font
+     that joins signs, it needs this too. */
+  .markdown :global(code) {
+    font-kerning: none;
+    font-variant-ligatures: none;
   }
 
   .source {

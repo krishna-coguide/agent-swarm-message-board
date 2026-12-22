@@ -1,52 +1,55 @@
 import type { Block } from './tree';
 import type { Answer, Question } from './worker';
 
-const READING_MS = 1_000;
+// Counted bounds decide whether a post is drawn, so that it is the same on every machine. This is
+// only a net below them: it frees the posts behind one that nobody foresaw, or whose colours take
+// too long.
+const NET_MS = 6_000;
 
-// One worker reads one post at a time, so a slow post costs the others at most READING_MS.
-let worker: Promise<Worker | undefined> | undefined;
+let worker: Worker | undefined;
+let isReady = false;
 let lastAnswer: Promise<unknown> = Promise.resolve();
 
 /** Gives the tree to draw, or undefined if the source must be shown. Never rejects. */
 export function read(question: Question, left: AbortSignal): Promise<Block[] | undefined> {
+  // One worker reads one post at a time.
   const answer = lastAnswer.then(() => (left.aborted ? undefined : ask(question)));
   lastAnswer = answer;
   return answer;
 }
 
-async function ask(question: Question): Promise<Block[] | undefined> {
-  worker ??= startWorker();
-  const idleWorker = await worker;
-  if (!idleWorker) {
-    worker = undefined;
-    return undefined;
-  }
+function ask(question: Question): Promise<Block[] | undefined> {
   return new Promise((resolve) => {
+    const asked = (worker ??= new Worker(new URL('./worker.ts', import.meta.url), {
+      type: 'module',
+    }));
     let blocks: Block[] | undefined;
-    const clock = setTimeout(() => {
-      idleWorker.terminate();
+    let net: ReturnType<typeof setTimeout> | undefined;
+    const giveUp = () => {
+      clearTimeout(net);
+      asked.terminate();
       worker = undefined;
+      isReady = false;
       resolve(blocks);
-    }, READING_MS);
-    idleWorker.onmessage = ({ data }: MessageEvent<Answer>) => {
-      if (data !== 'idle') {
+    };
+    const hangNet = () => {
+      net = setTimeout(giveUp, NET_MS);
+    };
+    // Its file is not there, or is broken. The next post tries again.
+    asked.onerror = giveUp;
+    asked.onmessage = ({ data }: MessageEvent<Answer>) => {
+      if (data === 'ready') {
+        // Not before: on a slow line it would end the loading of each worker, and draw nothing.
+        isReady = true;
+        hangNet();
+      } else if (data === 'done') {
+        clearTimeout(net);
+        resolve(blocks);
+      } else {
         blocks = data;
-        return;
       }
-      clearTimeout(clock);
-      resolve(blocks);
     };
-    idleWorker.postMessage(question);
-  });
-}
-
-function startWorker(): Promise<Worker | undefined> {
-  return new Promise((resolve) => {
-    const starting = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    starting.onmessage = () => resolve(starting);
-    starting.onerror = () => {
-      starting.terminate();
-      resolve(undefined);
-    };
+    if (isReady) hangNet();
+    asked.postMessage(question);
   });
 }

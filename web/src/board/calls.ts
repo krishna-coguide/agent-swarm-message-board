@@ -20,7 +20,7 @@ type Entry = Options & {
 
 /** Lower goes first. Changes go in the order they were made and before any reading: "up" and
  * "take back" the other way round would leave a vote. */
-const RANKS = { watch: 0, change: 1, wish: 2, rest: 3 };
+const RANKS = { watch: 0, change: 1, wish: 2, look: 3, rest: 4 };
 
 /**
  * The place of each call, and what a lost connection does to it, sent or not:
@@ -141,5 +141,5 @@ export class Calls {
 
 function rankOf({ call, wished }: Entry): number {
   const { rank } = RULES[call.type];
-  return wished ? Math.min(rank, RANKS.wish) : rank;
+  return wished ? Math.min(rank, RANKS.look) : rank;
 }

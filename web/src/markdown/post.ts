@@ -1,18 +1,20 @@
 import { decodeHTMLStrict } from 'entities/decode';
 import { common, createLowlight } from 'lowlight';
 import type { MarkedToken, Token, Tokens } from 'marked';
-import { Bounds } from './bounds';
-import { lex } from './lex';
-import { MAX_TEXT_TURNS, turnsOf } from './turns';
-import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
+import { MAX_BIRDS, isTooLong, MAX_CHARACTERS, MAX_DEPTH } from './bounds';
+import { type InlineToken, lex, NAME } from './lex';
+import type { Block, Cell, Code, CodePart, Inline, LinkText, Phrase, Styled, Text } from './tree';
 
-const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
-// About two lines on a phone. Further down nobody sees which site a link opens.
-const MAX_LINK_TEXT = 80;
-// A line break, or a character that turns the direction of writing.
-const PARTS_LINK = /<br\s*\/?>| {2}\n|\\\n|[\u202a-\u202e\u2066-\u2069]/i;
+// Longer than this, the end of a link can be out of sight, and the site that stands there.
+const LONG_LINK = 300;
+// They have a width and no ink, and a browser does not close them up as it does spaces.
+const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
+// Between two spaces they would keep those apart.
+const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
+// A browser draws them as nothing, so the words at both sides would become one.
+const SPACE_WITHOUT_WIDTH = /[\v\f\x85\u2028\u2029]/g;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
@@ -28,16 +30,14 @@ type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 export class Post {
   readonly blocks: Block[];
   private readonly mentions: Set<string>;
-  private readonly bounds = new Bounds();
-  private readonly plainCode: {
-    block: { children: CodePart[] };
-    text: string;
-    language: string;
-  }[] = [];
+  private readonly plainCode: { block: Code; language: string }[] = [];
+  private characters = 0;
+  private birds = 0;
+  private depth = 0;
 
   constructor(body: string, mentions: string[]) {
     this.mentions = new Set(mentions);
-    this.blocks = this.readBlocks(lex(body));
+    this.blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
   }
 
   get namesLanguage(): boolean {
@@ -45,20 +45,16 @@ export class Post {
   }
 
   colourCode(): void {
-    for (const { block, text, language } of this.plainCode) {
-      this.bounds.endLine();
-      block.children = this.readColours(lowlight.highlight(language, text).children);
+    for (const { block, language } of this.plainCode) {
+      block.coloured = this.readColours(lowlight.highlight(language, block.text).children);
     }
   }
 
   private readBlocks(tokens: Token[]): Block[] {
-    return this.bounds.nested(() =>
-      (tokens as MarkedToken[]).flatMap((token) => this.readBlock(token)),
-    );
+    return this.nested(() => (tokens as MarkedToken[]).flatMap((token) => this.readBlock(token)));
   }
 
   private readBlock(token: MarkedToken): Block[] {
-    this.bounds.endLine();
     switch (token.type) {
       case 'space':
         return [];
@@ -69,16 +65,12 @@ export class Post {
       case 'checkbox':
         return [{ kind: 'line', children: this.readInlines([token]) }];
       case 'paragraph':
-        this.bounds.addElements(1);
         return [{ kind: 'paragraph', children: this.readInlines(token.tokens) }];
       case 'heading':
-        this.bounds.addElements(1);
         return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
       case 'blockquote':
-        this.bounds.addElements(1);
         return [{ kind: 'quote', children: this.readBlocks(token.tokens) }];
       case 'hr':
-        this.bounds.addElements(1);
         return [{ kind: 'rule' }];
       case 'list':
         return [this.readList(token)];
@@ -92,13 +84,13 @@ export class Post {
   }
 
   private readWritten(raw: string): Block {
-    this.bounds.addElements(1);
-    return { kind: 'written', children: this.readRaw(raw) };
+    return {
+      kind: 'written',
+      children: isTooLong(raw) ? [this.long(raw)] : this.readRaw(raw),
+    };
   }
 
   private readList(token: Tokens.List): Block {
-    // A number is an element too.
-    this.bounds.addElements(1 + token.items.length * (token.ordered ? 2 : 1));
     if (!token.ordered) {
       return { kind: 'list', items: token.items.map((item) => this.readBlocks(item.tokens)) };
     }
@@ -112,49 +104,29 @@ export class Post {
   }
 
   private readTable(token: Tokens.Table): Block {
-    const rows = 1 + token.rows.length;
-    // The scrolling box, table, head and body, then each row with its cells.
-    this.bounds.addElements(4 + rows * (1 + token.header.length));
     const readRow = (cells: Tokens.TableCell[]): Cell[] =>
-      cells.map(({ align, tokens }) => {
-        this.bounds.endLine();
-        return { align, children: this.readInlines(tokens) };
-      });
+      cells.map((cell) => ({ align: cell.align, children: this.readInlines(cell.tokens) }));
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
   private readCode(token: Tokens.Code): Block[] {
-    // The scrolling box, pre and code.
-    this.bounds.addElements(3);
-    this.bounds.addCharacters(token.text.length);
-    const block = {
-      kind: 'code' as const,
-      children: [{ kind: 'text' as const, text: token.text }],
-    };
+    this.addCharacters(token.text.length);
+    const block: Code = { kind: 'code', text: token.text };
     const info = token.lang ?? '';
     const language = info.split(/\s/)[0];
-    const turnsTooOften = turnsOf(token.text) >= MAX_TEXT_TURNS;
-    if (language && lowlight.registered(language) && !turnsTooOften) {
-      this.plainCode.push({ block, text: token.text, language });
+    if (language && lowlight.registered(language)) {
+      this.plainCode.push({ block, language });
     }
     if (info === '' || lowlight.registered(info)) return [block];
-    this.bounds.addElements(1);
-    return [{ kind: 'info', text: this.text(info).text }, block];
+    return [this.readWritten(info), block];
   }
 
   private readColours(nodes: Coloured): CodePart[] {
-    return this.bounds.nested(() =>
+    return this.nested(() =>
       joined(
         nodes.flatMap((node): CodePart[] => {
-          if (node.type === 'text') {
-            node.value.split('\n').forEach((line, index) => {
-              if (index > 0) this.bounds.endLine();
-              this.bounds.addToLine(line);
-            });
-            return [{ kind: 'text', text: node.value }];
-          }
+          if (node.type === 'text') return [{ kind: 'text', text: node.value }];
           if (node.type !== 'element') return [];
-          this.bounds.addElements(1);
           const classes = [node.properties.className].flat().join(' ');
           return [{ kind: 'coloured', classes, children: this.readColours(node.children) }];
         }),
@@ -163,46 +135,64 @@ export class Post {
   }
 
   private readInlines(tokens: Token[]): Inline[] {
-    return this.bounds.nested(() =>
+    return this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): Inline[] =>
-          token.type === 'link' || token.type === 'image'
-            ? [this.readLink(token)]
-            : this.readPhrase(token, (children) => this.readInlines(children)),
-        ),
+        (tokens as InlineToken[]).flatMap((token): Inline[] => {
+          switch (token.type) {
+            case 'long':
+              return [this.long(token.raw)];
+            case 'link':
+            case 'image':
+              return [this.readLink(token)];
+            default:
+              return this.readPhrase(token, (children) => this.readInlines(children));
+          }
+        }),
       ),
     );
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
     const url = webAddress(token);
-    if (!url || (partsLink(token.text) && !startsWithSite(token, url))) {
-      return this.text(token.raw);
-    }
-    this.bounds.addElements(token.title ? 3 : 2);
-    this.bounds.addCharacters(url.href.length + url.host.length);
-    const children = isLiteral(token) ? [this.text(token.text)] : this.readLinkText(token.tokens);
+    if (!url) return this.text(token.raw);
+    const isLong = token.text.length > LONG_LINK;
+    this.addCharacters(url.href.length + url.host.length);
+    const children = isLiteral(token)
+      ? [this.text(withoutGaps(token.text))]
+      : this.readLinkText(token.tokens);
     if (token.type === 'image') children.unshift(this.text('image: '));
     return {
       kind: 'link',
       address: url.href,
       site: url.host,
-      title: token.title ? this.text(decode(token.title)).text : '',
+      isLong,
+      // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
+      title: token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '',
       children,
     };
   }
 
+  // Nothing in it may part the link from the site behind it.
   private readLinkText(tokens: Token[]): LinkText[] {
-    return this.bounds.nested(() =>
+    const nodes = this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] =>
-          // Nobody could point at its address, so it is shown as written.
-          token.type === 'link' || token.type === 'image'
-            ? [this.text(token.raw)]
-            : this.readPhrase(token, (children) => this.readLinkText(children)),
-        ),
+        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
+          switch (token.type) {
+            // Nobody could point at the address of a link in a link, so it is shown as written.
+            case 'link':
+            case 'image':
+            case 'html':
+              return [this.text(token.raw)];
+            case 'br':
+              return [this.text(' ')];
+            default:
+              return this.readPhrase(token, (children) => this.readLinkText(children));
+          }
+        }),
       ),
     );
+    for (const node of nodes) if ('text' in node) node.text = withoutGaps(node.text);
+    return nodes;
   }
 
   private readPhrase<Child>(
@@ -213,14 +203,10 @@ export class Post {
       case 'strong':
       case 'em':
       case 'del':
-        this.bounds.addElements(1);
         return [{ kind: token.type, children: readChildren(token.tokens) }];
       case 'codespan':
-        this.bounds.addElements(1);
         return [{ kind: 'code', text: this.text(token.text).text }];
       case 'br':
-        this.bounds.addElements(1);
-        this.bounds.endLine();
         return [{ kind: 'break' }];
       case 'text':
         return this.readText(token.raw);
@@ -240,24 +226,38 @@ export class Post {
       .map((part, index) => {
         if (index % 2 === 0) return this.text(part);
         if (!this.mentions.has(part)) return this.text(`@${part}`);
-        this.bounds.addElements(1);
-        return { kind: 'mention', name: this.text(part).text };
+        this.birds += 1;
+        return { kind: 'mention', name: this.text(part).text, hasBird: this.birds <= MAX_BIRDS };
       });
   }
 
   private readRaw(raw: string): Phrase[] {
     return raw.split(LINE_BREAK).flatMap((part, index): Phrase[] => {
       if (index === 0) return [this.text(part)];
-      this.bounds.addElements(1);
-      this.bounds.endLine();
       return [{ kind: 'break' }, this.text(part)];
     });
   }
 
   private text(text: string): Text {
-    this.bounds.addCharacters(text.length);
-    this.bounds.addToLine(text);
+    this.addCharacters(text.length);
     return { kind: 'text', text };
+  }
+
+  private long(text: string): Inline {
+    return { kind: 'long', text: this.text(text).text };
+  }
+
+  private addCharacters(count: number): void {
+    this.characters += count;
+    if (this.characters > MAX_CHARACTERS) throw new RangeError('too many characters');
+  }
+
+  private nested<Result>(read: () => Result): Result {
+    this.depth += 1;
+    if (this.depth > MAX_DEPTH) throw new RangeError('nested too deep');
+    const result = read();
+    this.depth -= 1;
+    return result;
   }
 }
 
@@ -266,16 +266,9 @@ function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
 }
 
-/** A bare address of any length says first where it leads, if it is spelled as it is read. */
-function startsWithSite(token: Tokens.Link | Tokens.Image, url: URL): boolean {
-  if (!isLiteral(token) || !/^[!-~]+$/.test(token.text)) return false;
-  const start = `${url.protocol}//${url.host}`;
-  return token.text.startsWith(start) && /^(?:[/?#]|$)/.test(token.text.slice(start.length));
-}
-
-/** Its site must stand where the link is read. */
-function partsLink(text: string): boolean {
-  return text.length > MAX_LINK_TEXT || PARTS_LINK.test(text);
+function withoutGaps(text: string): string {
+  // The last one has no ink, but ends an isolation: the text could then turn the site round.
+  return text.replace(BLANK, ' ').replace(WITHOUT_WIDTH, '$1').replaceAll('\u2069', '');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {

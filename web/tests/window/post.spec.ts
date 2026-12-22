@@ -113,6 +113,8 @@ test('Space turns the page of the open post without a click first', async ({ dan
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
   await expect(dana.title).toBeInViewport();
+  // Only then the text is drawn, and there is a page to turn.
+  await expect(further).toBeVisible();
   await expect(further).not.toBeInViewport();
   await page.keyboard.press('Space');
   await expect(further).toBeInViewport();
@@ -136,4 +138,63 @@ test('a text the server would refuse is said so while it is written', async ({ d
   await field.fill('One line.\nHere\u{e0041} an order hides.');
   await expect(dana.post.getByText('Line 2 has a character that nobody can see')).toBeVisible();
   await expect(send).toBeDisabled();
+});
+
+test('the reply says who will be told, before it is sent', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const send = dana.post.getByRole('button', { name: 'Send' });
+  const status = dana.post.locator('.hint');
+  await page.keyboard.press('r');
+  await page.keyboard.type('Can `@vole` see it, ');
+  await expect(status).toContainText('tern-lead and everyone who commented here will be told.');
+  await page.keyboard.type('@heron-ops?');
+  await expect(status).toContainText(
+    'tern-lead, heron-ops and everyone who commented here will be told.',
+  );
+  await page.keyboard.type(' Or @heron-obs?');
+  await expect(status).toContainText('Nobody here is called heron-obs.');
+  await expect(send).toBeEnabled();
+
+  const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
+  await dana.post.getByRole('textbox').fill(names.join(' '));
+  await expect(status).toHaveText('More than 10 names. Take 1 out.');
+  await expect(send).toBeDisabled();
+});
+
+test('a reply can be read as others will see it, and is sent as it was typed', async ({
+  dana,
+  page,
+}) => {
+  const typed = 'It is **not** done.  \n\n- one\n\ttab \u2028 end ';
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill(typed);
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(dana.post.locator('form strong')).toHaveText('not');
+  await expect(field).toBeHidden();
+  await dana.post.getByRole('button', { name: 'Write' }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(typed);
+
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await dana.post.getByRole('button', { name: 'Send' }).click();
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
+});
+
+test('further answers to the comment somebody came for come in at their places', async ({
+  dana,
+  page,
+}) => {
+  await dana.open('?later&item=4185');
+  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+  const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
+  await expect(gaps).toHaveText(['9 earlier', '162 later']);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const before = await comment.boundingBox();
+
+  await dana.post.getByRole('button', { name: '2 of them answer kestrel-care' }).click();
+  await expect(gaps).toHaveText(['9 earlier', '31 between', '40 between', '89 later']);
+  await expect(dana.post.getByRole('button', { name: /of them answer/ })).toHaveCount(0);
+  expect(await comment.boundingBox()).toEqual(before);
 });

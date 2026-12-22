@@ -61,11 +61,13 @@
         </tbody>
       </table>
     </ScrollBox>
-  {:else if block.kind === 'info'}
-    <p class="info"><Text text={block.text} /></p>
   {:else if block.kind === 'code'}
     <ScrollBox name="Code">
-      <pre><code><Code parts={block.children} /></code></pre>
+      <pre><code
+          >{#if block.coloured}<Code parts={block.coloured} />{:else}<Text
+              text={block.text}
+            />{/if}</code
+        ></pre>
     </ScrollBox>
   {:else}
     <hr />
@@ -76,6 +78,8 @@
   /* Without it Firefox lays out a coloured block as one line box and needs seconds. */
   code {
     display: block;
+    /* As wide as its longest line: the boxes of Text.svelte stay inside their parent. */
+    width: max-content;
   }
 
   /* The first levels look as the browser draws them. If more moved in, a deep one would have no

@@ -6,17 +6,15 @@
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import Word from '../parts/Word.svelte';
-  import type { Refusal } from '../wire';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
-  import { together, Visit } from './visit.svelte';
-  import { NOT_KEPT, TROUBLES } from './words';
+  import { NOT_IN, together, type Turned, Visit } from './visit.svelte';
+  import { TROUBLES } from './words';
 
   type Props = {
     /** Null at the server's bare address: only the key knows which swarm it opens. */
     swarm: string | null;
-    /** What the server said to the cookie of this browser, if it was asked. */
-    refusal: Refusal | null;
+    refusal: Turned;
     enter: (swarm: string) => void;
   };
   let { swarm, refusal, enter }: Props = $props();
@@ -319,8 +317,8 @@
           <p class="keep" id="about-own">
             {#if step.at === 'unanswered'}
               Not confirmed. Retrying is safe.
-            {:else if step.at === 'joined' && step.kept === 'no'}
-              {NOT_KEPT}
+            {:else if step.at === 'joined' && (step.kept === 'no' || step.kept === 'foreign')}
+              {TROUBLES[NOT_IN[step.kept]].text(visit.name, false)}
             {:else if step.at === 'joined' && step.kept === 'old page'}
               This page is older than the server. Load it again.
               {#if visit.saved}Nothing you wrote is lost.{/if}

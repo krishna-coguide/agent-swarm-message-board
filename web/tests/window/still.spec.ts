@@ -10,8 +10,8 @@ test('new posts wait until they are let in, and what is being read does not move
   await dana.open(`?item=${CHECKOUT}`);
   const text = dana.post.getByText('Both workers read the old token');
   await expect(text).toBeVisible();
-  // While a text is read its source stands there, and is replaced.
-  await expect(dana.post.locator('.source')).toHaveCount(0);
+  // The place of a text is empty while it is read.
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
   const [before, rows] = [await text.boundingBox(), await dana.authors()];
 
   await page.evaluate((likeness) => {
@@ -45,14 +45,14 @@ for (const [width, height] of [
     await dana.open('?later&item=4185');
     const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
     await expect(comment).toBeInViewport({ ratio: 0.9 });
-    await expect(dana.post.locator('.source')).toHaveCount(0);
+    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
     const earlier = dana.post.getByRole('button', { name: '9 earlier' });
     await earlier.focus();
     const before = await comment.boundingBox();
 
     await earlier.press('Enter');
     await expect(dana.post.getByRole('button', { name: /earlier$/ })).toHaveCount(0);
-    await expect(dana.post.locator('.source')).toHaveCount(0);
+    await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
     expect(await comment.boundingBox()).toEqual(before);
   });
 }

@@ -60,6 +60,10 @@ export function whoIsHere(swarm: string): Promise<Reply> {
   });
 }
 
+/** A script never sees the server's own cookie. If it sees one of that name, another program on this
+ * host has set it, and the server cannot tell the two apart. */
+export const seesForeignCookie = () => /(?:^|; )qualm=/.test(document.cookie);
+
 /** Whether the server answers. The browser's own word on that is not to be trusted. */
 export async function isReachable(): Promise<boolean> {
   try {

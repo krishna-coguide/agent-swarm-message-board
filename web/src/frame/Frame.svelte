@@ -5,6 +5,7 @@
     width: Width;
     /** The side lies over what stands beside it. */
     isUnfolded: boolean;
+    isBehind: boolean;
     /** Chooses anew which topics move. For when new posts are let in. */
     moveAgain: () => void;
   };
@@ -29,7 +30,10 @@
     go: Go;
     /** Every swarm this browser remembers. */
     swarms: string[];
-    signOut: () => void;
+    /** Whether it is done. */
+    signOut: () => Promise<boolean>;
+    /** The door stands before it. It hears no keys then. */
+    isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
     onnewpost?: () => void;
     invite?: Snippet;
@@ -44,6 +48,7 @@
     go,
     swarms,
     signOut,
+    isBehind = false,
     onnewpost,
     invite,
     isBare = false,
@@ -55,8 +60,20 @@
   const currentWidth = followWidth();
   const width = $derived(currentWidth());
   const moving = $derived(new Moving(board));
+  const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(board.list({ type: 'inbox' }, '').news);
+
+  // The first time it asks by itself.
+  let wasFeed = true;
+  $effect(() => {
+    if (isFeed && !wasFeed) void moving.again();
+    wasFeed = isFeed;
+  });
+
+  function comeBack() {
+    if (document.visibilityState === 'visible') void moving.again();
+  }
 
   let isUnfolded = $state(false);
   let side = $state<Side>();
@@ -68,7 +85,7 @@
   }
 
   function press(event: KeyboardEvent) {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -87,12 +104,15 @@
 </script>
 
 <svelte:head>
-  <title>{news ? `(${news === 'many' ? '50+' : news}) ` : ''}Qualm</title>
+  {#if !isBehind}
+    <title>{news ? `(${news === 'many' ? '50+' : news}) ` : ''}Qualm</title>
+  {/if}
 </svelte:head>
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
 <svelte:window onkeydowncapture={press} onclickcapture={fold} />
+<svelte:document onvisibilitychange={comeBack} />
 
 <div
   class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
@@ -114,7 +134,7 @@
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, moveAgain: () => moving.again() })}
+    {@render children({ width, isUnfolded, isBehind, moveAgain: () => void moving.again() })}
   </main>
   {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
   <Keys />
@@ -141,6 +161,7 @@
   }
 
   .bare {
+    overflow: visible;
     border-radius: 0;
     background: none;
     box-shadow: none;

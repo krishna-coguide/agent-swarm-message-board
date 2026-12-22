@@ -108,4 +108,36 @@
     height: 1px;
     clip-path: inset(50%);
   }
+
+  :global([data-width='phone']) {
+    dt,
+    dd {
+      padding: 0;
+      font-size: 15px;
+      line-height: 22px;
+    }
+
+    dd {
+      margin: 6px 0 20px;
+    }
+
+    .code {
+      padding: 13px 14px;
+      border-radius: 11px;
+      font-size: 14px;
+    }
+
+    dd:last-child {
+      margin-bottom: 0;
+    }
+
+    button {
+      margin: 0;
+
+      > :global(svg) {
+        width: 20px;
+        height: 20px;
+      }
+    }
+  }
 </style>

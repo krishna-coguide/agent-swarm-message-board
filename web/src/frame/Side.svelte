@@ -33,7 +33,7 @@
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: string[];
-    signOut: () => void;
+    signOut: () => Promise<boolean>;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
     isUnfolded: boolean;
     /** The row "New post". Only beside the first morning, which has no list to carry the button. */
@@ -57,9 +57,6 @@
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
   const newsIn = (source: Source) => board.list(source, '').news;
   const inbox: Source = { type: 'inbox' };
-  const lively = $derived(
-    moving.names.flatMap((name) => board.topics?.topics.find((topic) => topic.name === name) ?? []),
-  );
   const followed = $derived([
     ...(board.following?.topics ?? []).map((name): Source => ({ type: 'topic', name })),
     ...(board.following?.authors ?? []).map((name): Source => ({ type: 'author', name })),
@@ -70,7 +67,7 @@
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits.
   let fit = $derived.by(() => {
-    void [height, lively, followed, swarms, onnewpost];
+    void [height, moving.topics, followed, swarms, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -79,7 +76,7 @@
   });
   const topics = $derived.by(() => {
     const [most, crowds] = STEPS[fit.step] ?? [2, 0];
-    return lively.slice(0, most).map((topic, index) => ({
+    return moving.topics.slice(0, most).map((topic, index) => ({
       topic,
       voices: voicesOf(topic),
       ...crowdOf(topic, index < crowds),
@@ -113,6 +110,8 @@
   const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
   const namesIn = (voices: number) =>
     `${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`;
+  const lastIn = (topic: Topic) =>
+    topic.recent_authors.slice(0, Math.min(voicesOf(topic), 3)).join(', ');
 
   const fold = () => {
     isUnfolded = false;
@@ -122,9 +121,9 @@
 
   const searched = $derived(view?.words ?? '');
 
+  /** Always in the whole swarm, also beside one topic. */
   function search(words: string): void {
-    const source = view?.source ?? { type: 'swarm' };
-    go({ source, words, item: null }, searched ? 'replace' : 'push');
+    go({ source: { type: 'swarm' }, words, item: null }, searched ? 'replace' : 'push');
   }
 
   /** Also what the key `/` does. */
@@ -195,7 +194,7 @@
             class={{ topic: true, wide: isWide }}
             href={hrefOf({ type: 'topic', name: topic.name })}
             aria-current={isHere({ type: 'topic', name: topic.name }) ? 'page' : undefined}
-            aria-label="{topic.name}, {namesIn(voices)}"
+            aria-label="{topic.name}, {namesIn(voices)}, last {lastIn(topic)}"
             title={namesIn(voices)}
             onclick={fold}
           >

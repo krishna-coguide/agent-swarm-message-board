@@ -1,8 +1,14 @@
-import { Marked, type Token, Tokenizer } from 'marked';
-import { Bounds } from './bounds';
+import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
+import { isTooLong, MAX_CELLS } from './bounds';
+
+/** A mention, with the name as its group. */
+export const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_-])/u;
+
+/** What stands in a paragraph, heading, cell or line of a list. A text that is too long is not read. */
+export type InlineToken = MarkedToken | { type: 'long'; raw: string };
 
 export function lex(body: string): Token[] {
-  const cells = new Bounds();
+  let cells = 0;
   const marked = new Marked({
     // In each of these, false leaves the decision to marked and undefined means "not this".
     tokenizer: {
@@ -13,6 +19,14 @@ export function lex(body: string): Token[] {
       del(source) {
         return source.startsWith('~~') ? false : undefined;
       },
+      // marked looks for the line under a heading once more at each line of an item, which takes
+      // over 25 seconds for 60 KB of wrapped prose.
+      lheading(source) {
+        const [paragraph = ''] = source.split(/\n[ \t]*\n/, 1);
+        return this.lexer.state.top || /^ {0,3}(?:=+|-+)[ \t]*$/m.test(paragraph)
+          ? false
+          : undefined;
+      },
       table(source) {
         const table = this.rules.block.table.exec(source);
         if (!table) return undefined;
@@ -22,7 +36,8 @@ export function lex(body: string): Token[] {
         // marked fills short rows up to the header, so 64 KB can ask for 128 million cells.
         // Stopping the worker is too late for the memory: count before they are made. The rule
         // also finds a heading that is underlined. One column multiplies nothing.
-        if (columns > 1) cells.addElements(columns * rows.length);
+        if (columns > 1) cells += columns * rows.length;
+        if (cells > MAX_CELLS) throw new RangeError('too many cells');
         const kept = rows.map((row) => keepSurplus(row, columns)).join('\n');
         const token = Tokenizer.prototype.table.call(this, `${head}\n${delimiters}\n${kept}`);
         // marked goes on behind what it finds in raw, so that must be the original.
@@ -30,7 +45,16 @@ export function lex(body: string): Token[] {
       },
     },
   });
-  return marked.lexer(body);
+  const lexer = new marked.Lexer(marked.defaults);
+  lexer.blockTokens(body.replace(/\r\n?/g, '\n'), lexer.tokens);
+  // Before marked reads inside them: some it reads as slowly as a browser lays them out.
+  lexer.inlineQueue = lexer.inlineQueue.filter(({ src, tokens }) => {
+    if (!isTooLong(src)) return true;
+    tokens.push({ type: 'long', raw: src } satisfies InlineToken);
+    return false;
+  });
+  // Nothing more to find: this reads the queue.
+  return lexer.lex('');
 }
 
 /** marked drops the cells beyond the header. With their pipes escaped the last cell has them. */

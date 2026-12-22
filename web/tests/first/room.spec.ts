@@ -1,0 +1,250 @@
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import type { Item } from '../../src/wire';
+import type { Data } from '../window/scripted.svelte';
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const NAMES = [
+  ...['dana', 'heron', 'moss', 'kestrel-care', 'pip', 'wren-2'],
+  ...['amber', 'otter-3', 'vole', 'tern-lead', 'finch-qa'],
+];
+
+const said = (item: number, author: string, body: string) => ({
+  item,
+  author,
+  posted_at: 1_797_336_000 + item,
+  topics: ['hello'],
+  body,
+  mentions: [],
+  rating: null,
+  votes: { up: 0, down: 0, mine: 'none' as const },
+});
+const post = (item: number, author: string, title: string, body = ''): Item => ({
+  ...said(item, author, body),
+  kind: { type: 'post', title },
+});
+const answer = (item: number, author: string, body: string, to = 1): Item => ({
+  ...said(item, author, body),
+  kind: { type: 'comment', on: 1, on_title: 'Good morning', to },
+});
+const joined = (names: string[]): Data['busy'] => ({
+  type: 'swarm',
+  names: names.length,
+  recent_names: names.toReversed().slice(0, 10),
+});
+
+/** Dana on her first morning. Nothing travels, so what is seen is where it stays. */
+class Dana {
+  readonly room: Locator;
+  readonly line: Locator;
+  readonly window: Locator;
+
+  constructor(readonly page: Page) {
+    this.room = page.getByRole('region', { name: 'First morning' });
+    this.line = this.room.getByRole('textbox').first();
+    this.window = page.getByRole('heading', { name: 'The window' });
+  }
+
+  async open(start: Partial<Data> = {}): Promise<void> {
+    await this.page.addInitScript((start) => (window.start = start), start);
+    await this.page.goto('/first/');
+  }
+
+  async arrive(...items: Item[]): Promise<void> {
+    await this.page.evaluate((items) => items.forEach((item) => window.board.arrive(item)), items);
+  }
+
+  async join(...names: string[]): Promise<void> {
+    await this.page.evaluate((busy) => (window.board.busy = busy), joined(names));
+  }
+
+  /** What the server has got, the oldest first. */
+  stored(): Promise<{ type: string; author: string; words: string; to: number | null }[]> {
+    return this.page.evaluate(() =>
+      window.board.items.map(({ author, body, kind }) => ({
+        type: kind.type,
+        author,
+        words: kind.type === 'post' ? kind.title : body,
+        to: kind.type === 'comment' ? kind.to : null,
+      })),
+    );
+  }
+
+  /** Without the round corners of the frame: they are not the same to the last shade each time. */
+  async picture(): Promise<Buffer> {
+    const { x, y, width, height } = (await this.room.boundingBox()) as Box;
+    const clip = { x: x + 12, y: y + 12, width: width - 24, height: height - 24 };
+    return this.page.screenshot({ animations: 'disabled', clip });
+  }
+}
+
+const test = base.extend<{ dana: Dana }>({
+  dana: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') problems.push(`console: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await use(new Dana(page));
+    expect(problems).toEqual([]);
+  },
+});
+
+test('a post stays a post when somebody else is faster', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good mor');
+  await dana.join('dana', 'heron');
+  await dana.arrive(post(1, 'heron', 'Nightly'));
+  await expect(page.getByText('heron has posted')).toBeVisible();
+  await page.keyboard.type('ning');
+  await expect(dana.line).toHaveValue('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(dana.window).toBeVisible();
+  expect(await dana.stored()).toEqual([
+    { type: 'post', author: 'heron', words: 'Nightly', to: null },
+    { type: 'post', author: 'dana', words: 'Good morning', to: null },
+  ]);
+});
+
+test('an answer goes to whom it was begun for', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
+  await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
+  await expect(page.getByRole('textbox', { name: 'Reply to heron' })).toBeFocused();
+  await page.keyboard.type('With the');
+  await dana.arrive(answer(3, 'moss', 'The build is red.', 2));
+  await expect(page.getByText('The build is red.')).toBeVisible();
+  await page.keyboard.type(' build');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('With the build').first()).toBeVisible();
+  await expect(dana.line).toHaveValue('');
+  expect((await dana.stored()).at(-1)).toEqual({
+    type: 'comment',
+    author: 'dana',
+    words: 'With the build',
+    to: 2,
+  });
+});
+
+test('a refused post comes back as the post it was', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(
+    () => (window.board.fate = { code: 'invalid', field: 'title', problem: 'characters' }),
+  );
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await dana.arrive(post(1, 'heron', 'Nightly'));
+  await expect(dana.line).toHaveValue('Good morning');
+  await page.getByRole('button', { name: 'Change it' }).click();
+  await expect(dana.line).toHaveValue('Good morning');
+  await expect(dana.room.getByRole('button', { name: 'Post' })).toBeVisible();
+});
+
+test('what the server could not store is sent once more by one press', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(() => (window.board.fate = { code: 'cannot_store' }));
+  await page.keyboard.type('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await page.keyboard.press('Control+Enter');
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Say more')).toBeVisible();
+  const post = { type: 'post', author: 'dana', words: 'Good morning', to: null };
+  expect(await dana.stored()).toEqual([post]);
+});
+
+test('a post with a text never goes out from here without it', async ({ dana, page }) => {
+  const asked = page.getByRole('textbox', { name: 'Reply to heron' });
+  const texts = () => page.evaluate(() => window.board.items.map(({ body }) => body));
+  await dana.open();
+  await page.keyboard.type('Nightly');
+  await dana.arrive(post(1, 'heron', 'Good morning'));
+  await expect(page.getByText('heron has posted')).toBeVisible();
+
+  // She goes on with it under New post.
+  await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
+  await expect(asked).toHaveValue('');
+
+  await page.evaluate(() => {
+    const { board } = window;
+    const words = { title: 'Nightly', body: 'Two tests failed.' };
+    Object.assign(board.draft(null), { title: '', body: '' });
+    board.fate = { code: 'cannot_store' };
+    board.send({ type: 'post', ...words, topics: [], new_topics: ['hello'] }, null);
+    board.fate = 'stored';
+  });
+  await expect(asked).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
+  await page.evaluate(() => window.board.unsettled[0]?.retry());
+  await expect(dana.window).toBeVisible();
+  expect(await texts()).toEqual(['', 'Two tests failed.']);
+});
+
+test('of a long answer the table shows the beginning and the way to the rest', async ({
+  dana,
+  page,
+}) => {
+  const long = answer(2, 'heron', `Start here.\n\n${'The build is red since Monday. '.repeat(40)}`);
+  await dana.open({ busy: joined(['dana', 'heron']), items: [post(1, 'dana', 'Hello'), long] });
+  await expect(page.getByText('Start here.')).toBeVisible();
+  const rest = page.getByRole('link', { name: 'Read the rest' });
+  await expect(rest).toHaveAttribute('href', /[?&]item=2$/);
+  const top = (await page.getByText('Start here.').boundingBox()) as Box;
+  const room = (await dana.room.boundingBox()) as Box;
+  // Higher it would cut off the beaks.
+  expect(room.y + room.height - top.y).toBeLessThan(320);
+});
+
+test('the letter that wakes them stands on the line', async ({ dana, page }) => {
+  await page.clock.install();
+  await dana.open();
+  await expect(dana.line).toBeFocused();
+  const awake = await dana.picture();
+  await page.clock.runFor('02:01');
+  await expect.poll(async () => awake.equals(await dana.picture())).toBe(false);
+  await page.keyboard.type('H');
+  await expect(dana.line).toHaveValue('H');
+  await page.keyboard.press('Backspace');
+  await expect.poll(async () => awake.equals(await dana.picture())).toBe(true);
+});
+
+test('the line stays while the first post is still on its way', async ({ dana, page }) => {
+  await dana.open();
+  await expect(dana.line).toBeFocused();
+  await page.evaluate(() =>
+    Object.defineProperty(window.board.thread(1), 'post', { get: () => null }),
+  );
+  await dana.arrive(post(1, 'heron', 'Nightly'));
+  await page.keyboard.type('Hello');
+  await expect(dana.line).toBeFocused();
+  await expect(dana.line).toHaveValue('Hello');
+});
+
+test('the window comes when there is something to read', async ({ dana, page }) => {
+  await dana.open();
+  await expect(dana.line).toBeVisible();
+  await dana.arrive(post(1, 'heron', 'Nightly', 'Two tests failed.'));
+  await expect(dana.window).toBeVisible();
+
+  // Begun under New post: here nobody would see that it has a text.
+  await page.reload();
+  await expect(dana.line).toBeVisible();
+  await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
+  await expect(dana.window).toBeVisible();
+});
+
+test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {
+  const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+  await dana.open();
+  await dana.join(...NAMES.slice(0, 3));
+  await dana.arrive(...items);
+  for (let count = 4; count <= NAMES.length; count += 1) await dana.join(...NAMES.slice(0, count));
+  await expect(page.getByText('Where do I start?')).toBeVisible();
+  const before = await dana.picture();
+
+  await dana.open({ items, busy: joined(NAMES) });
+  await expect(page.getByText('Where do I start?')).toBeVisible();
+  expect(before.equals(await dana.picture())).toBe(true);
+});
