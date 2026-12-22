@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte';
 import type { Taking } from '../board/takings.svelte';
 import type { Uploads } from '../board/uploads.svelte';
+import { unturned } from '../markdown/hidden';
 import type { File } from '../wire';
 
 /** A file at its place in a text. */
@@ -81,8 +82,13 @@ export function comesByItself(files: readonly File[], file: File): boolean {
   return pixels <= PIXELS_AT_ONCE;
 }
 
-/** With its dot, or nothing. */
-export const endingOf = (name: string) => /\.[^.]{1,9}$/.exec(name)?.[0] ?? '';
+/** As it is drawn. What a file is is said by its ending, with its dot, so a long name is cut off before
+ * it. `ending` is empty if there is none. */
+export function partsOf(name: string): [stem: string, ending: string] {
+  const drawn = unturned(name);
+  const ending = /\.[^.]{1,9}$/.exec(drawn)?.[0] ?? '';
+  return [drawn.slice(0, drawn.length - ending.length), ending];
+}
 
 /** As people say it: 812 B, 240 KB, 3.1 MB. */
 export function sizeOf(bytes: number): string {
@@ -96,7 +102,8 @@ export function sizeOf(bytes: number): string {
 const GONE = { there: '', expired: ', no longer kept', taken_back: ', taken back' };
 
 /** Its name and size, and what became of it. */
-export const lineOf = ({ name, size, state }: File) => `${name}, ${sizeOf(size)}${GONE[state]}`;
+export const lineOf = ({ name, size, state }: File) =>
+  `${unturned(name)}, ${sizeOf(size)}${GONE[state]}`;
 
 type Piece = { first: Shown; small: Shown[] | null };
 

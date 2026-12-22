@@ -19,7 +19,7 @@ const HONEST = new RegExp(
     String.raw`(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier})\u200d(?=\p{Extended_Pictographic})`,
     String.raw`(?<=[${JOINED}])[\u200c\u200d]`,
     String.raw`(?<=\p{Script=Mongolian})[\u180b-\u180f]`,
-    String.raw`(?<=${RTL_LETTER}${NEAR})${MARK}|${MARK}(?=${NEAR}${RTL_LETTER})`,
+    String.raw`(?<=${RTL_LETTER}\p{M}*${NEAR})${MARK}|${MARK}(?=${NEAR}${RTL_LETTER})`,
     String.raw`(?<=[${UNSPACED}])\u200b|\u200b(?=[${UNSPACED}])`,
   ].join('|'),
   'uy',

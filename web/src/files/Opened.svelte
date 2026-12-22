@@ -90,11 +90,11 @@
   </div>
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
-      <span class="late">{file.name}</span>
+      <span class="late">{unturned(file.name)}</span>
     {:else if title && !isTooMuch}
       {#if isOpened}<Hidden text={title} />{:else}{unturned(title)}{/if}
     {:else}
-      {file.name}
+      {unturned(file.name)}
     {/if}
   </h1>
   <div class="by">

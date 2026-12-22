@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addressOf, getOwner } from '../files/shown';
   import { getAround } from './around';
+  import { unturned } from './hidden';
   import Inlines from './Inlines.svelte';
   import type { Inline } from './tree';
 
@@ -18,7 +19,7 @@
   {#if word.isNamed || isPicture}
     {@render text()}
   {:else}
-    {@render text()} <bdi class="site">({word.name})</bdi>
+    {@render text()} <bdi class="site">({unturned(word.name)})</bdi>
   {/if}
 {/snippet}
 
