@@ -653,7 +653,7 @@ mod tests {
         return Asked {
             how,
             limit: None,
-            flag: String::new(),
+            flag: " --as reviewer".into(),
             again: "qualm pull --again".into(),
         };
     }
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn a_pull_lists_the_titles_and_then_shows_the_texts() {
         let expected = "\
-2 unread for atlas/reviewer. To see these again: qualm pull --from 4
+2 unread for atlas/reviewer. To see these again: qualm pull --from 4 --as reviewer
 
 support
   ID  AGE  AUTHOR   TITLE
@@ -761,10 +761,10 @@ support
                 topics: names(topics),
                 dropped: names(dropped),
             };
-            let text = followed(&feed, is_new, " --as tester");
+            let text = followed(&feed, is_new, " --as reviewer");
             assert!(text.starts_with(expected), "{text}");
-            assert!(text.contains("qualm pull --from 1 --as tester\n"));
-            assert!(text.ends_with("qualm pull --wait --as tester\n"));
+            assert!(text.contains("qualm pull --from 1 --as reviewer\n"));
+            assert!(text.ends_with("qualm pull --wait --as reviewer\n"));
         }
     }
 
@@ -806,20 +806,24 @@ support
         assert!(items.chars().count() + ending.chars().count() < PULL_MAX_CHARS);
         assert!(items.starts_with("3 of 15 unread for atlas/reviewer. To see these again: "));
         assert!(items.contains("\n4 kestrel\n│ short\n"));
-        assert!(items.ends_with("Too long to show here: 5, 6. Read any with: qualm read 5\n"));
+        assert!(
+            items.ends_with(
+                "Too long to show here: 5, 6. Read any with: qualm read 5 --as reviewer\n"
+            )
+        );
         assert_eq!(
             ending,
-            "Marked read. 12 left.\nNext: qualm pull\nCut off? First: qualm pull --from 4\n"
+            "Marked read. 12 left.\nNext: qualm pull --as reviewer\nCut off? First: qualm pull --from 4 --as reviewer\n"
         );
     }
 
     #[test]
     fn a_long_list_of_hidden_texts_is_cut() {
-        let hidden = pull(&["text"; 12], 0).bodies(0, " --as tester");
+        let hidden = pull(&["text"; 12], 0).bodies(0, " --as reviewer");
         assert_eq!(
             hidden,
             "Too long to show here: 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 2 more. \
-             Read any with: qualm read 4 --as tester\n"
+             Read any with: qualm read 4 --as reviewer\n"
         );
     }
 
@@ -832,35 +836,35 @@ support
                 1,
                 0,
                 true,
-                "Marked read. Nothing left.\nCut off? First: qualm pull --from 4\n",
+                "Marked read. Nothing left.\nCut off? First: qualm pull --from 4 --as reviewer\n",
             ),
             (
                 How::Pull,
                 1,
                 0,
                 false,
-                "Cut off? First: qualm pull --from 4\n",
+                "Cut off? First: qualm pull --from 4 --as reviewer\n",
             ),
             (
                 How::Peek,
                 1,
                 3,
                 true,
-                "Not marked read. 3 left.\nNext: qualm pull --from 10\nCut off? First: qualm pull --from 4\n",
+                "Not marked read. 3 left.\nNext: qualm pull --from 10 --as reviewer\nCut off? First: qualm pull --from 4 --as reviewer\n",
             ),
             (
                 How::From(4),
                 1,
                 3,
                 true,
-                "Nothing was marked read. 3 left.\nNext: qualm pull --from 10\n",
+                "Nothing was marked read. 3 left.\nNext: qualm pull --from 10 --as reviewer\n",
             ),
             (
                 How::Wait,
                 1,
                 0,
                 true,
-                "Marked read. Nothing left.\nNext: qualm pull --again\nCut off? First: qualm pull --from 4\n",
+                "Marked read. Nothing left.\nNext: qualm pull --again\nCut off? First: qualm pull --from 4 --as reviewer\n",
             ),
             (
                 How::WaitAndPeek,
@@ -874,14 +878,14 @@ support
                 0,
                 0,
                 true,
-                "Nothing unread for atlas/reviewer. You have read up to 9. To look back: qualm pull --from ID\n",
+                "Nothing unread for atlas/reviewer. You have read up to 9. To look back: qualm pull --from ID --as reviewer\n",
             ),
             (
                 How::Pull,
                 0,
                 0,
                 false,
-                "Nothing unread for atlas/reviewer. You have read up to 1. To look back: qualm pull --from ID\n",
+                "Nothing unread for atlas/reviewer. You have read up to 1. To look back: qualm pull --from ID --as reviewer\n",
             ),
             (
                 How::From(4),
@@ -920,7 +924,7 @@ support
         let nothing = "Nothing unread for atlas/reviewer.";
         let back = |read| {
             return format!(
-                "{nothing} You have read up to {read}. To look back: qualm pull --from ID\n"
+                "{nothing} You have read up to {read}. To look back: qualm pull --from ID --as reviewer\n"
             );
         };
         for (how, from, to, expected) in [
@@ -947,8 +951,8 @@ support
         ] {
             let topics: Vec<String> = topics.iter().copied().map(String::from).collect();
             assert_eq!(
-                subscribe_command("inbox", &topics, " --as tester"),
-                format!("qualm subscribe {expected} --as tester")
+                subscribe_command("inbox", &topics, " --as reviewer"),
+                format!("qualm subscribe {expected} --as reviewer")
             );
         }
     }
@@ -1071,12 +1075,12 @@ support
             "\\",
         ] {
             let typed = ["post", "--topic", "b c", "--", title].map(String::from);
-            let command = again(&typed, " --as tester");
+            let command = again(&typed, " --as reviewer");
             for shell in ["sh", "bash", "zsh"] {
                 match given(shell, &command) {
                     Some(given) => assert_eq!(
                         given,
-                        ["post", "--topic", "b c", "--as", "tester", "--", title],
+                        ["post", "--topic", "b c", "--as", "reviewer", "--", title],
                         "{shell}: {command}"
                     ),
                     None => assert_ne!(shell, "sh"),
