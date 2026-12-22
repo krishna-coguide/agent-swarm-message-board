@@ -5,7 +5,15 @@ import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
 import type { Mark } from './named';
 import type { Live, Shared } from './shared';
-import { type Discussion, type Hole, isHole, type Read, type Room, ThreadKeeper } from './thread';
+import {
+  type Discussion,
+  type Hole,
+  isHole,
+  type Read,
+  type Room,
+  STEP,
+  ThreadKeeper,
+} from './thread';
 
 /** Characters of comments in one answer. */
 const ROOMS: Record<Room, number> = {
@@ -93,6 +101,7 @@ export class LiveThread implements Thread, Live {
       type: 'gap',
       id: `gap ${id}`,
       count: loaded.length + left,
+      items: left || loaded.length > STEP ? null : loaded.flatMap(({ asItem }) => asItem ?? []),
       answers: answers.length
         ? { count: answers.length, show: () => this.keeper.showAnswers(id) }
         : null,

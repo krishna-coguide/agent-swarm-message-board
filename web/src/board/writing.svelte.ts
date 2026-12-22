@@ -13,7 +13,7 @@ export class LiveDraft implements Draft {
 
   constructor(
     private readonly on: Mark | null,
-    private kept: Kept,
+    private readonly kept: Kept,
   ) {
     this.text = kept.draft(on) ?? NOTHING;
   }
@@ -81,12 +81,6 @@ export class LiveDraft implements Draft {
     this.text = text;
   }
 
-  /** The same person goes on under another name. */
-  moveTo(kept: Kept): void {
-    this.kept = kept;
-    if (!isEmpty(this.text)) kept.keepDraft(this.on, this.text);
-  }
-
   private write(change: Partial<Text>): void {
     const text = { ...this.text, ...change, changedAt: Date.now() };
     this.text = isEmpty(text) ? { ...text, changedAt: 0 } : text;
@@ -126,14 +120,12 @@ export class LiveSent implements Sent {
   private known = $state.raw<Exclude<Sent['state'], { type: 'waiting' }>>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
-  /** Another name has signed in since. This browser keeps it no more, it stands only on the page. */
-  isOver = false;
   readonly uploads: Sent['uploads'];
   private readonly delivery: Delivery;
 
   constructor(
     private readonly letter: Letter,
-    private post: Post,
+    private readonly post: Post,
   ) {
     const { calls, kept, newest } = post;
     this.delivery = new Delivery(
@@ -171,7 +163,7 @@ export class LiveSent implements Sent {
   }
 
   retry(): void {
-    if (!this.isOver && this.known.type === 'unconfirmed') void this.delivery.retry();
+    if (this.known.type === 'unconfirmed') void this.delivery.retry();
   }
 
   takeBack(): void {
@@ -204,15 +196,7 @@ export class LiveSent implements Sent {
     if (this.isArriving) this.post.drop(this);
   }
 
-  /** Another name is signed in, and in that name it must not go out. */
-  moveTo(post: Post): void {
-    this.post = post;
-    this.isOver = true;
-    if (this.known.type === 'sending') this.known = { type: 'unconfirmed', refusal: null };
-  }
-
   private hear(state: Exclude<Sent['state'], { type: 'waiting' }>): void {
-    if (this.isOver) return;
     this.known = state;
     if (state.type !== 'stored') return this.post.kept.keepLetter(this.letter);
     this.post.kept.dropLetter(this.letter);

@@ -191,3 +191,40 @@ test('nothing below a post falls when its text is drawn', async ({ dana, page })
   }, CHECKOUT);
   expect(tops).toHaveLength(1);
 });
+
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open('?item=4159');
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open('?item=4159');
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
+});
+
+test('under a post without a text its votes and comments are seen', async ({ dana, page }) => {
+  await dana.open('?silent');
+  const answer = await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (post) post.body = '';
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+    return board.items.find(({ kind }) => kind.type === 'comment' && kind.to === item)?.item;
+  }, CHECKOUT);
+  const comment = dana.post.getByRole('article').first();
+  await expect(comment).toBeVisible();
+  await expect(dana.post.getByRole('button', { name: 'Agree', exact: true }).first()).toBeVisible();
+  // Also for whoever comes for one of them.
+  await page.evaluate((item) => {
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, answer);
+  await expect(page).toHaveURL(new RegExp(`item=${answer}$`));
+  await expect(comment).toBeVisible();
+});

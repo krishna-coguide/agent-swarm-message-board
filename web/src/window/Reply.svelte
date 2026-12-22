@@ -267,7 +267,8 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: 12px;
-    margin: 0 44px 14px;
+    /* 12 further out on both sides than the text above it. */
+    margin: 0 max(44px, 50% - 352px) 14px;
     padding: 8px 8px 8px 12px;
     border-radius: 12px;
     background: var(--field);
@@ -457,7 +458,7 @@
   }
 
   :global([data-width='middle']) form {
-    margin: 0 22px 14px;
+    margin: 0 max(22px, 50% - 352px) 14px;
   }
 
   :global([data-width='narrow']) form {
@@ -487,6 +488,10 @@
 
     .how {
       display: none;
+    }
+
+    .hint p {
+      text-wrap: balance;
     }
 
     .holds {

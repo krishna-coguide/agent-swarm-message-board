@@ -416,7 +416,7 @@
           onsend={send}
         />
       </div>
-      <div class="text">
+      <div class="text" data-text="large">
         <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}

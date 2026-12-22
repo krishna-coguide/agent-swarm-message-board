@@ -23,6 +23,7 @@
   import { Choice, keyOf } from './window/choice.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
+  import Nobody from './window/Nobody.svelte';
   import Window from './window/Window.svelte';
   import NewPost from './writing/NewPost.svelte';
 
@@ -53,6 +54,11 @@
   const view = $derived(page.type === 'window' ? page.view : null);
   const choice = $derived(shown && untrack(() => new Choice(shown)));
   const topics = $derived(shown && untrack(() => new Topics(shown)));
+  /** A name in the address that nobody has. */
+  const nobody = $derived.by(() => {
+    if (view?.source.type !== 'author' || view.words) return null;
+    return shown?.list(view.source, '').rows === 'gone' ? view.source.name : null;
+  });
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
@@ -175,11 +181,13 @@
   });
 
   async function out(): Promise<boolean> {
+    // Another tab may have signed in another name by the time of the answer.
+    const name = shown?.me ?? '';
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.
       session.close();
-      forget(swarm);
+      forget({ swarm, name });
       goTo('/enter', 'replace');
     }
     return isOut;
@@ -240,6 +248,8 @@
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
             />
+          {:else if nobody !== null && choice}
+            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
               <Somebody board={shown} {choice} name={view.source.name} {room} />
