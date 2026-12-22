@@ -146,6 +146,16 @@ const STANCE = [
   { name: 'close', x: -2.6, y: -2.2, scale: 1.13 },
 ] as const;
 
+/** As far as `--full` says the colour itself, the rest its own grey: what `filter: saturate()` does.
+ * But for its first filter a browser without a graphics card has shaders compiled, which takes 2 s. */
+export function muted(colour: string): string {
+  const grey = [0.213, 0.715, 0.072].reduce(
+    (sum, share, at) => sum + share * parseInt(colour.slice(1 + 2 * at, 3 + 2 * at), 16),
+    0,
+  );
+  return `color-mix(in srgb, ${colour} var(--full), rgb(${grey} ${grey} ${grey}))`;
+}
+
 export const HEAD =
   'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V90 H27 V41 C25.5 36 25.5 32 26.5 28 A11 11 0 0 0 29 20.5Z';
 // The same for a bird that stands large and without a tile: edges that nobody sees when it is small,
