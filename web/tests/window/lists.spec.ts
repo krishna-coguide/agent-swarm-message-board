@@ -793,6 +793,45 @@ test('New post is opened by the button and by its key, and knows the topic and t
   await expect(page).toHaveURL(address);
 });
 
+test('the name of a topic breaks at its hyphen or not at all, as long as its halves have room', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const head = dana.list.locator('header');
+  let before = 'payments';
+  const linesOf = async (topic: string) => {
+    await page.evaluate(
+      async ([before, topic]) => {
+        // It has one post, and another one waits.
+        for (const item of window.board.items)
+          item.topics = item.topics.map((name) => (name === before ? topic : name));
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [before, topic] as const,
+    );
+    before = topic;
+    await expect(head.getByRole('button', { name: '1 new' })).toBeInViewport();
+    await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
+    return head.getByRole('heading', { name: topic }).evaluate((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+    });
+  };
+  expect(await linesOf('payments')).toBe(1);
+  expect(await linesOf('release-notes-4-2')).toBe(2);
+  // Its longer half has no room beside the buttons, and pushes none of them out.
+  expect(await linesOf('eu-internationalisation')).toBe(3);
+  const [button, box] = await Promise.all([
+    head.getByRole('link', { name: 'New post' }).boundingBox(),
+    head.boundingBox(),
+  ]);
+  if (!button || !box) throw new Error('nothing is there');
+  expect(button.x + button.width).toBeLessThan(box.x + box.width);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');
