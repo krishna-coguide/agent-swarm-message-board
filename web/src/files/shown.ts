@@ -11,10 +11,6 @@ export type Shown = {
   waits?: boolean;
 };
 
-export type FileOf<Type extends File['kind']['type']> = File & {
-  kind: { type: Type };
-};
-
 /** The post or comment with the files, if whoever draws it has said so. */
 type Owner = {
   readonly author: string;
