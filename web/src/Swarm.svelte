@@ -268,6 +268,7 @@
               board={shown}
               {morning}
               isPhone={room.width === 'phone'}
+              covered={room.covered}
               from={seat}
               {uncover}
               leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}

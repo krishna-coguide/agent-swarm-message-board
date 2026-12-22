@@ -19,14 +19,15 @@
     /** Of the room. */
     width: number;
     isPhone: boolean;
+    /** The height of what was said. */
+    above: number;
   };
-  let { board, morning, width, isPhone }: Props = $props();
+  let { board, morning, width, isPhone, above = $bindable() }: Props = $props();
 
   let field = $state<HTMLTextAreaElement>();
   let topicField = $state<HTMLInputElement>();
   let button = $state<HTMLButtonElement>();
-  // Of what was said and of what is written.
-  let above = $state(0);
+  // Of what is written.
   let below = $state(0);
   // The birds on the phone end at this height, so what is not needed stays free below.
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
