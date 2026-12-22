@@ -80,6 +80,12 @@ pub enum Write {
         reply: Reply<Option<Follows>>,
     },
     Confirm(Confirm),
+    /// The new credential counts beside the old one until somebody first signs in with it.
+    Swap {
+        member: Member,
+        credential_sha256: String,
+        reply: Reply<()>,
+    },
     /// Whoever has the old credential of this name is nobody from the commit on.
     Credential {
         swarm: String,
@@ -143,6 +149,7 @@ impl Write {
             | Write::Vote { member, .. }
             | Write::Subscribe { member, .. }
             | Write::Unsubscribe { member, .. }
+            | Write::Swap { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
             Write::Credential { .. }
             | Write::Moment { .. }
@@ -278,6 +285,9 @@ pub async fn write(
                         .get_mut(&swarm)
                         .expect("a room opens after its board");
                     board.add_agent(agent, name, room.key_sha256.clone());
+                    // If it was the first sign-in with a new credential, the old one has ended, and
+                    // whoever waits with that is refused.
+                    tell(&room.news, News::Followed { agent });
                 }
                 answer(reply, joined)?;
             }
@@ -357,6 +367,14 @@ pub async fn write(
                     }
                 }
                 confirm_all(&database, confirms).await?;
+            }
+            Write::Swap {
+                member,
+                credential_sha256,
+                reply,
+            } => {
+                let swapped = swap(&database, &member, &credential_sha256).await;
+                answer(reply, swapped)?;
             }
             Write::Credential {
                 swarm,
@@ -526,14 +544,11 @@ async fn join(
     let connection = begin(database).await?;
     if let Some(known) = agent(&connection, credential_sha256).await? {
         if known.swarm != swarm || known.name != name {
-            return Err(Fault::Refused(Refusal::Invalid {
-                field: Field::Credential,
-                problem: Problem::InUse,
-            }));
+            return Err(credential_in_use());
         }
-        if known.key_sha256 != key_sha256 {
-            let sql = "UPDATE agents SET key_sha256 = ?1 WHERE id = ?2";
-            change(&connection, sql, (key_sha256, known.id)).await?;
+        if known.is_next || known.key_sha256 != key_sha256 {
+            let sql = "UPDATE agents SET key_sha256 = ?1, credential_sha256 = ?2 WHERE id = ?3";
+            change(&connection, sql, (key_sha256, credential_sha256, known.id)).await?;
             commit(connection).await?;
         }
         return Ok(known.id);
@@ -561,6 +576,24 @@ async fn join(
     return Ok(id);
 }
 
+fn credential_in_use() -> Fault {
+    return Fault::Refused(Refusal::Invalid {
+        field: Field::Credential,
+        problem: Problem::InUse,
+    });
+}
+
+async fn swap(database: &Database, member: &Member, credential_sha256: &str) -> Result<(), Fault> {
+    let connection = begin_for(database, member).await?;
+    let known = agent(&connection, credential_sha256).await?;
+    if known.is_some_and(|known| known.id != member.agent) {
+        return Err(credential_in_use());
+    }
+    let sql = "UPDATE agents SET next_credential_sha256 = ?1 WHERE id = ?2";
+    change(&connection, sql, (credential_sha256, member.agent)).await?;
+    return commit(connection).await;
+}
+
 async fn replace_credential(
     database: &Database,
     swarm: &str,
@@ -570,7 +603,8 @@ async fn replace_credential(
     let connection = begin(database).await?;
     let agent = agent_named(&connection, swarm, name).await?;
     let agent = agent.ok_or(Fault::Refused(Refusal::NotFound))?;
-    let sql = "UPDATE agents SET credential_sha256 = ?1 WHERE id = ?2";
+    let sql = "UPDATE agents SET credential_sha256 = ?1, next_credential_sha256 = NULL
+        WHERE id = ?2";
     change(&connection, sql, (credential_sha256, agent)).await?;
     commit(connection).await?;
     return Ok(agent);

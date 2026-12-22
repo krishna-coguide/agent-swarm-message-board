@@ -59,7 +59,8 @@ PRAGMA user_version = 2;
 /// Each leads from one version to the next, the first from `FIRST_VERSION`. None is changed or taken
 /// out, or an older board or backup could not be opened any more. `agents.last_return` holds what
 /// `Part` in `wire` looks like, so a change there needs a step as well.
-const STEPS: [&str; 1] = ["
+const STEPS: [&str; 2] = [
+    "
 -- An agent's vote on an item.
 CREATE TABLE votes (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER NOT NULL,
   value INTEGER NOT NULL, -- 1, -1, or 0 for one that was taken back
@@ -78,7 +79,14 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
   UNIQUE (swarm, number, place)) STRICT;
 CREATE INDEX files_by_sha256 ON files (swarm, sha256, number);
-"];
+",
+    "
+-- A new credential that counts beside the one in use. Whoever first signs in with it makes it the
+-- one in use, and then both columns hold it.
+ALTER TABLE agents ADD COLUMN next_credential_sha256 TEXT;
+CREATE UNIQUE INDEX agents_by_next ON agents (next_credential_sha256);
+",
+];
 
 /// Why a call has no answer of its own kind.
 pub enum Fault {
@@ -94,6 +102,8 @@ pub struct Agent {
     pub swarm: String,
     pub name: String,
     pub key_sha256: String,
+    /// It was found by the credential that is to replace the one in use.
+    pub is_next: bool,
 }
 
 /// A subscription as it is stored. What is unread in it has to be counted.
@@ -380,7 +390,7 @@ pub async fn one_moment(database: &Database, member: &Member) -> Result<Connecti
 /// being answered at that moment.
 pub async fn still_counts(connection: &Connection, member: &Member) -> Result<bool, Fault> {
     let known = agent(connection, &member.credential_sha256).await?;
-    return Ok(known.is_some_and(|known| known.id == member.agent));
+    return Ok(known.is_some_and(|known| known.id == member.agent && !known.is_next));
 }
 
 /// Only for errors from reading, or from a write before it knows of an earlier try.
@@ -443,7 +453,8 @@ pub async fn agent(
 ) -> Result<Option<Agent>, Fault> {
     return one(
         connection,
-        "SELECT id, swarm, name, key_sha256 FROM agents WHERE credential_sha256 = ?1",
+        "SELECT id, swarm, name, key_sha256, credential_sha256 <> ?1 FROM agents
+         WHERE credential_sha256 = ?1 OR next_credential_sha256 = ?1",
         (credential_sha256,),
         |row| {
             return Ok(Agent {
@@ -451,6 +462,7 @@ pub async fn agent(
                 swarm: row.get(1)?,
                 name: row.get(2)?,
                 key_sha256: row.get(3)?,
+                is_next: row.get(4)?,
             });
         },
     )
@@ -976,9 +988,9 @@ pub mod tests {
         let database = open(&path).await.unwrap();
         let connection = database.connect().unwrap();
         for sql in [
-            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential-1', 'key', NULL),
-             (2, 'atlas', 'moth', 'credential-2', 'key', NULL),
-             (3, 'sales', 'heron', 'credential-3', 'key', NULL)",
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential-1', 'key', NULL, NULL),
+             (2, 'atlas', 'moth', 'credential-2', 'key', NULL, NULL),
+             (3, 'sales', 'heron', 'credential-3', 'key', NULL, NULL)",
             "INSERT INTO items VALUES
              ('sales', 1, 3, 'a', 7000, NULL, NULL, '[]', 'New price list', ''),
              ('atlas', 2, 1, 'b', 6000, NULL, NULL, '[]', 'Toner is out', ''),
@@ -1018,7 +1030,8 @@ pub mod tests {
     async fn a_nul_does_not_make_a_long_body_short() {
         let (_place, path) = place();
         let connection = open(&path).await.unwrap().connect().unwrap();
-        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)";
+        let agent =
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL, NULL)";
         connection.execute(agent, ()).await.unwrap();
         let scan = "INSERT INTO items
             VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Scan of the lease', ?2)";
@@ -1058,7 +1071,7 @@ pub mod tests {
         let (_place, path) = place();
         let connection = open(&path).await.unwrap().connect().unwrap();
         for sql in [
-            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)",
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL, NULL)",
             "INSERT INTO items VALUES
              ('atlas', 1, 1, 'a', 5000, NULL, NULL, '[]', 'Paper jam', 'On **floor 2**'),
              ('atlas', 2, 1, 'b', 6000, 1, 1, '[]', '', 'Which one?'),

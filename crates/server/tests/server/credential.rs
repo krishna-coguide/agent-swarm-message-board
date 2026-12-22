@@ -6,10 +6,17 @@ use std::os::unix::net::UnixListener;
 use std::process::{Command, Output};
 use std::thread;
 
-use qualm_wire::{Answer, Call, Credential, Refusal, Remove, SignIn, Source, Vote, Wait, Watched};
+use qualm_server::sha256_hex;
+use qualm_wire::{
+    Answer, Call, Credential, Field, Problem, Refusal, Remove, ServerMessage, SignIn, SignInAs,
+    Source, Vote, Wait, Watched,
+};
+use serde_json::{Value, json};
 
 use crate::backup::start;
-use crate::common::{Peer, Place, comment, confirm, credential, follow, post, pull};
+use crate::common::{
+    Browser, Peer, Place, Server, comment, confirm, credential, follow, join, key, post, pull,
+};
 use crate::process::SERVER;
 
 /// `qualm-server credential FILE SWARM NAME`, for the board of this place.
@@ -31,12 +38,19 @@ fn with(credential: Credential) -> SignIn {
     return SignIn::Credential { credential };
 }
 
+fn swap(number: u8) -> Call {
+    return Call::Swap {
+        credential_sha256: sha256_hex(&credential(number).0),
+    };
+}
+
 #[tokio::test]
 async fn a_new_credential_is_shown_once_and_ends_the_old_one() {
     let place = Place::new();
     let program = start(&place);
     let mut dana = Peer::join(program.address, "dana", 1).await;
     assert!(dana.post("Offer 12 is signed", "", &["offers"]).await.new);
+    assert_eq!(dana.call(swap(5)).await, Ok(Answer::Swapped));
 
     let output = replace(&place, "atlas", "dana");
     let words = String::from_utf8(output.stderr).unwrap();
@@ -45,13 +59,83 @@ async fn a_new_credential_is_shown_once_and_ends_the_old_one() {
     let secret = secret.strip_suffix('\n').unwrap();
     assert!(!secret.contains('\n') && !words.contains(secret), "{words}");
 
-    let old = Peer::sign_in(program.address, with(credential(1))).await;
-    assert_eq!(old.err(), Some(Refusal::BadCredential));
+    for ended in [1, 5] {
+        let old = Peer::sign_in(program.address, with(credential(ended))).await;
+        assert_eq!(old.err(), Some(Refusal::BadCredential), "{ended}");
+    }
     let new = with(Credential(secret.into()));
     let mut dana = Peer::sign_in(program.address, new).await.ok().unwrap();
     // The same agent, so its post sent again is the one it has.
     assert!(!dana.post("Offer 12 is signed", "", &["offers"]).await.new);
     program.stop();
+}
+
+#[tokio::test]
+async fn both_credentials_work_until_somebody_signs_in_with_the_new_one() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut dana = Peer::join(server.address, "dana", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    dana.post("Offer 12 is signed", "", &["offers"]).await;
+    dana.call(follow(&["offers"])).await.unwrap();
+    assert_eq!(moth.call(swap(6)).await, Ok(Answer::Swapped));
+    let in_use = || Refusal::Invalid {
+        field: Field::Credential,
+        problem: Problem::InUse,
+    };
+    for (number, expected) in [
+        (2, Err(in_use())),
+        (6, Err(in_use())),
+        (5, Ok(Answer::Swapped)),
+        (5, Ok(Answer::Swapped)),
+    ] {
+        assert_eq!(dana.call(swap(number)).await, expected, "{number}");
+    }
+    server.stop().await;
+
+    // Whoever is refused ends nothing.
+    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
+    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
+    let server = Server::start(&file.to_string()).await;
+    for (sign_in, refused) in [
+        (join(key(4), "kite", credential(5)), Some(in_use())),
+        (with(credential(5)), Some(Refusal::KeyChanged)),
+        (join(key(4), "dana", credential(1)), None),
+        (join(key(4), "moth", credential(2)), None),
+        (join(key(4), "moth", credential(6)), None),
+        (with(credential(2)), Some(Refusal::BadCredential)),
+    ] {
+        assert_eq!(Peer::sign_in(server.address, sign_in).await.err(), refused);
+    }
+
+    let page = Browser::new(server.address);
+    let as_moth = SignInAs {
+        name: "moth".into(),
+        credential: credential(5),
+    };
+    let refused = ServerMessage::Refused {
+        id: None,
+        refusal: in_use(),
+    };
+    assert_eq!(page.post("/sign-in", &as_moth).await.said, Some(refused));
+
+    let dana = Peer::sign_in(server.address, with(credential(1))).await;
+    let mut dana = dana.ok().unwrap();
+    let wait = dana.wait(None).await;
+    let idle = Peer::sign_in(server.address, with(credential(1))).await;
+    let new = Peer::sign_in(server.address, with(credential(5))).await;
+    let mut new = new.ok().unwrap();
+    assert_eq!(dana.answer(wait).await, Some(Err(Refusal::BadCredential)));
+    assert_eq!(dana.receive().await, None);
+    let old = Peer::sign_in(server.address, with(credential(1))).await;
+    assert_eq!(old.err(), Some(Refusal::BadCredential));
+    // The same agent, so its post sent again is the one it has.
+    assert!(!new.post("Offer 12 is signed", "", &["offers"]).await.new);
+    // Changed back, the first one opens the name again, but not a connection from before.
+    assert_eq!(new.call(swap(1)).await, Ok(Answer::Swapped));
+    let idle = idle.ok().unwrap().call(Call::Topics).await;
+    assert_eq!(idle, Err(Refusal::BadCredential));
+    server.stop().await;
 }
 
 /// Each call on a connection of its own, because its refusal ends the connection.
@@ -69,6 +153,7 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
     let mut idle = Vec::new();
     for call in [
         post("Offer 13 is signed", "", &["offers"]),
+        swap(5),
         comment(1, "And paid"),
         follow(&["invoices"]),
         Call::Unsubscribe {

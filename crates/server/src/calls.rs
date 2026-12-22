@@ -115,6 +115,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(|()| Answer::Confirmed),
+        Call::Swap { credential_sha256 } => written(&context.writes, |reply| Write::Swap {
+            member: member.clone(),
+            credential_sha256,
+            reply,
+        })
+        .await
+        .map(|()| Answer::Swapped),
         Call::Read { item, room } => {
             let room = room.unwrap_or(ROOM_DEFAULT_CHARS);
             read(&context.database, member, item, room)
@@ -167,7 +174,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
-        | Call::Swap { .. }
         | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
