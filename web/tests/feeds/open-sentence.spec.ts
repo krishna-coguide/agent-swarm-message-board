@@ -139,7 +139,7 @@ test('without a word the names stay, however often she presses Backspace', async
   for (let press = 0; press < 4; press += 1) await page.keyboard.press('Backspace');
   await page.keyboard.type('cu');
   for (let press = 0; press < 4; press += 1) await page.keyboard.press('Backspace');
-  await page.getByRole('button', { name: 'customers', exact: true }).click();
+  await page.getByRole('option', { name: /^customers/ }).click();
   expect(await wants(page)).toBe('customers');
 });
 
@@ -148,7 +148,7 @@ test('without a word Escape takes the letters first, and then she leaves', async
   await field(page).focus();
   for (const key of ['Backspace', 'Backspace', 'c', 'u', 'Escape']) await page.keyboard.press(key);
   await expect(field(page)).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'customers', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^customers/ })).toBeVisible();
   await expect(page).not.toHaveTitle('left');
   await page.keyboard.press('Escape');
   await expect(page).toHaveTitle('left');
@@ -188,7 +188,7 @@ test('one voice says the word and what follows from it, once she rests', async (
   );
   await page.keyboard.press('ArrowRight');
   await page.keyboard.type('pi');
-  await expect(said).toHaveText('pip. 7 in the last 7 days with pip, 5 without.');
+  await expect(said).toHaveText('7 in the last 7 days with pip, 5 without.');
   await page.keyboard.press('Enter');
   await expect(said).toHaveText(/^pip added\. 7 in the last 7 days, 4 of them today\./);
   await page.keyboard.press('Backspace');
@@ -207,7 +207,7 @@ test('a word pressed in the list or in the line below is said too', async ({ pag
   await page.getByRole('button', { name: 'refunds', exact: true }).click();
   await expect(said).toHaveText(/^refunds added\. 42 in the last 7 days/);
   await page.getByRole('button', { name: 'Add a topic or a member' }).click();
-  await page.getByRole('button', { name: 'pip', exact: true }).click();
+  await page.getByRole('option', { name: 'pip' }).click();
   await expect(said).toHaveText(/^pip added\. 44 in the last 7 days/);
 });
 

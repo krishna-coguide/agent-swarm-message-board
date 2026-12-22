@@ -1,57 +1,41 @@
 <script lang="ts">
-  import Head from '../../src/feeds/Head.svelte';
+  import OpenSentence from '../../src/feeds/OpenSentence.svelte';
   import { followWidth } from '../../src/frame/width';
   import { followClock, setNow } from '../../src/parts/clock.svelte';
-  import type { Follows } from '../../src/wire';
   import type { Opened } from './world.svelte';
 
   let { opened }: { opened: Opened } = $props();
   setNow(followClock());
   const width = followWidth();
   const { shaping } = $derived(opened);
-
-  const nameOf = ({ topics, authors }: Follows) => [...topics, ...authors].join(' ');
 </script>
 
 <main data-width={width()}>
-  <Head
+  <OpenSentence
     {shaping}
+    offered={opened.offered}
     back={{ href: '#', name: shaping.name && !shaping.isEnded ? shaping.name : 'Following' }}
-    beside={opened.beside}
+    openedAt={opened.openedAt}
     onleave={() => (document.title = 'left')}
-  />
-  <!-- What belongs below it is made elsewhere. -->
-  <div class="list">
-    {#if shaping.choosing}
-      {#each opened.names as part (nameOf(part))}
-        <button
-          type="button"
-          onpointermove={() => shaping.point({ type: 'adds', part })}
-          onclick={() => shaping.take(part)}
-        >
-          {nameOf(part)}
-        </button>
-      {/each}
-    {:else}The list{/if}
-  </div>
+  >
+    <!-- What belongs below it is made elsewhere. -->
+    <button type="button" onclick={() => (opened.below += 1)}>The list</button>
+  </OpenSentence>
 </main>
 
 <style>
   main {
+    display: grid;
     width: 480px;
-    min-height: 100%;
+    height: 100vh;
     background: var(--list);
   }
 
-  .list {
-    padding: 0 24px;
-  }
-
   button {
-    display: block;
     width: 100%;
-    height: 44px;
-    color: var(--text-1);
+    height: 400px;
+    padding: 0 14px;
+    text-align: left;
   }
 
   [data-width='middle'],

@@ -4,20 +4,23 @@
   import Icon from '../parts/Icon.svelte';
   import { hyphensIn } from '../parts/name';
   import type { Follows } from '../wire';
+  import { optionOf } from './Choosing.svelte';
+  import type { Offered } from './offered.svelte';
   import { countOf, isNothing, isSame, plus } from './parts';
   import { beforeNext, partOf, type Piece, sentenceOf, spoken, textOf } from './sentence';
   import type { Shaping } from './shaping.svelte';
 
   type Props = {
     shaping: Shaping;
-    /** The word above or below the marked one in the names she chooses from. Null: there is none. */
-    beside: (by: 1 | -1) => Follows | null;
+    offered: Offered;
+    /** The id of the list with the names. */
+    list: string;
     /** Escape, with nothing open any more. */
     onleave: () => void;
     /** What the small line says, read aloud when the caret comes here. */
     line: string;
   };
-  let { shaping, beside, onleave, line }: Props = $props();
+  let { shaping, offered, list, onleave, line }: Props = $props();
 
   /** So many letters fit into every list. */
   const WHOLE_MAX = 16;
@@ -61,7 +64,9 @@
       .join('');
 
   /** What she types is the beginning of the marked name: then the caret stands in it. */
-  const startsNew = $derived(typed !== '' && adds !== null && nameOf(adds).startsWith(typed));
+  const startsNew = $derived(
+    typed !== '' && adds !== null && nameOf(adds).startsWith(typed.toLowerCase()),
+  );
 
   /** The caret stands behind the last word, behind the marked one, or before the one that would come. */
   const tokens = $derived.by((): Token[] => {
@@ -128,30 +133,29 @@
     const typed = isComposing ? currentTarget.value : currentTarget.value.trimStart();
     if (!canAdd || (!typed && !choosing)) return;
     shaping.choose(typed);
-    const first = typed && !shaping.isEnded ? beside(1) : null;
-    if (first) shaping.point({ type: 'adds', part: first });
   }
 
   function onkeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-    const does = actionOf(event.key);
+    const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
     does();
   }
 
-  function actionOf(key: string): (() => void) | undefined {
+  function actionOf({ key, repeat }: KeyboardEvent): (() => void) | undefined {
     const by = ({ ArrowDown: 1, ArrowUp: -1 } as const)[key];
     if (by && canAdd)
       return () => {
         if (!choosing) shaping.choose();
-        const part = beside(by);
+        const part = offered.beside(by);
         if (part) shaping.point({ type: 'adds', part });
       };
     if (key === 'Escape')
       return choosing && (typed || !isNothing(wants)) ? () => shaping.stopChoosing() : onleave;
     if (key === 'Enter') return () => adds && shaping.take(adds);
-    if (key === 'Backspace' && !typed) return goBack;
+    // Held down it takes her letters, and no word after them.
+    if (key === 'Backspace' && !typed) return () => repeat || goBack();
     if (choosing) return undefined;
     if (key === 'ArrowLeft') return () => step(-1);
     return key === 'ArrowRight' ? () => step(1) : undefined;
@@ -271,7 +275,12 @@
   <input
     bind:this={input}
     value={typed}
+    role="combobox"
     aria-label="What you want to hear about"
+    aria-autocomplete="list"
+    aria-expanded={choosing !== null}
+    aria-controls={choosing ? list : undefined}
+    aria-activedescendant={choosing && adds ? optionOf(list, adds) : undefined}
     aria-describedby="{id}-whole"
     autocapitalize="none"
     autocomplete="off"

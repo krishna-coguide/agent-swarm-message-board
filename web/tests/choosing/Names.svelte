@@ -28,7 +28,7 @@
       wants,
       typed,
       names: { typed, found: members.filter((name) => name.startsWith(typed)) },
-    }) ?? { groups: [], fitsNothing: false },
+    }) ?? { groups: [], fitsNothing: false, best: null },
   );
   const parts = $derived(choices.groups.flatMap((group) => group.parts));
 

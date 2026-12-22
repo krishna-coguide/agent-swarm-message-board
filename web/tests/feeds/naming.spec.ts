@@ -5,7 +5,7 @@ const open = (page: Page, name: Case) => page.goto(`/naming/?case=${name}`);
 const lineOf = (page: Page) => page.locator('.small');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
-const listAt = async (page: Page) => (await page.locator('.list').boundingBox())?.y;
+const listAt = async (page: Page) => (await page.locator('.rows').boundingBox())?.y;
 
 const ENDS = 'morning ends. The posts stay. An agent of yours stops waiting for it.';
 
@@ -206,7 +206,7 @@ for (const { width, words, name } of [
     await page.getByRole('button', { name: 'Add a topic or a member' }).click();
     const first = await listAt(page);
     const low = (await sentence.boundingBox())?.height;
-    await button(page, name).hover();
+    await page.getByRole('option', { name }).hover();
     await expect.poll(async () => (await sentence.boundingBox())?.height).toBeGreaterThan(low ?? 0);
     expect(await listAt(page)).toBe(first);
     await page.keyboard.type('mo');
@@ -239,7 +239,7 @@ test.describe('with a finger', () => {
     await open(page, 'morning');
     await button(page, 'End this feed').tap();
     await expect(lineOf(page)).toHaveText(ENDS);
-    await page.locator('.list').tap();
+    await page.locator('.rows').tap();
     await expect(button(page, 'End this feed')).toBeVisible();
     await expect(lineOf(page)).not.toContainText('ends');
     expect(await pressed(page)).toEqual([]);

@@ -12,6 +12,8 @@ export type Choices = {
   groups: Group[];
   /** No name in the swarm fits what she has typed. Then all stand there again. */
   fitsNothing: boolean;
+  /** What fits her letters best. Null if other names stand there than those that fit. */
+  best: Follows | null;
 };
 
 type Known = {
@@ -45,7 +47,8 @@ export function choicesOf(known: Known): Choices | null {
     { title: 'Moving', parts: offered(movingIn(known)) },
     { title: 'People', parts: offered(peopleIn(known)) },
   ]);
-  if (!typed) return { groups: all, fitsNothing: false };
+  const others = { groups: all, fitsNothing: false, best: null };
+  if (!typed) return others;
 
   const names = known.names && lettersOf(known.names.typed) === typed ? known.names.found : null;
   const members = [...new Set([...following.authors, ...(names ?? [])])];
@@ -55,15 +58,19 @@ export function choicesOf(known: Known): Choices | null {
     members,
     typed,
   );
-  if (fits.length === 0) return names && { groups: all, fitsNothing: true };
+  if (fits.length === 0) return names && { ...others, fitsNothing: true };
   const isFollowed = (part: Follows) => followed.some((other) => isSame(part, other));
   const groups = groupsOf([
     { title: 'You follow', parts: offered(fits.filter(isFollowed)) },
     { title: null, parts: offered(fits.filter((part) => !isFollowed(part))) },
   ]);
-  if (groups.length > 0) return { groups, fitsNothing: false };
+  const shown = groups.flatMap(({ parts }) => parts);
+  const begins = ({ topics, authors }: Follows) =>
+    [...topics, ...authors].some((name) => name.startsWith(typed));
+  const best = shown.find(begins) ?? shown[0];
+  if (best) return { groups, fitsNothing: false, best };
   // What she types stands in the sentence already.
-  return names && { groups: all, fitsNothing: false };
+  return names && others;
 }
 
 const lettersOf = (typed: string) => typed.trim().toLowerCase();

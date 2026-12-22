@@ -10,5 +10,5 @@ const words = (name: string) => address.get(name)?.split(' ') ?? [];
 const own =
   address.has('t') || address.has('a') ? { topics: words('t'), authors: words('a') } : null;
 
-window.opened = new Opened(isCase(asked) ? asked : 'made', own);
+window.opened = new Opened(isCase(asked) ? asked : 'made', own, address.has('holds'));
 mount(Page, { target: document.body, props: { opened: window.opened } });

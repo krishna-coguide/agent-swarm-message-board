@@ -1,11 +1,12 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { Refused } from '../../src/feeds/carryOut';
 import type { Rows } from '../../src/feeds/count';
-import { isNothing, isSame, NOTHING, without } from '../../src/feeds/parts';
+import { Offered } from '../../src/feeds/offered.svelte';
+import { NOTHING } from '../../src/feeds/parts';
 import type { Outcome, Press } from '../../src/feeds/press';
 import { Shaping } from '../../src/feeds/shaping.svelte';
 import type { Pressed } from '../../src/feeds/smallLine';
-import type { Follows } from '../../src/wire';
+import type { Follows, Topic } from '../../src/wire';
 
 const LONG = 'everything-the-customers-ask-for';
 
@@ -31,31 +32,44 @@ const BROUGHT: Record<string, [number, number]> = {
   customers: [3, 0],
 };
 
-const NAMES: Follows[] = [
-  ...['releases', 'customers', 'payments', 'refunds', 'pricing', 'incidents', LONG].map((name) => ({
-    ...NOTHING,
-    topics: [name],
-  })),
-  ...['heron', 'kestrel-care', 'moss', 'pip', 'tern-lead', NIGHT].map((name) => ({
-    ...NOTHING,
-    authors: [name],
-  })),
-];
+/** She follows all there is. */
+const ALL: Follows = {
+  ...NOTHING,
+  topics: ['releases', 'customers', 'payments', 'refunds', 'pricing', 'incidents', LONG],
+  authors: ['heron', 'kestrel-care', 'moss', 'pip', 'tern-lead', NIGHT],
+};
+const TOPICS: Topic[] = ALL.topics.map((name, at) => ({
+  name,
+  posts: 9,
+  last_item: 99 - at,
+  last: 99 - at,
+  hours: [],
+  recent_authors: [],
+}));
 
 const now = () => Math.floor(Date.now() / 1000);
 
 function rowsOf({ topics, authors }: Follows): Rows {
   const rows = [...topics, ...authors].flatMap((name, word) => {
     const [all, today] = BROUGHT[name] ?? [2, 1];
-    const post = (item: number, ago: number) =>
-      ({ listed: { item: word * 100 + item, posted_at: now() - ago } }) as Rows[0];
+    const post = (item: number, ago: number) => ({
+      listed: {
+        item: word * 100 + item,
+        author: 'moss',
+        topics: [name],
+        posted_at: now() - ago,
+        kind: { type: 'post', title: `What is new about ${name}` },
+      },
+    });
     return [
       ...Array.from({ length: all }, (_, at) => post(at, at < today ? 60 : 3 * 86_400)),
       post(99, 10 * 86_400),
     ];
   });
-  return rows.toSorted((a, b) => b.listed.posted_at - a.listed.posted_at);
+  return rows.toSorted((a, b) => b.listed.posted_at - a.listed.posted_at) as unknown as Rows;
 }
+
+type Found = { members?: string[]; older?: boolean };
 
 /** An open sentence, and all that is around it. */
 export class Opened {
@@ -64,6 +78,14 @@ export class Opened {
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>({ ...NOTHING, topics: ['releases'], authors: ['heron'] });
   called = $state.raw('');
+  topics = $state.raw(TOPICS);
+  /** The feed that was opened last, of those with a number. */
+  latest = $state.raw(20);
+  /** How often what stands below the sentence was pressed. */
+  below = 0;
+  /** Her letters that are looked for, where the tests give the answers. */
+  readonly looks = new SvelteMap<string, (found: Found) => void>();
+  private readonly answers = new SvelteMap<string, PromiseWithResolvers<Found>>();
   readonly pressed: Press[] = [];
   /** What the server says to the next press. Without one it says nothing. */
   answer: ((press: Press) => Outcome | Refused) | null = (press) =>
@@ -71,8 +93,13 @@ export class Opened {
       ? { type: 'ended', brings: press.saw }
       : { type: 'done', follows: press.wants, isBack: false };
   readonly shaping: Shaping;
+  readonly offered = new Offered(this, () => this.shaping);
 
-  constructor(name: Case, words: { topics: string[]; authors: string[] } | null) {
+  constructor(
+    name: Case,
+    words: { topics: string[]; authors: string[] } | null,
+    private readonly holds: boolean,
+  ) {
     const { topics, authors, called = null } = { called: undefined, ...CASES[name], ...words };
     this.wants = { ...NOTHING, topics, authors };
     if (called) this.feeds.set(called, this.wants);
@@ -81,28 +108,36 @@ export class Opened {
     this.shaping = new Shaping(this, this, called);
   }
 
-  /** The names below the sentence while she chooses. */
-  get names(): Follows[] {
-    const typed = this.shaping.choosing?.typed ?? '';
-    const left = NAMES.filter((part) => !isNothing(without(part, this.wants)));
-    const fitting = left.filter(({ topics, authors }) =>
-      [...topics, ...authors].some((name) => name.startsWith(typed)),
-    );
-    return fitting.length > 0 ? fitting : left;
-  }
-
   get fitsNothing(): boolean {
-    const typed = this.shaping.choosing?.typed ?? '';
-    return !NAMES.some(({ topics, authors }) =>
-      [...topics, ...authors].some((name) => name.startsWith(typed)),
-    );
+    return this.offered.fitsNothing;
   }
 
-  beside = (by: 1 | -1): Follows | null => {
-    if (this.fitsNothing) return null;
-    const { hand } = this.shaping;
-    const at = hand?.type === 'adds' ? this.names.findIndex((part) => isSame(part, hand.part)) : -1;
-    return this.names[Math.max(0, at + by)] ?? null;
+  get best(): Follows | null {
+    return this.offered.best;
+  }
+
+  get known() {
+    return { me: 'dana', topics: this.topics, hasOlder: this.holds, following: ALL, heard: [] };
+  }
+
+  membersFrom = async (start: string) =>
+    this.holds
+      ? ((await this.look(start)).members ?? [])
+      : ALL.authors.filter((name) => name.startsWith(start));
+  hasTopic = async (name: string) => (await this.look(name)).older ?? false;
+
+  /** One answer for both. */
+  private look(letters: string): Promise<Found> {
+    const known = this.answers.get(letters) ?? Promise.withResolvers<Found>();
+    this.answers.set(letters, known);
+    this.looks.set(letters, known.resolve);
+    return known.promise;
+  }
+
+  /** The last one has never been opened here, nor has one without a number. */
+  openedAt = (name: string): number | null => {
+    const at = Number(name.split('-')[1]);
+    return !at || at === 19 ? null : now() - Math.abs(at - this.latest) * 86_400;
   };
 
   ask = (parts: Follows): Promise<Rows> => Promise.resolve(rowsOf(parts));

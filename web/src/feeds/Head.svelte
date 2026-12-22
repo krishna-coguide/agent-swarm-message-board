@@ -5,6 +5,7 @@
   import { keepsRoom } from './keepsRoom';
   import Naming from './Naming.svelte';
   import Sentence from './Sentence.svelte';
+  import type { Offered } from './offered.svelte';
   import type { Shaping } from './shaping.svelte';
   import { aheadOf, smallLineOf, spokenLine } from './smallLine';
 
@@ -12,12 +13,13 @@
     shaping: Shaping;
     /** Where she came from, and what it is called. */
     back: { href: string; name: string };
-    /** The word above or below the marked one in the names she chooses from. Null: there is none. */
-    beside: (by: 1 | -1) => Follows | null;
+    offered: Offered;
+    /** The id of the list with the names. */
+    list: string;
     /** Escape, with nothing open any more. */
     onleave: () => void;
   };
-  let { shaping, back, beside, onleave }: Props = $props();
+  let { shaping, offered, list, back, onleave }: Props = $props();
 
   let sentence: Sentence;
 
@@ -40,7 +42,14 @@
   <!-- While she chooses, no name slips away from under her hand. -->
   <div {@attach shaping.choosing && keepsRoom}>
     <div class="all">
-      <Sentence bind:this={sentence} {shaping} {beside} {onleave} line={spokenLine(small)} />
+      <Sentence
+        bind:this={sentence}
+        {shaping}
+        {offered}
+        {list}
+        {onleave}
+        line={spokenLine(small)}
+      />
       <Naming {shaping} {moment} {small} before={ahead} onback={putBack} />
     </div>
   </div>
@@ -48,7 +57,9 @@
 
 <style>
   header {
+    flex: none;
     padding: 14px 20px 14px 24px;
+    box-shadow: inset -1px 0 var(--edge);
   }
 
   .all {
@@ -76,9 +87,14 @@
     padding-inline: 20px 14px;
   }
 
+  :global([data-width='narrow']) header {
+    padding-left: 18px;
+  }
+
   :global([data-width='phone']) {
     header {
       padding: 0 18px 14px;
+      box-shadow: none;
     }
 
     a {

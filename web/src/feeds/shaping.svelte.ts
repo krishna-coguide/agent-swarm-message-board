@@ -19,6 +19,8 @@ export type Around = {
   readonly isOffline: boolean;
   /** No topic and nobody has a name like the one she looks for. */
   readonly fitsNothing: boolean;
+  /** What fits her letters best. Null: nothing does, or it is not known yet. */
+  readonly best: Follows | null;
   /** Without an answer yet: from the moment of the press, or a second one would slip through. */
   readonly running: Pressed | null;
   /** It also clears the begun sentence that has become a feed: she may be on another page by then. */
@@ -36,7 +38,8 @@ export type Words = {
 export class Shaping {
   /** What the feed holds. Null: it has no name yet. */
   private saw = $state.raw<Follows | null>(null);
-  hand = $state.raw<Hand | null>(null);
+  /** What she has marked herself. */
+  private marked = $state.raw<Hand | null>(null);
   done = $state.raw<Done | null>(null);
   private chooses = $state.raw<{ typed: string } | null>(null);
   private naming = $state.raw<{ isOdd: boolean } | null>(null);
@@ -67,6 +70,16 @@ export class Shaping {
     return this.naming !== null;
   }
 
+  get running(): Pressed | null {
+    return this.around.running;
+  }
+
+  /** Those with a name, also the ones that have ended here. */
+  get others(): [string, Follows][] {
+    const named = [...this.around.feeds].filter(([name]) => !UNNAMED.includes(name));
+    return [...named, ...[...this.ended].filter(([name]) => !this.around.feeds.has(name))];
+  }
+
   /** Here, in a terminal or in another tab. */
   readonly isEnded = $derived.by(
     () => this.name !== null && (this.ended.has(this.name) || !this.around.feeds.has(this.name)),
@@ -75,6 +88,12 @@ export class Shaping {
   readonly choosing = $derived.by(() => {
     if (this.isEnded) return null;
     return this.chooses ?? (isNothing(this.wants) ? { typed: '' } : null);
+  });
+  /** What would happen if she pressed now. While she types, that is the name that fits best. */
+  readonly hand = $derived.by((): Hand | null => {
+    if (this.marked || !this.choosing) return this.marked;
+    const { best } = this.around;
+    return best && { type: 'adds', part: best };
   });
   private readonly takenOut = $derived.by(() =>
     this.saw ? without(this.saw, this.wants) : NOTHING,
@@ -88,6 +107,11 @@ export class Shaping {
     const isFull = this.name === null && named >= LIMITS.agent_max_subscriptions - 1;
     return isFull ? named : null;
   });
+
+  /** A new one has no room. Her others stand below it, and stay when one of them has ended. */
+  readonly needsRoom = $derived.by(
+    () => this.name === null && (this.full !== null || this.ended.size > 0),
+  );
 
   /** What it would have brought. Null until the answer is there. */
   readonly rows = $derived.by(() => this.tried.rowsOf(this.wants));
@@ -173,7 +197,7 @@ export class Shaping {
   // points at something.
 
   point(hand: Hand | null): void {
-    this.hand = hand;
+    this.marked = hand;
   }
 
   /** `typed`: what she looks for. */
@@ -248,7 +272,7 @@ export class Shaping {
 
   private acts(): void {
     this.last = null;
-    this.hand = null;
+    this.marked = null;
     this.done = null;
   }
 
@@ -270,7 +294,7 @@ export class Shaping {
     this.done = null;
     const before = this.wants;
     const outcome = await this.around.carryOut(press);
-    this.hand = null;
+    this.marked = null;
     this.last = { pressed, outcome };
     const { name } = pressed;
     if (outcome.type === 'ended') {

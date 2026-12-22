@@ -76,7 +76,7 @@ export function smallLineOf(moment: Moment, now: number): Small {
   const led = moment.last && ledTo(moment.last);
   if (led) return led;
   if (naming) return only(...(naming.problem ? [strong(naming.problem)] : []), quiet(naming.rest));
-  if (choosing?.fitsNothing) return only(strong('No topic or member has that name.'));
+  if (choosing?.fitsNothing && !hand) return only(strong('No topic or member has that name.'));
   if (full !== null) return noRoom(full);
   const room = parts.most - parts.count;
   if (room < 0) return tooMany(name, parts);
@@ -100,12 +100,11 @@ export const spokenLine = ({ said, below }: Small): string =>
     .map((bits) => bits.map(({ text }) => text).join(''))
     .join(' ');
 
-/** Only for a screen reader, ahead of the line: the word it is about. */
+/** Only for a screen reader, ahead of the line: the word it is about. One that she could add is read out
+ * where it stands. */
 export function aheadOf(hand: Hand | null, done: Done | null): string {
-  if (hand?.type === 'ends') return '';
-  if (hand)
-    return `${named(hand.part)}.${hand.type === 'takesOut' ? ' Backspace takes it out.' : ''}`;
-  if (!done) return '';
+  if (hand?.type === 'takesOut') return `${named(hand.part)}. Backspace takes it out.`;
+  if (hand || !done) return '';
   return `${named(done.part)} ${done.type === 'added' ? 'added' : 'taken out'}.`;
 }
 

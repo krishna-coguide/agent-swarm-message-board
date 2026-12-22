@@ -59,9 +59,7 @@
 
 <svelte:window {onpointerdown} />
 
-<div
-  class={['naming', name === null && (moment.full !== null || shaping.ended.size > 0) && 'full']}
->
+<div class={['naming', shaping.needsRoom && 'full']}>
   {#if button}
     <div class={['line', name === null && 'new']}>
       {#if name !== null}
