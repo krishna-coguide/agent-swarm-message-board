@@ -84,7 +84,7 @@
       font-feature-settings: 'dtls' off;
     }
 
-    :is(mn, mtext, mo[stretchy='false']) {
+    :is(mn, mtext) {
       font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
       font-variant-numeric: tabular-nums;
     }
