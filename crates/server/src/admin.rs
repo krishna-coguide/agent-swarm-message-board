@@ -51,6 +51,12 @@ struct Claim(File);
 impl Claim {
     fn new(database: &Path) -> Result<Claim, String> {
         let shown = database.display();
+        // Turso looks for the log beside the link, and starts without the newest posts.
+        if database.is_symlink() {
+            return Err(format!(
+                "{shown} is a link: name the file itself in \"database\""
+            ));
+        }
         let file = File::options()
             .append(true)
             .create(true)
@@ -134,6 +140,8 @@ impl Admin {
         if !asked.is_empty() {
             warn!("the stop cut off a question on the admin socket: a backup, if it was for one");
         }
+        // Until they have ended, they may still read what the claim is for.
+        asked.shutdown().await;
     }
 }
 
@@ -197,7 +205,9 @@ pub async fn backup(file: &SwarmsFile, target: &Path) -> Result<(), String> {
         enough_room(database, target).map_err(|error| error.to_string())??;
         return make(&with_suffix(target, ".unfinished"), target, async |new| {
             copy(database, &from, new)?;
-            return check(new).await;
+            return check(new).await.map_err(|error| {
+                format!("{error}. The board itself may be damaged: keep every older backup")
+            });
         })
         .await;
     };
@@ -305,7 +315,7 @@ fn fits(size: u64, free: u64) -> Result<(), String> {
 /// copy is known to be whole, one after the other, and each is on disk before the next: whatever
 /// interrupts it, the old board is still there or the server refuses to start.
 pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String> {
-    let database = &file.database;
+    let database = &std::path::absolute(&file.database).map_err(|error| error.to_string())?;
     not_for_another(directory_of(database))?;
     let _claim = Claim::new(database)?;
     let restored = with_suffix(database, ".restored");
@@ -320,14 +330,17 @@ pub async fn restore(file: &SwarmsFile, backup: &Path) -> Result<String, String>
         }
         prepare(backup, database, &restored)
             .await
-            .map_err(|error| format!("cannot restore {}: {error}", backup.display()))?;
+            .map_err(|error| {
+                let shown = backup.display();
+                return format!("cannot restore {shown}: {error}. The board is as it was");
+            })?;
     }
     put_in_place(database, &restored, &old)
         .map_err(|error| format!("cannot finish: {error}. Run it again once that is repaired"))?;
 
     let mut said = match goes_on {
         true => "Finished the restore that was interrupted, with the backup named then.".into(),
-        false => format!("Restored {}.", backup.display()),
+        false => format!("Restored {} to {}.", backup.display(), database.display()),
     };
     if old.exists() {
         said += &format!(" The board from before is in {}.", old.display());
