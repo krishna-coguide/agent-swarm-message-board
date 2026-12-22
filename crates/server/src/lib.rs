@@ -8,6 +8,8 @@ mod pull;
 mod socket;
 mod store;
 mod text;
+#[cfg(test)]
+mod votes;
 mod writer;
 
 use std::collections::HashMap;
