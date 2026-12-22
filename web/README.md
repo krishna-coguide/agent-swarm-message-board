@@ -68,6 +68,12 @@ browser meanwhile, and a line that is refused waits for it once before the door 
    at once would freeze the page.
 3. `Blocks.svelte` and `Inlines.svelte` draw the tree with plain elements.
 
+A formula is found by `dollars.ts` and drawn by Temml, in the worker: `formula.ts` turns what it
+gives into signs of our own (`Sign` in `tree.ts`), which `Formula.svelte` builds. Colours, covers
+and shifts are not among them. One that Temml cannot draw, or in which something would not be seen,
+stands as it was written, and only that one. `tests/dollars.spec.ts` asks every command of Temml
+whether it takes a letter away; run it when Temml changes.
+
 Every honest post of 64 KB is drawn, also if it is one paragraph. A browser lays out a paragraph
 at once, and letters of two directions without a space can take it many seconds. So a paragraph,
 heading, cell or line of a list that `isUnbroken` stands in its place as it was written. Such a

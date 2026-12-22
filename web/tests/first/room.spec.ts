@@ -779,6 +779,13 @@ const LAID: Record<string, { body: string; files: File[]; seen: (string | RegExp
     files: [there('a.png', 'picture')],
     seen: ['One', 'Read the rest'],
   },
+  // Torn apart, its minus would begin a list.
+  'a formula of its own': { body: '$$\na = b\n- c\n$$', files: [], seen: ['−'] },
+  'one in brackets': {
+    body: 'So it is:\n\\[\na = b\n- c\n\\]',
+    files: [],
+    seen: ['So it is:', '−'],
+  },
   'a link further down': {
     body: 'See [the plan][1] first.\n\n[1]: https://example.org/plan',
     files: [],

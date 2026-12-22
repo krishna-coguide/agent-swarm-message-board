@@ -12,10 +12,15 @@ import {
   MAX_CHARACTERS,
   MAX_COLOURED,
   MAX_DEPTH,
+  MAX_FORMULA,
+  MAX_FORMULAS,
   MAX_IN_LINE,
   PAPER_TIMES,
 } from './bounds';
+import { type FormulaToken, withFormulas } from './dollars';
+import { readFormula } from './formula';
 import {
+  BLANK,
   hiddenIn,
   inPairs,
   isRightToLeft,
@@ -24,7 +29,7 @@ import {
   unturnedIn,
   withoutHidden,
 } from './hidden';
-import { type InlineToken, lex, namesInPlain } from './lex';
+import { type BlockToken, type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
   Cell,
@@ -45,8 +50,7 @@ const REFERENCE = /&#?\w+;/g;
 const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
-// They have a width and no ink, and a browser does not close them up as it does spaces.
-const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
+const BLANKS = new RegExp(`[${BLANK}]`, 'gu');
 // Between two spaces they would keep those apart.
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 // A browser draws them as nothing, so the words at both sides would become one.
@@ -80,6 +84,7 @@ export class Post {
   private readonly times: number;
   private characters = 0;
   private birds = 0;
+  private formulas = 0;
   private depth = 0;
 
   /** `files` are the names of those that go with the post. No two are alike. `isPaper`: the text is
@@ -96,7 +101,7 @@ export class Post {
     this.unplaced = new Set(files);
     const front = (isPaper && FRONT.exec(body)?.[0]) || '';
     const blocks = this.readBlocks(
-      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times, true),
     );
     if (front) {
       const code: Code = { ...this.text(front.trimEnd()), kind: 'code', isFront: true };
@@ -123,12 +128,16 @@ export class Post {
 
   private readBlocks(tokens: Token[]): Block[] {
     return this.nested(() =>
-      withFilesJoined((tokens as MarkedToken[]).flatMap((token) => this.readBlock(token))),
+      withFilesJoined((tokens as BlockToken[]).flatMap((token) => this.readBlock(token))),
     );
   }
 
-  private readBlock(token: MarkedToken): Block[] {
+  private readBlock(token: BlockToken): Block[] {
+    // Its blocks are drawn one after the other.
+    if (this.isPaper && this.depth === 1) this.formulas = 0;
     switch (token.type) {
+      case 'formula':
+        return [this.readOwnFormula(token)];
       case 'space':
         return [];
       case 'def':
@@ -233,7 +242,23 @@ export class Post {
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
+  private readOwnFormula({ raw, tex }: Omit<FormulaToken, 'type'>): Block {
+    this.formulas += 1;
+    if (isUnbroken(raw) || this.formulas > MAX_FORMULAS) return this.readWritten(raw);
+    this.addCharacters(raw.length);
+    const code: Code = { kind: 'code', text: raw.trim() };
+    settleLines([code], true);
+    return readFormula(raw, tex, true) ?? code;
+  }
+
   private readCode(token: Tokens.Code): Block[] {
+    if (token.lang === 'math' && token.text.length <= MAX_FORMULA && !isUnbroken(token.text)) {
+      const formula = readFormula(token.raw, token.text, true);
+      if (formula) {
+        this.addCharacters(token.raw.length);
+        return [formula];
+      }
+    }
     this.addCharacters(token.text.length);
     const block: Code = { kind: 'code', text: token.text };
     settleLines([block], true);
@@ -267,10 +292,20 @@ export class Post {
   private readInlines(tokens: Token[]): Inline[] {
     return this.nested(() =>
       joined(
-        (tokens as InlineToken[]).flatMap((token): Inline[] => {
+        (tokens as InlineToken[]).flatMap((token, at): Inline[] => {
           switch (token.type) {
             case 'unbroken':
               return [this.unbroken(token.raw)];
+            case 'formula':
+              return [this.readLineFormula(token)];
+            case 'text': {
+              // Only here, where marked has joined it: a lone star or bracket begins as a text of
+              // its own. What follows decides too: `$A/$_B_` is none.
+              const next = tokens[at + 1]?.raw.charAt(0) ?? '';
+              return withFormulas(token.raw + next, token.raw.length).flatMap((part) =>
+                typeof part === 'string' ? this.readText(part) : [this.readLineFormula(part)],
+              );
+            }
             case 'link':
             case 'image':
               return this.readLink(token);
@@ -280,6 +315,13 @@ export class Post {
         }),
       ),
     );
+  }
+
+  private readLineFormula({ raw, tex }: FormulaToken): Inline {
+    this.formulas += 1;
+    if (this.formulas > MAX_FORMULAS) return this.text(raw);
+    this.addCharacters(raw.length);
+    return readFormula(raw, tex, false) ?? { kind: 'code', text: raw };
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline[] {
@@ -341,8 +383,11 @@ export class Post {
   private readLinkText(tokens: Token[]): LinkText[] {
     const nodes = this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
+        (tokens as InlineToken[]).flatMap((token): LinkText[] => {
           switch (token.type) {
+            case 'unbroken':
+            case 'formula':
+              return [this.text(token.raw)];
             // Nobody could point at the address of a link in a link, so it is shown as written.
             case 'link':
             case 'image':
@@ -453,7 +498,7 @@ function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined
 
 function withoutGaps(text: string): string {
   // Without its partner a mark could turn the site round.
-  return inPairs([withoutHidden(text.replace(BLANK, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
+  return inPairs([withoutHidden(text.replace(BLANKS, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {

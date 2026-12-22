@@ -7,6 +7,7 @@
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import Code from './Code.svelte';
+  import Formula from './Formula.svelte';
   import Inlines from './Inlines.svelte';
   import Picture from './Picture.svelte';
   import ScrollBox from './ScrollBox.svelte';
@@ -94,6 +95,8 @@
         </tbody>
       </table>
     </ScrollBox>
+  {:else if block.kind === 'formula'}
+    <Formula formula={block} />
   {:else if block.kind === 'code'}
     <ScrollBox name="Code">
       <pre><code
