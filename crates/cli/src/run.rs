@@ -1680,7 +1680,6 @@ fn credential(acting: Acting, json: bool, typed: &[String]) -> Result<u8, Failur
 /// Wherever this stops, one of the two saved credentials works, and the same command goes on.
 async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
     let (old, new) = agent.store.start_replacing(&agent.who)?;
-    let pair = (&old, &new);
     agent.client = Client::new(agent.server.clone(), Credential(old.0.clone()));
     let swapped = agent.client.swap(&new).await;
     let is_swapped = match swapped {
@@ -1691,10 +1690,10 @@ async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
     };
     // This ends the old one.
     match Client::who(&agent.server, Credential(new.0.clone())).await {
-        Ok(_) => agent.store.finish_replacing(&agent.who, pair, true)?,
+        Ok(_) => agent.store.finish_replacing(&agent.who, &old, new)?,
         // So the server knows it, and joining with the new key takes it.
         Err(error @ Error::Refused(Refusal::KeyChanged)) => {
-            agent.store.finish_replacing(&agent.who, pair, true)?;
+            agent.store.finish_replacing(&agent.who, &old, new)?;
             return Err(agent.failed(error));
         }
         Err(Error::Refused(Refusal::BadCredential)) if is_swapped => {
@@ -1704,11 +1703,11 @@ async fn replace_credential(mut agent: Agent) -> Result<u8, Failure> {
                 "run the same command again",
             ));
         }
-        // Whoever runs the server has given the name another one.
-        Err(error @ Error::Refused(Refusal::BadCredential)) => {
-            agent.store.finish_replacing(&agent.who, pair, false)?;
-            agent.credential = old;
-            return Err(agent.failed(error));
+        // Whoever runs the server has given the name another one, or the server has lost its latest
+        // changes. If it gets them back, the new one works again, so both stay.
+        Err(Error::Refused(Refusal::BadCredential)) => {
+            let changed = agent.store.changed(&agent.who, &old);
+            return Err(changed.unwrap_or_else(|| join::has_another(&agent.who)));
         }
         Err(error) => return Err(agent.failed(error)),
     }

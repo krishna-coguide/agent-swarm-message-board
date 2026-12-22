@@ -253,14 +253,13 @@ impl Store {
         if matches!(self.next_credential(saved), Ok(Some(_))) {
             return Some(Failure::being_replaced(&saved.to_string(), flag));
         }
+        return self.changed(saved, used);
+    }
+
+    /// Whether another one is saved now than the one that was `used`.
+    pub fn changed(&self, saved: &Saved, used: &Credential) -> Option<Failure> {
         let now = self.credential(saved).ok().flatten()?;
-        return (now.0 != used.0).then(|| {
-            return Failure::new(
-                Code::BadCredential,
-                format!("The secret of {saved} was changed while this ran."),
-                "run the same command again",
-            );
-        });
+        return (now.0 != used.0).then(|| Failure::changed_meanwhile(&saved.to_string()));
     }
 
     /// Returns the credential of a saved name and the one that is to replace it, saved before it
@@ -293,12 +292,13 @@ impl Store {
         return Ok((credential, next));
     }
 
-    /// Leaves one of the two that `start_replacing` gave. Does nothing if another shell was faster.
+    /// Saves the new credential alone, once the server has said that it is this name's. If the old
+    /// one is no longer there, another shell was faster.
     pub fn finish_replacing(
         &self,
         saved: &Saved,
-        (old, new): (&Credential, &Credential),
-        is_replaced: bool,
+        old: &Credential,
+        new: Credential,
     ) -> Result<(), Failure> {
         let not_saved = |error: io::Error| {
             return Failure::new(
@@ -313,20 +313,14 @@ impl Store {
             );
         };
         let _guard = self.lock().map_err(not_saved)?;
-        let path = agent_path(saved);
-        let agent: Option<Agent> = self.read(&path)?;
-        let is_same = agent.is_some_and(|agent| {
-            return agent.credential.0 == old.0 && agent.next.is_some_and(|next| next.0 == new.0);
-        });
-        if !is_same {
+        if self.credential(saved)?.is_none_or(|now| now.0 != old.0) {
             return Ok(());
         }
-        let left = if is_replaced { new } else { old };
         let agent = Agent {
-            credential: Credential(left.0.clone()),
+            credential: new,
             next: None,
         };
-        return self.save(&path, &agent).map_err(not_saved);
+        return self.save(&agent_path(saved), &agent).map_err(not_saved);
     }
 
     /// Returns the credential to join with, saved before it is used. An unfinished join gets the
@@ -417,13 +411,15 @@ impl Store {
     }
 
     /// Writes over a saved name. Only for a credential of which the server has just said that it
-    /// is this name's. Without a key the saved one stays.
+    /// is this name's. `before` was saved before the server was asked: if another one has taken its
+    /// place since, that is the newer one. Without a key the saved one stays.
     pub fn replace(
         &self,
         saved: &Saved,
         server: &str,
         key: Option<Key>,
         credential: Credential,
+        before: Option<Credential>,
     ) -> Result<(), Failure> {
         let not_saved = |error: io::Error| {
             return Failure::new(
@@ -436,6 +432,11 @@ impl Store {
             );
         };
         let _guard = self.lock().map_err(not_saved)?;
+        let now = self.credential(saved).ok().flatten().map(|now| now.0);
+        let is_saved = now.as_ref() == Some(&credential.0);
+        if !is_saved && now != before.map(|before| before.0) {
+            return Err(Failure::changed_meanwhile(&saved.to_string()));
+        }
         let path = swarm_path(&saved.swarm);
         let known: Option<Swarm> = self.read(&path)?;
         if known.as_ref().is_some_and(|known| known.server != server) {
@@ -449,6 +450,10 @@ impl Store {
             key: key.or(known.and_then(|known| known.key)),
         };
         self.save(&path, &swarm).map_err(not_saved)?;
+        if is_saved {
+            // What is to replace it stays too, because the server may know that one.
+            return Ok(());
+        }
         let agent = Agent {
             credential,
             next: None,

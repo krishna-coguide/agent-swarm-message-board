@@ -300,6 +300,15 @@ impl Failure {
         ));
     }
 
+    /// Another shell was faster.
+    pub fn changed_meanwhile(name: &str) -> Failure {
+        return Failure::new(
+            Code::BadCredential,
+            format!("The secret of {name} was changed while this ran."),
+            "run the same command again",
+        );
+    }
+
     pub fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
         return match refusal {
             Refusal::Version { server } if server > VERSION => Failure::new(

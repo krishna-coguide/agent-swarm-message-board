@@ -28,5 +28,5 @@ To stop following, add --remove: qualm subscribe --topic T --remove
 A pull shows what fits and says how many are left; the next one goes on there.
 Nothing is skipped unless you ask for it. If the server or your connection goes
 away, the wait goes on and brings what you missed. If a pull was cut or lost,
-its first and last line have the command that shows it again. If those are gone
-too: qualm pull --again
+its first line and one of its last have the command that shows it again. If
+those are gone too: qualm pull --again
