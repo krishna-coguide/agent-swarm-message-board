@@ -9,17 +9,15 @@
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
-  import { begunIn } from '../parts/said';
   import { besideAll } from '../router';
-  import { isUnread } from './choice.svelte';
   import { type Common, placeOf } from './common.svelte';
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
-  import { isSame, type Placed, postOf } from './gathered.svelte';
+  import { litAmong, type Placed } from './gathered.svelte';
   import Late from './Late.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
-  import Row from './Row.svelte';
+  import PlacedRows from './PlacedRows.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
   import { Texts } from './texts.svelte';
@@ -51,16 +49,9 @@
   const texts = $derived(together.boards.map((board) => ({ board, texts: new Texts(board) })));
   const textsOf = (board: Board) => texts.find((one) => one.board === board)?.texts;
 
-  const placed = ({ board, row }: PlacedRow): Placed => ({ board, item: row.listed.item });
-  const isOneOf = (one: PlacedRow, others: readonly (Placed | null)[]) =>
-    others.some((other) => other !== null && isSame(placed(one), other));
-
-  const openPost = $derived(postOf(open));
-  /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];
-    const rows = words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed;
-    return [open, openPost].find((one) => rows.some((row) => isOneOf(row, [one]))) ?? null;
+    return litAmong(words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed, open);
   });
 
   /** Since when no swarm can be reached, in ms. */
@@ -113,28 +104,17 @@
 {/snippet}
 
 {#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean)}
-  {#each some as one (`${one.board.swarm} ${one.row.listed.item}`)}
-    {const { board, row } = $derived(one)}
-    {const { item } = $derived(row.listed)}
-    <!-- While she writes, her words stand in the field. -->
-    {const isInField = $derived(isTouched && isOneOf(one, [open, openPost]))}
-    <Row
-      {row}
-      href={besideAll(words, board.swarm, item)}
-      me={board.me}
-      swarm={board.swarm}
-      words={searched}
-      draft={isInField ? '' : begunIn(board.draft(item))}
-      isOpen={isOneOf(one, [lit])}
-      isUnread={isUnread(board, row)}
-      round={common.round}
-      {isLead}
-      isAgreed={false}
-      hasTopic
-      texts={textsOf(board)?.of(item)}
-      onneed={() => textsOf(board)?.want(item) ?? (() => {})}
-    />
-  {/each}
+  <PlacedRows
+    rows={some}
+    hrefOf={(swarm, item) => besideAll(words, swarm, item)}
+    words={searched}
+    {open}
+    {lit}
+    {isTouched}
+    round={common.round}
+    {isLead}
+    {textsOf}
+  />
 {/snippet}
 
 {#snippet results(some: readonly PlacedRow[], searched: string)}
