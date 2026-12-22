@@ -1,6 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -379,7 +380,9 @@ fn check_closed(dir: &Path, found: &Metadata) -> Result<(), Failure> {
 
 /// A project that someone cloned or unpacked can bring a `.qualm` that leads to a stranger.
 fn check_made_here(dir: &Path, found: &Metadata) -> Result<(), Failure> {
-    let me = fs::metadata("/proc/self").map(|process| process.uid());
+    // A new pipe belongs to whoever runs this. Some sandboxes have no /proc to ask.
+    let me = io::pipe().and_then(|(pipe, _)| File::from(OwnedFd::from(pipe)).metadata());
+    let me = me.map(|pipe| pipe.uid());
     let place = fs::read(dir.join(PLACE)).ok();
     let place: Option<Place> = place.and_then(|bytes| serde_json::from_slice(&bytes).ok());
     if me.ok() == Some(found.uid()) && place.is_some_and(|place| place.is(&Place::of(found))) {
