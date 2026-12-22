@@ -230,8 +230,5 @@ test('one undo takes back a run of typing', async ({ poster }) => {
   await poster.page.keyboard.type('Ask @heron for it now');
   await poster.says('heron will be told');
   await poster.page.keyboard.press('Control+z');
-  // Who will be told changed once in between, and that may be one step of its own.
-  await poster.page.keyboard.press('Control+z');
-  await poster.page.keyboard.press('Control+z');
   await expect(poster.text).toHaveValue('');
 });
