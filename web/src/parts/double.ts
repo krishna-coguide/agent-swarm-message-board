@@ -11,3 +11,9 @@ export const DOUBLE_MS = 500;
 export const notAtOnce: Attachment<HTMLElement> = (element) => {
   element.animate({ pointerEvents: ['none', 'none'] }, DOUBLE_MS);
 };
+
+/** On the button that sends: a double click is one press too, and as `onmousedown` it does not take the
+ * caret out of the field again. */
+export function onlyFirst(event: MouseEvent): void {
+  if (event.detail > 1) event.preventDefault();
+}

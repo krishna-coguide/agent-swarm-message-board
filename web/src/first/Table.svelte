@@ -11,6 +11,7 @@
   import { SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
+  import { onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
@@ -779,9 +780,8 @@
             <button
               bind:this={button}
               class={{ send: true, ready: canSend || canGoAgain }}
-              onclick={(event) => {
-                if (event.detail > 1) event.preventDefault();
-              }}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={onlyFirst}
               onkeydown={ignoreHeld}
             >
               {isPost ? (isLocked ? 'Posting' : 'Post') : isLocked ? 'Replying' : 'Reply'}
