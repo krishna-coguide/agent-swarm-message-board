@@ -1,0 +1,68 @@
+<script lang="ts">
+  import Blocks from './Blocks.svelte';
+  import Code from './Code.svelte';
+  import Inlines from './Inlines.svelte';
+  import ScrollBox from './ScrollBox.svelte';
+  import type { Block, Cell } from './tree';
+
+  let { blocks }: { blocks: Block[] } = $props();
+</script>
+
+{#snippet cells(tag: 'th' | 'td', row: Cell[])}
+  <tr>
+    {#each row as cell (cell)}
+      <svelte:element this={tag} style:text-align={cell.align}>
+        <Inlines inlines={cell.children} />
+      </svelte:element>
+    {/each}
+  </tr>
+{/snippet}
+
+{#each blocks as block (block)}
+  {#if block.kind === 'paragraph'}
+    <p><Inlines inlines={block.children} /></p>
+  {:else if block.kind === 'line'}
+    <Inlines inlines={block.children} />
+  {:else if block.kind === 'written'}
+    <p class="written"><Inlines inlines={block.children} /></p>
+  {:else if block.kind === 'heading'}
+    <svelte:element this={`h${block.level}`}><Inlines inlines={block.children} /></svelte:element>
+  {:else if block.kind === 'list'}
+    <ul>
+      {#each block.items as item (item)}
+        <li><Blocks blocks={item} /></li>
+      {/each}
+    </ul>
+  {:else if block.kind === 'numbered'}
+    <ol start={block.start}>
+      {#each block.items as item (item)}
+        <li><Blocks blocks={item} /></li>
+      {/each}
+    </ol>
+  {:else if block.kind === 'quote'}
+    <blockquote><Blocks blocks={block.children} /></blockquote>
+  {:else if block.kind === 'table'}
+    <ScrollBox name="Table">
+      <table>
+        <thead>{@render cells('th', block.head)}</thead>
+        <tbody>
+          {#each block.rows as row (row)}
+            {@render cells('td', row)}
+          {/each}
+        </tbody>
+      </table>
+    </ScrollBox>
+  {:else if block.kind === 'code'}
+    <ScrollBox name="Code">
+      <pre><code><Code parts={block.children} /></code></pre>
+    </ScrollBox>
+  {:else}
+    <hr />
+  {/if}
+{/each}
+
+<style>
+  .written {
+    white-space: pre-wrap;
+  }
+</style>
