@@ -28,8 +28,10 @@ pub enum Error {
     BadAddress,
     /// Nothing is lost by calling again.
     Unreachable(Cause),
-    /// A post or a join may or may not be stored. Calling again with the same is safe. Holds the
-    /// refusal if the server did not let this client in to ask again.
+    /// A post, a comment or a join may or may not be stored. The same join can always be sent
+    /// again; the same post or comment within ten minutes of the first try. After that, look
+    /// first, or it can be there twice. Holds the refusal if the server did not let this client in
+    /// to ask again.
     Unconfirmed(Option<Refusal>),
     Refused(Refusal),
     /// The server broke the protocol.
@@ -298,7 +300,9 @@ pub fn new_credential() -> Credential {
 }
 
 /// Repeats an attempt whose answer was lost. All calls are safe to repeat: the same post is one
-/// post, the same join is one name, and the others set a state or read.
+/// post for ten minutes, far longer than `CALL_MAX`, the same join is one name, and the others set
+/// a state or read. Time asleep is not counted, so a machine suspended in the middle of a post can
+/// send it twice.
 ///
 /// An attempt sets `unanswered` before it sends and clears it when the server has decided. If it
 /// is still set at the end, something that `stores` may have been stored.
