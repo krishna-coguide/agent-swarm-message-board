@@ -14,25 +14,25 @@ screen.
 
 ## A new look
 
-For a screen without an approved picture. Find the picture before anybody builds.
+For a new kind of screen without an approved picture; a small one copies its
+neighbours. Find the picture before anybody builds.
 
-1. Brief designers in ten lines: who sits there, what they came to do, the user's
-   words, what the user has approved, the content. They write no code, so keep
-   requirements and lists of states from them; those make a page correct, not good.
+1. Give designers a shorter brief than usual, about ten lines: who sits there, what
+   they came to do, the user's words, what the user has approved, the content. They
+   draw in throwaway HTML, so leave out requirements and lists of states.
 2. Two pairs, apart, each draw one desktop screen in one theme, full of believable
    content. Open each screenshot at full size beside an excellent real product in
-   use, change the one weakest thing, repeat. When it stops getting better, bring in
-   a fresh pair. Keep the better one; mixing two spoils both.
-3. Lay it on one sheet with all other screens. Belonging comes before winning:
-   screens that each try to be best drift apart. Look hardest at a new size or kind.
-4. Three people look, each alone, and write down their first sentence and the
-   words in which the user would refuse it. Each can stop it; nobody is outvoted.
-   Answer a doubt in the picture: the user will have it too, without you there to
-   explain. Strangers find faults, but their favourite is not the user's.
-5. Then hold it against the requirements and draw the states, the phone and the
-   second theme. The built page goes through 3 and 4 again, beside its picture at
-   the same size. Compare where the heading and first row stand; different content
-   hides a shift.
+   use, change the one weakest thing, repeat. When it stops getting better, bring
+   in a fresh pair. Keep the better one; mixing two spoils both.
+3. Lay it on one sheet with all other screens: those that each try to be best drift
+   apart. Look hardest at a size or kind of element that no other screen has.
+4. Three agents who did not draw it look, each alone, and write down their first
+   sentence and the words in which the user would refuse it. Each can stop it.
+   Answer a doubt in the picture; you won't be there to explain it to the user.
+5. Hold it against the requirements. The lead shows it to the user before anybody
+   builds, unless the user has left the look to the leads. Then draw the states,
+   the phone and the second theme. The built page goes through 3 and 4 again, beside
+   its picture at one size; compare where the heading and first row stand.
 
 ## Building and checking the page
 

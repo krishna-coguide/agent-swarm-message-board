@@ -16,8 +16,8 @@ new orchestrator to resume from: cards with lane, pair and merged SHA; rulings; 
 the code proves the plan wrong, log what the plan said, the evidence and what
 happens now, then tell every pair it affects. A change to what is built goes to
 the lead.
-If your context fills again and again, you hold too much: hand over to a new
-orchestrator when a PR has landed, while little is open.
+If your context fills again and again, you hold too much. When a PR has landed and
+little is open, ask the lead for a new orchestrator; your pairs end with you.
 
 ## Lanes
 

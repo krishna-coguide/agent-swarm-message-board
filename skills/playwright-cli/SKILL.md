@@ -9,7 +9,7 @@ Use a unique short session per lane. Set `url` to the verified local preview,
 not a production endpoint. The shell supplies Chromium; use `--browser=firefox`
 or `--browser=webkit` on open when needed. Never install another browser into
 the worktree or borrow an authenticated profile.
-Judge the built page as the server serves it. The build rewrites styles, and a
+Judge the build as the real server serves it. The build rewrites styles, and a
 test page or a small copy can hide a fault or invent one.
 
 ```sh
@@ -26,10 +26,10 @@ outcome and console. Check `playwright-cli --help` for available commands.
 Use stable roles and labels in committed tests, not session refs. Close your
 session even on failure; do not use `close-all` on a shared host.
 
-Press as a hand does. With the mouse that is `dblclick`, or in a script
-`clickCount: 2` on the second press; two single clicks show faults no mouse makes.
-A finger does make them: in Firefox and WebKit two quick taps are two single
-clicks. Where a press can't be undone, also try two taps about 180 ms apart there.
+To press twice as a mouse does, use `dblclick`, or in a script `clickCount: 2` on
+the second `mouse.down` and `mouse.up`; on a `click()` it presses twice itself. Two
+quick taps are two single clicks in Firefox and WebKit, so where a press can't be
+undone, try two taps about 180 ms apart as well.
 
 Before you write that only one thing differs between two pictures, list every area
 that differs. A failed test's picture can be older than the failure, so compare

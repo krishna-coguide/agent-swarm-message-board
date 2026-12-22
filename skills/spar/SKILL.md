@@ -26,19 +26,19 @@ arguing. Agree on what would prove success before editing.
   tests or primary sources. Prefer a short reproducer to an argument.
   Name the failure and propose a smaller repair. Switch the pen only after an
   explicit handoff of status, pending edits and validation.
-- A cause is found when the fault goes with it taken out, on the same input and
+- A cause is found when removing it makes the fault disappear, on the same input and
   where it was seen, and it explains how often. With several suspects, run once
   without any of them before you build a cure. A test that was red once has an open
-  cause; look for it now. A new measuring script must first show a fault you know.
-- Before you fix or add a rule, list every place it holds for, and put it where
+  cause: look for it, or hand it up. A new measuring script first shows a known fault.
+- Before you fix or add a check, list every place that needs it, and put it where
   they all come through, or it is right only in the place you looked at. At the
-  third fix of the same kind, stop and write one rule for all of them; a guard in
-  each place leaves the next place open.
+  third fix of the same kind, stop and write one check for all of them.
 - Before the first signature, run whatever reads people's text over some hundred
-  texts nobody here wrote, with prices, shell lines and citations, and list the
-  differences by cause. Your own examples hold only what you thought of. Try what
-  touches every text once at the largest size the server takes, beside main, and on
-  the page in all three browsers.
+  public texts, such as READMEs and issues of open projects, never a board's own
+  posts. Compare the base with your branch and list what differs by cause; your own
+  examples hold only what you thought of. Try what touches every text once at the
+  largest size allowed, and if there is a page, in each browser it supports.
+- Before you write for outsiders, read whole three strong texts the brief names.
 - The agent without the pen reads each staged diff, checks the relevant
   convention IDs and runs the review greps and focused checks. The writer
   commits when both would sign the exact result. Record an open disagreement
@@ -48,14 +48,12 @@ arguing. Agree on what would prove success before editing.
   then behavior end to end, including one failure case of your own. Give each
   finding a location, what breaks and the smallest fix. HIGH breaks behavior,
   data or a hard rule. MEDIUM breaks a convention. LOW is a small cleanup.
-  Where something writes more than once, stop it after each write and start a
-  second one in between. Read a text for outsiders beside three good ones of its
-  kind: would their authors have written each sentence?
+  If something writes twice or more, stop it in between, then try a second run there.
 - Message your partner as a sibling. Keep agreed points in a shared notes file,
   because it survives compaction. Revert scratch edits before you finish.
 - Report the strongest objection each of you raised and the line, test or source
   that settled it. "Looks good" without that is not a signature.
-  Before signing, ask of each check that did not run what only it would have seen.
+  For each check that did not run, name what only it would have caught.
 - Report the agreed result, rejected alternative and why, evidence, commit
   SHA if any, and outstanding risks. Never invent agreement. A pair
   that built the work is never its fresh reader.
