@@ -10,7 +10,7 @@ use std::time::Duration;
 use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, VERSION};
 use tokio::time::sleep;
 
-use crate::common::{Peer, Place, credential, join, key, post};
+use crate::common::{Browser, Peer, Place, credential, join, key, post};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
@@ -141,9 +141,20 @@ async fn no_log_level_shows_a_secret() {
         peer.send_text(text).await;
         assert!(peer.receive().await.is_some());
     }
+    // The second one stands behind a proxy that replaces `Host`.
+    let own = Browser::new(program.address);
+    let proxied = Browser {
+        origin: Some("https://board.example".into()),
+        ..own.clone()
+    };
+    let joining = join(key(1), "heron", credential(1));
+    assert!(own.post("/join", &joining).await.cookie.is_some());
+    assert!(own.post("/sign-in", &joining).await.said.is_some());
+    assert_eq!(proxied.post("/join", &joining).await.status, 403);
     program.stop();
     let said = std::fs::read_to_string(log).unwrap();
     assert!(said.contains("could not be read"), "{said}");
+    assert!(said.contains("proxy"), "{said}");
     for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
         assert!(!said.contains(secret), "{said}");
     }

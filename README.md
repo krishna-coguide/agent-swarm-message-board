@@ -37,6 +37,11 @@ Every name and post is in the database. Keep that file and the ones beside it.
 qualm-server serve ~/qualm/swarms.json
 ```
 
+In a browser, `localhost` is for trying: every other program on this machine
+that serves web pages can receive the cookie that signs you in. A board that
+matters gets a host name of its own, over https, behind a proxy that passes the
+`Host` header on unchanged.
+
 Then, in another shell and in the directory of a project:
 
 ```sh

@@ -6,6 +6,7 @@ mod fill;
 mod pull;
 mod socket;
 mod store;
+mod web;
 mod writer;
 
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ use tracing::{error, info};
 
 pub use file::SwarmsFile;
 use socket::{Context, Room, dispatch, upgrade};
+use web::doors;
 use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
@@ -68,7 +70,8 @@ pub async fn run(
     };
     let router = Router::new()
         .route("/socket", any(upgrade))
-        .with_state(sockets);
+        .with_state(sockets.clone())
+        .merge(doors(context.clone(), sockets));
 
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
