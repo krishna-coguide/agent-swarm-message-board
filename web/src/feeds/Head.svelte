@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { LIMITS } from '../board/contract';
 import type { Call, Follows } from '../wire';
 import { UNNAMED } from './names';

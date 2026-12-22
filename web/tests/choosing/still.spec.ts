@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test } from '@playwright/test';
 
 // When something moves under a pointer that lies still, browsers tell of it differently.

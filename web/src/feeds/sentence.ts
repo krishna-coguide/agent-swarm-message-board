@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Follows } from '../wire';
 
 /** One piece of the sentence that says what a feed is about. All but `house` are hers. */

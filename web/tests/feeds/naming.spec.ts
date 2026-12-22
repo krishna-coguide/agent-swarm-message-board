@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { devices, expect, type Page, test } from '@playwright/test';
 import type { Case } from '../naming/world.svelte';
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Follows } from '../wire';
 import type { Refused } from './carryOut';
 import { type Counted, dayWord } from './count';

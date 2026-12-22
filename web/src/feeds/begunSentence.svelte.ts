@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { isBoolean, isCount, isNames, isString, listOf, object } from '../board/checks';
 import { read } from '../board/kept';
 import { keyOf, type Remembered, swarms } from '../remembered';

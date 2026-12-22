@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { countOf, isNothing, NOTHING, plus, without } from '../../src/feeds/parts';
 import type { Step } from '../../src/feeds/press';

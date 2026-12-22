@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { clockOf, dayOf } from '../parts/age';
 import type { Answers } from '../wire';
 

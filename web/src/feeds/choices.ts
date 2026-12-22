@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { liveliest } from '../frame/voices';
 import { found } from '../topics/places';
 import type { Follows, Topic } from '../wire';

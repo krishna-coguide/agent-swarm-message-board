@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Refused } from '../../src/feeds/carryOut';
 import type { Rows } from '../../src/feeds/count';
 import { NOTHING } from '../../src/feeds/parts';

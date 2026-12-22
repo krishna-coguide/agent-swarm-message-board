@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createSubscriber } from 'svelte/reactivity';
 
 /** An answer that is asked for while somebody looks at it, and only once. */

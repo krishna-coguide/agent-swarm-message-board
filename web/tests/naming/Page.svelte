@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import OpenSentence from '../../src/feeds/OpenSentence.svelte';
   import { followWidth } from '../../src/frame/width';

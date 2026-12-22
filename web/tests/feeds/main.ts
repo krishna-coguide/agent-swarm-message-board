@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { LiveSession } from '../../src/board/session.svelte';
 import { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import { carryOut } from '../../src/feeds/carryOut';
