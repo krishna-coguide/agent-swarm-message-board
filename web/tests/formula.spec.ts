@@ -226,6 +226,19 @@ test.describe('on an ordinary screen', () => {
   });
 });
 
+test('what does not follow is struck through', async ({ board, page }) => {
+  const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
+  await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));
+  await expect(page.locator('mo')).toHaveCount(arrows.length);
+  await page.evaluate(() => document.fonts.ready);
+  for (const id of arrows) {
+    const arrow = board.post(id).locator('mo');
+    const struck = await arrow.screenshot();
+    await arrow.evaluate((mo) => (mo.textContent = mo.textContent.normalize('NFD').charAt(0)));
+    expect(struck.equals(await arrow.screenshot()), id).toBe(false);
+  }
+});
+
 test('a number that is struck out has its line', async ({ board }) => {
   await board.show({ id: 'struck', body: '$x = \\sout{100}$' }, { id: 'plain', body: '$x = 100$' });
   const [struck, plain] = await Promise.all(

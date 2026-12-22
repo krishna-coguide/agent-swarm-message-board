@@ -237,6 +237,9 @@ class Signs {
     if (isEmpty && type === 'mi') return [];
     if (isEmpty && isCounted && type !== 'mroot') return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
+    // Of a sign that can stretch WebKit draws only the first character, and "does not follow" would
+    // read "follows".
+    if (type === 'mo' && wordsOf(drawn).includes(STROKE)) settings.stretchy = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
