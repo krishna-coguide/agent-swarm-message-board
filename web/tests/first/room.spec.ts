@@ -396,7 +396,7 @@ const there = (name: string, type: 'picture' | 'markdown' | 'too_large' | 'other
   kind: type === 'picture' ? { type, width: 1600, height: 840, moves: false } : { type },
   state: 'there',
 });
-const LAID: Record<string, { body: string; files: File[]; seen: string[] }> = {
+const LAID: Record<string, { body: string; files: File[]; seen: (string | RegExp)[] }> = {
   picture: {
     body: 'Red.\n\n![Two fail](a.png)',
     files: [there('a.png', 'picture')],
@@ -407,6 +407,11 @@ const LAID: Record<string, { body: string; files: File[]; seen: string[] }> = {
     body: 'Red.',
     files: [there('a.png', 'picture')],
     seen: ['Red.', 'a.png'],
+  },
+  'a name with brackets': {
+    body: '![Two fail](<shot \\[2\\](1) \\&amp;.png>)',
+    files: [there('shot [2](1) &amp;.png', 'picture')],
+    seen: [/^\s*Two fail\s*$/],
   },
   document: { body: '[a.log](a.log)', files: [there('a.log', 'other')], seen: ['a.log'] },
   'too large': {

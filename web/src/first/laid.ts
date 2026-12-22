@@ -53,11 +53,13 @@ export function laidIn(item: Item | Listed): Laid {
 
 /** `![What it shows](name)`, alone on its line. */
 function fileIn(line: string, files: readonly File[]): Laid['files'][number] | null {
-  // From the end: a pattern would search anew from each bracket.
-  const address = line.lastIndexOf('](');
+  // From the end: a pattern would search anew from each bracket. A name can have `](` in it, but
+  // never `<`.
+  const address = line.lastIndexOf(line.endsWith('>)') ? '](<' : '](');
   const label = line.startsWith('![') ? 2 : 1;
   if (line[label - 1] !== '[' || address < label || !line.endsWith(')')) return null;
-  const file = files.find(({ name }) => addressesOf(name).includes(line.slice(address + 2, -1)));
+  const written = wordsIn(line.slice(address + 2, -1));
+  const file = files.find(({ name }) => addressesOf(name).includes(written));
   const words = wordsIn(line.slice(label, address));
   return file ? { file, words: words === file.name ? '' : words } : null;
 }
@@ -65,8 +67,12 @@ function fileIn(line: string, files: readonly File[]): Laid['files'][number] | n
 const addressesOf = (name: string) => [name, `<${name}>`, name.replaceAll(' ', '%20')];
 
 /** Those that a text has a link to. */
-export const linkedIn = (text: string, files: readonly File[]) =>
-  files.filter(({ name }) => addressesOf(name).some((address) => text.includes(`](${address})`)));
+export function linkedIn(text: string, files: readonly File[]): File[] {
+  const plain = wordsIn(text);
+  return files.filter(({ name }) =>
+    addressesOf(name).some((address) => plain.includes(`](${address})`)),
+  );
+}
 
 /** The first paragraph, and what follows it. */
 function saidIn(text: string): [sentence: string, rest: string] {
