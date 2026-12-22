@@ -16,7 +16,7 @@
   import { flushSync, type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
-  import { addressOf, type Go, type View } from '../router';
+  import { addressOf, type Go, topicsOf, type View } from '../router';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
@@ -44,7 +44,7 @@
     onnewpost?: () => void;
     /** "Let others in", above the reader's own name. Beside it the column is never a strip. */
     invite?: Snippet;
-    /** The field belongs to the page beside the column. */
+    /** The page of all topics is open, and the field belongs to it. On the phone it has its own. */
     finding?: Finding;
   };
   let {
@@ -106,6 +106,7 @@
   const isLit = (source: Wire.Source) =>
     !(isLitInMoving && source.type === 'topic') && isHere(source);
 
+  const hasMoreTopics = $derived((moving.answer?.total ?? 0) > topics.length);
   const hasNews = $derived(
     followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
   );
@@ -139,6 +140,7 @@
   };
 
   let field = $state<Find>();
+  const own = $derived(width === 'phone' ? undefined : finding);
 
   const searched = $derived(view?.words ?? '');
 
@@ -184,10 +186,10 @@
   {:else}
     <Find
       bind:this={field}
-      words={finding?.words ?? searched}
-      hear={finding?.hear ?? search}
-      press={finding?.press}
-      below={finding?.below}
+      words={own?.words ?? searched}
+      hear={own?.hear ?? search}
+      press={own?.press}
+      below={own?.below}
     />
   {/if}
   <div
@@ -202,8 +204,21 @@
         <Icon name="pen" size={18} /><span class="name">New post</span>
       </button>
     {/if}
+    {#if topics.length || hasMoreTopics}
+      <div class="head">
+        {#if topics.length}<h2>Moving</h2>{/if}
+        {#if hasMoreTopics}
+          <a
+            href={topicsOf(board.swarm)}
+            aria-current={finding ? 'page' : undefined}
+            onclick={fold}
+          >
+            All topics
+          </a>
+        {/if}
+      </div>
+    {/if}
     {#if topics.length}
-      <h2>Moving</h2>
       <div class="moving">
         {#each topics as { topic, birds, rest, isWide } (topic.name)}
           <Topic
@@ -302,13 +317,29 @@
     mask: linear-gradient(#000 calc(100% - 40px), transparent);
   }
 
-  h2 {
+  .head {
+    display: flex;
+    justify-content: space-between;
+    padding-right: 10px;
+  }
+
+  h2,
+  .head a {
     margin: 20px 0 5px;
     padding: 0 10px;
     color: var(--text-3);
     font-size: 12.5px;
     font-weight: 500;
     line-height: 16px;
+  }
+
+  .head a {
+    border-radius: 4px;
+    text-decoration: none;
+
+    &:is(:hover, [aria-current]) {
+      color: var(--text-1);
+    }
   }
 
   .link {
@@ -435,7 +466,8 @@
       padding: 0 0 12px;
     }
 
-    h2 {
+    h2,
+    .head {
       display: none;
     }
 
@@ -522,7 +554,8 @@
       font-size: 14px;
     }
 
-    h2 {
+    h2,
+    .head a {
       margin-top: 16px;
       font-size: 13.5px;
     }

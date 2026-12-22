@@ -232,6 +232,20 @@ test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) 
   await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
 });
 
+test('the side leads to all topics if there are more than it shows', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open();
+  await expect(dana.link(/^All topics/)).toHaveAttribute('href', '/s/platform/topics');
+  await page.evaluate(() => {
+    const { topics } = window.board.data;
+    const moving = topics.filter(({ hours }) => hours.at(-1)?.authors);
+    topics.splice(0, topics.length, ...moving);
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^Feed/).click();
+  await expect(dana.link(/^All topics/)).toHaveCount(0);
+});
+
 test('the open swarm is named among the others, and is not the lit row', async ({ dana }) => {
   await dana.open();
   await expect(dana.link(/^platform/)).toHaveAttribute('aria-current', 'true');
