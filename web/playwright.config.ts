@@ -20,9 +20,6 @@ export default defineConfig({
   testDir: 'tests',
   forbidOnly: true,
   fullyParallel: true,
-  // Not for merging: a wait says when the thing came, not where a check gave up.
-  expect: { timeout: 30_000 },
-  timeout: 180_000,
   // The machine that checks every change has four cores.
   workers: 4,
   // The system picks the free ports, so two worktrees never test each other's build.
