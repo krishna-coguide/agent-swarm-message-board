@@ -129,6 +129,23 @@ for (const end of ['it comes', 'a browser waits no longer'] as const) {
   });
 }
 
+test('a name too long for the column stands whole on two lines', async ({ page }) => {
+  for (const width of [360, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '?as=payments-reconciliation-night-12');
+    const heading = page.getByRole('heading', { level: 1 }).first();
+    const lines = await heading.evaluate((heading) => {
+      const text = new Range();
+      text.selectNodeContents(heading);
+      const wall = heading.closest('header')?.getBoundingClientRect();
+      return [...text.getClientRects()].map(
+        ({ left, right }) => wall && left >= wall.left + 20 && right <= wall.right - 20,
+      );
+    });
+    expect(lines, `${width}`).toEqual([true, true]);
+  }
+});
+
 test('on the phone the way back leads to where she came from', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await open(page, '?name=heron-ops');
