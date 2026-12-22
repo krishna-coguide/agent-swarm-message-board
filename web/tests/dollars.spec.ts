@@ -94,6 +94,32 @@ test('what could cover or fade is left out, and never a letter', () => {
   expect(formula).toMatchObject({ kind: 'formula', label: '\\label{eq:one}' });
 });
 
+test('no empty place is wider than two of the widest letters', () => {
+  for (const room of [
+    '\\qquad',
+    '\\quad{}',
+    '~',
+    '\\text{\u2003}',
+    '\\hspace{2em}{}',
+    '\\quad~\\,',
+    '\\operatorname{}\\quad',
+  ]) {
+    const signs = JSON.stringify(signsOf(`5${room.repeat(40)}7`, true));
+    const spaces = [...signs.matchAll(/"width":"([\d.]+)em"/g)].reduce(
+      (sum, [, em]) => sum + Number(em),
+      0,
+    );
+    const letters = signs.match(/[ \u00a0]/g)?.length ?? 0;
+    const wide = signs.match(/\u2003/g)?.length ?? 0;
+    expect(spaces + letters / 4 + wide, room).toBeLessThanOrEqual(2);
+    expect(spaces + letters + wide, room).toBeGreaterThan(0);
+  }
+});
+
+test('an arrow keeps the length that Temml gives it', () => {
+  expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
+});
+
 test('a line ends where it was ended', () => {
   for (const body of ['$$a = b \\\\ c = d$$', '$$a = b \\\\[1em] c = d$$', '$a = b \\\\ c = d$']) {
     const { drawn } = formulasIn(body);

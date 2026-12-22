@@ -48,3 +48,26 @@ test('the parts of a formula stand from left to right also in Hebrew', async ({ 
     .evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().left));
   expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
 });
+
+test('signs stand in their order, and no empty place hides the rest', async ({ board }) => {
+  const rooms = [
+    '\\!'.repeat(6),
+    '\\mathbin{}'.repeat(90),
+    '\\ '.repeat(300),
+    '\\quad{}'.repeat(90),
+    '{}_{}^{}'.repeat(90),
+  ];
+  await board.show(...rooms.map((room, at) => ({ id: `${at}`, body: `Pay $x${room}7$ coins.` })), {
+    id: '5',
+    body: `$$\\begin{matrix}x${'&'.repeat(60)}7\\end{matrix}$$`,
+  });
+  for (const id of ['0', '1', '2', '3', '4', '5']) {
+    const [from, to] = await Promise.all(
+      ['x', '7'].map((sign) => board.post(id).getByText(sign, { exact: true }).boundingBox()),
+    );
+    if (!from || !to) throw new Error('not drawn');
+    expect(to.x, id).toBeGreaterThan(from.x + from.width - 1);
+    expect(to.x, id).toBeLessThan(from.x + 80);
+    expect(Math.abs(to.y - from.y), id).toBeLessThan(10);
+  }
+});

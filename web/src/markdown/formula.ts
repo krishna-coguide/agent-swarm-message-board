@@ -68,7 +68,7 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
       throwOnError: true,
       trust: false,
       maxExpand: 200,
-      maxSize: [2.5, 20],
+      maxSize: [MAX_LENGTH_EM, 20],
     }) as Node;
     const signs = new Signs().read(tree);
     return isWhole(source, signs) ? signs : null;
@@ -134,7 +134,7 @@ const SETTINGS: Record<Setting, RegExp> = {
   symmetric: IS,
 };
 const BORDER = /^0\.\d+em (?:solid|dashed|double) ?$/;
-const STYLES: Record<Exclude<SignStyle, 'marginLeft'>, RegExp> = {
+const STYLES: Record<SignStyle, RegExp> = {
   borderBottom: BORDER,
   borderLeft: BORDER,
   borderRight: BORDER,
@@ -146,17 +146,24 @@ const STYLES: Record<Exclude<SignStyle, 'marginLeft'>, RegExp> = {
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
-// A gap to the left as `\!` makes it. More would lay one sign over another.
-const MAX_GAP_EM = 0.1667;
-const MAX_GAPS_EM = 1;
+const SCRIPTS = /^(?:msu[bp]|msubsup|mover|munder|munderover|mmultiscripts|mroot)$/;
+// Of an empty place, however it is made. Behind a wider one nobody looks for more.
+const MAX_ROOM_EM = 2;
+// Of a length that somebody has written. Only Temml has longer ones, for its arrows.
+const MAX_LENGTH_EM = 2.5;
+// Temml puts signs that nobody sees behind the name of a function.
+const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}]/u;
+const EM: Record<string, number> = { em: 1, ex: 0.45, pt: 0.1, px: 0.07 };
 
-/** Temml's tree as one of ours. What ours has no word for is left out. */
+/** Temml's tree as one of ours. What ours has no word for is left out: a gap to the left, too. Many
+ * of them would carry a sign over the one before it, and people would read 35 where 53 is written. */
 class Signs {
   private elements = 0;
-  private gaps = 0;
+  /** Since the last sign that one can see. */
+  private room = 0;
 
   read(node: Node, level = 1): Part[] {
-    if (typeof node.text === 'string' && !node.children) return [node.text];
+    if (typeof node.text === 'string' && !node.children) return [this.readText(node.text)];
     if (node.href !== undefined) throw new RangeError('a link');
     const { type, children = [] } = node;
     if (!type) return children.flatMap((child) => this.read(child, level));
@@ -175,35 +182,57 @@ class Signs {
     if (type === 'mspace' && 'mathbackground' in attributes) throw new RangeError('a box');
     const classes = node.classes ?? [];
     const isLine = classes.includes('tml-cancel') || classes.includes('tml-cancelto');
+    const settings = settingsOf(type, attributes);
+    if (type === 'mspace' && settings.width) {
+      const ems = emsOf(settings.width);
+      settings.width = `${ems > MAX_LENGTH_EM ? ems : this.take(ems)}em`;
+    }
+    // Some only hold a place, and we draw the line of others ourselves.
+    const drawn =
+      type === 'mphantom' || isLine ? [] : children.flatMap((child) => this.read(child, level + 1));
+    // An empty sign still has the room of a sign, and so have empty exponents and empty cells.
+    const isEmpty = !VISIBLE.test(wordsOf(drawn));
+    if (isEmpty && type !== 'mroot' && SCRIPTS.test(type)) return drawn;
+    if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
         element: ROWS.has(type) ? 'mrow' : (type as Sign['element']),
-        settings: settingsOf(type, attributes),
-        styles: this.stylesOf(node),
+        settings,
+        styles:
+          isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
         looks: looksOf(node),
-        // They only hold a place, and we draw the line ourselves.
-        children:
-          type === 'mphantom' || isLine
-            ? []
-            : children.flatMap((child) => this.read(child, level + 1)),
+        children: drawn,
       },
     ];
   }
 
-  private stylesOf({ style = {}, attributes = {} }: Node): Sign['styles'] {
-    const styles: Sign['styles'] = {};
-    for (const [name, rule] of Object.entries(STYLES) as [keyof typeof STYLES, RegExp][]) {
-      const value = style[name];
-      if (typeof value === 'string' && rule.test(value)) styles[name] = value;
-    }
-    if (attributes.style === 'font-weight:bold') styles.fontWeight = 'bold';
-    const gap = /^-(0?\.\d+)em$/.exec(String(style.marginLeft))?.[1];
-    if (gap && Number(gap) <= MAX_GAP_EM && this.gaps + Number(gap) <= MAX_GAPS_EM) {
-      this.gaps += Number(gap);
-      styles.marginLeft = `-${gap}em`;
-    }
-    return styles;
+  private readText(text: string): string {
+    return text.replace(/\s|\S+/gu, (part) => {
+      if (VISIBLE.test(part)) this.room = 0;
+      else if (part.trim()) return part;
+      // The widest of them is one em, and an ordinary one a quarter.
+      else if (!this.take(/[ \u00a0]/.test(part) ? 0.25 : 1)) return '';
+      return part;
+    });
   }
+
+  private take(ems: number): number {
+    const taken = Math.min(ems, MAX_ROOM_EM - this.room);
+    this.room += taken;
+    return taken;
+  }
+}
+
+const emsOf = (length: string) => parseFloat(length) * (EM[length.replace(/[\d.]+/, '')] ?? 0);
+
+function stylesOf({ style = {}, attributes = {} }: Node): Sign['styles'] {
+  const styles: Sign['styles'] = {};
+  for (const [name, rule] of Object.entries(STYLES) as [SignStyle, RegExp][]) {
+    const value = style[name];
+    if (typeof value === 'string' && rule.test(value)) styles[name] = value;
+  }
+  if (attributes.style === 'font-weight:bold') styles.fontWeight = 'bold';
+  return styles;
 }
 
 function settingsOf(type: string, attributes: Record<string, unknown>): Sign['settings'] {

@@ -151,7 +151,6 @@ export type SignStyle =
   | 'borderRight'
   | 'borderTop'
   | 'fontWeight'
-  | 'marginLeft'
   | 'paddingLeft'
   | 'paddingRight';
 
