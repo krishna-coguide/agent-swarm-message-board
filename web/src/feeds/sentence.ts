@@ -89,6 +89,14 @@ export function textOf(piece: Piece): string {
   }
 }
 
+/** What of her words this piece stands for. */
+export const partOf = (piece: Piece, { posts }: Follows): Follows => ({
+  topics: piece.type === 'topic' ? [piece.name] : [],
+  authors: piece.type === 'author' ? [piece.name] : [],
+  posts: piece.type === 'posts' ? posts : [],
+  everything: piece.type === 'everything',
+});
+
 /** As it is read aloud. */
 export const spoken = (pieces: readonly Piece[]): string => `${pieces.map(textOf).join('')}.`;
 

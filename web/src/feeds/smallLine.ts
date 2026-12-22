@@ -47,6 +47,8 @@ export type Bit = {
   back?: Follows;
   /** Left out where there is little room. */
   isSpare?: true;
+  /** On a phone it has a row of its own. */
+  isApart?: true;
 };
 
 /** A sentence goes to the next row as a whole, if it has room there. */
@@ -85,7 +87,8 @@ export function smallLineOf(moment: Moment, now: number): Small {
     ...(counted ? [howMany(counted, now)] : []),
   ];
   const hasCome = counted !== null && counted.counts[0] !== 0;
-  if (name === null && !choosing && hasCome) said.push([quiet('These would have come.')]);
+  if (name === null && !choosing && hasCome)
+    said.push([{ ...quiet('These would have come.'), isApart: true }]);
   return { said, below };
 }
 
