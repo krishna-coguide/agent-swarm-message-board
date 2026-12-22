@@ -79,6 +79,21 @@ test('a topic that is still being typed is taken, and only the next press posts'
   ]);
 });
 
+test('from reading it she goes on writing where she was', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await expect(poster.post).toBeDisabled();
+  await poster.write('Who covers Sunday', 'Two of us are away', 'design');
+  await poster.text.focus();
+  await poster.button('Read it').click();
+  await poster.button('Write').click();
+  await page.keyboard.type('.');
+  await expect(poster.text).toHaveValue('Two of us are away.');
+  await poster.button('Read it').click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect((await poster.sent()).map(({ body }) => body)).toEqual(['Two of us are away.']);
+});
+
 test('a press leads into the draft she comes back to', async ({ poster }) => {
   const { page } = poster;
   await poster.open();

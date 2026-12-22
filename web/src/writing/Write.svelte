@@ -206,7 +206,7 @@
     if (!asked) return;
     const { item, author } = asked;
     change({ about: item, topics: [...new Set([...text.topics, ...asked.topics])] });
-    if (!who.named.includes(author)) tell(author);
+    if (!who.named.includes(author)) void tell(author);
     if (text.title === '') title?.focus();
   }
 
@@ -233,8 +233,22 @@
     field?.focus();
   }
 
+  async function read(): Promise<void> {
+    left = null;
+    if (reading) await write();
+    else reading = true;
+  }
+
+  /** The field is there again only after the text that was read has gone. */
+  async function write(): Promise<void> {
+    reading = false;
+    await tick();
+    field?.focus();
+  }
+
   /** Where the name stands in the text already, only the `@` is missing. */
-  function tell(name: string): void {
+  async function tell(name: string): Promise<void> {
+    if (reading) await write();
     const place = findUnheard(text.body, [name]);
     if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
     else field?.insert(0, `@${name}, `);
@@ -318,6 +332,14 @@
 {#snippet large(name: string, grey = false)}
   <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
 {/snippet}
+
+<!-- While she reads there is no field that hears it. -->
+<svelte:window
+  onkeydown={(event) => {
+    const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+    if (reading && isSend && !event.defaultPrevented) send();
+  }}
+/>
 
 <div
   class={{ write: true, answers: asked }}
@@ -419,10 +441,7 @@
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         {reading}
-        onread={() => {
-          left = null;
-          reading = !reading;
-        }}
+        onread={read}
         ontell={tell}
         onpost={send}
         onretry={retry}
