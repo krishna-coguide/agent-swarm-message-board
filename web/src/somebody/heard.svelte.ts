@@ -6,7 +6,7 @@ import { plainOf } from '../markdown/plain';
 import type { Item } from '../wire';
 
 /** The last word that somebody else has under a post. */
-export type Word = Pick<Item, 'item' | 'author' | 'posted_at' | 'rating'> & {
+export type Word = Pick<Item, 'item' | 'author' | 'posted_at' | 'rating' | 'files'> & {
   /** Without the marks, on one line. */
   words: string;
 };
@@ -16,9 +16,10 @@ class Found {
 }
 
 /** The last words under the posts of a page. Each is asked for once, when somebody first looks, and
- * then stays as it is: nothing changes under the eyes of whoever reads. */
+ * then stays as it is until another one is looked for: nothing changes under the eyes of whoever
+ * reads. */
 export class Heard {
-  readonly #words: Record<number, Found> = {};
+  readonly #words: Record<string, Found> = {};
 
   /** `left`: nobody looks any more. */
   constructor(
@@ -28,8 +29,12 @@ export class Heard {
 
   /** The last word under a post by anybody but `author`: this comment, or one to look for from
    * here on. Null until it is known. */
-  wordUnder(post: number, author: string, last: { item: number } | { from: number }): Word | null {
-    return this.#once(post, async () => {
+  wordUnder(
+    post: number,
+    author: string,
+    last: { item: number } | { from: number; last: number },
+  ): Word | null {
+    return this.#once(`${post} ${JSON.stringify(last)}`, async () => {
       const isOthers = (item: Item) => item.kind.type === 'comment' && item.author !== author;
       const one = 'item' in last ? await this.#read(last.item, LIMITS.room_min_chars) : null;
       // It can be the author's own, one that still waits above the list.
@@ -57,11 +62,11 @@ export class Heard {
     return answer.type === 'read' ? answer : null;
   }
 
-  #once(post: number, find: () => Promise<Word | null>): Word | null {
-    let found = this.#words[post];
+  #once(key: string, find: () => Promise<Word | null>): Word | null {
+    let found = this.#words[key];
     if (!found) {
       const made = apart(() => new Found());
-      this.#words[post] = made;
+      this.#words[key] = made;
       found = made;
       untrack(find).then(
         (word) => (made.word = word),

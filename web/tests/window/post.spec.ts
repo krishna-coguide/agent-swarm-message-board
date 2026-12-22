@@ -423,3 +423,20 @@ test('a Markdown file is read in the place of its post, and Escape leads back to
   await expect(row).toBeFocused();
   await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
 });
+
+test('a reply to a comment names whom it answers, before and after it is sent', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+  await page.keyboard.type('Does the lock hold at night?');
+  // The author of the post hears of every comment.
+  await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(sent.getByText('wren-2')).toBeVisible();
+  await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
+});

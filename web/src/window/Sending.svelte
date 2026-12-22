@@ -2,16 +2,19 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import Body from '../parts/Body.svelte';
+  import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
 
   type Props = {
     board: Board;
     sent: Sent;
+    /** Whom it answers, if that is a comment. */
+    answers: string | null;
     onretry: () => void;
     ontakeback: () => void;
     onthrowaway: () => void;
   };
-  let { board, sent, onretry, ontakeback, onthrowaway }: Props = $props();
+  let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
 </script>
 
 <article aria-label="Your comment, not posted yet">
@@ -19,6 +22,7 @@
   <div>
     <header>
       <b>{sent.by}</b>
+      {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
       {#if sent.state.type === 'sending'}
         <span class="late">Replying</span>
       {:else if sent.state.type === 'waiting'}
@@ -73,6 +77,13 @@
     font-weight: 600;
   }
 
+  .to {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--text-2);
+  }
+
   /* Said only if it takes a while. */
   .late {
     animation: 0s 0.5s both show;
@@ -113,6 +124,32 @@
     &:disabled {
       opacity: 0.4;
       cursor: default;
+    }
+  }
+
+  :global([data-width='phone']) {
+    div :global(.body) {
+      font-size: 15.5px;
+      line-height: 23px;
+    }
+
+    /* What became of it has a line of its own, and what can be done stays beside the name. */
+    header {
+      flex-wrap: wrap;
+      height: auto;
+      min-height: 20px;
+      row-gap: 0;
+    }
+
+    .lost {
+      order: 1;
+      width: 100%;
+      line-height: 20px;
+      white-space: normal;
+    }
+
+    .lost + button {
+      margin-left: auto;
     }
   }
 </style>

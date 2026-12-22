@@ -8,20 +8,21 @@ const WINDOW: Letters[] = [
 const PHONE: Letters[] = [
   { size: 38, line: 46, track: -0.03 },
   { size: 29, line: 37, track: -0.03 },
+  { size: 26, line: 34, track: -0.022 },
   { size: 22, line: 29, track: -0.022 },
 ];
 
 /** The widest the table gets in a window. */
 const TABLE_PX = 640;
 
-/** How large a sentence stands on the table: in the largest size as long as it stays on one line,
- * and very long ones in the smallest. */
+/** How large a sentence stands on the table: as large as it stays on one line. One that has to break
+ * is smaller, and a very long one the smallest. */
 export function lettersFor(words: string, room: { width: number; isPhone: boolean }): Letters {
-  const { length } = [...words];
-  const [large, middle, small] = (room.isPhone ? PHONE : WINDOW) as [Letters, Letters, Letters];
+  const sizes = room.isPhone ? PHONE : WINDOW;
   const line = room.isPhone ? room.width - 40 : Math.min(room.width, TABLE_PX) - 64;
-  if (widthOf(words, large) <= line) return large;
-  return length <= 60 ? middle : small;
+  const [small, middle] = sizes.toReversed() as [Letters, Letters];
+  const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= line);
+  return fitting ?? ([...words].length <= 60 ? middle : small);
 }
 
 function widthOf(words: string, { size, track }: Letters): number {
