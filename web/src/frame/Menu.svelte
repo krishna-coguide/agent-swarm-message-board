@@ -1,8 +1,9 @@
 <script lang="ts">
   import { chooseLook, chosenLook, type Look } from '../look/look';
   import Icon from '../parts/Icon.svelte';
+  import LetOthersIn from '../parts/LetOthersIn.svelte';
 
-  let { me, signOut }: { me: string; signOut: () => void } = $props();
+  let { swarm, me, signOut }: { swarm: string; me: string; signOut: () => void } = $props();
 
   const LOOKS: { look: Look; name: string }[] = [
     { look: null, name: 'Like the system' },
@@ -12,30 +13,45 @@
   const id = $props.id();
   let chosen = $state(chosenLook());
   let isAsking = $state(false);
+  let menu = $state<HTMLElement>();
+  let ways = $state<HTMLElement>();
 
   function choose(look: Look): void {
     chooseLook(look);
     chosen = look;
+  }
+
+  function letOthersIn(): void {
+    // Closed first, so that the gear has the focus again when the ways in are closed.
+    menu?.hidePopover();
+    ways?.showPopover();
   }
 </script>
 
 <button class="open" popovertarget={id} aria-label="Settings">
   <Icon name="gear" size={18} />
 </button>
-<div {id} popover ontoggle={() => (isAsking = false)}>
+<div {id} class="menu" popover bind:this={menu} ontoggle={() => (isAsking = false)}>
   {#if isAsking}
     <p>{me} needs a password to return.</p>
     <button onclick={signOut}>Sign out</button>
     <button popovertarget={id}>Stay as {me}</button>
   {:else}
+    <button onclick={letOthersIn}>Let others in</button>
+    <hr />
     {#each LOOKS as { look, name } (name)}
       <button aria-pressed={look === chosen} onclick={() => choose(look)}>
         {name}{#if look === chosen}<Icon name="check" />{/if}
       </button>
     {/each}
+    <hr class="keys" />
     <button class="keys" popovertarget="keys">Keys<kbd>?</kbd></button>
     <button onclick={() => (isAsking = true)}>Sign out</button>
   {/if}
+</div>
+<div class="ways" popover bind:this={ways} aria-labelledby="{id}-ways">
+  <h2 id="{id}-ways">Let others in</h2>
+  <LetOthersIn {swarm} />
 </div>
 
 <style>
@@ -57,16 +73,19 @@
 
   [popover] {
     position: fixed;
-    inset: auto auto 56px 20px;
-    width: 200px;
-    padding: 5px;
     border: 0;
-    border-radius: 11px;
     background: var(--field);
     box-shadow:
       0 0 0 1px var(--edge-strong),
       0 10px 30px #0004;
     color: var(--text-1);
+  }
+
+  .menu {
+    inset: auto auto 58px 12px;
+    width: 228px;
+    padding: 5px;
+    border-radius: 11px;
 
     button {
       display: flex;
@@ -83,9 +102,34 @@
       background: var(--on);
     }
 
-    .keys {
-      margin-top: 5px;
+    hr {
+      height: 1px;
+      margin: 5px 10px;
+      border: 0;
+      background: var(--edge-strong);
     }
+  }
+
+  /* Beside the column, over what is being read. */
+  .ways {
+    inset: auto auto 20px 264px;
+    width: 300px;
+    padding: 20px 14px 4px;
+    border-radius: 12px;
+    color: var(--text-2);
+  }
+
+  :global([data-width]:not([data-width='phone'])) .ways > :global(dl) {
+    --field: var(--code);
+  }
+
+  h2 {
+    margin-bottom: 14px;
+    padding: 0 8px;
+    color: var(--text-1);
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 24px;
   }
 
   p {
@@ -105,8 +149,26 @@
   }
 
   :global([data-width='phone']) {
-    [popover] {
+    .menu {
       bottom: 130px;
+    }
+
+    .ways {
+      inset: auto 0 0;
+      width: 100%;
+      max-width: none;
+      padding: 26px 20px 10px;
+      border-radius: 30px 30px 0 0;
+      background: var(--ground);
+      box-shadow: 0 0 0 1px var(--edge-strong);
+    }
+
+    h2 {
+      margin-bottom: 18px;
+      padding: 0;
+      font-size: 24px;
+      line-height: 30px;
+      letter-spacing: -0.02em;
     }
 
     .keys {

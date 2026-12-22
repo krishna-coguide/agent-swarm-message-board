@@ -101,8 +101,8 @@ export type Gap = {
 export type Draft = {
   title: string;
   body: string;
-  topics: string[];
-  new_topics: string[];
+  topics: readonly string[];
+  new_topics: readonly string[];
   /** The comment it answers. Null answers the post. */
   to: number | null;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */

@@ -1,0 +1,184 @@
+import { expect, type Page, test as base } from '@playwright/test';
+import { Server } from './server';
+
+const test = base.extend<{ server: Server }>({
+  server: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('pageerror', (error) => problems.push(error.message));
+    const server = new Server();
+    server.store('heron', null, 'Refunds fail');
+    server.store('heron', 1, 'Since noon');
+    await server.open(page);
+    await page.goto('/whole/');
+    await expect(comments(page)).toHaveText(['Since noon']);
+    await expect(page.getByText('In the topic: 1')).toBeVisible();
+    await use(server);
+    expect(problems).toEqual([]);
+  },
+});
+
+const posts = (page: Page) => page.getByRole('list', { name: 'Posts' }).getByRole('listitem');
+const comments = (page: Page) => page.getByRole('list', { name: 'Comments' }).getByTestId('text');
+const onTheirWay = (page: Page) =>
+  page.getByRole('list', { name: 'On their way' }).getByRole('listitem');
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+
+async function write(page: Page, text: string): Promise<void> {
+  await page.getByLabel('Reply').fill(text);
+  await press(page, 'Send');
+}
+
+test('what others write waits, what is written here does not', async ({ page, server }) => {
+  server.store('heron', null, 'Night shift');
+  server.store('heron', 1, 'Fixed');
+  await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 new', exact: true })).toBeVisible();
+  await write(page, 'Thank you');
+  await expect(comments(page)).toHaveText(['Since noon', 'Thank you']);
+  await expect(onTheirWay(page)).toHaveCount(0);
+  await press(page, '1 new comments');
+  await expect(comments(page)).toHaveText(['Since noon', 'Fixed', 'Thank you']);
+  await expect(posts(page)).toHaveCount(1);
+  await press(page, '1 new');
+  await expect(posts(page)).toHaveText([/Night shift/, /Refunds fail/]);
+});
+
+test('up and taken back at once over a slow line: no vote is left', async ({ page, server }) => {
+  const held: (() => void)[] = [];
+  server.onCall = (call) =>
+    call.type !== 'vote' || new Promise((resolve) => held.push(() => resolve(true)));
+  await press(page, 'Up');
+  await expect(posts(page)).toHaveText([/1 up/]);
+  await press(page, 'Take back');
+  await expect(posts(page)).toHaveText([/0 up/]);
+  await expect.poll(() => held.length).toBe(1);
+  held[0]?.();
+  await expect.poll(() => held.length).toBe(2);
+  await expect(posts(page)).toHaveText([/0 up/]);
+  held[1]?.();
+  await expect
+    .poll(() => server.calls.filter(({ type }) => type === 'vote'))
+    .toMatchObject([{ vote: 'up' }, { vote: 'none' }]);
+  expect(server.items[0]?.votes).toEqual({ up: 0, down: 0, mine: 'none' });
+  await expect(posts(page)).toHaveText([/0 up/]);
+});
+
+for (const lost of ['onCall', 'onAnswer'] as const) {
+  const what = lost === 'onCall' ? 'call' : 'answer';
+  test(`the line breaks and the ${what} with it: one comment`, async ({ page, server }) => {
+    let isWhole = false;
+    server[lost] = (call) => {
+      if (call.type !== 'comment' || isWhole) return true;
+      isWhole = true;
+      return false;
+    };
+    await write(page, 'Same here');
+    await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+    await expect(onTheirWay(page)).toHaveCount(0);
+    expect(server.items).toHaveLength(3);
+    // The way back did not bring it a second time.
+    await expect(page.getByRole('button', { name: '0 new comments' })).toBeVisible();
+  });
+}
+
+test('another name signs in: nothing of dana is left but her words', async ({ page, server }) => {
+  server.onCall = (call) => call.type !== 'comment' && call.type !== 'vote';
+  await page.getByLabel('Reply').fill('Half a line');
+  await press(page, 'Up');
+  server.name = 'moss';
+  server.onCall = () => true;
+  await server.cut();
+  await expect(page.getByRole('status')).toHaveText('moss online');
+  await expect(comments(page)).toHaveText(['Since noon']);
+  await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('the key changes while reading and writing: all is there after the door', async ({
+  page,
+  server,
+}) => {
+  await page.getByLabel('Reply').fill('Half a line');
+  server.refusal = { code: 'key_changed' };
+  await server.cut();
+  await expect(page.getByRole('status')).toContainText('key_changed');
+  await expect(comments(page)).toHaveText(['Since noon']);
+  server.refusal = null;
+  server.store('heron', 1, 'Fixed');
+  await press(page, 'Come in');
+  await expect(page.getByRole('status')).toHaveText('dana online');
+  await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
+  await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+for (const what of ['call', 'answer'] as const) {
+  test(`the tab closes before the ${what} arrives: one comment`, async ({ page, server }) => {
+    let isUnderWay = false;
+    server.onCall = (call) => {
+      if (call.type !== 'comment') return true;
+      isUnderWay = true;
+      return what === 'answer' || new Promise(() => undefined);
+    };
+    server.onAnswer = (call) => call.type !== 'comment';
+    await write(page, 'Same here');
+    await expect.poll(() => isUnderWay).toBe(true);
+    server.onCall = server.onAnswer = () => true;
+    await page.reload();
+    await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+    await expect(onTheirWay(page)).toHaveCount(0);
+    expect(server.items).toHaveLength(3);
+  });
+}
+
+test('an own comment after a gap is shown, not counted in the gap', async ({ page, server }) => {
+  server.most = 5;
+  for (let count = 1; count <= 30; count += 1) server.store('heron', 1, `${count}`);
+  await page.reload();
+  await expect(page.getByRole('button', { name: '26 more' })).toBeVisible();
+  await write(page, 'Same here');
+  await expect(comments(page).last()).toHaveText('Same here');
+  await expect(onTheirWay(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^\d+ more$/ })).toHaveText('7 more');
+});
+
+test('the inbox counts what is not read, and less when it is', async ({ page, server }) => {
+  // What stood there when this browser began is not new.
+  const kept = () => page.evaluate(() => Object.keys(localStorage).join());
+  await expect.poll(kept).toContain('opened/inbox');
+  await expect(page.getByText('Inbox: 0')).toBeVisible();
+  server.store('heron', 1, '@dana look');
+  await expect(page.getByText('Inbox: 1')).toBeVisible();
+  await press(page, '1 new comments');
+  await page.getByRole('button', { name: 'Read', exact: true }).last().click();
+  await expect(page.getByText('Inbox: 0')).toBeVisible();
+});
+
+test('found again after eleven minutes: it is not called new', async ({ page, server }) => {
+  await page.clock.install();
+  server.onAnswer = (call) => {
+    if (call.type !== 'comment') return true;
+    server.refusal = { code: 'key_changed' };
+    return false;
+  };
+  await write(page, 'Same here');
+  await expect(page.getByRole('status')).toContainText('key_changed');
+  await page.clock.runFor(11 * 60_000);
+  server.refusal = null;
+  await press(page, 'Come in');
+  await expect(onTheirWay(page)).toHaveText([/unconfirmed/]);
+  await press(page, 'Retry');
+  await expect(onTheirWay(page)).toHaveCount(0);
+  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+  await expect(page.getByRole('button', { name: '0 new comments' })).toBeVisible();
+  expect(server.items).toHaveLength(3);
+});
+
+test('after signing out nothing of a text on its way comes back', async ({ page, server }) => {
+  await page.clock.install();
+  server.onCall = (call) => call.type !== 'comment';
+  server.refusal = null;
+  await write(page, 'Same here');
+  await expect(onTheirWay(page)).toHaveCount(1);
+  await press(page, 'Sign out');
+  await page.clock.runFor(6 * 60_000);
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});

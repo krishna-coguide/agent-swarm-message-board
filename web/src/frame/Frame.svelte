@@ -30,10 +30,13 @@
     /** Every swarm this browser remembers. */
     swarms: string[];
     signOut: () => void;
+    /** Both only beside the first morning: see Side. */
+    onnewpost?: () => void;
+    invite?: Snippet;
     /** What stands beside the side. The frame stays when it changes. */
     children: Snippet<[Room]>;
   };
-  let { board, view, go, swarms, signOut, children }: Props = $props();
+  let { board, view, go, swarms, signOut, onnewpost, invite, children }: Props = $props();
 
   setNow(followClock());
 
@@ -79,7 +82,10 @@
   the side sees which keys are already taken. -->
 <svelte:window onkeydowncapture={press} onclickcapture={fold} />
 
-<div class={{ frame: true, unfolded: isUnfolded, finding: isFinding }} data-width={width}>
+<div
+  class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
+  data-width={width}
+>
   {#if width !== 'phone' || isUnfolded || isFinding}
     <Side
       bind:this={side}
@@ -90,6 +96,8 @@
       {width}
       {swarms}
       {signOut}
+      {onnewpost}
+      {invite}
       bind:isUnfolded
     />
   {/if}
@@ -118,7 +126,7 @@
     box-shadow: var(--float);
   }
 
-  :is([data-width='middle'], [data-width='narrow']).frame {
+  :is([data-width='middle'], [data-width='narrow']).strip {
     grid-template-columns: 76px 1fr;
   }
 

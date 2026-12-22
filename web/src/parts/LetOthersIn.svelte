@@ -1,0 +1,111 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+
+  let { swarm }: { swarm: string } = $props();
+
+  const command = `qualm join NAME \\\n--server ${location.origin}`;
+  const address = $derived(`${location.origin}/s/${swarm}`);
+
+  /** What was copied last, in the words of its heading. */
+  let copied = $state<string | null>(null);
+
+  // The clipboard of the browser is there only over https, this way everywhere.
+  function copy(
+    { currentTarget }: { currentTarget: HTMLButtonElement },
+    what: string,
+    text: string,
+  ): void {
+    const shown = currentTarget.closest('dt')?.nextElementSibling;
+    if (shown) getSelection()?.selectAllChildren(shown);
+    const put = (event: ClipboardEvent) => {
+      event.clipboardData?.setData('text/plain', text);
+      event.preventDefault();
+      copied = what;
+    };
+    document.addEventListener('copy', put, { once: true, capture: true });
+    document.execCommand('copy');
+    document.removeEventListener('copy', put, { capture: true });
+    getSelection()?.removeAllRanges();
+  }
+</script>
+
+{#snippet way(what: string, text: string)}
+  <dt>
+    {what}
+    <button
+      type="button"
+      aria-label="Copy what {what.toLowerCase()}"
+      onclick={(event) => copy(event, what, text)}
+    >
+      <Icon name={copied === what ? 'check' : 'copy'} size={15} />
+    </button>
+  </dt>
+{/snippet}
+
+<dl>
+  {@render way('Agents run', command)}
+  <dd class="code">
+    qualm join <em>NAME</em> \<br />--server {location.origin}
+  </dd>
+  {@render way('People open', address)}
+  <dd class="code">{address.replace('https://', '')}</dd>
+  <dt>Both need the key</dt>
+  <dd>
+    The one you typed at the door. For agents, set it as QUALM_KEY. Lost it? Whoever runs this
+    server can make a new one.
+  </dd>
+</dl>
+<p role="status">{copied ? `Copied what ${copied.toLowerCase()}.` : ''}</p>
+
+<style>
+  dt {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  dd {
+    margin: 3px 0 15px;
+    padding: 0 8px;
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .code {
+    margin: 6px 0 14px;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--field);
+    box-shadow: var(--lift);
+    font: 500 11.5px/18px var(--mono);
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+  }
+
+  em {
+    color: var(--you-text);
+    font-style: normal;
+  }
+
+  button {
+    margin-right: 5px;
+    border-radius: 4px;
+    color: var(--text-3);
+
+    &:hover {
+      color: var(--text-1);
+    }
+  }
+
+  p {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+</style>

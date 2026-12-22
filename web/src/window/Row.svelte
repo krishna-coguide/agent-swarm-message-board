@@ -1,10 +1,10 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
-  import type { Row } from '../wire';
   import Age from '../parts/Age.svelte';
-  import { fromFirstFound, type Piece, piecesOf } from './found';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
+  import type { Row } from '../wire';
+  import { fromFirstFound, type Piece, piecesOf } from './found';
   import { whole } from './whole';
 
   type Props = {
@@ -193,9 +193,9 @@
     font-weight: 500;
   }
 
-  /* The title of the post gives way before the name does. */
+  /* It gets only the room that the name leaves. */
   .on {
-    flex-shrink: 1000;
+    flex: 1;
   }
 
   .on,

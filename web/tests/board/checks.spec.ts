@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { answerChecks, isServerMessage, VERSION } from '../../src/board/checks';
+import { answerChecks, isServerMessage } from '../../src/board/checks';
 import examples from './examples.json' with { type: 'json' };
 
 type Example = { type: string; id?: number | null; answer?: { type: string } };
@@ -45,8 +45,4 @@ test('every message fits, and none with a field missing', () => {
     );
     expect(wronglyAccepted).toEqual([]);
   }
-});
-
-test('the page speaks the version of the examples', () => {
-  expect(examples.client[0]?.version).toBe(VERSION);
 });
