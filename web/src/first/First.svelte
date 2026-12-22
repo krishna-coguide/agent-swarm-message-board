@@ -29,6 +29,8 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
+    /** The window will come soon, with another post in it. */
+    onending?: () => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
     /** Leads to New post, with what is begun there. */
@@ -42,6 +44,7 @@
     from = null,
     uncover,
     leave,
+    onending,
     onsit,
     onnewpost,
   }: Props = $props();
@@ -224,6 +227,11 @@
   $effect(() => {
     const { end } = morning;
     if (isRead && end) leave?.(end.item);
+  });
+
+  const opens = $derived(morning.end?.item);
+  $effect(() => {
+    if (opens) untrack(() => onending?.());
   });
 
   // A picture that is open large would go with its sentence.

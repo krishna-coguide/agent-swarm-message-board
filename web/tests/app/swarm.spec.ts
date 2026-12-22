@@ -569,13 +569,16 @@ test('a second post ends the room: the window opens with it, and the next letter
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await room.getByRole('textbox').first().click();
-  server.store('moss', null, 'The nightly run is red');
+  server.store('moss', null, 'The nightly run is red', ['nightly']);
+  server.speaking = ['moss'];
   await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
   await page.clock.fastForward(4000);
   await expect(room.getByText('The nightly run is red')).toBeVisible();
   await page.clock.fastForward(4000);
   await expect(title(page)).toHaveText('The nightly run is red');
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
+  // Whoever has posted is seen at the left as well, under the new topic.
+  await expect(page.getByRole('link', { name: /^nightly, 1 name/ })).toBeVisible();
   await page.keyboard.type('u');
   await expect(reply(page)).toHaveValue('u');
 });

@@ -14,6 +14,9 @@ export class Moving {
   /** Who has spoken in a topic since, by its name. */
   #joined = $state.raw<Record<string, string[]>>({});
 
+  /** Not state: it is only looked at when it is to be shown. */
+  #prepared: Answers['topics'] | null = null;
+
   constructor(board: Board) {
     this.#board = board;
     // What the board looks at while it asks must not make this anew.
@@ -21,8 +24,20 @@ export class Moving {
   }
 
   async again(): Promise<void> {
+    await this.prepare();
+    this.showPrepared();
+  }
+
+  /** Asks already now, for a moment at which nobody can wait any more. */
+  async prepare(): Promise<void> {
+    this.#prepared = null;
     const answer = await this.#board.ask({ type: 'topics' });
-    if (answer.type === 'topics') this.#take(answer);
+    if (answer.type === 'topics') this.#prepared = answer;
+  }
+
+  /** If it has not come yet, all stays as it is. */
+  showPrepared(): void {
+    if (this.#prepared) this.#take(this.#prepared);
   }
 
   /** In a new swarm the first topic is seen as soon as it is there. */
@@ -34,6 +49,7 @@ export class Moving {
 
   #take(answer: Answers['topics']): void {
     this.answer = answer;
+    this.#prepared = null;
     this.#joined = {};
   }
 
