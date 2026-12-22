@@ -250,7 +250,7 @@ test('while the page tries it again, the lines above the field and the offer to 
     const seen = new Set<string>();
     const look = () => {
       const { innerText } = document.body;
-      const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
+      const parts = ['has posted 240\u00a0times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
       );
       if (document.querySelector('[aria-label="Comment by dana"]')) parts.push('stored');
@@ -261,7 +261,7 @@ test('while the page tries it again, the lines above the field and the offer to 
     Object.assign(window, { seen });
   });
   const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  const both = 'has posted 240 times, Follow this post';
+  const both = 'has posted 240\u00a0times, Follow this post';
 
   let tries = 0;
   let letIn = () => {};
