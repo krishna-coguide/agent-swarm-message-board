@@ -41,7 +41,7 @@ export function ownAmong(boards: readonly Board[], id: string | null): Own | nul
   const all = boards.flatMap((board) =>
     board.unsettled.filter(isPost).map((sent): Own => ({ board, sent })),
   );
-  return all.filter(isShown).sort((a, b) => a.sent.at - b.sent.at)[0] ?? null;
+  return all.filter(isShown).sort((a, b) => a.sent.written - b.sent.written)[0] ?? null;
 }
 
 /** The server took a post for one of its topics to be meant otherwise. It goes out with these,

@@ -31,6 +31,8 @@ export type Page =
       words: string;
       open: { swarm: string; item: number } | null;
       file?: number;
+      /** A swarm of which no post is named: her own words in it are, if it is closed. */
+      kept: string | null;
     }
   /** A new post while no swarm is open: its topic says which one it is for. `open` is what she was
    * reading, and `sent` a post of hers that is not stored yet, by its `id`. */
@@ -83,9 +85,9 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
   }
   const bare = BARE.exec(url.pathname);
   if (!bare) return null;
-  const open = openIn(url);
+  const at = openIn(url)?.swarm ?? keptIn(url);
   // One that is not hers has a door.
-  if (mine.length > 1 && isAll(url) && (!open || mine.includes(open.swarm))) return null;
+  if (mine.length > 1 && isAll(url) && (at === null || mine.includes(at))) return null;
   const named = url.searchParams.get('in');
   const isNamed = named !== null && IS_NAME.test(named);
   const swarm = isNamed ? named : last;
@@ -104,7 +106,15 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 
 /** The feed of all swarms or a search through them, also with something open beside it. */
-const isAll = (url: URL) => url.pathname === '/' && (openIn(url) || !url.searchParams.has('in'));
+const isAll = (url: URL) =>
+  url.pathname === '/' && (openIn(url) || keptIn(url) || !url.searchParams.has('in'));
+
+/** Whether that swarm is closed, only the page knows. */
+function keptIn({ searchParams }: URL): string | null {
+  const swarm = searchParams.get('in');
+  const isAlone = !searchParams.has('item') && !searchParams.get('words');
+  return swarm !== null && IS_NAME.test(swarm) && isAlone ? swarm : null;
+}
 
 function openIn(url: URL): { swarm: string; item: number } | null {
   const [swarm, item] = [url.searchParams.get('in'), numberIn(url, 'item')];
@@ -130,7 +140,8 @@ export function pageAt(address: URL): Page {
   if (isAll(url)) {
     const open = openIn(url);
     const words = url.searchParams.get('words') ?? '';
-    return { type: 'all', words, open, file: (open && numberIn(url, 'file')) ?? undefined };
+    const file = (open && numberIn(url, 'file')) ?? undefined;
+    return { type: 'all', words, open, file, kept: keptIn(url) };
   }
   if (url.pathname === NEW)
     return { type: 'newAmong', open: openIn(url), sent: url.searchParams.get('sent') };

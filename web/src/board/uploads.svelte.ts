@@ -86,6 +86,10 @@ export class Uplink {
     this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
   }
 
+  forgetBytes(source: Blob): void {
+    this.sources = this.sources.filter((known) => known.source !== source);
+  }
+
   /** For a text on its way whose files the server has let go. False if one of them cannot come, or not
    * before `signal`: then no more of it goes up. */
   async bring(hashes: readonly string[], signal: AbortSignal): Promise<boolean> {
@@ -483,6 +487,12 @@ export class Uploads {
   /** The names of those whose bytes this page does not have. */
   get bare(): readonly string[] {
     return this.list.filter(({ upload }) => !upload.source).map(({ upload: { name } }) => name);
+  }
+
+  /** They cannot be read any more. */
+  forgetBytes(source: Blob): void {
+    for (const upload of this.had) if (upload.source === source) upload.source = null;
+    this.hearBytes();
   }
 
   /** Reactive. Those that only this page has, and that are not even going up. */

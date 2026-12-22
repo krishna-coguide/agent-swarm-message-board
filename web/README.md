@@ -16,6 +16,7 @@ every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
 | `writing`  | New post, and the field for text that the reply uses too                                                |
 | `somebody` | The page of one member                                                                                  |
 | `files`    | Pictures and other files that go with a post                                                            |
+| `unheard`  | What stands in the place of a swarm that nobody hears, and her words in a closed one                    |
 | `look`     | Colours and typefaces                                                                                   |
 | `parts`    | Small pieces that several of these use                                                                  |
 

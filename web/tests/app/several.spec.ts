@@ -51,7 +51,7 @@ const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'com
 const leaveLetter = (page: Page, minutes: number) =>
   page.addInitScript((minutes) => {
     if (localStorage.getItem('left')) return;
-    localStorage.setItem('left', '');
+    localStorage.setItem('left', 'yes');
     const at = Date.now() - minutes * 60_000;
     const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
     const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };

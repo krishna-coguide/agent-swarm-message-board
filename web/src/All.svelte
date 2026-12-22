@@ -13,6 +13,7 @@
   import { besideAll, type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
+  import type { Saving } from './unheard/saving.svelte';
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
   import type { Common } from './window/common.svelte';
@@ -22,10 +23,11 @@
     page: Extract<Page, { type: 'all' | 'newAmong' }>;
     together: LiveTogether;
     common: Common;
+    saving: Saving;
     /** The swarm she was in last on this page. */
     last: string | null;
   };
-  let { page, together, common, last }: Props = $props();
+  let { page, together, common, saving, last }: Props = $props();
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
@@ -83,18 +85,18 @@
     if (board && next.type === 'window') board.stood.pressed = keyOf(next.view);
   }
 
-  const signOut = $derived<SigningOut>({
-    swarms: remembered.map(({ swarm }) => swarm),
+  const signOutOfThem = (swarms: string[]): SigningOut => ({
+    swarms,
     isSeveral: remembered.length > 1,
-    stake: () => together.stake(remembered.map(({ swarm }) => swarm)),
+    stake: () => together.stake(swarms),
     out,
   });
+  const signOut = $derived(signOutOfThem(remembered.map(({ swarm }) => swarm)));
   async function out(swarm: string): Promise<boolean> {
     // Another tab may have signed in another name by the time of the answer.
-    const who = remembered.find((other) => other.swarm === swarm);
-    const name = boardOf(swarm)?.me ?? who?.name ?? '';
+    const who = together.whoIn(swarm);
     const isOut = await signOutOf(swarm);
-    if (isOut) together.forget({ swarm, name });
+    if (isOut && who) together.forget(who);
     return isOut;
   }
 
@@ -152,6 +154,9 @@
           words={page.words}
           open={page.open}
           file={page.file}
+          kept={page.kept}
+          {saving}
+          signOutFrom={(swarm) => signOutOfThem([swarm])}
         />
       {/if}
     {/snippet}
