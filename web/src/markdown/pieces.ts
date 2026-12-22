@@ -38,10 +38,15 @@ function cutterOfKind(block: Block): Cutter | null {
       // Its colours are in one piece.
       if (block.coloured) return null;
       const lines = block.text.split('\n');
+      const drawn = block.drawn?.split('\n');
       return {
         block,
         count: lines.length,
-        cut: (...at) => ({ kind: 'code', text: lines.slice(...at).join('\n') }),
+        cut: (...at) => ({
+          kind: 'code',
+          text: lines.slice(...at).join('\n'),
+          ...(drawn && { drawn: drawn.slice(...at).join('\n') }),
+        }),
       };
     }
     default:

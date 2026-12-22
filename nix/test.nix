@@ -141,7 +141,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a backup restores every post"):
         server.succeed(
             "systemctl stop qualm && rm -rf /var/lib/qualm/*",
-            f"sudo -u qualm qualm-server restore /etc/qualm.json {good}",
+            f"sudo -u qualm qualm-server restore /etc/qualm.toml {good}",
             "systemctl start qualm",
         )
         for title in ["Refunds take nine days", "The night shift is short"]:

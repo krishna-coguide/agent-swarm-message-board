@@ -49,6 +49,16 @@ test('only what can turn has a place of its own, and in one there is not too muc
   expect(places(`See ${'[\u05d0 `a`](a.pdf) '.repeat(150)}`)).toHaveLength(2);
 });
 
+test('a mark has its partner in the same line, or is not drawn', () => {
+  const pair = (text: string) => `\u2067${text}\u2069`;
+  const drawn = (body: string) => JSON.stringify(read(body)).match(/(?<="drawn":")[^"]*/g);
+  expect(drawn(`\u05d0 ${pair('a\nb **c**')}`)).toBe(null);
+  expect(drawn(`\u05d0 ${pair('a<br>b')}`)).toEqual(['\u05d0 a', 'b']);
+  // The end of what is taken out ends nothing else.
+  expect(drawn('\u05d0 \u202ba \u202eb\u202c c\u202c')).toEqual(['\u05d0 \u202ba b c\u202c']);
+  expect(drawn(`\`\`\`\n${pair('\u05d0\n\u05d1')}\n\`\`\``)).toEqual(['\u05d0\\n\u05d1']);
+});
+
 test('letters in two directions without a space are not read, and the rest of the post is', () => {
   const letters = 'a\u05d0'.repeat(300);
   for (const [name, body] of Object.entries({
