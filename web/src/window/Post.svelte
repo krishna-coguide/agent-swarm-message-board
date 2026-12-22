@@ -23,7 +23,7 @@
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
-  import { DOUBLE_MS } from '../parts/double';
+  import { DOUBLE_MS, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -452,6 +452,9 @@
     own = [...own, sent];
     isComing = false;
     followed = sent;
+    // The field is lower now, and the second press of a double one would fall on a comment.
+    const comments = scroll?.querySelector<HTMLElement>('.comments');
+    if (comments) notAtOnce(comments);
   }
 
   /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
