@@ -160,7 +160,7 @@
   // Of a post that is only a line nothing is in front of her.
   const hidden = $derived(
     [...(post && !isLine ? [post] : []), ...comments].reduce(
-      (sum, { item }) => sum + (hiddenIn.get(item) ?? 0),
+      (sum, { item, body }) => sum + (hiddenIn.get(item) ?? (isLate ? countIn(body, true) : 0)),
       isLine ? 0 : countIn(title),
     ),
   );
@@ -412,6 +412,8 @@
     let stop = onceDrawn(box, () => {
       isJoined = false;
       flushSync();
+      // What has no room without its text has none with it, and need not be read.
+      fold();
       stop = onceDrawn(box, fit);
     });
     const patience = setTimeout(() => {
@@ -421,12 +423,15 @@
       box.scrollTo({ top: 0, behavior: 'instant' });
       stop = onceDrawn(box, () => (isComing = false));
     }, PATIENCE_MS);
-    function fit() {
-      clearTimeout(patience);
+    function fold() {
       while (folding < FOLDED.earlier && box.scrollHeight > box.clientHeight) {
         folding += 1;
         flushSync();
       }
+    }
+    function fit() {
+      clearTimeout(patience);
+      fold();
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
         .filter((part) => 'type' in part)
@@ -837,11 +842,6 @@
 
   .trying > :is(.text, .comments) {
     visibility: hidden;
-  }
-
-  /* The title too, but it takes the focus. */
-  .trying > :is(h1, .by) {
-    opacity: 0;
   }
 
   /* From hers on one after the other, so that nothing moves that she sees. */

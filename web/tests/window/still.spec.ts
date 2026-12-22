@@ -74,6 +74,26 @@ for (const [width, height] of [
   });
 }
 
+test('the comment somebody came for stays where it is when earlier ones come in', async ({
+  dana,
+  page,
+}) => {
+  // Else the focus would still be scrolling.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await dana.open('?later&item=4185');
+  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+  await expect(comment).toBeInViewport({ ratio: 0.9 });
+  const earlier = dana.post.getByRole('button', { name: '9 earlier' });
+  await earlier.focus();
+  const before = await comment.boundingBox();
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  // It is put back in the frame in which the last text is drawn.
+  await expect.poll(() => comment.boundingBox()).toEqual(before);
+});
+
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1000, height: 480 });
   await dana.open('?item=4159');
