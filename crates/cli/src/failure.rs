@@ -404,7 +404,7 @@ impl Failure {
 }
 
 /// Without a word on whether something was stored, because this can follow a lost answer.
-fn reached(limit: Limit, name: &str) -> String {
+pub fn reached(limit: Limit, name: &str) -> String {
     return match limit {
         Limit::Items => format!(
             "{name} has written {AGENT_MAX_ITEMS_AN_HOUR} posts and comments within an hour, and more are not taken."

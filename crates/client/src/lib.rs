@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, LookedBack,
-    Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions, Topics,
-    VERSION, Wait,
+    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, Limit,
+    LookedBack, Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions,
+    Topics, VERSION, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -62,6 +62,8 @@ pub enum Cause {
 #[derive(Debug, PartialEq)]
 pub enum Link {
     Lost(Cause),
+    /// The server takes no more connections of this agent or its swarm for now.
+    Busy(Limit),
     Back,
 }
 
