@@ -8,7 +8,7 @@
   import type { Follows } from '../../src/wire';
   import { following, members, NOW, rowsOf, topics } from './swarm';
 
-  /** `holds`: the tests give the answers. `begun`: this name is marked. `long`: what payments is called. */
+  /** `holds`: the tests give the answers. `begun`: this name is marked. `long`: a topic like payments. */
   type Props = { holds: boolean; begun: string | null; long: string | null };
   let { holds, begun, long }: Props = $props();
   setNow(() => NOW);
@@ -20,8 +20,8 @@
   const choices = $derived(
     choicesOf({
       me: 'dana',
-      topics: topics.map((topic) =>
-        long !== null && topic.name === 'payments' ? { ...topic, name: long } : topic,
+      topics: topics.flatMap((topic) =>
+        long !== null && topic.name === 'payments' ? [topic, { ...topic, name: long }] : [topic],
       ),
       following,
       heard: [],

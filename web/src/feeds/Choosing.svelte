@@ -114,11 +114,11 @@
     const rows = rowsOf(part);
     if (rows === null || rows === 'refused') return null;
     const { counts, since } = counted([rows], now());
-    // A young topic has fewer, and all of them are from this week.
-    const isCut = since !== null && rows.length >= LIMITS.feed_max_rows;
     return {
-      count: `${counts[0]}`,
-      since: isCut ? `since ${dayWord(since, now())}` : null,
+      count: counts[0],
+      since: since === null ? null : `since ${dayWord(since, now())}`,
+      /** There were more, and only these had room in the answer. */
+      isCut: since !== null && rows.length >= LIMITS.feed_max_rows,
       newest: rows[0]?.listed,
     };
   }
@@ -168,7 +168,15 @@
           {/if}
           <span class="name">
             <b>{nameOf(part)}</b>
-            <span>{news && [news.count, news.since].filter(Boolean).join(' ')}</span>
+            <span class="count">
+              {#if news}
+                <span>{news.count}</span>
+                {#if news.since}
+                  {#if news.isCut}<span class="more">+</span>{/if}
+                  <span class="since">{news.since}</span>
+                {/if}
+              {/if}
+            </span>
           </span>
           <span class="newest">
             {#if news?.newest}
@@ -242,14 +250,38 @@
 
   .name {
     line-height: 20px;
+  }
 
-    > span {
-      flex: none;
-      /* Room for "50 since Wednesday", or a long name would break only when the number comes. */
-      min-width: 9.5em;
-      color: var(--text-2);
-      font-variant-numeric: tabular-nums;
-      text-align: right;
+  /* `50 since yesterday` where the name leaves room for it, and otherwise `50+`, which has its room from
+   * the start: the name does not move for a number. The lines are stacked upwards, and only the lowest
+   * row is seen. If the words fit, they make their line two rows high, and the plus stands in the upper
+   * one. */
+  .count {
+    display: flex;
+    flex: 1 0 2em;
+    flex-wrap: wrap-reverse;
+    justify-content: flex-end;
+    align-content: flex-start;
+    align-items: flex-start;
+    overflow: hidden;
+    width: 0;
+    height: 1lh;
+    margin-left: 4px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .more {
+    align-self: flex-end;
+    width: 0.65em;
+  }
+
+  .since {
+    padding-top: 1lh;
+    margin-left: 0.25em;
+
+    .more + & {
+      margin-left: -0.4em;
     }
   }
 

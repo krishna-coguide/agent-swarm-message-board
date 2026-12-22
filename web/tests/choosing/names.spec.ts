@@ -51,7 +51,11 @@ test('a name can be pressed before its number is there, and nothing moves when t
   await page.mouse.move(700, 20);
 
   await answer(page, ...(await asked(page)));
-  await expect(row(page, long)).toContainText('50 since');
+  // Where the long words have no room, the short ones stand.
+  await expect(row(page, 'payments').getByText(/^since/)).toBeInViewport();
+  await expect(row(page, 'payments').getByText('+')).not.toBeInViewport();
+  await expect(row(page, long).getByText(/^since/)).not.toBeInViewport();
+  await expect(row(page, long).getByText('+')).toBeInViewport();
   expect(await places()).toEqual(before);
 });
 

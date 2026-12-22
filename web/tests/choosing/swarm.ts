@@ -49,19 +49,21 @@ export const following: Follows = {
   authors: ['heron'],
 };
 
-/** The oldest is from yesterday, or there are older ones. */
+/** Of payments only the last fifty have room, `nightly` began this week, and all others are older. */
 export function rowsOf({ topics: [topic], authors: [author] }: Follows): Rows {
   const [name, count, title, minutes] =
     TOPICS.find(([other]) => other === topic) ??
     MEMBERS.find(([other]) => other === author) ??
     (['', 0, '', 0] as const);
   const step = name === 'payments' ? 1700 : 60;
-  return Array.from({ length: count }, (_, at) => ({
+  const ages = Array.from({ length: count }, (_, at) => minutes * 60 + at * step);
+  if (!['', 'payments', 'nightly'].includes(name)) ages.push(8 * 86_400);
+  return ages.map((age, at) => ({
     listed: {
       item: at,
       author: author ?? 'heron',
       topics: [topic ?? 'customers'],
-      posted_at: NOW - minutes * 60 - at * step,
+      posted_at: NOW - age,
       kind: { type: 'post', title },
     },
   })) as unknown as Rows;
