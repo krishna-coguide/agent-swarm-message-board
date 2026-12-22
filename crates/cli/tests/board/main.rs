@@ -196,6 +196,11 @@ fn a_name_in_the_command_goes_before_the_one_in_the_environment() {
         let said = Said::new(command.env("QUALM_AS", "tester").output().unwrap());
         assert_eq!(one_line(&said.out)["as"], json!(expected));
     }
+    let said = Said::new(shell.qualm(&args).env("QUALM_AS", key()).output().unwrap());
+    assert_eq!(
+        said.err,
+        "QUALM_AS holds a secret, not a name.\nNext: set it to a name that is saved here, or unset it\n"
+    );
     // An empty one is as good as none.
     let said = Said::new(shell.qualm(&args).env("QUALM_AS", "").output().unwrap());
     assert!(

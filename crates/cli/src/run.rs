@@ -149,6 +149,14 @@ impl Agent {
             return Some(name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
         };
         let name = acting.name.or_else(inherited);
+        // One that was typed has been refused already.
+        if name.as_deref().is_some_and(text::is_secret) {
+            return Err(Failure::new(
+                Code::Usage,
+                "QUALM_AS holds a secret, not a name.",
+                "set it to a name that is saved here, or unset it",
+            ));
+        }
         let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
         let server = proxy::server(&swarm.server)?;
