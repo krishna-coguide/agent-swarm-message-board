@@ -1,0 +1,213 @@
+import type { Follows } from '../wire';
+import type { Refused } from './carryOut';
+import { type Counted, dayWord } from './count';
+import { type Said, saidOf } from './names';
+import { countOf, isNothing, NOTHING } from './parts';
+import type { Outcome } from './press';
+import { textOf } from './sentence';
+
+/** What would happen if she pressed now. */
+export type Hand =
+  /** `part` is the one word. */
+  { type: 'adds' | 'takesOut'; part: Follows } | { type: 'ends'; name: string };
+
+/** What she pressed, by the word on the button. */
+export type Pressed = { type: 'keeps' | 'ends' | 'bringsBack'; name: string };
+
+/** Everything that the small line below the sentence depends on. */
+export type Moment = {
+  /** Null until the feed is kept, also when she has typed a name. */
+  name: string | null;
+  hand: Hand | null;
+  /** Null until the answer is there. With a hand on a word: with it, and without it. */
+  counted: Counted | null;
+  /** While she chooses. */
+  choosing: { fitsNothing: boolean } | null;
+  /** While the caret is in the name. */
+  naming: Said | null;
+  /** What stood in the feed and does not stand in the sentence. */
+  takenOut: Follows;
+  /** The sentence of a feed with a name says something else than the feed. */
+  isChanged: boolean;
+  /** Of the sentence. More than fit only if some came in from elsewhere. */
+  parts: { count: number; most: number };
+  /** It has no answer yet. */
+  running: Pressed | null;
+  isOffline: boolean;
+  /** What the last press has led to, until she does the next thing. */
+  last: { pressed: Pressed; outcome: Outcome | Refused } | null;
+  /** How many feeds with a name there are, if a new one has no room. */
+  full: number | null;
+};
+
+export type Bit = {
+  text: string;
+  tone: 'strong' | 'plain' | 'quiet';
+  /** It is a button that puts these into the sentence again. */
+  back?: Follows;
+  /** Left out where there is little room. */
+  isSpare?: true;
+};
+
+/** A sentence goes to the next row as a whole, if it has room there. */
+export type Small = { said: Bit[][]; below: Bit[] | null };
+
+const strong = (text: string): Bit => ({ text, tone: 'strong' });
+const plain = (text: string): Bit => ({ text, tone: 'plain' });
+const quiet = (text: string): Bit => ({ text, tone: 'quiet' });
+const only = (...said: Bit[]): Small => ({ said: said.map((bit) => [bit]), below: null });
+
+const STAY = quiet('The posts stay.');
+
+export function smallLineOf(moment: Moment, now: number): Small {
+  const { name, hand, counted, choosing, naming, takenOut, isChanged, parts, full } = moment;
+  if (moment.running && moment.isOffline) return only(strong(waiting(moment.running)));
+  if (hand?.type === 'ends')
+    return only(
+      strong(`${hand.name} ends.`),
+      STAY,
+      quiet('An agent of yours stops waiting for it.'),
+    );
+  const led = moment.last && ledTo(moment.last);
+  if (led) return led;
+  if (naming) return only(...(naming.problem ? [strong(naming.problem)] : []), quiet(naming.rest));
+  if (choosing?.fitsNothing) return only(strong('No topic or member has that name.'));
+  if (full !== null) return noRoom(full);
+  const room = parts.most - parts.count;
+  if (room < 0) return tooMany(name, parts);
+
+  const below = isChanged
+    ? [quiet('If an agent works under your name, this feed wakes it too.')]
+    : null;
+  if (hand) return { said: counted ? [compared(counted, hand, now)] : [], below };
+  const said = [
+    ...(isNothing(takenOut) ? [] : [noLonger(takenOut, room)]),
+    ...(counted ? [howMany(counted, now)] : []),
+  ];
+  const hasCome = counted !== null && counted.counts[0] !== 0;
+  if (name === null && !choosing && hasCome) said.push([quiet('These would have come.')]);
+  return { said, below };
+}
+
+export const spokenLine = ({ said, below }: Small): string =>
+  [...said, ...(below ? [below] : [])]
+    .map((bits) => bits.map(({ text }) => text).join(''))
+    .join(' ');
+
+function waiting({ type, name }: Pressed): string {
+  switch (type) {
+    case 'keeps':
+      return `${name} is kept as soon as the connection is back.`;
+    case 'ends':
+      return `${name} ends as soon as the connection is back.`;
+    case 'bringsBack':
+      return `${name} comes back as soon as the connection does.`;
+  }
+}
+
+/** Null: the page shows it, and the line has nothing to add. */
+function ledTo({ pressed, outcome }: NonNullable<Moment['last']>): Small | null {
+  const { type, name } = pressed;
+  switch (outcome.type) {
+    case 'done':
+      return outcome.isBack || type === 'bringsBack'
+        ? only(strong(`${name} is back, from now on.`))
+        : null;
+    case 'ended':
+      return only(strong(`${name} has ended.`), STAY);
+    case 'taken': {
+      const { problem, rest } = saidOf(name, false, new Map([[name, outcome.follows]]));
+      return only(strong(problem ?? ''), quiet(rest));
+    }
+    case 'full':
+      return noRoom(outcome.named);
+    case 'other':
+      return only(strong(`${name} has changed meanwhile.`), quiet('This is what it is now.'));
+    case 'over':
+      return null;
+    case 'refused':
+      return only(strong(stayed(pressed, outcome.press.type === 'change')));
+  }
+}
+
+function stayed({ type, name }: Pressed, isChange: boolean): string {
+  switch (type) {
+    case 'keeps':
+      return `${name} could not be ${isChange ? 'changed' : 'kept'}.`;
+    case 'ends':
+      return `${name} is still there.`;
+    case 'bringsBack':
+      return `${name} could not be brought back.`;
+  }
+}
+
+const noRoom = (named: number): Small => ({
+  said: [[strong(`You have ${named} feeds with a name, and there is no room for more.`)]],
+  below: [quiet('End one, and this one has its place.')],
+});
+
+const tooMany = (name: string | null, { count, most }: Moment['parts']): Small => ({
+  said: [
+    [strong(`${name} has grown meanwhile.`)],
+    [strong(`With yours that's ${count}, and ${most} fit.`)],
+  ],
+  below: [quiet(`Take ${count - most === 1 ? 'one' : count - most} out, and you can keep it.`)],
+});
+
+function howMany(counted: Counted, now: number): Bit[] {
+  const { counts, today } = counted;
+  const [count = 0] = counts;
+  const first = plain(`${count || 'Nothing'} ${when(counted, now)}`);
+  if (!today) return [plain(`${first.text}.`)];
+  const all = count === 1 ? 'today' : count === 2 ? 'both today' : 'all of them today';
+  const ofThem = today === count ? all : `${today} of them today`;
+  return [first, { ...plain(`, ${ofThem}`), isSpare: true }, plain('.')];
+}
+
+function compared(counted: Counted, hand: Exclude<Hand, { type: 'ends' }>, now: number): Bit[] {
+  const [withIt = 0, without = 0] = counted.counts;
+  const adds = hand.type === 'adds';
+  const [first, other] = adds ? [withIt, without] : [without, withIt];
+  const [word] = wordsOf(hand.part);
+  return [
+    plain(`${first || 'Nothing'} ${when(counted, now)} ${adds ? 'with' : 'without'} ${word?.text}`),
+    quiet(`, ${other || 'nothing'} ${adds ? 'without' : 'with'}.`),
+  ];
+}
+
+const when = ({ since }: Counted, now: number) =>
+  since === null ? 'in the last 7 days' : `since ${dayWord(since, now)}`;
+
+/** No button for what has no room any more. */
+function noLonger(takenOut: Follows, room: number): Bit[] {
+  const button = (text: string, back: Follows): Bit =>
+    countOf(back) > room ? strong(text) : { ...strong(text), back };
+  const words = wordsOf(takenOut);
+  const count = countOf(takenOut) + Number(takenOut.everything);
+  if (words.length > 2) return [button(`${count} taken out`, takenOut), quiet('.')];
+  return [
+    quiet('No longer '),
+    ...words.flatMap(({ text, part }, at) => [
+      ...(at > 0 ? [quiet(' and ')] : []),
+      button(text, part),
+    ]),
+    quiet('.'),
+  ];
+}
+
+/** Each as it stands in the sentence. */
+function wordsOf({
+  topics,
+  authors,
+  posts,
+  everything,
+}: Follows): { text: string; part: Follows }[] {
+  return [
+    ...(everything ? [{ text: 'everything', part: { ...NOTHING, everything } }] : []),
+    ...topics.map((name) => ({ text: name, part: { ...NOTHING, topics: [name] } })),
+    ...authors.map((name) => ({ text: name, part: { ...NOTHING, authors: [name] } })),
+    ...(posts.length > 0
+      ? [{ text: textOf({ type: 'posts', count: posts.length }), part: { ...NOTHING, posts } }]
+      : []),
+  ];
+}
