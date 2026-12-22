@@ -415,7 +415,7 @@
   export function write(): void {
     use();
     if (reply) reply.focus();
-    else {
+    else if (thread.post !== 'gone') {
       isReplyAwaited = true;
       awaitField();
     }

@@ -142,6 +142,21 @@ test('letters after "r" are no keys while the conversation is on its way, and th
   expect(page.url()).toBe(address);
 });
 
+test('the caret stays where she writes by the time the conversation comes', async ({
+  dana,
+  page,
+}) => {
+  await dana.open('?later&silent&item=4185');
+  await page.keyboard.type('r');
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.click();
+  await page.keyboard.type('pay');
+  await page.evaluate(() => window.board.answer());
+  await expect(dana.post.getByRole('textbox')).toBeVisible();
+  await page.keyboard.type('ments');
+  await expect(search).toHaveValue('payments');
+});
+
 test('late the head of the post stays above a comment that answers it, and opens where it stands', async ({
   dana,
   page,
