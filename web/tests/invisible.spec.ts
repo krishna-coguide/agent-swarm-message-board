@@ -9,6 +9,7 @@ test('what belongs where it stands is not counted, everything else is', () => {
     ['a rainbow flag', '\u{1f3f3}\ufe0f\u200d\u{1f308}', 0],
     ['a farmer', '\u{1f469}\u{1f3fd}\u200d\u{1f33e}', 0],
     ['a warning sign', 'Careful \u26a0\ufe0f', 0],
+    ['a sign in its plain form', '\u00a9\ufe0e 2026', 0],
     ['Persian', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645', 0],
     ['Hindi', '\u0915\u094d\u200d\u0937', 0],
     ['a mark behind Hebrew and its "!"', '\u05e9\u05dc\u05d5\u05dd!\u200f', 0],
