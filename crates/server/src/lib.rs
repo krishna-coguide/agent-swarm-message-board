@@ -9,6 +9,7 @@ mod files;
 mod fill;
 mod kinds;
 mod limits;
+mod new;
 mod pull;
 mod rank;
 mod read;
@@ -43,6 +44,7 @@ pub use admin::{backup, replace_credential, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
 use files::Files;
+pub use new::new_board;
 use rooms::{Room, Rooms, follow_file};
 use socket::{Context, dispatch, upgrade};
 use web::{doors, files_door, pages, read_pages, with_rules};
@@ -62,6 +64,8 @@ pub async fn run(
 ) -> Result<(), String> {
     let file = Swarms::load(&path)?;
     let page = web.as_deref().map(read_pages).transpose()?;
+    // Whole, because a swarms file that is a link counts from the directory of the link.
+    info!(database = %file.database.display(), "opening the board");
     let admin = Admin::open(&file.database)?;
     let database = store::open(&file.database).await?;
     // Both stay open to the end, also after the last connection: the backup reads the log, a search
@@ -147,6 +151,15 @@ pub async fn run(
         stop.run_until_cancelled(follow),
     );
     return written;
+}
+
+/// Safe to paste into a shell.
+pub fn quoted(path: &str) -> String {
+    let harmless = |c: char| c.is_ascii_alphanumeric() || "_-./".contains(c);
+    if path.chars().all(harmless) {
+        return path.into();
+    }
+    return format!("'{}'", path.replace('\'', r"'\''"));
 }
 
 /// 64 lowercase hex characters, as the swarms file has them.

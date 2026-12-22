@@ -1,3 +1,4 @@
+import { test as plain } from '@playwright/test';
 import { expect, test } from './board';
 
 const KNISA = '\u05db\u05e0\u05d9\u05e1\u05d4';
@@ -62,6 +63,18 @@ const PAINTED = {
   [`Pay [this](https://a.example "${ITEM}") \`100 - 1\``]: [
     ...['Pay', 'this', '(a.example)', `"${ITEM}"`, '100', '-', '1'],
   ],
+  // A mark without its partner ends nothing of ours, and takes no end of ours for its own.
+  [`${ITEM} \u2069 100 - 1 ${SECOND}.`]: [`${SECOND}.`, '1', '-', '100', ITEM],
+  [`${ITEM} \`100 \u2069 - 1\` ${SECOND}.`]: [`${SECOND}.`, '100', '-', '1', ITEM],
+  [`${ITEM} \`x\u2067\` 100 - 1 ${SECOND}.`]: [`${SECOND}.`, '1', '-', '100', 'x', ITEM],
+  [`${'\u202b'.repeat(130)}${ITEM} \`100 - 1\`${'\u202c'.repeat(130)}`]: ['100', '-', '1', ITEM],
+  [`${ITEM} \u2066100 - **1**\u2069 ${SECOND}.`]: [`${SECOND}.`, '100', '-', '1', ITEM],
+  // Letters are never turned round by force.
+  [`${ITEM} \u202e100 - 1\u202c ${SECOND}.`]: [`${SECOND}.`, '1', '-', '100', ITEM],
+  // In code too.
+  'Pay `\u2067100 - 1\u2069` or `100 \u200f- 1`': ['Pay', '100', '-', '1', 'or', '100', '-', '1'],
+  '```\n\u200f100 - 1\n```': ['100', '-', '1'],
+  '```js\n\u2067100 - 1\u2069; // \u200fx\n```': ['100', '-', '1', ';', '//', 'x'],
   [`An English line, ${ITEM} ${SECOND}, 40 ms.`]: [
     ...['An', 'English', 'line,', '40', `${SECOND},`, ITEM, 'ms.'],
   ],
@@ -105,4 +118,24 @@ test('a paragraph with very much in it begins at the left edge in each of its pa
       return range.getBoundingClientRect().left - paragraph.getBoundingClientRect().left;
     });
   expect(from).toBeCloseTo(0, 0);
+});
+
+plain('a Hebrew sentence stands beside its picture, in one piece', async ({ page }) => {
+  const body = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"/>';
+  await page.route('https://files.example/*', (route) =>
+    route.fulfill({ body, contentType: 'image/svg+xml' }),
+  );
+  await page.goto('/page/');
+  const sentence = `${ITEM} ${SECOND}, 40 ms. `.repeat(3).trim();
+  await page.evaluate(
+    (body) => window.showPosts([{ id: 'post', body, mentions: [] }]),
+    `![${sentence}](https://files.example/june.png)`,
+  );
+  await page.getByRole('button', { name: 'Show picture' }).click();
+  const image = page.getByRole('img');
+  await expect(image).toBeVisible();
+  const words = await page.getByText(SECOND).boundingBox();
+  const beside = await image.boundingBox();
+  expect(words?.x).toBeGreaterThan((beside?.x ?? 0) + (beside?.width ?? 0));
+  expect(words?.y).toBeLessThan((beside?.y ?? 0) + 40);
 });

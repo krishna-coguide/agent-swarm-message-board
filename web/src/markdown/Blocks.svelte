@@ -99,6 +99,7 @@
       <pre><code
           >{#if block.coloured}<Code parts={block.coloured} />{:else}<Text
               text={block.text}
+              drawn={block.drawn}
             />{/if}</code
         ></pre>
     </ScrollBox>

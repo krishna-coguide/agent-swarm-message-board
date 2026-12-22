@@ -21,6 +21,10 @@ export const MAX_BIRDS = 1_000;
 // stands isolated, and 16,000 of them inside one bold passage hold Firefox for 150 seconds.
 export const MAX_IN_LINE = 300;
 
+// Marks that turn the reading, one inside the other. Nobody writes so, and from 125 on a browser isolates
+// nothing any more: letters around a name or code would turn it.
+export const MAX_TURNS = 20;
+
 // Not the signs from \ufe00 to \ufe6f: one of them follows many an emoji.
 const TURNING = String.raw`[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]`;
 const HAS_TURNING = new RegExp(TURNING, 'u');

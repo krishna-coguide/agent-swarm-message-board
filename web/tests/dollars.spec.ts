@@ -81,6 +81,11 @@ test('what would not be seen stands as it was written', () => {
     });
 });
 
+test('what is not drawn has no mark that turns it round', () => {
+  const [formula] = new Post('$$\\frac{\u05d0\u2067 1 - 100$$', []).blocks;
+  expect(formula).toMatchObject({ kind: 'code', drawn: '$$\\frac{\u05d0 1 - 100$$' });
+});
+
 test('what could cover or fade is left out, and never a letter', () => {
   for (const [tex, words] of [
     ['\\color{red}x', 'x'],

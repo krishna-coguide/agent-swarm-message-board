@@ -93,7 +93,7 @@ test('her files stand there before the board has read them back, and then nothin
     clipboardData.items.add(new File(['# Hours'], 'report.md'));
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
   });
-  await expect(page.getByText('report.md')).toBeVisible();
+  await expect(page.getByText('report.md', { exact: true })).toBeVisible();
   await poster.text.last().fill('It is right.');
   await expect(poster.post).toBeEnabled();
   await page.evaluate(() => (window.board.isAnswered = false));
