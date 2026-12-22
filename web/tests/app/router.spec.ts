@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test';
+import { addressOf, pageAt, type Page, type View } from '../../src/router';
+
+const at = (address: string): Page => pageAt(new URL(address, 'http://localhost'));
+
+test('every place has one address, and the address leads back to it', () => {
+  const views: [string, View][] = [
+    ['/s/atlas/', { source: { type: 'swarm' }, words: '', item: null }],
+    ['/s/atlas/inbox?item=52', { source: { type: 'inbox' }, words: '', item: 52 }],
+    ['/s/atlas/topic/q3?item=7', { source: { type: 'topic', name: 'q3' }, words: '', item: 7 }],
+    ['/s/atlas/by/wren-2', { source: { type: 'author', name: 'wren-2' }, words: '', item: null }],
+    [
+      '/s/atlas/?words=50%25+off+%26',
+      { source: { type: 'swarm' }, words: '50% off &', item: null },
+    ],
+  ];
+  for (const [address, view] of views) {
+    expect(addressOf('atlas', view)).toBe(address);
+    expect(at(address)).toEqual({ type: 'window', swarm: 'atlas', view });
+  }
+});
+
+test('the doors, and what is no page', () => {
+  expect(at('/')).toEqual({ type: 'door', swarm: null });
+  expect(at('/enter')).toEqual({ type: 'door', swarm: null });
+  expect(at('/s/atlas/enter')).toEqual({ type: 'door', swarm: 'atlas' });
+  for (const address of ['/s/Atlas/', '/s/atlas', '/s/atlas/topic/', '/s//', '/else', '/s/a/b/c'])
+    expect(at(address), address).toEqual({ type: 'unknown' });
+  expect(at('/s/atlas/?item=1e3')).toMatchObject({ view: { item: null } });
+});
