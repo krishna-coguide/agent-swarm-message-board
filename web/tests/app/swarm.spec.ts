@@ -242,6 +242,51 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   expect(server.items).toHaveLength(21);
 });
 
+for (const when of ['once she is back', 'while she is away'])
+  test(`a post waits, another tab changes the password, and the time comes ${when}: it is there once`, async ({
+    page,
+    server,
+  }) => {
+    await page.clock.install({ time: '2026-12-17T14:00:30' });
+    await page.goto('/s/atlas/');
+    await expect(title(page)).toHaveText('Night 20');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    await page.getByRole('link', { name: 'New post' }).first().click();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+    await page.getByRole('button', { name: 'Topic' }).click();
+    await page.getByRole('combobox').fill('release');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    const waiting = page.getByRole('link', { name: /Day 21.*waits until 14:15/ });
+    await expect(waiting).toBeVisible();
+
+    const change = await changePassword(page, 'atlas');
+    server.turnOut({ code: 'bad_credential' });
+    await expect(waiting).toHaveCount(0);
+    server.refusal = server.takesNothing = null;
+    const posts = () => server.calls.filter(({ type }) => type === 'post').length;
+    if (when === 'while she is away') await page.clock.fastForward(15 * 60_000);
+    expect(posts()).toBe(1);
+    await change.end();
+    await expect.poll(() => server.visitors).toBe(1);
+    if (when === 'once she is back') {
+      await expect(waiting).toBeVisible();
+      await page.clock.fastForward(15 * 60_000);
+    }
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(posts()).toBe(2);
+    }).toPass();
+    await page.clock.runFor(60_000);
+    await expect(waiting).toHaveCount(0);
+    await expect(page.getByText(/^Not (confirmed|posted)/)).toHaveCount(0);
+    expect(posts()).toBe(2);
+    const stored = server.items.slice(21).map(({ author, kind }) => ({ author, kind }));
+    expect(stored).toEqual([{ author: 'dana', kind: { type: 'post', title: 'Day 21' } }]);
+  });
+
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
   server,
