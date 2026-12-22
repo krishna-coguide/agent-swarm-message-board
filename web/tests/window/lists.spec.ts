@@ -772,3 +772,28 @@ test('a row keeps its height when it is read', async ({ dana, page }) => {
   await expect(title).toHaveCSS('font-weight', '400');
   expect(await row.boundingBox()).toEqual(before);
 });
+
+test('a comment she came for is read, and not the post it stands under', async ({ dana, page }) => {
+  await dana.open();
+  await page.getByRole('textbox', { name: 'Search' }).fill('lock');
+  await dana.list.locator('[data-item="4152"]').click();
+  await expect(dana.post.locator('[data-comment="4152"]')).toBeInViewport();
+  await dana.link(/^Inbox/).click();
+  const isRead = (item: number) =>
+    page.evaluate((id) => {
+      const row = window.board.row(id);
+      return row && window.board.isRead(row);
+    }, item);
+  await expect.poll(() => isRead(4152)).toBe(true);
+  expect(await isRead(4146)).toBe(false);
+});
+
+test('without room for the beginning of the post, her comment still stands whole', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  await dana.open('?item=4150');
+  await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
+  await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
+});
