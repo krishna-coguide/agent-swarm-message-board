@@ -1,4 +1,4 @@
-import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
+import type { Answers, Call, Follows, Item, Refusal, Row, Source, TalksWith } from '../wire';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -69,6 +69,9 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** Of an author, null for every other source. It changes only when the list is opened and with
+   * `letIn`. */
+  readonly talksWith: TalksWith | null;
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;

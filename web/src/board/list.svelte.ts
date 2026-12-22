@@ -1,5 +1,5 @@
 import { createSubscriber } from 'svelte/reactivity';
-import type { Row, Source } from '../wire';
+import type { Row, Source, TalksWith } from '../wire';
 import type { List } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
@@ -24,6 +24,10 @@ export class LiveList implements List, Live {
   /** The newest row when the list was last opened, for the inbox when this browser began. Null
    * until the first page says what is newest. */
   private mark = $state.raw<Mark | null>(null);
+  talksWith = $state.raw<TalksWith | null>(null);
+  /** What the server said last. It would move the faces while somebody looks at them. */
+  private lastTalksWith: TalksWith | null = null;
+  private takesTalksWith = true;
   private readonly shownRows = $derived.by(() => {
     const { shown } = this.held;
     return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
@@ -40,6 +44,7 @@ export class LiveList implements List, Live {
   private unused = new AbortController();
   private readonly count = createSubscriber(() => this.use());
   private readonly look = createSubscriber(() => {
+    if (this.lookers === 0) this.takesTalksWith = true;
     this.lookers += 1;
     const stop = this.use();
     return () => {
@@ -87,6 +92,8 @@ export class LiveList implements List, Live {
   }
 
   letIn(): void {
+    if (this.held.many) this.takesTalksWith = true;
+    else this.talksWith = this.lastTalksWith;
     this.keeper.letIn();
     this.opened();
   }
@@ -113,6 +120,12 @@ export class LiveList implements List, Live {
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
     return !this.shared.isRead(row);
+  }
+
+  private hearTalksWith(heard: TalksWith | null): void {
+    this.lastTalksWith = heard;
+    if (this.takesTalksWith) this.talksWith = heard;
+    this.takesTalksWith = false;
   }
 
   private setMark(newest: Named | undefined): void {
@@ -151,7 +164,10 @@ export class LiveList implements List, Live {
       return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
-    if (before === null && !this.mark) this.setMark(rows[0]);
+    if (before === null) {
+      if (!this.mark) this.setMark(rows[0]);
+      this.hearTalksWith(answer.talks_with ?? null);
+    }
     return { rows, next: answer.next };
   }
 }
