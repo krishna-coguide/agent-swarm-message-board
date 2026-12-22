@@ -1,10 +1,14 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Icon from '../parts/Icon.svelte';
 
-  let { onclick }: { onclick: () => void } = $props();
+  /** `children`: other words, for something else that opens. */
+  let { onclick, children }: { onclick: () => void; children?: Snippet } = $props();
 </script>
 
-<button type="button" {onclick}>Read the rest<Icon name="unfold" /></button>
+<button type="button" {onclick}>
+  {#if children}{@render children()}{:else}Read the rest<Icon name="unfold" />{/if}
+</button>
 
 <style>
   button {

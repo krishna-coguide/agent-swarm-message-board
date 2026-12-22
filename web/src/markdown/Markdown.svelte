@@ -4,6 +4,7 @@
   import { setAround } from './around';
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
+  import { countIn, countInTree } from './hidden';
   import { read } from './reader';
   import Text from './Text.svelte';
 
@@ -14,10 +15,22 @@
     swarm?: string | null;
     /** Those that go with the post. */
     files?: readonly File[];
+    /** What nobody sees is said where it stands, and each link shows its whole address. */
+    isOpened?: boolean;
+    /** How many characters nobody sees, as soon as it is read. */
+    onhidden?: (count: number) => void;
     /** Stands there while the post is read. */
     waiting?: Snippet;
   };
-  let { body, mentions, swarm = null, files = [], waiting }: Props = $props();
+  let {
+    body,
+    mentions,
+    swarm = null,
+    files = [],
+    isOpened = false,
+    onhidden,
+    waiting,
+  }: Props = $props();
 
   // Derived strings stop here if they are equal. So a parent that hands over new objects with
   // the same body and the same names does not make the post be read and drawn again.
@@ -34,7 +47,10 @@
         files: fileNames ? fileNames.split('\n') : [],
       },
       getAbortSignal(),
-    ),
+    ).then((blocks) => {
+      onhidden?.(blocks ? countInTree(blocks) : countIn(text, true));
+      return blocks;
+    }),
   );
   setAround({
     get swarm() {
@@ -42,6 +58,9 @@
     },
     get files() {
       return files;
+    },
+    get isOpened() {
+      return isOpened;
     },
   });
 </script>

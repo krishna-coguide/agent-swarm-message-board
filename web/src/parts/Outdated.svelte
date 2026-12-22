@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
+
   /** Whether the browser could not keep the last of what was written. */
   let { hasUnkept }: { hasUnkept: boolean } = $props();
 </script>
@@ -9,4 +11,15 @@
   <b>Qualm was updated.</b>
   <span>{hasUnkept ? 'Copy what you wrote before you reload.' : 'Nothing you wrote is lost.'}</span>
 </span>
-<button type="button" onclick={() => location.reload()}>Reload</button>
+<button type="button" onclick={() => location.reload()}>
+  <Icon name="again" size={15} />Reload
+</button>
+
+<style>
+  button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+  }
+</style>

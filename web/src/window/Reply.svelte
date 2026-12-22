@@ -120,6 +120,11 @@
     }
   }
 
+  /** A double click is one press too, and does not take the focus out of the field again. */
+  function onlyFirst(event: MouseEvent): void {
+    if (event.detail > 1) event.preventDefault();
+  }
+
   function throwAway(): void {
     thrownAway = { body: draft.body, to: draft.to };
     draft.body = '';
@@ -142,6 +147,13 @@
   onsubmit={(event) => {
     event.preventDefault();
     send();
+  }}
+  onkeydowncapture={(event) => {
+    // A key that is held down is one press: the first one may only wake what was left.
+    const isLine = event.target instanceof HTMLTextAreaElement && !event.ctrlKey && !event.metaKey;
+    if (event.key !== 'Enter' || !event.repeat || isLine) return;
+    event.preventDefault();
+    event.stopPropagation();
   }}
   {@attach !isReading && intoWords(() => field?.focus())}
 >
@@ -213,7 +225,15 @@
       }}
     />
   {/if}
-  <button class="send" aria-label="Reply" disabled={!canSend}><Icon name="send" /></button>
+  <button
+    class="send"
+    aria-label="Reply"
+    disabled={!canSend}
+    onmousedown={onlyFirst}
+    onclick={onlyFirst}
+  >
+    <Icon name="send" />
+  </button>
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
@@ -342,8 +362,8 @@
   .holds {
     --picture-width: 260px;
     --picture-height: 180px;
-    --file-above: 5px;
-    --file-below: 7px;
+    --file-above: 0px;
+    --file-below: 8px;
     --file-facts: flex-start;
 
     position: relative;
@@ -353,7 +373,7 @@
       max-height: 372px;
     }
 
-    .box :global(.empty) {
+    .box :global(.empty:not(:focus-within)) {
       height: 0;
       margin: 0;
     }
@@ -375,7 +395,7 @@
     }
 
     .hint {
-      margin-top: -29px;
+      margin-top: -25px;
     }
   }
 
@@ -479,6 +499,7 @@
 
     .close,
     .see,
+    .add,
     .send {
       width: 36px;
       height: 36px;

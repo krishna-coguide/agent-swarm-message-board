@@ -8,6 +8,7 @@
   import { LIMITS } from '../board/contract';
   import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
+  import Icon from '../parts/Icon.svelte';
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
   import type { Item } from '../wire';
@@ -219,7 +220,9 @@
         <span>{answerer ? '' : `Everyone in ${board.swarm} can read it now.`}</span>
       </p>
     </div>
-    <button type="button" class="back" bind:this={back} onclick={onfeed}>Back to the feed</button>
+    <button type="button" class="back" bind:this={back} onclick={onfeed}>
+      <Icon name="back" />Back to the feed
+    </button>
   </header>
   {#if walking}
     <span class="walker" bind:this={walker}>
@@ -358,7 +361,10 @@
   }
 
   .back {
+    display: flex;
     flex: none;
+    align-items: center;
+    gap: 7px;
     height: 32px;
     padding: 0 13px;
     border-radius: 8px;

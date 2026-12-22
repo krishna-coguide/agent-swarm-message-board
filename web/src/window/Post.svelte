@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { SvelteMap } from 'svelte/reactivity';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Gap as Unshown, Sent } from '../board/board';
   import { addressOf } from '../router';
@@ -10,6 +11,8 @@
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import { ownFiles } from '../parts/files';
+  import { countIn } from '../markdown/hidden';
+  import Opened from '../markdown/Opened.svelte';
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
@@ -137,6 +140,17 @@
   // What was just written stands under what it was written to, before those that are not shown.
   const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
+  /** How many characters nobody sees, for each text that is read. */
+  const hiddenIn = new SvelteMap<number, number>();
+  // Of a post that is only a line nothing is in front of her.
+  const hidden = $derived(
+    [...(post && !isLine ? [post] : []), ...comments].reduce(
+      (sum, { item }) => sum + (hiddenIn.get(item) ?? 0),
+      isLine ? 0 : countIn(title),
+    ),
+  );
+  let isOpened = $state(false);
+
   let scroll = $state<HTMLElement>();
   let room = $state<HTMLElement>();
   let reply = $state<Reply>();
@@ -239,6 +253,35 @@
     else onunfold();
   }
 
+  /** Says where they stand, or no longer. What she is reading stays where it is. */
+  async function turnOver() {
+    use();
+    const { top = 0, left = 0, width = 0, height = 0 } = scroll?.getBoundingClientRect() ?? {};
+    const line = document
+      .elementFromPoint(left + width / 2, top + height * 0.45)
+      ?.closest('.markdown > *, article');
+    const before = line?.getBoundingClientRect().top ?? 0;
+    isOpened = !isOpened;
+    await tick();
+    const by = (line?.getBoundingClientRect().top ?? 0) - before;
+    scroll?.scrollBy({ top: by, behavior: 'instant' });
+  }
+
+  /** What `w` does. Nothing where nobody hides anything. */
+  export async function look(): Promise<void> {
+    if (!hidden) return;
+    if (!isLine && !isAllShown) onunfold();
+    await tick();
+    await turnOver();
+  }
+
+  /** Whether there was something to close. */
+  export function lookAway(): boolean {
+    if (!isOpened) return false;
+    void turnOver();
+    return true;
+  }
+
   export function write(): void {
     use();
     reply?.focus();
@@ -269,6 +312,11 @@
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
+    goToEnd();
+  }
+
+  /** The last comment stands above the field. */
+  function goToEnd(): void {
     const comments = scroll?.querySelector('.comments');
     if (!scroll || !comments) return;
     // It grows once more when its text is drawn.
@@ -278,6 +326,21 @@
     });
     watcher.observe(comments);
   }
+
+  /** She has asked for the newest, and they are not there yet. */
+  let isGoingToNewest = $state(false);
+  $effect(() => {
+    if (!isGoingToNewest || isOpenEnded) return;
+    isGoingToNewest = false;
+    goToEnd();
+    // What she pressed is gone, so the keyboard goes on from there. Not if she writes by now: the
+    // next letters would be keys.
+    if (document.activeElement !== document.body) return;
+    const newest = [...(scroll?.querySelectorAll<HTMLElement>('[data-comment]') ?? [])].at(-1);
+    if (!newest) return;
+    newest.tabIndex = -1;
+    newest.focus({ preventScroll: true });
+  });
 
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
@@ -349,7 +412,9 @@
   onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
 >
   {#if title && !isLine}
-    <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
+    <h1 tabindex="-1" {@attach takeFocus}>
+      {#if isOpened}<Opened text={title} />{:else}{title}{/if}
+    </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}
       <div class="by" bind:clientWidth={byWidth}>
@@ -408,6 +473,7 @@
     {/if}
   {/if}
   {#if post}
+    {#if isLine}<div class="above">{@render word()}</div>{/if}
     <div
       class="comments"
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
@@ -421,6 +487,10 @@
             where={whereIs(index)}
             asker={found?.author}
             lines={linesAt(steps, index)}
+            onnewest={() => {
+              isGoingToNewest = true;
+              part.readLast();
+            }}
           />
         {:else}
           <div {@attach (!isComment || isTried) && readOnceSeen(part)}>
@@ -432,6 +502,8 @@
               step={steps[index] ?? 0}
               lines={linesAt(steps, index)}
               isFound={part.item === item}
+              {isOpened}
+              onhidden={(count) => hiddenIn.set(part.item, count)}
               note={noteOn(part)}
               onreply={() => answer(part)}
             />
@@ -461,6 +533,18 @@
   />
 {/if}
 
+{#snippet word()}
+  {#if hidden}
+    <span class="hidden" data-key="w">
+      <Unfold onclick={turnOver}>
+        {isOpened
+          ? 'Show less'
+          : `Show ${hidden} invisible ${hidden === 1 ? 'character' : 'characters'}`}
+      </Unfold>
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet text(post: Item)}
   <div class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}>
     <Body
@@ -470,6 +554,8 @@
       files={post.files}
       opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
+      {isOpened}
+      onhidden={(count) => hiddenIn.set(post.item, count)}
       onfound={onunfold}
     />
     <div class="acts">
@@ -492,6 +578,7 @@
       {#if !isAllShown}<span class="unfold" data-key="Enter">
           <Unfold onclick={onunfold} />
         </span>{/if}
+      {@render word()}
     </div>
   </div>
 {/snippet}
@@ -611,10 +698,6 @@
     &:global([aria-pressed='true']) {
       color: var(--text-3);
     }
-
-    &::after {
-      inset: -12px;
-    }
   }
 
   /* What has no room beside the topics goes to a second row, and that is not shown. */
@@ -632,6 +715,18 @@
     }
   }
 
+  .hidden {
+    margin-left: auto;
+  }
+
+  .above {
+    display: flex;
+
+    &:not(:empty) {
+      margin-bottom: 14px;
+    }
+  }
+
   /* Only if there is more than what is shown. */
   .unfold {
     display: none;
@@ -645,6 +740,11 @@
     )
     .unfold {
     display: block;
+
+    /* First the rest, then this. */
+    + .hidden {
+      display: none;
+    }
   }
 
   /* Until its text is drawn nothing stands below it, or that would fall down. */
@@ -771,7 +871,13 @@
     }
 
     .acts {
-      gap: 14px;
+      flex-wrap: wrap;
+      gap: 0 14px;
+    }
+
+    .hidden {
+      flex-basis: 100%;
+      margin-left: 0;
     }
   }
 </style>

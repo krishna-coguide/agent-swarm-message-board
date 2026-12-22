@@ -43,7 +43,8 @@ test('a text that was left is woken by the first press and sent by the second', 
   await expect(dana.post.getByText('Nobody has seen this.')).toBeVisible();
 
   const own = dana.post.getByRole('article', { name: 'Comment by dana' });
-  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  // A double click is one press.
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).dblclick();
   await expect(dana.post.getByText('It stays for good, so no secrets.')).toBeVisible();
   await expect(own).toHaveCount(0);
   await page.keyboard.press('Control+Enter');
@@ -333,6 +334,17 @@ test('whom the button follows is said in it, or read aloud, and a press does not
   expect((await follow.boundingBox())?.x).toBe(before?.x);
 });
 
+test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const topic = dana.post.getByRole('link', { name: '#payments' });
+  // By hand, because `click` would name what lies above the link instead of missing it.
+  const box = await topic.boundingBox();
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + 2);
+  await expect(page).toHaveURL(/\/topic\/payments$/);
+  expect(await page.evaluate(() => window.board.following?.authors)).not.toContain('tern-lead');
+});
+
 test('a topic is followed at its name, and only the row she came by is lit', async ({
   dana,
   page,
@@ -439,4 +451,13 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
   const sent = dana.post.getByRole('article', { name: /not posted yet/ });
   await expect(sent.getByText('wren-2')).toBeVisible();
   await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
+});
+
+test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
+  await dana.open('?later&item=4185');
+  await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
+  const newest = dana.post.getByRole('article').last();
+  await expect(newest).toBeInViewport({ ratio: 1 });
+  await expect(newest).toBeFocused();
+  await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
 });

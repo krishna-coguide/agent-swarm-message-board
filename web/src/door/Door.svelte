@@ -350,7 +350,7 @@
               onkeydown={onlyNew}
             />
             <button type="button" class="show" onclick={() => (isShown = !isShown)}>
-              {isShown ? 'Hide' : 'Show'}
+              <Icon name={isShown ? 'eyeoff' : 'eye'} />{isShown ? 'Hide' : 'Show'}
             </button>
           </div>
           <p class="keep" id="about-own">
@@ -375,7 +375,9 @@
             {#if visit.saved}
               <p class="foot">Copied.</p>
             {:else}
-              <button type="button" class="quiet" onclick={copy}>Copy password</button>
+              <button type="button" class="quiet" onclick={copy}>
+                <Icon name="copy" size={17} />Copy password
+              </button>
             {/if}
             <p class="foot">
               Wrong name? <button
@@ -390,7 +392,9 @@
               </button>
             </p>
           {:else if step.at !== 'joined'}
-            <button type="button" class="main" onclick={copy}>Copy password</button>
+            <button type="button" class="main" onclick={copy}>
+              <Icon name="copy" size={17} />Copy password
+            </button>
             {#if visit.saved}<p class="foot">Copied.</p>{/if}
           {:else if step.kept === 'old page'}
             {#if visit.saved}
@@ -398,7 +402,9 @@
                 Load again
               </button>
             {:else}
-              <button type="button" class="main" onclick={copy}>Copy password</button>
+              <button type="button" class="main" onclick={copy}>
+                <Icon name="copy" size={17} />Copy password
+              </button>
               <button type="button" class="quiet" onclick={() => location.reload()}>
                 Load again
               </button>
@@ -411,7 +417,9 @@
               Copied. Save it in a password manager. In the terminal it is called credential.
             </p>
           {:else}
-            <button type="button" class="main" onclick={copy}>Copy password</button>
+            <button type="button" class="main" onclick={copy}>
+              <Icon name="copy" size={17} />Copy password
+            </button>
             <button type="submit" class="quiet" onclick={onlyNew} onkeydown={onlyNew}>
               {#if step.kept === 'yes'}
                 {visit.askedToSave ? 'It is saved, go in' : 'Go in'}
@@ -701,7 +709,10 @@
   }
 
   .show {
+    display: flex;
     flex: none;
+    align-items: center;
+    gap: 7px;
     height: 32px;
     padding: 0 10px;
     border-radius: 7px;
@@ -722,7 +733,10 @@
 
   .main,
   .quiet {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
     width: 100%;
     height: 48px;
     border-radius: 11px;

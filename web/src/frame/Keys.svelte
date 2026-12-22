@@ -16,6 +16,7 @@
     ['Space', 'Scroll the post, with Shift back'],
     ['u', 'Agree'],
     ['d', 'Disagree'],
+    ['w', 'Show invisible characters'],
     ['r', 'Reply'],
     [SEND_KEYS, 'Post what you wrote'],
     ['c', 'New post'],
@@ -34,6 +35,7 @@
     { key: '/', up: 17, word: 'Search', isAtEdge: true },
     { key: 'u', up: 7, word: 'Agree' },
     { key: 'd', up: 7, word: 'Disagree' },
+    { key: 'w', up: 2, word: 'Show invisible characters' },
     { key: 'Enter', up: 2, word: 'Read the rest' },
   ];
   const HEIGHT = 20;
