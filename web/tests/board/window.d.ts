@@ -2,6 +2,7 @@ import type { Board, DraftFile } from '../../src/board/board';
 import type { LiveTogether } from '../../src/board/together.svelte';
 import type { LiveSession } from '../../src/board/session.svelte';
 import type { Uplink, Uploads } from '../../src/board/uploads.svelte';
+import type { Moving } from '../../src/frame/moving.svelte';
 
 declare global {
   interface Window {
@@ -16,5 +17,8 @@ declare global {
     openBoard(): Board;
     /** Of the page with several swarms. */
     together: LiveTogether;
+    /** The topics that move in all of them. */
+    moving: Moving;
+    Moving: typeof Moving;
   }
 }

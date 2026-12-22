@@ -25,7 +25,8 @@
 </script>
 
 <Frame
-  {board}
+  boards={[board]}
+  at={board}
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={SWARMS}
@@ -44,7 +45,7 @@
         onclose={() => go(feed(page.about), 'push')}
         onfeed={() => go(feed(page.about), 'push')}
         onopen={(item) => go(feed(item), 'push')}
-        onsit={(name, topics) => room.moving.sit(name, topics)}
+        onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if page.type === 'window'}
       <Window {board} {choice} view={page.view} {go} {room} />

@@ -27,7 +27,7 @@
 
 <script lang="ts">
   import { onMount, type Snippet, untrack } from 'svelte';
-  import type { Board } from '../board/board';
+  import type { Board, Sent } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
@@ -46,7 +46,10 @@
   import { followWidth } from './width';
 
   type Props = {
-    board: Board;
+    /** Whose topics and people stand in the side. */
+    boards: readonly Board[];
+    /** Of the swarm she is in. */
+    at: Board;
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     /** There the row stays lit that she came by. */
@@ -74,7 +77,8 @@
     children: Snippet<[Room]>;
   };
   let {
-    board,
+    boards,
+    at,
     view,
     cameBy = null,
     go,
@@ -97,10 +101,11 @@
   const width = $derived(currentWidth());
   const currentKeyboard = followKeyboard();
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
-  const moving = $derived(new Moving(board));
+  const moving = new Moving(() => boards);
+  $effect(() => moving.follow());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
-  const news = $derived(board.list({ type: 'inbox' }, '').news);
+  const news = $derived(at.list({ type: 'inbox' }, '').news);
 
   // The first time it asks by itself.
   let wasFeed = true;
@@ -112,16 +117,17 @@
   // She sits down where she has written something, once it is stored. Beside a new post its page
   // says when.
   const isNewPost = $derived(view === null && !finding);
-  let unsettled: Board['unsettled'] = [];
+  let unsettled: { board: Board; sent: Sent }[] = [];
   $effect(() => {
-    const now = board.unsettled;
-    const left = unsettled.filter((sent) => !now.includes(sent));
+    const now = boards.flatMap((board) => board.unsettled.map((sent) => ({ board, sent })));
+    const left = unsettled.filter(({ sent }) => now.every((other) => other.sent !== sent));
     unsettled = now;
-    for (const { call, on, state } of left) {
+    for (const { board, sent } of left) {
+      const { call, on, state } = sent;
       if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
       const topics =
         call.type === 'post' ? call.topics : on !== null && board.row(on)?.listed.topics;
-      untrack(() => moving.sit(board.me, topics || []));
+      untrack(() => moving.sit(board, board.me, topics || []));
     }
   });
 
@@ -168,10 +174,10 @@
 
   let isUnfolded = $state(false);
   const hers = $derived({
-    me: board.me,
-    isGrey: board.isBadlyRated,
-    swarm: swarms.length > 1 ? board.swarm : null,
-    hasNews: swarms.some(({ name, news }) => name !== board.swarm && news !== 0),
+    me: at.me,
+    isGrey: at.isBadlyRated,
+    swarm: swarms.length > 1 ? at.swarm : null,
+    hasNews: swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;
       layOver('hers');
@@ -261,11 +267,13 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {board} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
-      {board}
+      {boards}
+      {at}
+      {news}
       {moving}
       view={view ?? cameBy}
       search={hear}
@@ -311,7 +319,7 @@
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
     {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {board} {view} isTopics={finding !== undefined} {isUnfolded} />
+      <Tabs {at} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
     {/if}
   {/if}
   <Keys

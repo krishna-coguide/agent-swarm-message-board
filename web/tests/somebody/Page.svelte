@@ -33,7 +33,8 @@
 
 {#if view}
   <Frame
-    {board}
+    boards={[board]}
+    at={board}
     {view}
     {go}
     swarms={SWARMS}

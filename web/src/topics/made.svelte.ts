@@ -135,7 +135,7 @@ export class Topics {
   /** The side shows the same topics, so both come from one answer. */
   async again(moving: Moving): Promise<void> {
     await moving.again();
-    if (moving.answer) this.#answer = moving.answer;
+    this.#answer = moving.answerOf(this.#board) ?? this.#answer;
   }
 
   /** Asks for the posts, one after the other: which one stands at a topic depends on those above it.

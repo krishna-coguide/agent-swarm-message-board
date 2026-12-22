@@ -45,7 +45,8 @@
 
 {#if page.type === 'window'}
   <Frame
-    {board}
+    boards={[board]}
+    at={board}
     view={page.view}
     {go}
     {swarms}

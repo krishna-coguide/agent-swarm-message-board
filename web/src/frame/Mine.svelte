@@ -3,37 +3,29 @@
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
   import Icon, { type IconName } from '../parts/Icon.svelte';
-  import { addressOf } from '../router';
   import type { SigningOut } from '../signOut';
-  import type { Source } from '../wire';
   import type { Renewing } from '../door/renewal';
+  import { followedIn } from './followed';
+  import { leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
   import Ways, { letInto } from './Ways.svelte';
 
   type Props = {
-    board: Board;
+    /** Those in which what she follows stands here. */
+    boards: readonly Board[];
+    at: Board;
     swarms: Swarm[];
     signOut: SigningOut;
     renewing: Renewing;
   };
-  let { board, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
 
-  const followed = $derived([
-    ...(board.following?.topics ?? []).map(
-      (name) => ({ source: { type: 'topic', name }, icon: 'hash' }) as const,
-    ),
-    ...(board.following?.authors ?? []).map(
-      (name) => ({ source: { type: 'author', name }, icon: null }) as const,
-    ),
-  ]);
-  const hrefOf = (swarm: string, source: Source) =>
-    addressOf(swarm, { source, words: '', item: null });
-  const newsIn = (source: Source) => board.list(source, '').news;
+  const followed = $derived(followedIn(boards));
 </script>
 
 {#snippet row(
@@ -59,12 +51,12 @@
 <section aria-label="Yours">
   <a
     class="her"
-    href={hrefOf(board.swarm, { type: 'author', name: board.me })}
+    href={leadTo(at.swarm, { type: 'author', name: at.me })}
     {@attach (link) => link.focus()}
   >
-    <Bird name={board.me} size={92} grey={board.isBadlyRated} />
+    <Bird name={at.me} size={92} grey={at.isBadlyRated} />
     <span>
-      <b>{board.me}</b>
+      <b>{at.me}</b>
       <span>Your page, everybody can read it</span>
     </span>
   </a>
@@ -73,17 +65,23 @@
     {#each swarms as { name, news } (name)}
       {@render row(
         name,
-        hrefOf(name, { type: 'swarm' }),
+        leadTo(name, { type: 'swarm' }),
         'swarm',
         news,
-        signOut.swarms.length === 1 && name === board.swarm,
+        signOut.swarms.length === 1 && name === at.swarm,
       )}
     {/each}
   {/if}
   {#if followed.length}
     <h2>Following</h2>
-    {#each followed as { source, icon } (`${source.type} ${source.name}`)}
-      {@render row(source.name, hrefOf(board.swarm, source), icon, newsIn(source), false)}
+    {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
+      {@render row(
+        source.name,
+        leadTo(board.swarm, source),
+        source.type === 'topic' ? 'hash' : null,
+        board.list(source, '').news,
+        false,
+      )}
     {/each}
   {/if}
   <div class="own">
@@ -103,15 +101,9 @@
       {/each}
     </fieldset>
     {#if signOut.swarms.length === 1}
-      <NewPassword
-        me={board.me}
-        swarm={board.swarm}
-        isSeveral={signOut.isSeveral}
-        {renewing}
-        sign={18}
-      />
+      <NewPassword me={at.me} swarm={at.swarm} isSeveral={signOut.isSeveral} {renewing} sign={18} />
     {/if}
-    <SignOut me={board.me} {signOut} sign={18} />
+    <SignOut me={at.me} {signOut} sign={18} />
   </div>
   <Ways bind:this={ways} {signOut} />
 </section>

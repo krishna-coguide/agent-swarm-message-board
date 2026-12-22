@@ -24,7 +24,8 @@
 {#snippet below()}<Below {typing} isPhone={innerWidth < 761} />{/snippet}
 
 <Frame
-  {board}
+  boards={[board]}
+  at={board}
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={[

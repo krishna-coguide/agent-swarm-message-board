@@ -292,7 +292,8 @@
   {#key shown}
     <div inert={isStill}>
       <Frame
-        board={shown}
+        boards={[shown]}
+        at={shown}
         {view}
         {cameBy}
         {go}
@@ -326,7 +327,7 @@
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
-                onsit={(name, topics) => room.moving.sit(name, topics)}
+                onsit={(name, topics) => room.moving.sit(shown, name, topics)}
               />
             {/key}
           {:else if page.type === 'topics' && topics}
@@ -342,7 +343,7 @@
               leave={(post) => (leaving = { post, room })}
               onending={() => void room.moving.prepare()}
               onnewpost={goOnInNewPost}
-              onsit={(name, topics) => room.moving.sit(name, topics)}
+              onsit={(name, topics) => room.moving.sit(shown, name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
             {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
@@ -359,7 +360,7 @@
                 name={emptyTopic}
                 width={room.width}
                 onopen={openInFeed}
-                onsit={(name, topics) => room.moving.sit(name, topics)}
+                onsit={(name, topics) => room.moving.sit(shown, name, topics)}
               />
             {/key}
           {:else if view && choice && !isUndecided}
