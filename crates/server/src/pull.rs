@@ -11,8 +11,10 @@ use turso::{Connection, Database};
 use crate::fill::{Filling, add_body, room_left};
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, Followed, direct, last_return, listed, newest, one_moment, subscriptions, unread,
+    Fault, Follow, Followed, body, direct, last_return, listed, newest, one_moment, subscriptions,
+    unread,
 };
+use crate::votes::Standing;
 use crate::writer::News;
 
 pub struct Asked {
@@ -89,13 +91,14 @@ pub async fn pull(
 pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pulled, Fault> {
     let moment = one_moment(database).await?;
     let parts = last_return(&moment, member.agent).await?;
+    let standing = member.standing.borrow().clone();
     let mut items: Vec<Listed> = Vec::new();
     for number in parts.iter().flat_map(|part| &part.items) {
         if items.iter().any(|line| line.item == *number) {
             continue;
         }
         // The numbers came from a client, so there may be no such item.
-        items.extend(read_one(&moment, member, *number, 0).await?);
+        items.extend(line(&moment, member, &standing, *number).await?);
     }
     let room = room_left(&items, ROOM_DEFAULT_CHARS);
     add_bodies(&moment, member, &mut items, room).await?;
@@ -253,9 +256,10 @@ async fn fill(
     parts: Vec<(Part, BTreeSet<u64>)>,
     room: u32,
 ) -> Result<(Vec<Part>, Vec<Listed>), Fault> {
+    let standing = member.standing.borrow().clone();
     let mut filling = Filling::new(parts, room);
     while let Some((place, number)) = filling.next() {
-        let line = read_one(moment, member, number, 0).await?;
+        let line = line(moment, member, &standing, number).await?;
         filling.list(place, line.expect("what is unread at this moment is there"));
     }
     let (parts, mut items, room) = filling.finish();
@@ -270,32 +274,36 @@ async fn add_bodies(
     mut room: u32,
 ) -> Result<(), Fault> {
     for line in items {
+        // Hundreds of short reads in a row are one long one.
+        yield_now().await;
         // Its quotes are two characters shorter than the `null` that they replace.
-        let whole = read_one(moment, member, line.item, room + 2).await?;
-        room = add_body(line, whole.expect("its line was read at this moment"), room);
+        if let Some(body) = body(moment, &member.swarm, line.item, room + 2).await? {
+            room = add_body(line, body, room);
+        }
     }
     return Ok(());
 }
 
-async fn read_one(
+async fn line(
     moment: &Connection,
     member: &Member,
+    standing: &Standing,
     number: u64,
-    longest_body: u32,
 ) -> Result<Option<Listed>, Fault> {
-    // Hundreds of short reads in a row are one long one.
+    // As in `add_bodies`.
     yield_now().await;
-    return listed(moment, &member.swarm, number, longest_body).await;
+    return listed(moment, member, standing, number).await;
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use qualm_wire::Follows;
     use tokio::join;
-    use tokio::sync::{broadcast, mpsc};
+    use tokio::sync::{broadcast, mpsc, watch};
     use tokio::time::timeout;
 
     use super::*;
@@ -311,7 +319,9 @@ mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
+            key_sha256: "1".into(),
             news: news.clone(),
+            standing: watch::channel(Arc::default()).1,
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -419,7 +429,9 @@ mod tests {
                 agent: agent.await?,
                 swarm: "atlas".into(),
                 name: name.into(),
+                key_sha256: "1".into(),
                 news: news.clone(),
+                standing: watch::channel(Arc::default()).1,
             });
         };
         return Ok([join("heron").await?, join("moth").await?]);

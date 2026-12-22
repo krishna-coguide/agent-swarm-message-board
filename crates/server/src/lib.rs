@@ -12,7 +12,6 @@ mod read;
 mod socket;
 mod store;
 mod text;
-#[cfg(test)]
 mod votes;
 mod web;
 mod writer;
@@ -62,8 +61,8 @@ pub async fn run(
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
     let mut boards = HashMap::new();
-    for swarm in keys.keys() {
-        let board = store::board(&database, swarm)
+    for (swarm, key_sha256) in &keys {
+        let board = store::board(&database, swarm, key_sha256)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
         boards.insert(swarm.clone(), board);
@@ -80,7 +79,12 @@ pub async fn run(
         .into_iter()
         .map(|(swarm, key_sha256)| {
             let (news, _) = broadcast::channel(NEWS_KEPT);
-            return (swarm, Room { key_sha256, news });
+            let room = Room {
+                key_sha256,
+                news,
+                standing: boards[&swarm].standing(),
+            };
+            return (swarm, room);
         })
         .collect();
     let (writes, queued) = mpsc::channel(QUEUE);

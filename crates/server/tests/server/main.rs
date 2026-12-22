@@ -8,3 +8,4 @@ mod following;
 mod process;
 mod reading;
 mod update;
+mod voting;

@@ -11,7 +11,7 @@ use qualm_wire::{
     VERSION, Wait,
 };
 use tokio::select;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -21,6 +21,7 @@ use turso::Database;
 use crate::calls::answer;
 use crate::sha256_hex;
 use crate::store::{Agent, Fault, agent, connect};
+use crate::votes::Standing;
 use crate::writer::{News, Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
@@ -42,6 +43,7 @@ pub struct Context {
 pub struct Room {
     pub key_sha256: String,
     pub news: broadcast::Sender<News>,
+    pub standing: watch::Receiver<Arc<Standing>>,
 }
 
 /// Whoever is signed in. All rights come from here, never from a call.
@@ -50,7 +52,10 @@ pub struct Member {
     pub agent: i64,
     pub swarm: String,
     pub name: String,
+    pub key_sha256: String,
     pub news: broadcast::Sender<News>,
+    /// What the votes of the swarm say, up to a second ago or longer.
+    pub standing: watch::Receiver<Arc<Standing>>,
 }
 
 /// What came with the request to open a socket at a swarm's own address.
@@ -305,7 +310,9 @@ pub async fn sign_in(
         agent: known.id,
         swarm: known.swarm,
         name: known.name,
+        key_sha256: known.key_sha256,
         news: room.news.clone(),
+        standing: room.standing.clone(),
     });
 }
 
@@ -332,6 +339,8 @@ pub async fn join(
         agent,
         swarm,
         name,
+        key_sha256: room.key_sha256.clone(),
         news: room.news.clone(),
+        standing: room.standing.clone(),
     });
 }

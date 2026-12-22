@@ -121,6 +121,14 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         })
         .await
         .map(Answer::Topics),
+        Call::Vote { item, vote } => written(&context.writes, |reply| Write::Vote {
+            member: member.clone(),
+            item,
+            vote,
+            reply,
+        })
+        .await
+        .map(Answer::Voted),
         Call::Swarm => written(&context.writes, |reply| Write::Swarm {
             swarm: member.swarm.clone(),
             reply,
@@ -148,7 +156,6 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         | Call::TakeBack { .. }
         | Call::Feed { .. }
         | Call::Ranked { .. }
-        | Call::Vote { .. }
         | Call::Watch { .. }
         | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
@@ -169,9 +176,10 @@ async fn feed(
     })
     .await?;
     let connection = connect(&context.database)?;
+    let standing = member.standing.borrow().clone();
     let mut rows = Vec::new();
     for post in page.posts {
-        let found = item(&connection, &member.swarm, post.item).await?;
+        let found = item(&connection, member, &standing, post.item).await?;
         let found = found.expect("the board knows only what is stored");
         rows.push(Row {
             listed: Listed {

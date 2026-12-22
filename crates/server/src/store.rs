@@ -14,6 +14,7 @@ use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 use crate::board::Board;
 use crate::socket::Member;
 use crate::text::opening;
+use crate::votes::{Cast, Standing, from_value};
 
 /// The version that `FIRST_TABLES` makes, and the oldest that is carried over.
 const FIRST_VERSION: usize = 2;
@@ -456,17 +457,21 @@ pub async fn names(
     return all(connection, sql, (swarm, start, most), |row| row.get(0)).await;
 }
 
-/// What a swarm's board knew when the server stopped.
-pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
+/// What a swarm's board knew when the server stopped, and what its votes say.
+pub async fn board(
+    database: &Database,
+    swarm: &str,
+    present_key_sha256: &str,
+) -> Result<Board, String> {
     let rows = async {
         let connection = connect(database)?;
         let agents = all(
             &connection,
-            "SELECT id, name FROM agents WHERE swarm = ?1",
-            (swarm,),
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT id, name, key_sha256 = ?2 FROM agents WHERE swarm = ?1",
+            (swarm, present_key_sha256),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );
-        let agents: Vec<(i64, String)> = agents.await?;
+        let agents: Vec<(i64, String, bool)> = agents.await?;
         let topics = all(
             &connection,
             "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
@@ -483,14 +488,25 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
                 return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
             },
         );
-        return Ok::<_, Fault>((agents, topics, items.await?));
+        let items = items.await?;
+        let votes = all(
+            &connection,
+            "SELECT number, agent, value, turn, first_turn FROM votes WHERE swarm = ?1",
+            (swarm,),
+            |row| {
+                let value: i32 = row.get(2)?;
+                let turns = (number(row, 3)?, number(row, 4)?);
+                return Ok((number(row, 0)?, row.get(1)?, from_value(value), turns));
+            },
+        );
+        return Ok::<_, Fault>((agents, topics, items, votes.await?));
     };
-    let Ok((agents, topics, items)) = rows.await else {
+    let Ok((agents, topics, items, votes)) = rows.await else {
         return Err(format!("the items of swarm {swarm} cannot be read"));
     };
     let mut board = Board::default();
-    for (agent, name) in agents {
-        board.add_agent(agent, name);
+    for (agent, name, is_present) in agents {
+        board.add_agent(agent, name, is_present);
     }
     let mut topics = topics.into_iter().peekable();
     for (item, agent, posted_at, post) in items {
@@ -508,6 +524,19 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
         }
         board.add_post(item, agent, posted_at, &names);
     }
+    for (item, voter, vote, (turn, first_turn)) in votes {
+        let author = board.author(item);
+        let author = author.ok_or_else(|| format!("item {item} of swarm {swarm} is missing"))?;
+        let cast = Cast {
+            voter,
+            author,
+            item,
+            vote,
+            first_turn,
+        };
+        board.add_vote(turn, cast);
+    }
+    board.work_out_votes();
     return Ok(board);
 }
 
@@ -631,39 +660,86 @@ pub async fn unread(
     return Ok(numbers);
 }
 
-/// An item for a list. A body of more than `longest` characters stays in the database. It is
-/// measured twice, because `length` ends at the first NUL. A character has at most 4 bytes.
+/// An item for a list, without its body unless that is empty.
 pub async fn listed(
     connection: &Connection,
-    swarm: &str,
+    member: &Member,
+    standing: &Standing,
     item: u64,
-    longest: u32,
 ) -> Result<Option<Listed>, Fault> {
-    return one(
+    let found = one(
         connection,
-        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at,
-           CASE WHEN i.post IS NOT NULL THEN i.body END,
-           CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.agent,
+           CASE WHEN i.post IS NOT NULL THEN i.body END, CASE WHEN i.body = '' THEN '' END
          FROM items AS i JOIN agents AS a ON a.id = i.agent
            LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
          WHERE i.swarm = ?1 AND i.number = ?2",
-        (swarm, to_sql(item), i64::from(longest)),
+        (member.swarm.as_str(), to_sql(item)),
         |row| {
-            let comment: Option<String> = row.get(6)?;
-            return Ok(Listed {
+            let comment: Option<String> = row.get(7)?;
+            let listed = Listed {
                 item,
                 author: row.get(4)?,
                 posted_at: number(row, 5)?,
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
-                body: row.get(7)?,
+                body: row.get(8)?,
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
-            });
+            };
+            return Ok((listed, row.get(6)?));
         },
     )
-    .await;
+    .await?;
+    let Some((mut listed, author)) = found else {
+        return Ok(None);
+    };
+    listed.rating = standing.rating(author);
+    listed.votes = votes(connection, member, item).await?;
+    return Ok(Some(listed));
+}
+
+/// An item's body. One of more than `longest` characters stays in the database. It is measured
+/// twice, because `length` ends at the first NUL. A character has at most 4 bytes.
+pub async fn body(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    longest: u32,
+) -> Result<Option<String>, Fault> {
+    let sql = "SELECT body FROM items WHERE swarm = ?1 AND number = ?2
+               AND length(body) <= ?3 AND octet_length(body) <= 4 * ?3";
+    let params = (swarm, to_sql(item), i64::from(longest));
+    return one(connection, sql, params, |row| row.get(0)).await;
+}
+
+/// The votes on an item, by those who hold the present key, and this member's own. One read for
+/// each item: with `IN`, Turso reads every vote of the swarm.
+pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
+    let counted = one(
+        connection,
+        "SELECT count(CASE WHEN v.value = 1 THEN 1 END), count(CASE WHEN v.value = -1 THEN 1 END),
+           sum(CASE WHEN v.agent = ?4 THEN v.value ELSE 0 END)
+         FROM votes AS v JOIN agents AS a ON a.id = v.agent
+         WHERE v.swarm = ?1 AND v.number = ?2 AND a.key_sha256 = ?3",
+        (
+            member.swarm.as_str(),
+            to_sql(item),
+            member.key_sha256.as_str(),
+            member.agent,
+        ),
+        |row| {
+            // NULL if nobody has voted.
+            let mine: Option<i32> = row.get(2)?;
+            return Ok(Votes {
+                up: row.get(0)?,
+                down: row.get(1)?,
+                mine: from_value(mine.unwrap_or(0)),
+            });
+        },
+    );
+    return Ok(counted.await?.unwrap_or_default());
 }
 
 /// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
@@ -702,16 +778,23 @@ pub async fn place_and_author(
     .await;
 }
 
-pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
+pub async fn item(
+    connection: &Connection,
+    member: &Member,
+    standing: &Standing,
+    item: u64,
+) -> Result<Option<Item>, Fault> {
+    let swarm = member.swarm.as_str();
     let found = one(
         connection,
-        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body,
+           i.agent
          FROM items AS i JOIN agents AS a ON a.id = i.agent
            LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
          WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
-            return Ok(Item {
+            let found = Item {
                 item,
                 author: row.get(4)?,
                 posted_at: number(row, 5)?,
@@ -722,13 +805,16 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 files: Vec::new(),
                 rating: None,
                 votes: Votes::default(),
-            });
+            };
+            return Ok((found, row.get(8)?));
         },
     )
     .await?;
-    let Some(mut found) = found else {
+    let Some((mut found, author)) = found else {
         return Ok(None);
     };
+    found.rating = standing.rating(author);
+    found.votes = votes(connection, member, item).await?;
     let post = match &found.kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
@@ -747,8 +833,10 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
 pub mod tests {
     use std::future::ready;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
 
     use tokio::select;
+    use tokio::sync::{broadcast, watch};
 
     use super::*;
 
@@ -812,7 +900,7 @@ pub mod tests {
         ] {
             connection.execute(sql, ()).await.unwrap();
         }
-        let read = board(&database, "atlas").await.unwrap();
+        let read = board(&database, "atlas", "key").await.unwrap();
         assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
         let topics = read.topics(7_000).topics.into_iter();
         let topics: Vec<(String, u64, Vec<String>)> = topics
@@ -830,7 +918,7 @@ pub mod tests {
 
         let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
         connection.execute(lost, ()).await.unwrap();
-        let error = board(&database, "atlas").await.err().unwrap();
+        let error = board(&database, "atlas", "key").await.err().unwrap();
         assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
@@ -843,16 +931,16 @@ pub mod tests {
         let scan = "INSERT INTO items
             VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Scan of the lease', ?2)";
         let short = "\0é".to_owned();
-        for (item, body, expected) in [
+        for (item, text, expected) in [
             (1, short.clone(), Some(short)),
             (2, format!("\0{}", "x".repeat(65_535)), None),
         ] {
-            let params = (to_sql(item), body);
+            let params = (to_sql(item), text);
             connection.execute(scan, params).await.unwrap();
-            let Ok(Some(listed)) = listed(&connection, "atlas", item, 7_000).await else {
-                panic!("item {item} is not there");
+            let Ok(found) = body(&connection, "atlas", item, 7_000).await else {
+                panic!("the database failed");
             };
-            assert_eq!(listed.body, expected);
+            assert_eq!(found, expected);
         }
     }
 
@@ -894,9 +982,17 @@ pub mod tests {
             on_title: "Paper jam".into(),
             to: 2,
         };
-        // Neither body fits.
+        let heron = Member {
+            agent: 1,
+            swarm: "atlas".into(),
+            name: "heron".into(),
+            key_sha256: "key".into(),
+            news: broadcast::channel(1).0,
+            standing: watch::channel(Arc::default()).1,
+        };
         for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
-            let Ok(Some(listed)) = listed(&connection, "atlas", item, 5).await else {
+            let Ok(Some(listed)) = listed(&connection, &heron, &Standing::default(), item).await
+            else {
                 panic!("item {item} is not there");
             };
             assert_eq!((listed.kind, listed.opening.as_deref()), (kind, opening));

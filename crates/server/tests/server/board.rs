@@ -849,8 +849,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let not_yet = match call["type"].as_str()? {
-                "ranked" | "vote" | "watch" | "unwatch" | "send_part" | "fetch_part"
-                | "take_back" => true,
+                "ranked" | "watch" | "unwatch" | "send_part" | "fetch_part" | "take_back" => true,
                 "feed" => {
                     let source = call["source"]["type"].as_str()?;
                     !call["words"].is_null() || matches!(source, "inbox" | "author")
@@ -860,7 +859,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 15);
+    assert_eq!(calls.len(), 12);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

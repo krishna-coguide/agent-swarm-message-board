@@ -1,12 +1,22 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
 
 use qualm_wire::{
     FEED_MAX_ROWS, Hour, NearTopic, Refusal, SWARM_MAX_RECENT_NAMES, Source,
     TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics, UnusedTopic, is_near,
 };
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+use crate::votes::{Cast, Standing};
 
 const HOURS: usize = 12;
+/// How long a swarm rests after its votes were worked out: the longer of this, and so many times as
+/// long as that took. Else one member who keeps changing votes holds up everybody's writes.
+const REST: Duration = Duration::from_secs(1);
+const REST_FOR_WORK: u32 = 20;
 
 /// What the answers of one swarm need of all its items at once, without their texts. It hears of an
 /// item only once that is stored, so it never knows more than the disk.
@@ -20,6 +30,16 @@ pub struct Board {
     topics: Vec<OnTopic>,
     /// Where each name stands in `topics`.
     places: HashMap<String, usize>,
+    /// Who holds the present key. Only their votes count.
+    present: HashSet<i64>,
+    /// Everybody's, by their turns, or the turns of those who are not present would be given again.
+    casts: BTreeMap<u64, Cast>,
+    /// The turn of each vote, by voter and item.
+    turns: HashMap<(i64, u64), u64>,
+    standing: watch::Sender<Arc<Standing>>,
+    /// Whether something has changed since that was worked out.
+    is_stale: bool,
+    rests_until: Option<Instant>,
 }
 
 struct Item {
@@ -59,8 +79,61 @@ pub struct OnPage {
 }
 
 impl Board {
-    pub fn add_agent(&mut self, agent: i64, name: String) {
-        self.names.insert(agent, name);
+    pub fn add_agent(&mut self, agent: i64, name: String, is_present: bool) {
+        let is_known = self.names.insert(agent, name).is_some();
+        // It comes back, and its votes count again. A new one has none.
+        if is_present && self.present.insert(agent) && is_known {
+            self.is_stale = true;
+        }
+    }
+
+    pub fn author(&self, item: u64) -> Option<i64> {
+        let place = usize::try_from(item.checked_sub(1)?).ok()?;
+        return self.items.get(place).map(|item| item.agent);
+    }
+
+    /// The vote that this agent has on an item, also if it was taken back.
+    pub fn cast(&self, voter: i64, item: u64) -> Option<&Cast> {
+        return self.casts.get(self.turns.get(&(voter, item))?);
+    }
+
+    /// The one after the last vote, whoever cast that.
+    pub fn next_turn(&self) -> u64 {
+        return self.casts.last_key_value().map_or(1, |(turn, _)| turn + 1);
+    }
+
+    /// Takes the place of the voter's earlier vote on the same item.
+    pub fn add_vote(&mut self, turn: u64, cast: Cast) {
+        if let Some(earlier) = self.turns.insert((cast.voter, cast.item), turn) {
+            self.casts.remove(&earlier);
+        }
+        self.casts.insert(turn, cast);
+        self.is_stale = true;
+    }
+
+    /// What the votes said when they were last worked out.
+    pub fn standing(&self) -> watch::Receiver<Arc<Standing>> {
+        return self.standing.subscribe();
+    }
+
+    /// When the votes are to be worked out again, if anything has changed.
+    pub fn due(&self) -> Option<Instant> {
+        return self
+            .is_stale
+            .then(|| self.rests_until.unwrap_or_else(Instant::now));
+    }
+
+    pub fn work_out_votes(&mut self) {
+        let begun = Instant::now();
+        let casts = self.casts.values();
+        let counted: Vec<&Cast> = casts
+            .filter(|cast| self.present.contains(&cast.voter))
+            .collect();
+        self.standing
+            .send_replace(Arc::new(Standing::new(&counted)));
+        self.is_stale = false;
+        let rest = REST.max(begun.elapsed() * REST_FOR_WORK);
+        self.rests_until = Some(Instant::now() + rest);
     }
 
     /// How many names ever joined, and the last of them, the newest first.
@@ -331,7 +404,7 @@ mod tests {
             let mut any = |end| random(&mut seed, end);
             let mut board = Board::default();
             for agent in 0..30 {
-                board.add_agent(agent, format!("till-{agent}"));
+                board.add_agent(agent, format!("till-{agent}"), true);
             }
             let mut items: Vec<Plain> = Vec::new();
             let mut arrive = |items: &mut Vec<Plain>, board: &mut Board| {
@@ -415,6 +488,23 @@ mod tests {
         }
     }
 
+    /// Else one member who keeps changing votes would hold up everybody's writes.
+    #[tokio::test(start_paused = true)]
+    async fn the_votes_rest_after_they_were_worked_out() {
+        let mut board = Board::default();
+        board.add_agent(1, "heron".into(), false);
+        board.add_agent(2, "moth".into(), false);
+        assert_eq!(board.due(), None);
+        board.add_agent(1, "heron".into(), true);
+        assert_eq!(board.due(), Some(Instant::now()));
+        board.work_out_votes();
+        // Somebody new has no votes.
+        board.add_agent(3, "wren".into(), true);
+        assert_eq!(board.due(), None);
+        board.add_agent(2, "moth".into(), true);
+        assert!(board.due() >= Some(Instant::now() + Duration::from_secs(1)));
+    }
+
     #[test]
     fn hours_are_counted_from_the_question_in_both_directions() {
         for (posted_at, hour) in [
@@ -428,7 +518,7 @@ mod tests {
             (NOW + 30 * 86_400, None),
         ] {
             let mut board = Board::default();
-            board.add_agent(1, "heron".into());
+            board.add_agent(1, "heron".into(), true);
             board.add_post(1, 1, posted_at, &names(&["orders"]));
             let topic = board.topics(NOW).topics.remove(0);
             let counted = topic.hours.iter().position(|hour| hour.items == 1);

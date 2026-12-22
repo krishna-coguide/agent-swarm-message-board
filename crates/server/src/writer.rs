@@ -6,10 +6,12 @@ use std::time::SystemTime;
 
 use qualm_wire::{
     AGENT_MAX_SUBSCRIPTIONS, Commented, Field, Follows, INBOX, Part, Posted, Problem, Refusal,
-    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics,
+    Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Source, Subscribed, Topics, Vote, Votes,
 };
+use tokio::select;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
+use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
@@ -18,8 +20,9 @@ use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
     Fault, Follow, Moment, agent, agent_named, all, connect, mentions, moment, newest, number, one,
-    place_and_author, subscriptions, to_sql, unanswered,
+    place_and_author, subscriptions, to_sql, unanswered, votes,
 };
+use crate::votes::{Cast, value};
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
 pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
@@ -45,6 +48,13 @@ pub enum Write {
         /// As in `NewPost`.
         names: BTreeSet<String>,
         reply: Reply<Commented>,
+    },
+    Vote {
+        member: Member,
+        item: u64,
+        vote: Vote,
+        /// Answers with all votes on the item.
+        reply: Reply<Votes>,
     },
     Subscribe {
         member: Member,
@@ -145,7 +155,25 @@ pub async fn write(
     mut boards: HashMap<String, Board>,
     mut writes: mpsc::Receiver<Write>,
 ) -> Result<(), String> {
-    while let Some(write) = writes.recv().await {
+    loop {
+        let due = boards.values().filter_map(Board::due).min();
+        let next = select! {
+            // First, or a queue that is never empty would put it off for ever.
+            biased;
+            () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => None,
+            write = writes.recv() => Some(write),
+        };
+        let Some(write) = next else {
+            let is_due = |board: &&mut Board| board.due().is_some_and(|due| due <= Instant::now());
+            for board in boards.values_mut().filter(is_due) {
+                board.work_out_votes();
+            }
+            yield_now().await;
+            continue;
+        };
+        let Some(write) = write else {
+            return Ok(());
+        };
         match write {
             Write::Join {
                 swarm,
@@ -157,7 +185,7 @@ pub async fn write(
                 let joined = join(&database, &swarm, &key_sha256, &name, &credential_sha256).await;
                 if let Ok(agent) = joined {
                     let board = boards.get_mut(&swarm).expect("each swarm has a board");
-                    board.add_agent(agent, name);
+                    board.add_agent(agent, name, true);
                 }
                 answer(reply, joined)?;
             }
@@ -184,6 +212,18 @@ pub async fn write(
                     .expect("each swarm has a board");
                 let commented = comment(&database, board, &member, to, body, &names).await;
                 answer(reply, commented)?;
+            }
+            Write::Vote {
+                member,
+                item,
+                vote: new,
+                reply,
+            } => {
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("each swarm has a board");
+                let voted = vote(&database, board, &member, item, new).await;
+                answer(reply, voted)?;
             }
             Write::Subscribe {
                 member,
@@ -246,7 +286,6 @@ pub async fn write(
         // Turso holds the thread while it writes, so `run` gets to take new connections in between.
         yield_now().await;
     }
-    return Ok(());
 }
 
 fn answer<T>(reply: Reply<T>, result: Result<T, Fault>) -> Result<(), String> {
@@ -506,6 +545,59 @@ async fn comment(
         before,
         unknown_mentions: unknown(names, &mentions),
     });
+}
+
+/// The same vote sent again changes nothing, not even its turn: else a repeat after a lost answer
+/// could change who is trusted.
+async fn vote(
+    database: &Database,
+    board: &mut Board,
+    member: &Member,
+    item: u64,
+    vote: Vote,
+) -> Result<Votes, Fault> {
+    let author = board
+        .author(item)
+        .ok_or(Fault::Refused(Refusal::NotFound))?;
+    if author == member.agent {
+        return Err(Fault::Refused(Refusal::OwnItem));
+    }
+    let connection = begin(database).await?;
+    let earlier = board.cast(member.agent, item);
+    if vote == earlier.map_or(Vote::None, |earlier| earlier.vote) {
+        return votes(&connection, member, item).await;
+    }
+    let turn = board.next_turn();
+    let first_turn = earlier.map_or(turn, |earlier| earlier.first_turn);
+    let sql = match earlier {
+        None => {
+            "INSERT INTO votes (swarm, number, agent, value, turn, first_turn)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)"
+        }
+        // Also one that was taken back, or its voter could lose a seat.
+        Some(_) => {
+            "UPDATE votes SET value = ?4, turn = ?5 WHERE swarm = ?1 AND number = ?2 AND agent = ?3"
+        }
+    };
+    let params = (
+        member.swarm.as_str(),
+        to_sql(item),
+        member.agent,
+        value(vote),
+        to_sql(turn),
+    );
+    change(&connection, sql, params).await?;
+    let votes = votes(&connection, member, item).await?;
+    commit(connection).await?;
+    let cast = Cast {
+        voter: member.agent,
+        author,
+        item,
+        vote,
+        first_turn,
+    };
+    board.add_vote(turn, cast);
+    return Ok(votes);
 }
 
 /// The last comment on a post before this number, unless it is the same agent's.
@@ -798,6 +890,8 @@ async fn confirm(
 
 #[cfg(test)]
 mod tests {
+    use tokio::sync::watch;
+
     use super::*;
     use crate::store::open;
     use crate::store::tests::place;
@@ -859,7 +953,9 @@ mod tests {
             agent,
             swarm: swarm.into(),
             name: name.into(),
+            key_sha256: "key".into(),
             news: broadcast::channel(1).0,
+            standing: watch::channel(Arc::default()).1,
         };
     }
 
@@ -972,6 +1068,57 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_same_vote_again_writes_nothing() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let mut board = Board::default();
+        board.add_agent(heron.agent, "heron".into(), true);
+        board.add_agent(moth.agent, "moth".into(), true);
+        for title in ["Paper jam", "Toner is out"] {
+            let new = NewPost {
+                title: title.into(),
+                body: String::new(),
+                topics: vec!["printers".into()],
+                new_topics: Vec::new(),
+                names: BTreeSet::new(),
+            };
+            assert!(post(&database, &mut board, &heron, new).await.is_ok());
+        }
+        // Each with the rows after it: item, value, turn and first turn.
+        for (item, new, expected) in [
+            (1, Vote::None, &[][..]),
+            (1, Vote::Up, &[(1, 1, 1, 1)]),
+            (2, Vote::Up, &[(1, 1, 1, 1), (2, 1, 2, 2)]),
+            (1, Vote::Up, &[(1, 1, 1, 1), (2, 1, 2, 2)]),
+            (1, Vote::None, &[(1, 0, 3, 1), (2, 1, 2, 2)]),
+            (1, Vote::None, &[(1, 0, 3, 1), (2, 1, 2, 2)]),
+            (1, Vote::Down, &[(1, -1, 4, 1), (2, 1, 2, 2)]),
+        ] {
+            let Ok(voted) = vote(&database, &mut board, &moth, item, new).await else {
+                panic!("it is not stored");
+            };
+            assert_eq!(voted.mine, new);
+            let connection = database.connect().unwrap();
+            let sql = "SELECT number, value, turn, first_turn FROM votes ORDER BY number";
+            let decode = |row: &turso::Row| {
+                return Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?));
+            };
+            let Ok(rows) = all(&connection, sql, (), decode).await else {
+                panic!("the database failed");
+            };
+            let rows: Vec<(i64, i64, i64, i64)> = rows;
+            assert_eq!(rows, expected);
+            // The next start goes on after the last turn.
+            let read_back = crate::store::board(&database, "atlas", "key")
+                .await
+                .unwrap();
+            assert_eq!(read_back.next_turn(), board.next_turn());
+        }
+    }
+
     /// No call makes a second subscription yet, so both are put in by hand.
     #[tokio::test]
     async fn a_confirm_moves_all_parts_or_none() {
@@ -990,7 +1137,9 @@ mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
+            key_sha256: "key".into(),
             news,
+            standing: watch::channel(Arc::default()).1,
         };
         let part = |name: &str, from, to| Part {
             subscription: name.into(),

@@ -21,6 +21,7 @@ pub struct Cast {
 }
 
 /// What all votes of a swarm say together.
+#[derive(Default)]
 pub struct Standing {
     seats: Vec<i64>,
     /// Of each author: trusted agents who rate them well, minus those who rate them badly.
@@ -29,6 +30,7 @@ pub struct Standing {
     opinions: HashMap<(i64, i64), Opinion>,
     /// Of each author, how many opinions are good and how many bad.
     ratings: HashMap<i64, (u32, u32)>,
+    #[cfg(test)]
     scores: HashMap<u64, f64>,
 }
 
@@ -42,6 +44,7 @@ struct Opinion {
     while_trusted: i32,
 }
 
+#[cfg(test)]
 #[derive(Default)]
 struct Tally {
     trusted: i32,
@@ -53,13 +56,10 @@ impl Standing {
     /// Takes the votes of the names that hold the present key, in the order they were cast.
     // ponytail: always all votes, 26 ms for 100,000 and 0.8 s for a million. New votes can go on
     // from the last pass when a swarm has that many.
-    pub fn new(casts: &[Cast]) -> Standing {
+    pub fn new(casts: &[&Cast]) -> Standing {
         let mut standing = Standing {
             seats: seats(casts),
-            balances: HashMap::new(),
-            opinions: HashMap::new(),
-            ratings: HashMap::new(),
-            scores: HashMap::new(),
+            ..Standing::default()
         };
         for cast in casts {
             let is_trusted = standing.is_trusted(cast.voter);
@@ -78,12 +78,16 @@ impl Standing {
             *good += u32::from(opinion.all > 0);
             *bad += u32::from(opinion.all < 0);
         }
-        standing.scores = standing.count(casts);
+        #[cfg(test)]
+        {
+            standing.scores = standing.count(casts);
+        }
         return standing;
     }
 
     /// The score of each item, by who is trusted now and not when the vote was cast.
-    fn count(&self, casts: &[Cast]) -> HashMap<u64, f64> {
+    #[cfg(test)]
+    fn count(&self, casts: &[&Cast]) -> HashMap<u64, f64> {
         let mut tallies: HashMap<u64, Tally> = HashMap::new();
         for cast in casts {
             let tally = tallies.entry(cast.item).or_default();
@@ -129,16 +133,14 @@ impl Standing {
     }
 
     /// On which side of the rating this reader is counted.
+    #[cfg(test)]
     pub fn opinion(&self, reader: i64, author: i64) -> Vote {
         let opinion = self.opinions.get(&(reader, author));
-        return match opinion.map_or(0, |opinion| opinion.all.signum()) {
-            1 => Vote::Up,
-            -1 => Vote::Down,
-            _ => Vote::None,
-        };
+        return from_value(opinion.map_or(0, |opinion| opinion.all));
     }
 
     /// 0 without votes.
+    #[cfg(test)]
     pub fn score(&self, item: u64) -> f64 {
         return self.scores.get(&item).copied().unwrap_or_default();
     }
@@ -146,7 +148,7 @@ impl Standing {
 
 /// By the first vote ever, also if it was changed or taken back since, or a changed vote would move
 /// a seat.
-fn seats(casts: &[Cast]) -> Vec<i64> {
+fn seats(casts: &[&Cast]) -> Vec<i64> {
     let mut first: HashMap<i64, u64> = HashMap::new();
     for cast in casts {
         let first = first.entry(cast.voter).or_insert(cast.first_turn);
@@ -158,11 +160,19 @@ fn seats(casts: &[Cast]) -> Vec<i64> {
     return voters;
 }
 
-fn value(vote: Vote) -> i32 {
+pub fn value(vote: Vote) -> i32 {
     return match vote {
         Vote::Up => 1,
         Vote::Down => -1,
         Vote::None => 0,
+    };
+}
+
+pub fn from_value(value: i32) -> Vote {
+    return match value.signum() {
+        1 => Vote::Up,
+        -1 => Vote::Down,
+        _ => Vote::None,
     };
 }
 
@@ -342,7 +352,8 @@ mod tests {
                 0.0,
             ),
         ] {
-            let standing = Standing::new(&stored(&votes));
+            let casts = stored(&votes);
+            let standing = Standing::new(&casts.iter().collect::<Vec<_>>());
             let is_trusted = |agent: &i64| standing.is_trusted(*agent);
             let found: Vec<i64> = (1..=9).filter(is_trusted).collect();
             assert_eq!(found, trusted, "{sentence}");
