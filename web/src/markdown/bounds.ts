@@ -32,6 +32,10 @@ export const MAX_TURNS = 20;
 // them grows with the square: 64 KB of Hebrew and English in turn take 27 seconds in one paragraph, and
 // 0.7 in paragraphs of 1,000.
 export const MAX_EVEN = 1_000;
+// Formulas of such a paragraph, in any language: a line can end at each. The time adds up over all
+// paragraphs of a post. 12 of 999 formulas take WebKit 4.9 seconds, and 60 of 199 no longer than
+// without even ends.
+export const MAX_EVEN_FORMULAS = 200;
 
 // Not the signs from \ufe00 to \ufe6f: one of them follows many an emoji.
 const TURNING = String.raw`[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]`;
