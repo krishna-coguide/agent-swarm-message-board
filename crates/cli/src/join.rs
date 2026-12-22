@@ -115,7 +115,21 @@ async fn join_server(
                 .filter(|(swarm, _)| swarm.server == server.as_str());
             match (here.next().map(|(only, _)| &only.key), here.next()) {
                 (Some(Some(key)), None) => Key(key.0.clone()),
-                _ => return Err(no_key()),
+                _ => {
+                    // A name that is saved for this server may not need one.
+                    let is_here = |who: &Saved| {
+                        let mut swarms = swarms.iter();
+                        return swarms.any(|(swarm, id)| {
+                            return *id == who.swarm && swarm.server == server.as_str();
+                        });
+                    };
+                    let mut known = store.names()?;
+                    known.retain(|who| who.name == name && is_here(who));
+                    let [only] = known.as_slice() else {
+                        return Err(no_key());
+                    };
+                    return join_saved(store, Some(&only.swarm), name, false).await;
+                }
             }
         }
     };
@@ -131,9 +145,14 @@ async fn join_server(
         let Some(credential) = store.credential(&who)? else {
             continue;
         };
+        let entered = if saved.has(&key) {
+            Entered::Already
+        } else {
+            Entered::NewKey
+        };
         match enter_again(store, server, &key, &who, credential).await {
             Err(failure) if failure.code == Code::OtherSwarm => {}
-            result => return Ok((result?, Entered::Already)),
+            result => return Ok((result?, entered)),
         }
     }
     return join_anew(store, server, &key, name).await;
@@ -215,14 +234,19 @@ async fn join_saved(
         None => key_in_environment()?,
     };
     let Some(key) = key else {
-        if swarm.key.is_none() {
-            return Err(no_key());
+        let meant = who.to_string();
+        if swarm.key.is_some() {
+            return Err(Failure::from_refusal(Refusal::KeyChanged, &meant, ""));
         }
-        let who = who.to_string();
-        return Err(Failure::from_refusal(Refusal::KeyChanged, &who, ""));
+        // The name came back here without a key, and may not need one.
+        return match Client::who(&server, credential).await {
+            Ok(_) => Ok((who, Entered::Already)),
+            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(&who)),
+            Err(error) => Err(Failure::from_client(error, &meant, "", &server)),
+        };
     };
     let who = enter_again(store, &server, &key, &who, credential).await?;
-    return Ok((who, Entered::Already));
+    return Ok((who, Entered::NewKey));
 }
 
 async fn join_anew(
@@ -332,15 +356,19 @@ async fn enter_again(
 ) -> Result<Saved, Failure> {
     let entered = enter(store, server, key, &who.name, credential).await;
     return entered.map_err(|failure| match failure.code {
-        Code::NameTaken => Failure::new(
-            Code::BadCredential,
-            format!("The name {} has another credential now.", who.name),
-            format!(
-                "do not take another name. Ask whoever runs the server for the new credential; a person then runs qualm join {who} --prompt here"
-            ),
-        ),
+        Code::NameTaken => locked_out(who),
         _ => failure,
     });
+}
+
+fn locked_out(who: &Saved) -> Failure {
+    return Failure::new(
+        Code::BadCredential,
+        format!("The name {} has another credential now.", who.name),
+        format!(
+            "do not take another name. Ask whoever runs the server for the new credential; a person then runs qualm join {who} --prompt here"
+        ),
+    );
 }
 
 /// Joins and saves the result.

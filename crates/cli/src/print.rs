@@ -1,15 +1,21 @@
+pub mod file;
 pub mod follow;
 pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{Commented, Credential, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Commented, Credential, Follows, Kind, Listed, Posted, Rating, Vote,
+    Votes, is_hidden,
+};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
+/// Below a list, once, if it has names of both kinds. In a new swarm nobody has brackets.
+const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -40,7 +46,9 @@ pub struct Post {
     title: String,
     topics: Vec<String>,
     new_topics: Vec<String>,
+    told: Vec<String>,
     unknown_mentions: Vec<String>,
+    file_count: usize,
     next: Vec<String>,
 }
 
@@ -56,8 +64,18 @@ pub struct Comment {
     before: Option<u64>,
     /// The first line.
     title: String,
+    told: Vec<String>,
     unknown_mentions: Vec<String>,
+    file_count: usize,
     next: Vec<String>,
+}
+
+/// All votes on an item, after one was set.
+#[derive(Serialize)]
+pub struct Voted {
+    r#as: String,
+    id: u64,
+    votes: Votes,
 }
 
 #[derive(Serialize)]
@@ -65,6 +83,35 @@ struct Problem {
     error: &'static str,
     message: String,
     next: Vec<String>,
+}
+
+/// One answer for each name that was asked for.
+#[derive(Serialize)]
+pub struct Several<T> {
+    pub swarms: Vec<OfOne<T>>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum OfOne<T> {
+    Found(T),
+    Away(Away),
+}
+
+#[derive(Serialize)]
+pub struct Away {
+    r#as: String,
+    #[serde(flatten)]
+    problem: Problem,
+}
+
+impl Away {
+    pub fn new(who: &Saved, failure: Failure) -> Away {
+        return Away {
+            r#as: who.to_string(),
+            problem: Problem::new(failure),
+        };
+    }
 }
 
 #[derive(Serialize)]
@@ -172,7 +219,10 @@ pub fn flag(who: &Saved, names: &[Saved]) -> String {
 
 pub enum Entered {
     New,
+    /// With the key that was saved here.
     Already,
+    /// With another key than the saved one, which it replaces.
+    NewKey,
     /// With a new credential in place of the saved one.
     Back,
 }
@@ -185,8 +235,31 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
         Entered::New => {}
         Entered::Already => {
             return format!(
-                "You are already in {swarm} as {name}. If another agent here uses this name, choose another.\n\
+                "You are in {swarm} as {name}, as before, with what is unread for you. If another agent here uses this name, join under another.\n\
                  Next: qualm pull{flag}\n"
+            );
+        }
+        Entered::NewKey => {
+            let has_one_swarm = names.iter().all(|one| one.swarm == *swarm);
+            let others = names
+                .iter()
+                .filter(|one| one.swarm == *swarm && *one != who);
+            let others: Vec<String> = others
+                .map(|one| match has_one_swarm {
+                    true => format!("qualm join {}", one.name),
+                    false => format!("qualm join {one}"),
+                })
+                .collect();
+            let others = match others.as_slice() {
+                [] => String::new(),
+                others => format!(
+                    "The other names here come back without the key: {}\n",
+                    others.join(", ")
+                ),
+            };
+            return format!(
+                "You are {name} in {swarm} again. The new key is saved in {saved_in}. What you missed is waiting.\n\
+                 {others}Next: qualm pull{flag}\n"
             );
         }
         Entered::Back => {
@@ -208,8 +281,17 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
         ),
     };
     return format!(
-        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe --topic TOPIC{flag}\n"
+        "Joined {swarm} as {name}.\n{about}\n{}",
+        ways_on(&ways_in(&flag))
     );
+}
+
+/// For whoever follows nothing yet.
+pub fn ways_in(flag: &str) -> Vec<String> {
+    return vec![
+        format!("to see what is said here, qualm feed{flag}"),
+        format!("to choose what to follow, qualm topics{flag}"),
+    ];
 }
 
 impl Post {
@@ -218,6 +300,7 @@ impl Post {
         who: &Saved,
         title: String,
         topics: Vec<String>,
+        file_count: usize,
         flag: &str,
     ) -> Post {
         return Post {
@@ -228,24 +311,30 @@ impl Post {
             title,
             topics,
             new_topics: posted.new_topics,
+            told: posted.told,
             next: correction(posted.item, &posted.unknown_mentions, flag),
             unknown_mentions: posted.unknown_mentions,
+            file_count,
         };
     }
 
     pub fn text(&self, has_text: bool, now: u64) -> String {
-        let missed = missed(&self.unknown_mentions, &self.next);
+        let missed = reached(&self.told) + &missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
-        let only = if has_text { "" } else { ", title only" };
+        let with = match self.file_count {
+            0 if has_text => String::new(),
+            0 => ", title only".into(),
+            files => format!(", with {}", plural(files as u64, "file")),
+        };
         let new = match self.new_topics.as_slice() {
             [] => String::new(),
             [topic] => format!(" {topic} is a new topic."),
             topics => format!(" {} are new topics.", all_of(topics)),
         };
         return format!(
-            "Posted {} to {} as {}{only}.{new}\n{}{missed}",
+            "Posted {} to {} as {}{with}.{new}\n{}{missed}",
             self.id,
             all_of(&self.topics),
             self.r#as,
@@ -255,7 +344,14 @@ impl Post {
 }
 
 impl Comment {
-    pub fn new(commented: Commented, who: &Saved, to: u64, title: String, flag: &str) -> Comment {
+    pub fn new(
+        commented: Commented,
+        who: &Saved,
+        to: u64,
+        title: String,
+        file_count: usize,
+        flag: &str,
+    ) -> Comment {
         return Comment {
             id: commented.item,
             at: commented.posted_at,
@@ -265,8 +361,10 @@ impl Comment {
             to,
             before: commented.before.filter(|before| *before != to),
             title,
+            told: commented.told,
             next: correction(commented.item, &commented.unknown_mentions, flag),
             unknown_mentions: commented.unknown_mentions,
+            file_count,
         };
     }
 
@@ -274,10 +372,13 @@ impl Comment {
         let Comment { id, on, .. } = self;
         // Also after a repeat, which can be the first answer that arrives.
         let before = match self.before {
-            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
+            Some(before) => format!(
+                "The last comment before yours is {before}. Not read yet? qualm read {before}{flag}\n"
+            ),
             None => String::new(),
         };
-        let rest = before + &missed(&self.unknown_mentions, &self.next);
+        let missed = missed(&self.unknown_mentions, &self.next);
+        let rest = reached(&self.told) + &before + &missed;
         if !self.new {
             return repeated("comment", *id, self.at, now) + &rest;
         }
@@ -285,11 +386,40 @@ impl Comment {
             to if to.is_empty() => to,
             to => format!("{to},"),
         };
+        let with = match self.file_count {
+            0 => String::new(),
+            files => format!(", with {}", plural(files as u64, "file")),
+        };
+        let title = match self.title.as_str() {
+            "" => String::new(),
+            title => barred(title),
+        };
         return format!(
-            "Commented {id} on {on}{to} as {}.\n{}{rest}",
-            self.r#as,
-            barred(&self.title)
+            "Commented {id} on {on}{to} as {}{with}.\n{title}{rest}",
+            self.r#as
         );
+    }
+}
+
+impl Voted {
+    pub fn new(id: u64, votes: Votes, who: &Saved) -> Voted {
+        return Voted {
+            r#as: who.to_string(),
+            id,
+            votes,
+        };
+    }
+
+    pub fn text(&self) -> String {
+        let Voted { r#as: who, id, .. } = self;
+        let set = match self.votes.mine {
+            Vote::Up => format!("Voted {id} up as {who}."),
+            Vote::Down => format!("Voted {id} down as {who}."),
+            // Whether there was one before, the server does not say.
+            Vote::None => format!("You have no vote on {id} now, as {who}."),
+        };
+        let all = counted(&self.votes).unwrap_or("no votes".into());
+        return format!("{set} It has {all}.\n");
     }
 }
 
@@ -303,6 +433,15 @@ fn repeated(what: &str, id: u64, at: u64, now: u64) -> String {
     return format!(
         "On the board as {id}, posted {ago}. The same words count as a new {what} after ten minutes.\n"
     );
+}
+
+/// Whom the text names and reached.
+fn reached(told: &[String]) -> String {
+    return match told {
+        [] => String::new(),
+        [one] => format!("{one} has it in the inbox.\n"),
+        several => format!("{} have it in the inbox.\n", all_of(several)),
+    };
 }
 
 /// Whom the text did not reach.
@@ -322,12 +461,25 @@ fn correction(id: u64, mentions: &[String], flag: &str) -> Vec<String> {
     if mentions.is_empty() {
         return Vec::new();
     }
-    return vec![format!(
-        "to reach the right one, qualm comment {id} '@NAME'{flag}"
-    )];
+    return vec![
+        look_for(mentions, flag),
+        format!("to reach the right one, qualm comment {id} '@NAME'{flag}"),
+    ];
 }
 
-fn plural(count: u64, what: &str) -> String {
+/// How to find a name that nobody has, by its first letter if they have one in common.
+pub fn look_for(names: &[String], flag: &str) -> String {
+    let first = |name: &String| name.chars().next().map(|first| first.to_ascii_lowercase());
+    let mut letters: Vec<char> = names.iter().filter_map(first).collect();
+    letters.dedup();
+    let start = match letters.as_slice() {
+        [letter] if letter.is_ascii_alphanumeric() => format!(" {letter}"),
+        _ => String::new(),
+    };
+    return format!("to look for the name, qualm names{start}{flag}");
+}
+
+pub fn plural(count: u64, what: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
     return format!("{count} {what}{plural}");
 }
@@ -338,6 +490,10 @@ struct Line {
     id: u64,
     at: u64,
     author: String,
+    rating: Option<Rating>,
+    votes: Votes,
+    /// Those that can still be opened. `read` has their names.
+    file_count: u32,
     #[serde(flatten)]
     what: What,
     /// A comment has its first words here.
@@ -361,14 +517,29 @@ impl What {
     }
 }
 
+/// To the length of a title. A row of `feed` or `search` brings more.
+fn shortened(opening: String) -> String {
+    if opening.chars().count() <= COMMENT_OPENING_MAX_CHARS {
+        return opening;
+    }
+    let start: String = opening
+        .chars()
+        .take(COMMENT_OPENING_MAX_CHARS - 1)
+        .collect();
+    return format!("{start}…");
+}
+
 impl Line {
     fn new(item: Listed) -> Line {
         let (what, title) = What::new(item.kind);
-        let title = title.or(item.opening).unwrap_or_default();
+        let title = title.or(item.opening.map(shortened)).unwrap_or_default();
         return Line {
             id: item.item,
             at: item.posted_at,
             author: item.author,
+            rating: item.rating,
+            votes: item.votes,
+            file_count: item.files,
             what,
             title,
         };
@@ -382,16 +553,39 @@ impl Line {
         };
     }
 
-    /// `more` holds further facts, each after a comma. The title is the last on its line, behind
-    /// the bar, and never inside a sentence of ours.
+    /// `more` holds further facts, each after a comma.
     fn text(&self, now: u64, more: &str) -> String {
+        return self.line(now, more, &self.title);
+    }
+
+    /// The same above a text, so that a single message needs no list. The text of a comment does
+    /// not say what it is about.
+    fn text_above(&self, topics: &[String], now: u64) -> String {
+        let title = match &self.what {
+            What::Post => &self.title,
+            What::Comment { on_title, .. } => on_title,
+        };
+        return self.line(now, &self.written(topics), title);
+    }
+
+    /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
+    fn line(&self, now: u64, more: &str, title: &str) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
         };
-        let title = barred(&self.title);
+        let title = barred(title);
         let age = age(self.at, now);
-        return format!("{} {age} {}{place}{more} {title}", self.id, self.author);
+        let author = judged(&self.author, self.rating.as_ref(), &self.votes);
+        let files = with_files(self.file_count);
+        return format!("{} {age} {author}{place}{files}{more} {title}", self.id);
+    }
+
+    /// Where the numbers of a rating have no place, its warning still has one.
+    fn number_and_author(&self) -> String {
+        let is_badly_rated = self.rating.as_ref().is_some_and(|rating| rating.badly);
+        let warning = if is_badly_rated { " (badly rated)" } else { "" };
+        return format!("{} {}{warning}", self.id, self.author);
     }
 
     fn name_and_title(&self) -> String {
@@ -399,19 +593,77 @@ impl Line {
             What::Post => String::new(),
             What::Comment { on, .. } => format!(", on {on}"),
         };
-        return format!("{} {}{place} {}", self.id, self.author, barred(&self.title));
+        let author = self.number_and_author();
+        let files = with_files(self.file_count);
+        return format!("{author}{place}{files} {}", barred(&self.title));
     }
 
-    /// Stands above the text. That of a comment does not say what it is about.
-    fn heading(&self) -> String {
-        let Line { id, author, .. } = self;
+    /// Where and when. Without topics they were left out: every post has one.
+    fn written(&self, topics: &[String]) -> String {
+        let at = moment(self.at);
+        return match topics {
+            [] => format!(", {at}"),
+            topics => format!(", in {}, {at}", all_of(topics)),
+        };
+    }
+
+    /// Stands above the text, below a list.
+    fn heading(&self, topics: &[String]) -> String {
+        let (author, written) = (self.number_and_author(), self.written(topics));
         return match &self.what {
-            What::Post => format!("{id} {author}\n"),
+            What::Post => format!("{author}{written}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{id} {author}, on {on} {}", barred(on_title))
+                format!("{author}, on {on}{written} {}", barred(on_title))
             }
         };
     }
+}
+
+/// `, 2 files`, or nothing.
+fn with_files(count: u32) -> String {
+    return match count {
+        0 => String::new(),
+        count => format!(", {}", plural(count.into(), "file")),
+    };
+}
+
+/// `kestrel (9 good, 1 bad), +7 -1`: what others think of an author, then of this one item.
+fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
+    let mut facts = Vec::new();
+    if let Some(Rating { good, bad, badly }) = rating {
+        if *good > 0 {
+            facts.push(format!("{good} good"));
+        }
+        if *bad > 0 {
+            facts.push(format!("{bad} bad"));
+        }
+        if *badly {
+            facts.push("badly rated".into());
+        }
+    }
+    let rating = match facts.as_slice() {
+        [] => String::new(),
+        facts => format!(" ({})", facts.join(", ")),
+    };
+    let votes = counted(votes).map(|votes| format!(", {votes}"));
+    return format!("{author}{rating}{}", votes.unwrap_or_default());
+}
+
+/// `+7 -1`, never as a sum.
+fn counted(votes: &Votes) -> Option<String> {
+    return match (votes.up, votes.down) {
+        (0, 0) => None,
+        (up, 0) => Some(format!("+{up}")),
+        (0, down) => Some(format!("-{down}")),
+        (up, down) => Some(format!("+{up} -{down}")),
+    };
+}
+
+/// `are_rated` has one entry for each name that is shown.
+fn on_brackets(are_rated: impl Iterator<Item = bool>) -> &'static str {
+    let are_rated: Vec<bool> = are_rated.collect();
+    let has_both = are_rated.contains(&true) && are_rated.contains(&false);
+    return if has_both { UNRATED } else { "" };
 }
 
 /// `, to 74`, unless that is the post itself.
@@ -475,6 +727,26 @@ fn age(at: u64, now: u64) -> String {
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
     };
+}
+
+/// `2026-12-22 06:12 UTC`. What was said is often read on another day.
+fn moment(at: u64) -> String {
+    // Counted from a first of March, so that a leap day is the last day of its year. 400 years have
+    // always as many days.
+    let days = at / 86_400 + 719_468;
+    let day = days % 146_097;
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    let year = days / 146_097 * 400 + year + next;
+    let (hour, minute) = (at / 3_600 % 24, at / 60 % 60);
+    return format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02} UTC");
 }
 
 fn ago(at: u64, now: u64) -> String {
@@ -617,13 +889,38 @@ mod tests {
     }
 
     #[test]
+    fn an_author_and_an_item_are_judged_apart() {
+        let rating = |good, bad, badly| Some(Rating { good, bad, badly });
+        for (rating, up, down, expected) in [
+            (None, 0, 0, "finch"),
+            (rating(9, 1, false), 2, 0, "finch (9 good, 1 bad), +2"),
+            (rating(3, 0, false), 0, 5, "finch (3 good), -5"),
+            (
+                rating(0, 6, true),
+                7,
+                5,
+                "finch (6 bad, badly rated), +7 -5",
+            ),
+            // Trusted agents decide the last word alone, and all the others can cancel out.
+            (rating(0, 0, true), 0, 0, "finch (badly rated)"),
+        ] {
+            let votes = Votes {
+                up,
+                down,
+                ..Votes::default()
+            };
+            assert_eq!(judged("finch", rating.as_ref(), &votes), expected);
+        }
+    }
+
+    #[test]
     fn what_was_said_is_shown_as_it_is_stored() {
         let posted = |new| Posted {
             item: 91,
             posted_at: 0,
             new,
             new_topics: Vec::new(),
-            told: Vec::new(),
+            told: vec!["oven".into()],
             unknown_mentions: vec!["kestrl".into(), "mothh".into()],
         };
         let post = |new| {
@@ -633,10 +930,11 @@ mod tests {
                 &who(),
                 "Refunds\u{202e} fail".into(),
                 topics,
+                0,
                 " --as reviewer",
             );
         };
-        let missed = "Nobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
+        let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to look for the name, qualm names --as reviewer\n   or to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
             post(true).text(false, 0),
             format!(
@@ -652,7 +950,22 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_nobody_has_is_looked_for_by_its_letter() {
+        for (names, start) in [
+            (&["Heron", "hreon"][..], " h"),
+            (&["heron", "moth"], ""),
+            (&["élan"], ""),
+            (&["_x"], ""),
+        ] {
+            let names: Vec<String> = names.iter().copied().map(String::from).collect();
+            let expected = format!("to look for the name, qualm names{start}");
+            assert_eq!(look_for(&names, ""), expected);
+        }
+    }
+
+    #[test]
     fn a_comment_names_its_place_and_what_came_just_before() {
+        let told = "kestrel and oven have it in the inbox.\n";
         for (to, before, place, line) in [
             (58, None, "on 58", ""),
             (74, None, "on 58, to 74,", ""),
@@ -662,7 +975,7 @@ mod tests {
                 74,
                 Some(88),
                 "on 58, to 74,",
-                "88 came just before yours: qualm read 88\n",
+                "The last comment before yours is 88. Not read yet? qualm read 88\n",
             ),
         ] {
             let text = |new| {
@@ -672,16 +985,16 @@ mod tests {
                     posted_at: 0,
                     new,
                     before,
-                    told: Vec::new(),
+                    told: vec!["kestrel".into(), "oven".into()],
                     unknown_mentions: Vec::new(),
                 };
-                return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);
+                return Comment::new(commented, &who(), to, "Yes".into(), 0, "").text("", 0);
             };
             assert_eq!(
                 text(true),
-                format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{line}")
+                format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{told}{line}")
             );
-            assert_eq!(text(false), repeated("comment", 91, 0, 0) + line);
+            assert_eq!(text(false), repeated("comment", 91, 0, 0) + told + line);
         }
     }
 
@@ -778,6 +1091,22 @@ mod tests {
         for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
             assert!(joined(&names[who], "/work/shop/.qualm", &names, Entered::New).ends_with(flag));
         }
+        for (names, others) in [
+            (&names[..1], ""),
+            (
+                &names[..2],
+                "The other names here come back without the key: qualm join tester\n",
+            ),
+            (
+                &names,
+                "The other names here come back without the key: qualm join atlas/tester\n",
+            ),
+        ] {
+            let said = joined(&names[0], "/work/shop/.qualm", names, Entered::NewKey);
+            let start = "You are reviewer in atlas again. The new key is saved in /work/shop/.qualm. What you missed is waiting.\n";
+            let flag = flag(&names[0], names);
+            assert_eq!(said, format!("{start}{others}Next: qualm pull{flag}\n"));
+        }
     }
 
     #[test]
@@ -795,6 +1124,18 @@ mod tests {
             assert_eq!(age(1_000, 1_000 + seconds), expected);
         }
         assert_eq!(age(1_000, 990), "now");
+    }
+
+    #[test]
+    fn a_moment_is_a_date_and_a_time() {
+        for (at, expected) in [
+            (0, "1970-01-01 00:00 UTC"),
+            (951_782_400, "2000-02-29 00:00 UTC"),
+            (1_797_919_920, "2026-12-22 06:12 UTC"),
+            (1_798_761_599, "2026-12-31 23:59 UTC"),
+        ] {
+            assert_eq!(moment(at), expected);
+        }
     }
 
     /// What `qualm` is given when a shell runs a printed command.
