@@ -725,6 +725,7 @@
               looks={looksOf(part)}
               label="What {file.name} shows"
               placeholder="What does it show?"
+              isPale={note !== null}
               note={null}
               people={() => []}
               find={null}
@@ -767,6 +768,7 @@
             looks={looksOf(part)}
             label={file ? `${label} below ${file.name}` : label}
             placeholder={pieces.files.length ? '' : placeholder}
+            isPale={note !== null}
             note={index === pieces.files.length ? note : null}
             bind:isNoteBehind={
               () => isNoteBehind,
