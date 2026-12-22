@@ -212,6 +212,11 @@
       white-space: pre;
     }
 
+    /* On a narrow phone the question takes two lines. */
+    :global(.asks) {
+      white-space: normal;
+    }
+
     /* The words at its upper edge, the small line at its lower one. */
     > :global(:first-child) {
       margin-bottom: auto;
