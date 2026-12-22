@@ -8,9 +8,9 @@
     question: string;
     me: string;
     /** Null once the new post is about it. */
-    ontake: (() => void) | null;
+    offer: { take: () => void; leave: () => void } | null;
   };
-  let { item, question, me, ontake }: Props = $props();
+  let { item, question, me, offer }: Props = $props();
 
   const name = $derived(`@${me}`);
   const start = $derived(question.indexOf(name));
@@ -24,35 +24,40 @@
       {question.slice(0, start)}<em>{name}</em>{question.slice(start + name.length)}
     {/if}
   </p>
-  {#if ontake}<button type="button" onclick={ontake}>Write about this</button>{/if}
   <p class="who">
     <b>{item.author}</b>
     <Age at={item.posted_at} />
     {#each item.topics as topic (topic)}<span>#{topic}</span>{/each}
   </p>
+  {#if offer}
+    <div class="offer">
+      <button type="button" onclick={offer.leave}>Something else</button>
+      <button type="button" class="take" onclick={offer.take}>Write about this</button>
+    </div>
+  {/if}
 </div>
 
 <style>
   .asked {
     display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: start;
-    gap: 4px 15px;
-    max-width: 749px;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px 16px;
   }
 
   .question {
     display: -webkit-box;
+    grid-column: 1 / -1;
     overflow: hidden;
     color: var(--text-2);
-    font-size: 18px;
+    font-size: 22px;
     font-weight: 500;
     letter-spacing: -0.012em;
-    line-height: 26px;
+    line-height: 30px;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
   }
 
   em {
@@ -60,26 +65,8 @@
     font-style: normal;
   }
 
-  button {
-    height: 28px;
-    margin: -1px 0;
-    padding: 0 10px;
-    border-radius: 8px;
-    box-shadow: inset 0 0 0 1px var(--edge-strong);
-    color: var(--text-1);
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-    justify-self: start;
-
-    &:hover {
-      background: var(--on);
-    }
-  }
-
   .who {
     display: flex;
-    grid-column: 1 / -1;
     gap: 8px;
     overflow: hidden;
     color: var(--text-3);
@@ -93,22 +80,46 @@
     font-weight: 500;
   }
 
-  :global([data-size='wide']) .question {
-    font-size: 22px;
-    line-height: 30px;
-    line-clamp: 3;
-    -webkit-line-clamp: 3;
+  .offer {
+    display: flex;
+    gap: 22px;
+    margin: -7px 0;
+    color: var(--text-3);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  button:hover {
+    color: var(--text-1);
+  }
+
+  .take {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--edge-strong);
+    color: var(--text-1);
+
+    &:hover {
+      background: var(--on);
+    }
   }
 
   /* There the button stands above the keyboard. */
   :global([data-size='phone']) {
+    .asked {
+      gap: 3px;
+    }
+
     .question {
       font-size: 15.5px;
       font-weight: 450;
       line-height: 20px;
+      line-clamp: 2;
+      -webkit-line-clamp: 2;
     }
 
-    :is(button, span) {
+    :is(.offer, .who span) {
       display: none;
     }
   }
