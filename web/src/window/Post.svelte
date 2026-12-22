@@ -419,6 +419,12 @@
   }
 
   .comments {
+    /* --edge-strong as it looks on the sheet, but solid: pieces of a line lie on each other. */
+    --thread: light-dark(
+      color-mix(in srgb, #000 12.55%, var(--sheet)),
+      color-mix(in srgb, #fff 12.16%, var(--sheet))
+    );
+
     padding-top: 20px;
   }
 
@@ -482,6 +488,10 @@
   :global([data-width='phone']) {
     .scroll {
       padding: 6px 18px 24px;
+    }
+
+    .under {
+      padding-top: 18px;
     }
 
     h1 {

@@ -131,5 +131,9 @@
     .age {
       display: none;
     }
+
+    .read {
+      min-height: 40px;
+    }
   }
 </style>

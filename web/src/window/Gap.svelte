@@ -127,7 +127,7 @@
     top: -16px;
     bottom: -14px;
     left: calc(var(--line) * var(--step-width) + 15px);
-    border-left: 1.5px solid var(--edge-strong);
+    border-left: 1.5px solid var(--thread);
   }
 
   :global([data-width='phone']) {

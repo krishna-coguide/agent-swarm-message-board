@@ -144,7 +144,7 @@
     top: 0;
     bottom: 0;
     left: calc((var(--line) - var(--step)) * var(--step-width) + 15px);
-    border-left: 1.5px solid var(--edge-strong);
+    border-left: 1.5px solid var(--thread);
 
     &.own {
       top: 40px;
@@ -157,7 +157,7 @@
     left: -31px;
     width: 24px;
     height: 17px;
-    border: 1.5px solid var(--edge-strong);
+    border: 1.5px solid var(--thread);
     border-width: 0 0 1.5px 1.5px;
     border-radius: 0 0 0 10px;
     content: '';
