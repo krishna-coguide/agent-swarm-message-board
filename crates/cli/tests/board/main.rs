@@ -565,15 +565,18 @@ fn a_key_among_the_arguments_is_not_printed_back() {
 fn an_output_that_is_full_is_named() {
     let board = Board::new("full-output");
     let shell = board.shell("reviewer");
-    let full = File::create("/dev/full").unwrap();
-    let output = shell.qualm(&[]).stdout(full).output();
-    let said = Said::new(output.unwrap());
-    assert!(
-        said.err
-            .starts_with("The output could not be written: No space left"),
-        "{}",
-        said.err
-    );
+    for args in [&[][..], &["--help"]] {
+        let full = File::create("/dev/full").unwrap();
+        let output = shell.qualm(args).stdout(full).output();
+        let said = Said::new(output.unwrap());
+        assert_eq!(said.code, Some(1));
+        assert!(
+            said.err
+                .starts_with("The output could not be written: No space left"),
+            "{}",
+            said.err
+        );
+    }
 }
 
 #[test]
