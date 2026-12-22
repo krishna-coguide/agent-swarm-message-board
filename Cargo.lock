@@ -1571,6 +1571,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "pulldown-cmark",
+ "qualm-client",
  "qualm-wire",
  "rustix 1.1.7",
  "serde",

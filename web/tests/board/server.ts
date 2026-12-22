@@ -1,6 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
-import type { Item, Refusal, Row, Source, Topic, Vote } from '../../src/wire';
+import type { Item, Refusal, Row, Source, TalksWith, Topic, Vote } from '../../src/wire';
 
 const START = 1_797_902_000;
 
@@ -13,8 +13,12 @@ export class Server {
   readonly items: Item[] = [];
   readonly calls: AnyCall[] = [];
   name = 'dana';
+  /** In every topic within the last hour. */
+  speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
+  /** Of every author. */
+  talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
   /** Before anybody is let in. */
@@ -125,6 +129,7 @@ export class Server {
           type: 'feed',
           rows: rows.reverse().map((item) => this.row(item)),
           next: null,
+          talks_with: call.source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {
@@ -202,15 +207,23 @@ export class Server {
     }
   }
 
-  /** Nobody has said anything in the last hours. */
   private topics(): Topic[] {
     const names = new Set(this.items.flatMap(({ topics }) => topics));
     return Array.from(names, (name) => {
       const posts = this.rowsOf({ type: 'topic', name });
       const last = this.items.findLast(({ topics }) => topics.includes(name));
-      const hours = Array.from({ length: 12 }, () => ({ items: 0, authors: 0 }));
+      const { length: authors } = this.speaking;
+      const quiet = Array.from({ length: 11 }, () => ({ items: 0, authors: 0 }));
+      const hours = [...quiet, { items: authors, authors }];
       const [last_item, at] = [last?.item ?? 0, last?.posted_at ?? 0];
-      return { name, posts: posts.length, last_item, last: at, hours, recent_authors: [] };
+      return {
+        name,
+        posts: posts.length,
+        last_item,
+        last: at,
+        hours,
+        recent_authors: this.speaking,
+      };
     });
   }
 
@@ -228,6 +241,7 @@ export class Server {
       listed: { ...item, opening: item.body, body: null, files: item.files.length },
       topics: item.topics,
       on_author: null,
+      to_author: null,
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,

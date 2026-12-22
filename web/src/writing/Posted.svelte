@@ -4,6 +4,8 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
+  import { LIMITS } from '../board/contract';
+  import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Comment from '../window/Comment.svelte';
   import Waiting from '../window/Waiting.svelte';
@@ -35,10 +37,17 @@
   const MOST_BIRDS = 3;
   const AND = new Intl.ListFormat('en-GB');
 
+  setOwner({
+    get author() {
+      return board.me;
+    },
+    readAgain: () => void board.ask({ type: 'read', item, room: LIMITS.room_min_chars }),
+  });
+
   const thread = $derived(board.thread(item));
   const post = $derived.by(() => {
     const { post } = thread;
-    if (!post || post === 'gone' || post.kind.type !== 'post') return sent;
+    if (!post || post === 'gone' || post.kind.type !== 'post') return { ...sent, files: [] };
     return { ...post, title: post.kind.title };
   });
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
@@ -209,7 +218,9 @@
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
-      <div class="text" bind:this={text}><Body body={post.body} mentions={post.mentions} /></div>
+      <div class="text" bind:this={text}>
+        <Body body={post.body} mentions={post.mentions} swarm={board.swarm} files={post.files} />
+      </div>
       {#if answers.length > 0}
         <div class="answers" bind:this={list}>
           {#each answers as answer (answer.item)}
