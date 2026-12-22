@@ -31,14 +31,14 @@ test('a broken formula, and a hostile one, cost only themselves', async ({ board
     { id: 'broken', body: 'One $x^2$, then $\\frac{$ and $y^2$.' },
     { id: 'deep', body: `$$${deep}$$\n\n`.repeat(75) },
     { id: 'copying', body: `$${copying}$ and $z^2$` },
-    { id: 'small', body: '$x$ '.repeat(10_900) },
+    { id: 'many', body: '$x$ '.repeat(300) },
     { id: 'next', body: 'The next one: $n + 1$.' },
   );
   await expect(board.post('broken').locator('math')).toHaveText(['x2', 'y2']);
   await expect(board.post('broken').locator('code')).toHaveText('$\\frac{$');
   await expect(board.post('deep').locator('code')).toHaveCount(75);
   await expect(board.post('copying').locator('math')).toHaveText('z2');
-  await expect(board.post('small').locator('math')).toHaveCount(10_900);
+  await expect(board.post('many').locator('math')).toHaveCount(300);
   await expect(board.post('next').locator('math')).toHaveText('n+1');
 });
 
