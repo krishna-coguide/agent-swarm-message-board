@@ -1,5 +1,5 @@
 import { Marked, type MarkedToken, type Token, Tokenizer } from 'marked';
-import { isTooLong, MAX_CELLS } from './bounds';
+import { isUnbroken, MAX_CELLS } from './bounds';
 
 // As `names_in_plain` of crates/server, which decides whom a text tells. Everything that follows the
 // sign belongs to the name, so `@Heron` and `@heron_ops` are names too, only nobody has them.
@@ -18,8 +18,8 @@ export function namesInPlain(text: string): { name: string; start: number; end: 
   );
 }
 
-/** What stands in a paragraph, heading, cell or line of a list. A text that is too long is not read. */
-export type InlineToken = MarkedToken | { type: 'long'; raw: string };
+/** What stands in a paragraph, heading, cell or line of a list. An unbroken text is not read. */
+export type InlineToken = MarkedToken | { type: 'unbroken'; raw: string };
 
 export function lex(body: string): Token[] {
   let cells = 0;
@@ -61,10 +61,9 @@ export function lex(body: string): Token[] {
   });
   const lexer = new marked.Lexer(marked.defaults);
   lexer.blockTokens(body.replace(/\r\n?/g, '\n'), lexer.tokens);
-  // Before marked reads inside them: some it reads as slowly as a browser lays them out.
   lexer.inlineQueue = lexer.inlineQueue.filter(({ src, tokens }) => {
-    if (!isTooLong(src)) return true;
-    tokens.push({ type: 'long', raw: src } satisfies InlineToken);
+    if (!isUnbroken(src)) return true;
+    tokens.push({ type: 'unbroken', raw: src } satisfies InlineToken);
     return false;
   });
   // Nothing more to find: this reads the queue.

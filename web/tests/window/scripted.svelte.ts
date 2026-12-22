@@ -50,6 +50,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  hasUnkept = $state(false);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
@@ -158,6 +159,9 @@ export class ScriptedBoard implements Board {
       get news() {
         return all().filter(isNews).length;
       },
+      get newRows() {
+        return all().filter(isNews).map(toRow);
+      },
       isNew: ({ listed }) => isNews(listed),
       opened,
     };
@@ -194,6 +198,10 @@ export class ScriptedBoard implements Board {
       case 'topics':
         await this.#answered.promise;
         return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
+      case 'feed': {
+        const rows = this.#found(call.source, '').map((item) => this.#toRow(item));
+        return { type: 'feed', rows: rows.slice(0, 50), next: null };
+      }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
         const balance = ({ votes }: Item) => votes.up - votes.down;

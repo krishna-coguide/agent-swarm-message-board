@@ -97,6 +97,8 @@ export class Visit {
     const meaning = refusal === 'foreign' ? 'in_the_way' : refusal && meaningOf(refusal);
     const known = swarms().find((seat) => seat.swarm === swarm)?.name ?? '';
     if (meaning === null) return;
+    // Whoever the foreign cookie names cannot stay here, so there is nobody to ask about.
+    if (refusal === 'foreign') this.#agreed = this.#keepsCookies = true;
     if (meaning === 'swarm_closed') {
       this.step = { at: 'closed' };
       return;
@@ -147,7 +149,7 @@ export class Visit {
       says = SAYS.keptSeat(name);
     }
     if (trouble) says = TROUBLES[trouble].says(name, narrow);
-    if (trouble === 'name_taken') beside = '';
+    if (trouble === 'name_taken' || trouble === 'too_long') beside = '';
     switch (step.at) {
       case 'asking':
         guest = { is: 'behind', front: step.others[0] ?? '', signedIn: together(step.others) };
@@ -262,8 +264,13 @@ export class Visit {
     await this.#send();
   }
 
-  /** Back to the form while a join is unconfirmed, for another name. */
+  /** Back to the form while a join is unconfirmed, for another name. The first time the password is
+   * asked for: the join may have gone through. */
   startOver(): void {
+    if (!this.saved && !this.askedToSave) {
+      this.askedToSave = true;
+      return;
+    }
     this.secret = this.#sent;
     this.#sent = '';
     this.step = { at: 'form', trouble: null };
@@ -413,7 +420,7 @@ export class Visit {
       case 'new': {
         if (this.#unconfirmed !== '' && this.#unconfirmed !== name) {
           this.credential = this.#unconfirmed = '';
-          this.saved = false;
+          this.saved = this.askedToSave = false;
         }
         const credential = (this.credential ||= newCredential());
         return knock(swarm, 'join', { type: 'join', key, name, credential }, signal);

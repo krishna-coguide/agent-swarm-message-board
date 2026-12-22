@@ -7,6 +7,7 @@ const LIST: List = {
   letIn: () => {},
   more: () => {},
   news: 0,
+  newRows: [],
   isNew: () => false,
   opened: () => {},
 };
@@ -22,6 +23,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   busy: null,
   following: null,
   unsettled: [],
+  hasUnkept: false,
   list: () => LIST,
   thread: () => THREAD,
   row: () => undefined,

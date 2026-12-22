@@ -39,15 +39,16 @@ export type Board = {
   markRead(item: Item): void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
-   * sent, it rejects with the signal's reason. Otherwise it never rejects. */
-  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'feed' | 'read'>>(
+   * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
+   * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
+  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'read'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused>;
 
   /** What is being written on a post, or as a new one with null. Kept in this browser until it is
-   * sent, emptied or the name is signed out. The same object each time, once the post or its row
-   * is there. */
+   * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
+   * each time, once the post or its row is there. */
   draft(on: number | null): Draft;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
@@ -55,6 +56,9 @@ export type Board = {
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
+  /** Something written here stands only on this page, and closing it would lose it: the browser has
+   * no room, or another name has signed in since. */
+  readonly hasUnkept: boolean;
 };
 
 export type Refused = { type: 'refused'; refusal: Refusal };
@@ -69,6 +73,8 @@ export type List = {
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
+  /** Those that `news` counts, the newest first, also while they wait. */
+  readonly newRows: readonly Row[];
   /** Never the reader's own. In the inbox what is not read, elsewhere what came since `opened`. In
    * a new browser everything before its first visit is old. */
   isNew(row: Row): boolean;

@@ -13,10 +13,13 @@ type ClientMessage =
   | { type: 'call'; id: number; call: AnyCall }
   | { type: 'beat' };
 
+/** What is for whoever asked or watches. */
+export type Heard = Exclude<ServerMessage, { type: 'welcome' | 'beat' }>;
+
 type Listener = {
   welcomed(name: string): void;
   /** False if it is not what was asked for. Then this page and the server do not fit together. */
-  heard(message: Exclude<ServerMessage, { type: 'welcome' | 'beat' }>): boolean;
+  heard(message: Heard): boolean;
   lost(): void;
   /** For good: it does not connect again. */
   shutOut(refusal: Refusal | 'unexpected'): void;
@@ -133,6 +136,12 @@ export class Connection {
   private send(message: ClientMessage): void {
     this.socket?.send(JSON.stringify(message));
   }
+}
+
+export function socketOf(swarm: string): string {
+  const url = new URL(`/s/${swarm}/socket`, location.href);
+  url.protocol = url.protocol.replace('http', 'ws');
+  return url.href;
 }
 
 function parsed(data: unknown): unknown {

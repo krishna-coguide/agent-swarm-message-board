@@ -1,5 +1,7 @@
 import type { Row } from '../wire';
 import type { Calls } from './calls';
+import { answerChecks } from './checks';
+import type { Heard } from './connection';
 import type { Items } from './held.svelte';
 import type { Kept } from './kept';
 import type { Mark } from './named';
@@ -30,6 +32,31 @@ export class Shared {
   /** The open discussion asks first: its answer is what somebody waits for. */
   live(): Live[] {
     return [...this.threads, ...this.lists];
+  }
+
+  /** False if it is not what was asked for. */
+  heard(message: Heard): boolean {
+    const expected = message.id === null ? undefined : this.calls.expected(message.id);
+    switch (message.type) {
+      case 'answer':
+        if (!expected || !answerChecks[expected](message.answer)) return false;
+        this.calls.answered(message.id, message.answer);
+        return true;
+      case 'refused':
+        if (!expected || message.id === null) return false;
+        this.calls.answered(message.id, { type: 'refused', refusal: message.refusal });
+        return true;
+      case 'new': {
+        const { row } = message;
+        this.items.hearRow(row);
+        const isForInbox = this.calls.watched(message.id)?.type !== 'swarm';
+        for (const live of this.live()) live.knock(row, isForInbox);
+        return true;
+      }
+      case 'missed':
+        for (const live of this.live()) live.connected();
+        return true;
+    }
   }
 
   /** This page has written it, so it is not new to the reader. */

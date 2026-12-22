@@ -1,5 +1,5 @@
 <script lang="ts">
-  const reload = () => location.reload();
+  let { reload }: { reload: () => void } = $props();
 </script>
 
 <!-- What was written is kept by the board, so loading again loses nothing. -->

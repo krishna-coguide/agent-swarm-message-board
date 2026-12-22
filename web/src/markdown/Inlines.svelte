@@ -1,6 +1,7 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import Inlines from './Inlines.svelte';
+  import Picture from './Picture.svelte';
   import Text from './Text.svelte';
   import type { Inline } from './tree';
 
@@ -13,8 +14,8 @@
 {#each inlines as inline (inline)}
   {#if inline.kind === 'text'}
     {inline.text}
-  {:else if inline.kind === 'long'}
-    <span class="long"><Text text={inline.text} /></span>
+  {:else if inline.kind === 'unbroken'}
+    <span class="unbroken"><Text text={inline.text} /></span>
   {:else if inline.kind === 'code'}
     <code>{inline.text}</code>
   {:else if inline.kind === 'mention'}
@@ -39,13 +40,15 @@
     </a>{#if inline.title}
       <span class="title">{` "${inline.title}"`}</span>
     {/if}
+  {:else if inline.kind === 'picture'}
+    <Picture picture={inline} />
   {:else}
     <svelte:element this={inline.kind}><Inlines inlines={inline.children} /></svelte:element>
   {/if}
 {/each}
 
 <style>
-  .long {
+  .unbroken {
     white-space: pre-wrap;
   }
 
