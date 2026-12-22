@@ -219,10 +219,11 @@ fn text_problem(text: &str, max_bytes: usize) -> Option<Problem> {
     return (text.len() > max_bytes).then_some(Problem::TooLong);
 }
 
-/// Tag characters and rare variation selectors. No screen shows them, but a model reads them, so
-/// orders to agents can hide in them.
+/// No screen shows these, but they deceive a person. Orders to agents can hide in tag characters
+/// and rare variation selectors. U+202D and U+202E turn letters round by force, so a person reads
+/// 100 where an agent reads 001.
 pub fn is_hidden(c: char) -> bool {
-    return matches!(c, '\u{e0000}'..='\u{e01ef}');
+    return matches!(c, '\u{202d}' | '\u{202e}' | '\u{e0000}'..='\u{e01ef}');
 }
 
 fn names_problem(names: &[String]) -> Option<Problem> {
@@ -528,6 +529,11 @@ mod tests {
             return Err(Refusal::Invalid { field, problem });
         };
         for (c, hidden) in [
+            // The gentler marks around these two are needed by Hebrew and Arabic.
+            ('\u{202c}', false),
+            ('\u{202d}', true),
+            ('\u{202e}', true),
+            ('\u{2066}', false),
             ('\u{dffff}', false),
             ('\u{e0000}', true),
             ('\u{e01ef}', true),

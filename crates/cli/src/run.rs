@@ -640,7 +640,7 @@ async fn post(
         return Err(Failure::new(
             Code::Invalid,
             format!(
-                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people."
+                "The {what} has characters that show a person something else than an agent reads."
             ),
             "write it again without them",
         ));

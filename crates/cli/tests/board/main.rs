@@ -572,6 +572,7 @@ fn hidden_characters_are_named_and_nothing_is_sent() {
     };
     for (title, file, what) in [
         ("Refunds\u{e0041} fail", &[][..], "title"),
+        ("Refund 001\u{202e}", &[], "title"),
         // Too long as well, but shortening it would not help.
         (&format!("{}\u{e01ef}", "x".repeat(120)), &[], "title"),
         ("Refunds fail", &["orders.md"], "text"),
@@ -581,7 +582,7 @@ fn hidden_characters_are_named_and_nothing_is_sent() {
         assert_eq!(
             said.err,
             format!(
-                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people.\n\
+                "The {what} has characters that show a person something else than an agent reads.\n\
                  Next: write it again without them\n"
             )
         );
