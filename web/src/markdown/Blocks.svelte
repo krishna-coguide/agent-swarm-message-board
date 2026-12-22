@@ -17,6 +17,11 @@
 
   const owner = getOwner();
 
+  /** It begins with a box, ticked or not, and needs no bullet before it. */
+  const isTask = ([first]: Block[]) =>
+    (first?.kind === 'line' || first?.kind === 'paragraph') &&
+    /^[\u2610\u2611] /.test(inLine(first.children.slice(0, 1)));
+
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   const isShort = ({ children: [first, ...others] }: Cell) =>
     !others.length && (!first || (first.kind === 'text' && first.text.length <= 14));
@@ -64,7 +69,7 @@
   {:else if block.kind === 'list'}
     <ul class={{ flat: depth > 2 }}>
       {#each block.items as item (item)}
-        <li><Blocks blocks={item} depth={depth + 1} /></li>
+        <li class={{ task: isTask(item) }}><Blocks blocks={item} depth={depth + 1} /></li>
       {/each}
     </ul>
   {:else if block.kind === 'numbered'}
@@ -132,6 +137,11 @@
     margin-inline: -0.5rem 0 !important;
     border-inline-start: 2px solid;
     padding-inline-start: calc(0.5rem - 2px) !important;
+  }
+
+  /* Unseen and still there, or WebKit takes the list for none. */
+  .task::marker {
+    color: transparent;
   }
 
   ol {

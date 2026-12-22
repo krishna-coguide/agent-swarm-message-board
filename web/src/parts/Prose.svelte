@@ -270,7 +270,7 @@
         color: transparent;
       }
 
-      &::before {
+      &:not(.task)::before {
         position: absolute;
         top: calc(0.5lh - 2px);
         left: -16px;
