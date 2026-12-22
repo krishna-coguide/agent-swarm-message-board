@@ -90,19 +90,19 @@
     vertical-align: top;
   }
 
-  /* In the direction of its own first letters, as the paragraph around it. */
   .markdown :global(.text) {
-    unicode-bidi: plaintext !important;
+    unicode-bidi: isolate !important;
   }
 
-  /* Else 40 ms is torn apart in Hebrew. All of it begins at the left, as its bullets and numbers. */
-  .markdown :global(:is(p, li, h1, h2, h3, h4, h5, h6, th, td)) {
-    text-align: left;
+  /* Each line in the direction of its own first letter, or 40 ms is torn apart in Hebrew. All of it
+     begins at the left, as its bullets and numbers. Both rules hold only where something can turn:
+     see MAX_IN_LINE. */
+  .markdown :global(.turning) {
     unicode-bidi: plaintext !important;
   }
 
   /* Their letters say nothing about the direction of the sentence they stand in. */
-  .markdown :global(:is(code, .mention, .formula)) {
+  .markdown :global(.turning :is(code, .mention, .formula)) {
     unicode-bidi: isolate !important;
   }
 
