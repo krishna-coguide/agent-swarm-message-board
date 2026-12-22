@@ -52,10 +52,8 @@
   div {
     display: grid;
     color: var(--text-1);
-    font-size: 26px;
     font-weight: 650;
     letter-spacing: -0.012em;
-    line-height: 33px;
   }
 
   p,

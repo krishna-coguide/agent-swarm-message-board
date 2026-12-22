@@ -20,10 +20,11 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
-  import { addressOf, newPostIn } from '../router';
+  import { addressOf } from '../router';
   import type { Row as RowOf } from '../wire';
   import { type Choice, isUnread, rowsOf } from './choice.svelte';
   import Icon from '../parts/Icon.svelte';
+  import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
   import Follow from './Follow.svelte';
   import Row from './Row.svelte';
@@ -150,13 +151,7 @@
       </button>
     {/if}
     <Offline {board} />
-    <a
-      class={{ new: true, pale: !groups }}
-      href={newPostIn(board.swarm, open)}
-      aria-label="New post"
-    >
-      <Icon name="pen" /><span>New post</span>
-    </a>
+    <NewPostLink swarm={board.swarm} about={open} isPale={!groups} />
   </header>
   {#key key}
     <div class="rows" bind:this={box} {@attach atItsPlace(key)}>
@@ -255,33 +250,6 @@
     background: var(--press);
   }
 
-  .new {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
-    margin-left: auto;
-    padding: 0 14px 0 11px;
-    border-radius: 9px;
-    background: var(--new);
-    color: var(--on-new);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .new:hover {
-    filter: brightness(1.08);
-  }
-
-  .new:active {
-    transform: translateY(1px);
-  }
-
-  .pale {
-    opacity: 0.4;
-  }
-
   .rows {
     flex: 1;
     overflow: auto;
@@ -376,16 +344,6 @@
     h2 {
       padding-left: 10px;
     }
-
-    .new {
-      justify-content: center;
-      width: 34px;
-      padding: 0;
-
-      span {
-        display: none;
-      }
-    }
   }
 
   :global([data-width='phone']) {
@@ -402,10 +360,6 @@
     h1 {
       font-size: 24px;
       letter-spacing: -0.02em;
-    }
-
-    .new {
-      display: none;
     }
 
     .fresh {

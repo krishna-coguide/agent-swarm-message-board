@@ -1,10 +1,13 @@
 <script lang="ts">
+  import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
   import { canPost, type Foot } from './foot';
 
   type Props = {
     foot: Foot;
+    /** What a thumb can take: a name, with its bird, or something to do. */
+    offer: { bird: string | null; words: string; take: () => void } | null;
     swarm: string;
     /** When it was left, if there is no room for it behind the text. */
     note: string | null;
@@ -22,6 +25,7 @@
   };
   let {
     foot,
+    offer,
     swarm,
     note,
     hasText,
@@ -89,7 +93,17 @@
         <b>Nobody named yet.</b> Tell somebody with @
       {/if}
     </p>
-    {#if foot.says === 'may miss' && foot.name}
+    {#if offer}
+      <!-- The field keeps its caret, and the phone its keyboard. -->
+      <button
+        type="button"
+        class={{ tell: true, name: offer.bird }}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={offer.take}
+      >
+        {#if offer.bird}<Bird name={offer.bird} size={28} />{/if}{offer.words}
+      </button>
+    {:else if foot.says === 'may miss' && foot.name}
       {const name = $derived(foot.name)}
       <button type="button" class="tell" onclick={() => ontell(name)}>Tell {name}</button>
     {:else if foot.says === 'left'}
@@ -117,7 +131,7 @@
     </button>
   {:else}
     {#if hasText && !isGone}
-      <button type="button" class="read" onclick={onread}>
+      <button type="button" class="read sign" onclick={onread}>
         <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
@@ -239,5 +253,65 @@
 
   .posting span {
     visibility: hidden;
+  }
+
+  :global([data-size='phone']) {
+    footer {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0 4px;
+      width: auto;
+      margin: 0;
+      padding: 10px 10px 8px 18px;
+      border-top: 1px solid var(--edge);
+    }
+
+    .says {
+      display: contents;
+    }
+
+    p {
+      flex: 1 0 100%;
+      padding: 0;
+      font-size: 13px;
+      line-height: 21px;
+    }
+
+    .first {
+      min-height: 21px;
+      font-size: 14px;
+    }
+
+    button {
+      order: 1;
+      height: 44px;
+      margin-top: 8px;
+      border-radius: 12px;
+      font-size: 15px;
+    }
+
+    .tell {
+      margin-right: auto;
+      padding: 0 13px;
+    }
+
+    .name {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-left: -8px;
+      padding: 0 13px 0 8px;
+      background: var(--on);
+      box-shadow: none;
+    }
+
+    /* Only the sign. Its word is still there for whoever does not see it. */
+    .sign {
+      overflow: hidden;
+      gap: 40px;
+      width: 44px;
+      padding: 0 13px;
+      background: none;
+    }
   }
 </style>

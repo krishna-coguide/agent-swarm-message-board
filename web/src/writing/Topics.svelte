@@ -10,6 +10,8 @@
     topics: Topic[];
     /** Those of the post that was open. */
     offeredFirst: string[];
+    /** Nobody has said anything in those chosen. */
+    isFirst: boolean;
     /** Looks like one that exists. */
     doubtful: string | null;
     isLocked: boolean;
@@ -18,8 +20,17 @@
     /** From here on into the text. */
     onenter: () => void;
   };
-  let { chosen, topics, offeredFirst, doubtful, isLocked, onadd, onremove, onenter }: Props =
-    $props();
+  let {
+    chosen,
+    topics,
+    offeredFirst,
+    isFirst,
+    doubtful,
+    isLocked,
+    onadd,
+    onremove,
+    onenter,
+  }: Props = $props();
 
   const MOST_OFFERED = 6;
   const id = $props.id();
@@ -31,6 +42,7 @@
   let opener = $state<HTMLButtonElement>();
 
   const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
+  const postsIn = (name: string) => topics.find((topic) => topic.name === name)?.posts;
   const talkIn = ({ hours }: Topic) => hours.reduce((sum, { items }) => sum + items, 0);
   const offered = $derived(
     [
@@ -141,7 +153,7 @@
           role="listbox"
           aria-label="Topics"
           tabindex="-1"
-          onpointerdown={(event) => event.preventDefault()}
+          onmousedown={(event) => event.preventDefault()}
         >
           {#each rows as name, index (name)}
             <button
@@ -155,6 +167,7 @@
             >
               {#if isNew && index === rows.length - 1}<span>New topic</span>{/if}
               #{name}
+              {#if postsIn(name)}<span>{postsIn(name)}</span>{/if}
             </button>
           {/each}
         </span>
@@ -165,6 +178,7 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
+  {#if isFirst}<span class="first">Nobody has spoken here yet. You are the first.</span>{/if}
 </div>
 
 <style>
@@ -201,6 +215,10 @@
     &:hover {
       color: var(--text-1);
     }
+  }
+
+  .first {
+    margin-left: 4px;
   }
 
   .field {
