@@ -1559,6 +1559,7 @@ dependencies = [
  "qualm-wire",
  "rustls",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
 ]
