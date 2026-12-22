@@ -1,14 +1,17 @@
 import { newCredential } from './doors';
 
-const PATIENCE_MS = 10_000;
+export const PATIENCE_MS = 10_000;
 
 /** What the server says to the hash of a new password. `lost`: no answer, or no line to it. */
 export type Swap = (sha256: string) => Promise<{ type: 'swapped' | 'refused' } | 'lost'>;
 
+/** Why she has none. `no line`: nothing was sent. */
+export type NoneMade = 'no line' | 'no answer' | 'failed';
+
 /** What the menu knows of it. */
 export type Renewing = {
   /** Null once the server has taken the new password, and the door shows it. */
-  ask: () => Promise<'no answer' | 'failed' | null>;
+  ask: () => Promise<NoneMade | null>;
   /** She does not want it any more. */
   drop: () => void;
 };

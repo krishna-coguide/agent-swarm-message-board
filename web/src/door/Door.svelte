@@ -185,8 +185,7 @@
 
   async function makeAnew() {
     await visit.makeNew();
-    await tick();
-    measure();
+    await afterAnswer('new');
   }
 
   /** The key can have changed meanwhile, and then its field stands there. */
@@ -362,7 +361,7 @@
     disabled={!isIn || visit.making === 'waiting'}
     onclick={makeAnew}
   >
-    {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
+    {visit.making === null || visit.making === 'waiting' ? 'Make a new one' : 'Retry'}
   </button>
 {/snippet}
 
@@ -435,9 +434,11 @@
             This one has ended.<br />A newer one works.
           </h1>
           <p class="keep" role="alert">
-            {#if visit.making === 'no answer'}
+            {#if visit.making === 'no answer' || visit.making === 'no line'}
               No answer yet.
-              {hasNewer ? 'If you saved the newer one, it may have ended.' : 'Nothing has changed.'}
+              {hasNewer && visit.making === 'no answer'
+                ? 'If you saved the newer one, it may have ended.'
+                : 'Nothing has changed.'}
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
             {:else if isIn}
@@ -459,7 +460,7 @@
           {@render sign('You are in the', renewed.swarm)}
           <h1 tabindex="-1" {@attach takeFocus}>Did you save your password?</h1>
           <p class="keep" role="alert">
-            {#if visit.making === 'no answer'}
+            {#if visit.making === 'no answer' || visit.making === 'no line'}
               No answer yet. Nothing has changed.
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.

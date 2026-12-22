@@ -5,8 +5,8 @@
   import type { LiveTogether } from './board/together.svelte';
   import Door from './door/Door.svelte';
   import { whoIsHere } from './door/doors';
-  import { Renewal } from './door/renewal';
-  import type { Renewed } from './door/visit.svelte';
+  import { type NoneMade, PATIENCE_MS, Renewal } from './door/renewal';
+  import type { Renewed, Turned } from './door/visit.svelte';
   import { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
@@ -113,24 +113,38 @@
 
   /** What the door shows of a new password, which it holds itself. */
   let renewal = $state.raw<Renewed | null>(null);
-  let making: { board: LiveBoard; made: Renewal } | null = null;
+  let making: { board: LiveBoard | null; made: Renewal } | null = null;
   let lifted: (() => void) | null = null;
 
-  async function makeNew(): Promise<Renewal | 'no answer' | 'failed'> {
-    const line = session?.board;
-    if (!line) return 'no answer';
+  /** For `name` and nobody else: another tab may have signed somebody in by now. */
+  async function makeNew(name: string): Promise<Renewal | NoneMade | { refusal: Turned }> {
+    if (!session) return 'no line';
+    const asked = (making ??= { board: null, made: new Renewal() });
+    // Waited for before anything is sent. Sent on a line that came too late, it would count although
+    // she has read that nothing has changed.
+    const line = await session.lineOf(name, PATIENCE_MS);
+    // What was sent at an earlier press may still count.
+    const none = asked.board ? 'no answer' : 'no line';
+    // She may have said Not now meanwhile, or gone on.
+    if (!line || making !== asked) return none;
+    if ('refusal' in line) {
+      const { refusal } = line;
+      return refusal === 'unexpected' || isOld(refusal) ? none : { refusal };
+    }
+    const { board } = line;
     // The same password once more, but never to another swarm.
-    if (making?.board !== line) making = { board: line, made: new Renewal() };
-    const asked = making;
-    const her = { swarm: line.swarm, name: line.me };
+    if (asked.board && asked.board !== board) asked.made = new Renewal();
+    asked.board = board;
+    const { made } = asked;
+    const her = { swarm: board.swarm, name };
     // It ends another one that she may have saved, also if she never sees this one.
     if (isMarked(her, 'untried')) mark(her, 'unsaved', true);
-    const answer = await asked.made.ask((hash) => line.swap(hash));
-    // She may have said Not now meanwhile.
+    const answer = await made.ask((hash) => board.swap(hash));
     if (answer !== 'taken' || making !== asked) return answer === 'failed' ? 'failed' : 'no answer';
     making = null;
-    return asked.made;
+    return made;
   }
+  const drop = () => (making = null);
 
   function standAtDoor(): void {
     isAtDoor = isAnswered = true;
@@ -144,30 +158,33 @@
       // A page that is too old says so itself.
       return answer === 'unexpected' || isOld(answer) ? null : answer;
     },
-    async make() {
-      const made = await makeNew();
+    async make(name: string) {
+      const made = await makeNew(name);
       // Its line rests in a moment, and the door has to stay.
-      if (typeof made !== 'string') {
+      if (made instanceof Renewal) {
         standAtDoor();
         lifted ??= lay(leaveDoor);
       }
       return made;
     },
+    drop,
   };
 
   /** From the menu. The door comes once the server has taken the new password. */
-  async function askForNew(): Promise<'no answer' | 'failed' | null> {
-    if (!board) return 'no answer';
+  async function askForNew(): Promise<NoneMade | null> {
+    // Without a board nobody can press it: the window is inert until then.
+    if (!board) return 'no line';
     const { swarm, me: name } = board;
-    const made = await makeNew();
-    if (typeof made === 'string') return made;
+    const made = await makeNew(name);
+    // Whoever is refused sees the door.
+    if (!(made instanceof Renewal)) return typeof made === 'string' ? made : 'no line';
     renewal = { swarm, name, made };
     // Never by the address: loaded anew or reached with Back, it would make another one.
     lifted = lay(leaveDoor);
     standAtDoor();
     return null;
   }
-  const renewing = { ask: askForNew, drop: () => (making = null) };
+  const renewing = { ask: askForNew, drop };
 
   function leaveDoor(): void {
     lifted?.();

@@ -13,6 +13,8 @@ export const isTooOld = (refusal: Session['refusal']): boolean =>
   refusal === 'unexpected' ||
   (refusal !== null && refusal !== 'foreign' && refusal.code === 'version');
 
+type LineOf = { board: LiveBoard } | { refusal: NonNullable<Session['refusal']> };
+
 /** Of several places taken together. */
 export function unkeptIn(parts: readonly Unkept[]): Unkept {
   const [one, ...others] = parts.filter((part) => part !== null);
@@ -162,6 +164,25 @@ export class LiveSession implements Session {
     this.connection = connection;
     connection.open();
     return promise;
+  }
+
+  /** The board of `name` as soon as its line is open, or why she is not let in. Null if neither is
+   * known in time, or somebody else is let in. */
+  lineOf(name: string, patience: number): Promise<LineOf | null> {
+    const { promise, resolve } = Promise.withResolvers<LineOf | null>();
+    const late = setTimeout(() => resolve(null), patience);
+    const stop = $effect.root(() => {
+      $effect(() => {
+        const { board, refusal } = this;
+        if (refusal) resolve({ refusal });
+        else if (board && board.me !== name) resolve(null);
+        else if (board?.offlineSince === null) resolve({ board });
+      });
+    });
+    return promise.finally(() => {
+      clearTimeout(late);
+      stop();
+    });
   }
 
   /** While the door signs her in with another password. What she typed stays. */

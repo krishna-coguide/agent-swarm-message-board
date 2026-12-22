@@ -12,7 +12,7 @@ import {
   whoIsHere,
   type Reply,
 } from './doors';
-import type { Renewal } from './renewal';
+import type { NoneMade, Renewal } from './renewal';
 import type { Guest, Scene } from './scene';
 import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 
@@ -80,8 +80,11 @@ export type Inside = {
   rest: () => void;
   /** With the cookie as it is now. Null once she is let in. */
   open: () => Promise<Turned>;
-  /** The same password again until the server has taken it. */
-  make: () => Promise<Renewal | 'no answer' | 'failed'>;
+  /** For `name`. The same password again until the server has taken it. `refusal`: she is not let in
+   * any more. */
+  make: (name: string) => Promise<Renewal | NoneMade | { refusal: Turned }>;
+  /** She does not want it any more. */
+  drop: () => void;
 };
 
 /** One person at the door, from the first letter until going in. */
@@ -101,7 +104,7 @@ export class Visit {
   askedToSave = $state(false);
   dark = $state(false);
   /** What became of the press on "Make a new one". */
-  making = $state<'waiting' | 'no answer' | 'failed' | null>(null);
+  making = $state<'waiting' | NoneMade | null>(null);
 
   /** The last name that was not empty: it stays while the wall closes. */
   #called = $state('');
@@ -451,10 +454,12 @@ export class Visit {
     if (step.at !== 'renewed' || this.making === 'waiting') return;
     if (step.stage !== 'unsaved' && !(step.stage === 'replaced' && step.isIn)) return;
     this.making = 'waiting';
-    const made = await this.inside.make();
-    if (this.#gone) return;
+    const made = await this.inside.make(name);
+    if (this.#gone || this.#leaving) return;
     this.making = typeof made === 'string' ? made : null;
-    if (typeof made !== 'string') this.show({ swarm: step.swarm, name, made });
+    if (typeof made === 'string') return;
+    if ('refusal' in made) this.#standOutside(made.refusal);
+    else this.show({ swarm: step.swarm, name, made });
   }
 
   setSaved(isSaved: boolean): void {
@@ -562,6 +567,11 @@ export class Visit {
       this.step = { ...replaced, isIn: true, hasNewer };
       return;
     }
+    this.#standOutside(refusal);
+  }
+
+  /** She was signed in until now. */
+  #standOutside(refusal: Turned): void {
     this.step = { at: 'form', trouble: null };
     this.#meet(refusal, true, false);
   }
@@ -585,6 +595,7 @@ export class Visit {
     const { step, name } = this;
     if (step.at !== 'renewed' || this.isEnding || this.#leaving) return;
     if (step.stage === 'replaced' && !step.isIn) return;
+    this.inside.drop();
     // She says that it is saved, and is not asked again.
     if (step.stage === 'unsaved') mark({ swarm: step.swarm, name }, 'unsaved', false);
     this.#leave(step.swarm);
@@ -624,6 +635,7 @@ export class Visit {
   /** The page is taken away. */
   end(): void {
     this.#gone = true;
+    this.inside.drop();
     this.#letGo();
     this.#cut.abort();
     this.secret = this.credential = this.#sent = this.#password = '';
