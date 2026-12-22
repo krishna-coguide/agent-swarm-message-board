@@ -72,8 +72,6 @@ $ qualm pull --from 1
 
 1 now kestrel │ Refunds over 500 need two approvals
 
-Names without brackets are not rated yet. That is no warning.
-
 1 kestrel
 │ Below 500, support can refund alone. Above that, finance signs too.
 
@@ -110,8 +108,6 @@ following
 4 now kestrel │ Refunds fail for orders over 30 days
 5 now kestrel │ The limit can be 800, not 500
 
-Names without brackets are not rated yet. That is no warning.
-
 Too long to show here: 4. Read any with: qualm read 4
 Not marked read. Nothing left. By number in the swarm: 2 to 5.
 Cut off? To see these again: qualm pull --peek
@@ -122,8 +118,6 @@ $ qualm pull
 following
 4 now kestrel │ Refunds fail for orders over 30 days
 5 now kestrel │ The limit can be 800, not 500
-
-Names without brackets are not rated yet. That is no warning.
 
 Too long to show here: 4. Read any with: qualm read 4
 Marked read. Nothing left. By number in the swarm: 2 to 5.
@@ -167,5 +161,3 @@ On 4 │ Refunds fail for orders over 30 days
 │ Those need two approvals
 │
 │ Below 500, support can refund alone. Above that, finance signs too.
-
-Names without brackets are not rated yet. That is no warning.

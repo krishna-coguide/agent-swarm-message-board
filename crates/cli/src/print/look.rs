@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
-    Line, ONLY_INBOX, Problem, UNRATED, What, age, all_of, answered, barred, judged, plural,
+    Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, on_brackets, plural,
     quoted, ways_on,
 };
 use crate::failure::{Code, Failure};
@@ -142,9 +142,8 @@ impl Discussed {
         if left > 0 && !(counted && shown.is_empty()) {
             end += &format!("{}.\n", plural(left, "more comment"));
         }
-        if self.rating.is_none() || shown.iter().any(|comment| comment.rating.is_none()) {
-            end += UNRATED;
-        }
+        let ratings = shown.iter().map(|comment| &comment.rating);
+        end += on_brackets(ratings.chain([&self.rating]).map(Option::is_some));
         if !end.is_empty() {
             text += &format!("\n{end}");
         }
@@ -308,12 +307,9 @@ impl Newest {
                 next => ways_on(next),
             };
             let lines: String = lines.iter().map(|(_, line)| line.as_str()).collect();
-            let mut items = self.items[..count].iter();
-            let unrated = match items.any(|item| item.line.rating.is_none()) {
-                true => UNRATED,
-                false => "",
-            };
-            return format!("{heading}{lines}\n{unrated}{ending}");
+            let items = self.items[..count].iter();
+            let brackets = on_brackets(items.map(|item| item.line.rating.is_some()));
+            return format!("{heading}{lines}\n{brackets}{ending}");
         };
         let fits = |text: &String| text.chars().count() < OUTPUT_MAX_CHARS;
         let mut texts = (1..=lines.len()).rev().map(shown);
@@ -811,8 +807,7 @@ mod tests {
             all
         );
         let one = "Newest posts in refunds, for atlas/reviewer. Nothing is marked read.\n\n\
-            60 2m moth │ Rice\n\n\
-            Names without brackets are not rated yet. That is no warning.\nThat is all.\n";
+            60 2m moth │ Rice\n\nThat is all.\n";
         assert_eq!(
             newest(Some("refunds"), None, rows(60..61, "Rice"), None),
             one

@@ -322,7 +322,7 @@ fn text_that_is_piped_in_is_posted_or_refused_but_never_lost() {
     assert!(
         shell
             .succeed(&["read", "1"])
-            .contains("\n│ Since Monday.\n")
+            .ends_with("\n│ Since Monday.\n")
     );
     // The newline at its end is not counted.
     let text = "x".repeat(BODY_MAX_BYTES) + "\n";

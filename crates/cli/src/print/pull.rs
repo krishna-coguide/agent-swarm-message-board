@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use qualm_wire::{INBOX, Listed, LookedBack, Part};
 use serde::Serialize;
 
-use super::{Line, ONLY_INBOX, UNRATED, all_of, barred, ways_on};
+use super::{Line, ONLY_INBOX, all_of, barred, on_brackets, ways_on};
 use crate::args::{Kept, Limit};
 use crate::store::Saved;
 
@@ -191,8 +191,9 @@ impl Pull {
             }
         }
         text += "\n";
-        if shown.iter().any(|item| item.line.rating.is_none()) {
-            text += &format!("{UNRATED}\n");
+        let brackets = on_brackets(shown.iter().map(|item| item.line.rating.is_some()));
+        if !brackets.is_empty() {
+            text += &format!("{brackets}\n");
         }
         // The bar in front of every line can make a text too long, although the answer was not.
         let bodies = shown.iter().filter(|item| item.has_text()).count();
@@ -756,7 +757,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (
                 4,
                 looked(vec![post(4, Some("")), comment(7, 58, None)], 3, Some(9)),
-                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nNames without brackets are not rated yet. That is no warning.\n\nToo long to show here: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
+                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nToo long to show here: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
             ),
             (
                 4,

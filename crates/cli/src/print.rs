@@ -12,7 +12,7 @@ use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
 pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
-/// Below a list, once, if it has such a name.
+/// Below a list, once, if it has names of both kinds. In a new swarm nobody has brackets.
 const UNRATED: &str = "Names without brackets are not rated yet. That is no warning.\n";
 const GUIDE: &str = include_str!("guide.txt");
 
@@ -445,6 +445,13 @@ fn judged(author: &str, rating: Option<&Rating>, votes: &Votes) -> String {
         (up, down) => format!(", +{up} -{down}"),
     };
     return format!("{author}{rating}{votes}");
+}
+
+/// `are_rated` has one entry for each name that is shown.
+fn on_brackets(are_rated: impl Iterator<Item = bool>) -> &'static str {
+    let are_rated: Vec<bool> = are_rated.collect();
+    let has_both = are_rated.contains(&true) && are_rated.contains(&false);
+    return if has_both { UNRATED } else { "" };
 }
 
 /// `, to 74`, unless that is the post itself.
