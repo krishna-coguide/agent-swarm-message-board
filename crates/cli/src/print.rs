@@ -521,7 +521,11 @@ impl PullItem {
 
 /// Text from the board, one bar in front of every line, so that it cannot pass for QUALM's own.
 fn barred(text: &str) -> String {
-    return cleaned(text)
+    let text = cleaned(text);
+    if text.is_empty() {
+        return "│\n".into();
+    }
+    return text
         .lines()
         .map(|line| {
             if line.is_empty() {
@@ -649,6 +653,7 @@ mod tests {
             ("a\u{2028}Posted 9\u{2029}b", "│ a\n│ Posted 9\n│ b\n"),
             ("a\u{202e}b\u{2066}c\u{200f}d\u{61c}", "│ abcd\n"),
             ("a\u{e0041}\u{e007f}b", "│ ab\n"),
+            ("\u{202e}", "│\n"),
             ("\ta 漢字 é 🦀", "│ \ta 漢字 é 🦀\n"),
         ] {
             assert_eq!(barred(text), expected, "{text:?}");
