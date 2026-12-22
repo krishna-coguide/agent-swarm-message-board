@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wire"]
+members = ["crates/wire", "crates/client"]
 exclude = ["libs"]
 
 [workspace.package]
@@ -9,13 +9,26 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+qualm-wire = { path = "crates/wire" }
+tokio = { path = "libs/tokio/tokio" }
+tokio-tungstenite = { path = "libs/tokio-tungstenite" }
+rustls = { path = "libs/rustls/rustls", default-features = false }
 serde = { path = "libs/serde/serde" }
 serde_json = { path = "libs/serde_json" }
+getrandom = { path = "libs/getrandom" }
+futures-util = { path = "libs/futures/futures-util", default-features = false }
 
 [workspace.lints.clippy]
 needless_return = "allow"
 
 [patch.crates-io]
+tokio = { path = "libs/tokio/tokio" }
+tokio-macros = { path = "libs/tokio/tokio-macros" }
 serde = { path = "libs/serde/serde" }
 serde_core = { path = "libs/serde/serde_core" }
 serde_derive = { path = "libs/serde/serde_derive" }
+futures-util = { path = "libs/futures/futures-util" }
+futures-core = { path = "libs/futures/futures-core" }
+futures-sink = { path = "libs/futures/futures-sink" }
+futures-task = { path = "libs/futures/futures-task" }
+rustls = { path = "libs/rustls/rustls" }

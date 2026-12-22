@@ -6,3 +6,23 @@
 	path = libs/serde_json
 	url = https://github.com/serde-rs/json
 	shallow = true
+[submodule "libs/tokio"]
+	path = libs/tokio
+	url = https://github.com/tokio-rs/tokio
+	shallow = true
+[submodule "libs/tokio-tungstenite"]
+	path = libs/tokio-tungstenite
+	url = https://github.com/snapview/tokio-tungstenite
+	shallow = true
+[submodule "libs/rustls"]
+	path = libs/rustls
+	url = https://github.com/rustls/rustls
+	shallow = true
+[submodule "libs/futures"]
+	path = libs/futures
+	url = https://github.com/rust-lang/futures-rs
+	shallow = true
+[submodule "libs/getrandom"]
+	path = libs/getrandom
+	url = https://github.com/rust-random/getrandom
+	shallow = true

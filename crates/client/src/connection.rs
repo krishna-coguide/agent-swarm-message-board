@@ -1,0 +1,305 @@
+use std::io::ErrorKind;
+use std::net::{IpAddr, Ipv6Addr};
+
+use futures_util::{SinkExt, StreamExt};
+use qualm_wire::{
+    Answer, ClientMessage, MESSAGE_MAX_BYTES, OPENING_MAX, SILENCE_MAX, ServerMessage,
+};
+use tokio::net::TcpStream;
+use tokio::time::{Instant, timeout, timeout_at};
+use tokio_tungstenite::tungstenite::error::ProtocolError;
+use tokio_tungstenite::tungstenite::http::Uri;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async_tls_with_config};
+
+use crate::{Cause, Error};
+
+/// A server, in the one spelling that all ways to type it share.
+pub struct Address {
+    text: String,
+    host: String,
+    port: u16,
+}
+
+impl Address {
+    /// Takes `https://HOST[:PORT]`, and `http://` only for this machine.
+    pub fn parse(typed: &str) -> Result<Address, Error> {
+        return parse(typed).ok_or(Error::BadAddress);
+    }
+
+    pub fn as_str(&self) -> &str {
+        return &self.text;
+    }
+}
+
+fn parse(typed: &str) -> Option<Address> {
+    let uri: Uri = typed.parse().ok()?;
+    if uri.path() != "/" || typed.contains(['@', '?', '#']) {
+        return None;
+    }
+    let typed_host = uri.host()?;
+    let typed_port = uri.authority()?.as_str().strip_prefix(typed_host)?;
+    let (host, shown) = match typed_host.strip_prefix('[') {
+        Some(rest) => {
+            let ip: Ipv6Addr = rest.strip_suffix(']')?.parse().ok()?;
+            (ip.to_string(), format!("[{ip}]"))
+        }
+        None => (
+            typed_host.to_ascii_lowercase(),
+            typed_host.to_ascii_lowercase(),
+        ),
+    };
+    let here = host == "localhost" || host.parse().is_ok_and(|ip: IpAddr| ip.is_loopback());
+    let (scheme, usual) = match uri.scheme_str()? {
+        "https" => ("https", 443),
+        "http" if here => ("http", 80),
+        _ => return None,
+    };
+    let port = match typed_port.strip_prefix(':') {
+        Some(port) => port.parse().ok()?,
+        None => usual,
+    };
+    let text = if port == usual {
+        format!("{scheme}://{shown}")
+    } else {
+        format!("{scheme}://{shown}:{port}")
+    };
+    return Some(Address { text, host, port });
+}
+
+pub struct Connection {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    heard: Instant,
+}
+
+impl Connection {
+    /// Also returns the ID of the swarm. `unanswered` is set just before `hello` leaves.
+    pub async fn open(
+        address: &Address,
+        hello: &Message,
+        unanswered: &mut Option<Cause>,
+    ) -> Result<(Connection, String), Error> {
+        let opening = async {
+            let socket = connect(address).await.map_err(Error::Unreachable)?;
+            let mut connection = Connection {
+                socket,
+                heard: Instant::now(),
+            };
+            *unanswered = Some(Cause::Silent);
+            connection.send(hello).await?;
+            return match connection.receive().await? {
+                ServerMessage::Welcome { swarm, .. } => Ok((connection, swarm)),
+                ServerMessage::Refused { id: None, refusal } => Err(Error::Refused(refusal)),
+                _ => Err(Error::Unexpected),
+            };
+        };
+        return timeout(OPENING_MAX, opening)
+            .await
+            .unwrap_or(Err(Error::Unreachable(Cause::Silent)));
+    }
+
+    /// Nobody tells a machine that slept that the server has hung up.
+    pub fn is_fresh(&self) -> bool {
+        return self.heard.elapsed() < SILENCE_MAX;
+    }
+
+    /// Sends a call and reads until its answer. Any error leaves the connection unusable.
+    pub async fn exchange(&mut self, call: u32, message: &Message) -> Result<Answer, Error> {
+        self.send(message).await?;
+        loop {
+            match self.receive().await? {
+                ServerMessage::Answer { id, answer } if id == call => return Ok(answer),
+                // Without an `id` it is `malformed`, which only this call can have been.
+                ServerMessage::Refused { id, refusal } if id.is_none_or(|id| id == call) => {
+                    return Err(Error::Refused(refusal));
+                }
+                ServerMessage::Beat => self.send(&encode(&ClientMessage::Beat)).await?,
+                _ => return Err(Error::Unexpected),
+            }
+        }
+    }
+
+    async fn send(&mut self, message: &Message) -> Result<(), Error> {
+        let sending = self.socket.send(message.clone());
+        return match timeout_at(self.heard + SILENCE_MAX, sending).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(Error::Unreachable(Cause::Dropped)),
+            Err(_) => Err(Error::Unreachable(Cause::Silent)),
+        };
+    }
+
+    async fn receive(&mut self) -> Result<ServerMessage, Error> {
+        loop {
+            let message = match timeout_at(self.heard + SILENCE_MAX, self.socket.next()).await {
+                Ok(Some(Ok(message))) => message,
+                Ok(Some(Err(SocketError::Capacity(_) | SocketError::Utf8(_)))) => {
+                    return Err(Error::Unexpected);
+                }
+                Ok(Some(Err(_)) | None) => return Err(Error::Unreachable(Cause::Dropped)),
+                Err(_) => return Err(Error::Unreachable(Cause::Silent)),
+            };
+            self.heard = Instant::now();
+            match message {
+                // The decoder's own text quotes the message, so it goes no further.
+                Message::Text(text) => {
+                    return serde_json::from_str(&text).map_err(|_| Error::Unexpected);
+                }
+                Message::Close(_) => return Err(Error::Unreachable(Cause::Dropped)),
+                Message::Ping(_) | Message::Pong(_) => {}
+                Message::Binary(_) | Message::Frame(_) => return Err(Error::Unexpected),
+            }
+        }
+    }
+}
+
+pub fn encode(message: &ClientMessage) -> Message {
+    let text = serde_json::to_string(message).expect("strings and numbers always encode");
+    return Message::text(text);
+}
+
+async fn connect(address: &Address) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, Cause> {
+    let Ok(stream) = TcpStream::connect((address.host.as_str(), address.port)).await else {
+        return Err(Cause::NoServer);
+    };
+    // `http` becomes `ws`, and `https` becomes `wss`.
+    let url = format!("{}/socket", address.text.replacen("http", "ws", 1));
+    let limits = WebSocketConfig::default()
+        .max_message_size(Some(MESSAGE_MAX_BYTES))
+        .max_frame_size(Some(MESSAGE_MAX_BYTES));
+    return match client_async_tls_with_config(url, stream, Some(limits), None).await {
+        Ok((socket, _)) => Ok(socket),
+        Err(error) => Err(cause(&error)),
+    };
+}
+
+/// Why a server that took the connection did not open a WebSocket.
+fn cause(error: &SocketError) -> Cause {
+    return match error {
+        SocketError::Http(response) if response.status().is_server_error() => Cause::NoServer,
+        SocketError::Io(io) => {
+            let tls = io.get_ref().and_then(|inner| inner.downcast_ref());
+            match tls {
+                Some(rustls::Error::InvalidCertificate(_)) => Cause::Certificate,
+                Some(_) => Cause::NotQualm,
+                // This machine has no certificates to check with.
+                None if io.kind() == ErrorKind::NotFound => Cause::Certificate,
+                None => Cause::Dropped,
+            }
+        }
+        SocketError::Protocol(ProtocolError::HandshakeIncomplete) => Cause::Dropped,
+        _ => Cause::NotQualm,
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::thread;
+
+    use rustls::crypto::CryptoProvider;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+
+    use super::*;
+
+    #[test]
+    fn an_address_has_one_spelling_and_plain_http_stays_here() {
+        for (typed, expected) in [
+            ("https://board.example", Some("https://board.example")),
+            ("HTTPS://Board.Example:443/", Some("https://board.example")),
+            (
+                "https://board.example:8443",
+                Some("https://board.example:8443"),
+            ),
+            ("https://[2001:DB8:0::1]", Some("https://[2001:db8::1]")),
+            ("http://localhost:7117", Some("http://localhost:7117")),
+            ("http://127.9.0.1:80", Some("http://127.9.0.1")),
+            ("http://[::1]:7117/", Some("http://[::1]:7117")),
+            ("http://board.example", None),
+            ("http://192.168.1.5:7117", None),
+            ("http://localhost.evil.example", None),
+            ("http://localhost@evil.example", None),
+            ("https://user:password@board.example", None),
+            ("https://board.example/room", None),
+            ("https://board.example?key=1", None),
+            ("https://board.example#key", None),
+            ("https://board.example:99999", None),
+            ("wss://board.example", None),
+            ("board.example", None),
+            ("", None),
+        ] {
+            let address = Address::parse(typed).ok();
+            assert_eq!(address.as_ref().map(Address::as_str), expected, "{typed}");
+        }
+    }
+
+    /// Takes one connection, reads one request and hangs up after the reply.
+    fn replying(scheme: &str, reply: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        return format!("{scheme}://127.0.0.1:{port}");
+    }
+
+    /// The certificate and its key are public and for this test only. Nothing trusts them.
+    fn with_an_unknown_certificate() -> String {
+        let certificate = &include_bytes!("testdata/test-only-certificate.der")[..];
+        let key = &include_bytes!("testdata/test-only-private-key.der")[..];
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            // Once the client has spoken, it has set the provider for the whole process.
+            stream.peek(&mut [0]).unwrap();
+            let provider = CryptoProvider::get_default().unwrap().clone();
+            let config = ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![CertificateDer::from(certificate)],
+                    PrivateKeyDer::try_from(key).unwrap(),
+                )
+                .unwrap();
+            let session = ServerConnection::new(Arc::new(config)).unwrap();
+            let refused = StreamOwned::new(session, stream).read(&mut [0]);
+            assert!(refused.is_err());
+        });
+        return format!("https://127.0.0.1:{port}");
+    }
+
+    fn without_a_listener() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        return format!("http://{}", listener.local_addr().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_failed_opening_says_why() {
+        let bad_gateway = "HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n";
+        let not_found = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
+        for (address, expected) in [
+            ("https://no-such-host.invalid".into(), Cause::NoServer),
+            (without_a_listener(), Cause::NoServer),
+            (replying("http", bad_gateway), Cause::NoServer),
+            (replying("http", not_found), Cause::NotQualm),
+            (
+                replying("http", "SSH-2.0-OpenSSH_10.2\r\n"),
+                Cause::NotQualm,
+            ),
+            (replying("https", not_found), Cause::NotQualm),
+            (replying("http", ""), Cause::Dropped),
+            (replying("https", ""), Cause::Dropped),
+            (with_an_unknown_certificate(), Cause::Certificate),
+        ] {
+            let cause = connect(&Address::parse(&address).unwrap()).await.err();
+            assert_eq!(cause, Some(expected), "{address}");
+        }
+    }
+}
