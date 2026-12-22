@@ -10,14 +10,13 @@
   import { getNow } from '../parts/clock.svelte';
   import { ownFiles } from '../parts/files';
   import Comment from './Comment.svelte';
+  import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
   import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
-  import Waiting from './Waiting.svelte';
   import Rated from '../parts/Rated.svelte';
   import Reply from './Reply.svelte';
-  import Seated from '../first/Seated.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
@@ -40,11 +39,8 @@
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
-    /** They sit at the field, on the way out of the first morning. */
-    staying: string[];
   };
-  let { board, item, isWhole, isInInbox, isCovering, covered, onunfold, ontouch, staying }: Props =
-    $props();
+  let { board, item, isWhole, isInInbox, isCovering, covered, onunfold, ontouch }: Props = $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
@@ -70,7 +66,7 @@
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
   const steps = $derived(stepsOf(parts));
   const count = $derived(
-    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting),
+    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting.length),
   );
 
   // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
@@ -108,10 +104,20 @@
   const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   let scroll = $state<HTMLElement>();
-  let by = $state<HTMLElement>();
   let room = $state<HTMLElement>();
   let reply = $state<Reply>();
   let votes = $state<Votes>();
+
+  // The button says whom it follows if its name has room beside that of the author. Otherwise only
+  // the word stands behind the name, and the button is there to be measured.
+  const BIRD_AND_GAPS_PX = 40 + 3 * 12;
+  let byWidth = $state(0);
+  let nameWidth = $state(0);
+  let ratedWidth = $state(0);
+  let followWidth = $state(0);
+  const isFollowBehind = $derived(
+    isCovering || BIRD_AND_GAPS_PX + nameWidth + ratedWidth + followWidth > byWidth,
+  );
 
   const held: (() => void)[] = [];
   function read(seen: Item): void {
@@ -246,17 +252,25 @@
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
-      <div class="by" bind:this={by}>
+      {const author = $derived({ type: 'author', name: head.author } as const)}
+      <div class="by" bind:clientWidth={byWidth}>
         <Somebody swarm={board.swarm} name={head.author} isBird>
           <Bird name={head.author} size={40} grey={head.rating?.badly} />
         </Somebody>
         <div>
           <p>
-            <b><Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody></b><Rated
-              rating={head.rating}
-            />
+            <b bind:offsetWidth={nameWidth}>
+              <Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody>
+            </b>
+            {#if isFollowBehind && head.author !== board.me}
+              <span class="behind"><Follow {board} source={author} look="word" /></span>
+            {/if}
+            {#if !isCovering}
+              <span bind:offsetWidth={ratedWidth}><Rated rating={head.rating} /></span>
+            {/if}
           </p>
           <p>
+            {#if isCovering && head.rating?.badly}<Rated rating={head.rating} />{/if}
             <Age at={head.posted_at} />
             {#each topics as name (name)}
               <a
@@ -269,11 +283,14 @@
                 #{name}
               </a>
             {/each}
+            {#if isCovering && !head.rating?.badly}
+              <span class="record"><Rated rating={head.rating} /></span>
+            {/if}
           </p>
         </div>
-        {#if head.author !== board.me}
-          <span class="follow">
-            <Follow {board} source={{ type: 'author', name: head.author }} />
+        {#if head.author !== board.me && !isCovering}
+          <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
+            <Follow {board} source={author} look="named" />
           </span>
         {/if}
       </div>
@@ -317,24 +334,15 @@
           </div>
         {/if}
       {/each}
-      {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
+      {#if thread.waiting.length}
+        <Coming {board} comments={thread.waiting} box={scroll} onletin={() => thread.letIn()} />
+      {/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
     <div bind:this={room} hidden={!isHeld}></div>
   {/if}
 </div>
 {#if post}
-  {#if staying.length}
-    <div class="seats">
-      <Seated
-        names={staying}
-        risen={comments.map(({ author }) => author)}
-        face={by?.firstElementChild ?? undefined}
-        isWriting={board.draft(post.item).body !== ''}
-        page={scroll}
-      />
-    </div>
-  {/if}
   <Reply
     bind:this={reply}
     {board}
@@ -382,15 +390,6 @@
 {/snippet}
 
 <style>
-  /* As wide as the field, on its upper edge. */
-  .seats {
-    position: relative;
-    z-index: 1;
-    flex: none;
-    height: 0;
-    margin: 0 44px;
-  }
-
   .scroll {
     flex: 1;
     min-height: 0;
@@ -434,6 +433,7 @@
   }
 
   .by {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -472,6 +472,47 @@
   .follow,
   .unfold {
     margin-left: auto;
+  }
+
+  .follow {
+    display: grid;
+    justify-items: end;
+  }
+
+  .out {
+    position: absolute;
+    right: 0;
+    visibility: hidden;
+  }
+
+  .behind :global(button) {
+    margin: 0 0 0 2px;
+    color: var(--text-2);
+    font-size: 14px;
+    line-height: 20px;
+
+    &:global([aria-pressed='true']) {
+      color: var(--text-3);
+    }
+
+    &::after {
+      inset: -12px;
+    }
+  }
+
+  /* What has no room beside the topics goes to a second row, and that is not shown. */
+  .record {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    height: 20px;
+    overflow: hidden;
+
+    &::before {
+      width: 1px;
+      height: 20px;
+      content: '';
+    }
   }
 
   /* Only if there is more than what is shown. */

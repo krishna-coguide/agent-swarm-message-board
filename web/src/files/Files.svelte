@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Large from './Large.svelte';
+  import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
   import Row from './Row.svelte';
   import { getOwner, inPieces, type Shown, sizeOf } from './shown';
@@ -18,6 +20,13 @@
     large = next ?? large;
   }
 
+  const motions: Record<string, Motion> = {};
+  function motionOf({ file, address }: Shown): Motion | null {
+    if (file.kind.type !== 'picture' || !file.kind.moves) return null;
+    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
+  }
+  onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
+
   const GONE = { expired: 'no longer kept', taken_back: 'taken back' };
 </script>
 
@@ -35,6 +44,8 @@
       width={it.file.kind.width}
       height={it.file.kind.height}
       {isSmall}
+      waits={it.waits}
+      motion={motionOf(it)}
       onlarge={() => (large = it)}
     />
   {:else}
@@ -57,7 +68,13 @@
 </div>
 
 {#if large}
-  <Large shown={large} {step} author={owner?.author} onclose={() => (large = null)} />
+  <Large
+    shown={large}
+    motion={motionOf(large)}
+    {step}
+    author={owner?.author}
+    onclose={() => (large = null)}
+  />
 {/if}
 
 <style>

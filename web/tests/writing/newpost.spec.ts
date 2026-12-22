@@ -34,6 +34,25 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   ]);
 });
 
+test('a press leads into the draft she comes back to', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write('One file for each site', 'Two things:\n- by April');
+  await poster.button('Close').click();
+  await page.getByRole('link', { name: 'New post' }).click();
+  // By hand, because `click` would name what lies above the field instead of missing it.
+  const press = async (words: string) => {
+    const box = await page.getByRole('main').getByText(words).first().boundingBox();
+    if (box) await page.mouse.click(box.x + 1, box.y + box.height / 2);
+  };
+  await press('One file for each site');
+  await page.keyboard.type('Now: ');
+  await expect(poster.title).toHaveValue('Now: One file for each site');
+  await press('by April');
+  await page.keyboard.type('done ');
+  await expect(poster.text).toHaveValue('Two things:\n- done by April');
+});
+
 test('what somebody asked can be left aside, and her words stay', async ({ poster }) => {
   const { page } = poster;
   const question = page.getByText('the customer you asked about');

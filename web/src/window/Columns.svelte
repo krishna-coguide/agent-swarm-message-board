@@ -33,23 +33,9 @@
     isInbox: boolean;
     newPost: string;
     letIn: () => void;
-    /** Who sits at the field of the post, on the way out of the first morning. */
-    staying?: string[];
   };
-  let {
-    room,
-    list,
-    name,
-    open,
-    lost,
-    closed,
-    back,
-    isSearch,
-    isInbox,
-    newPost,
-    letIn,
-    staying = [],
-  }: Props = $props();
+  let { room, list, name, open, lost, closed, back, isSearch, isInbox, newPost, letIn }: Props =
+    $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -174,7 +160,6 @@
           {covered}
           onunfold={unfold}
           ontouch={() => (isTouched = true)}
-          {staying}
         />
       {/key}
     {/if}

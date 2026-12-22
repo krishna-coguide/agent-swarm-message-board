@@ -109,6 +109,17 @@ test('a post stays a post when somebody else is faster', async ({ dana, page }) 
   ]);
 });
 
+test('a question she has not seen yet still counts in her inbox', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good morning');
+  const question = post(1, 'heron', 'Nightly', '@dana, who looks after it?');
+  await dana.arrive({ ...question, mentions: ['dana'] });
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await dana.room.getByRole('button', { name: 'Post' }).click();
+  await expect(dana.window).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Inbox, 1 new' })).toBeVisible();
+});
+
 test('an answer goes to whom it was begun for', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
@@ -240,6 +251,16 @@ test('the letter that wakes them stands on the line', async ({ dana, page }) => 
   await expect(dana.line).toHaveValue('H');
   await page.keyboard.press('Backspace');
   await expect.poll(async () => awake.equals(await dana.picture())).toBe(true);
+});
+
+test('a press between the birds leaves her in the line', async ({ dana, page }) => {
+  await dana.open({ busy: joined(['dana', 'heron']) });
+  await expect(dana.line).toBeFocused();
+  await page.keyboard.type('Good ');
+  const { x, y, width } = (await dana.room.boundingBox()) as Box;
+  await page.mouse.click(x + width / 2, y + 40);
+  await page.keyboard.type('morning');
+  await expect(dana.line).toHaveValue('Good morning');
 });
 
 test('the line stays while the first post is still on its way', async ({ dana, page }) => {

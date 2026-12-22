@@ -30,6 +30,7 @@ export class LiveThread implements Thread, Live {
       return part.asItem ? [part.asItem] : [];
     }),
   );
+  private readonly waitingItems = $derived(this.held.waiting.flatMap(({ asItem }) => asItem ?? []));
   private unused = new AbortController();
   private readonly look = createSubscriber(() => this.use());
 
@@ -59,9 +60,9 @@ export class LiveThread implements Thread, Live {
     return post && post !== 'gone' ? (post.asItem ?? null) : post;
   }
 
-  get waiting(): number {
+  get waiting(): readonly Item[] {
     this.look();
-    return this.held.waiting.length;
+    return this.waitingItems;
   }
 
   letIn(): void {

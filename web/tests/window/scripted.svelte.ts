@@ -537,9 +537,9 @@ class ScriptedThread implements Thread {
     this.#hidden = hidden;
   }
 
-  get waiting(): number {
+  get waiting(): readonly Item[] {
     const last = this.parts.at(-1);
-    return last && 'id' in last ? 0 : this.#heldHere.length;
+    return last && 'id' in last ? [] : this.#heldHere;
   }
 
   letIn(): void {
