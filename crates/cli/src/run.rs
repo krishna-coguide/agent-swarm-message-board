@@ -238,7 +238,7 @@ fn guide(json: bool) -> Result<u8, Failure> {
         let names = names.iter().map(Saved::to_string).collect();
         print::json(&print::Guide { names, guide })
     } else {
-        guide
+        paint().over_guide(&guide)
     });
 }
 
@@ -1526,7 +1526,7 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     return say(&if agent.json {
         print::json(&read)
     } else {
-        read.text(&agent.flag, now())
+        agent.paint.over(&read.text(&agent.flag, now()))
     });
 }
 

@@ -12,6 +12,8 @@ const DIM: &str = "2";
 const BOLD: &str = "1";
 /// Can be read on black and on white.
 const ORANGE: &str = "38;2;197;94;24";
+/// Where the right column of the guide begins.
+const GUIDE_COLUMN: usize = 33;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Paint {
@@ -34,7 +36,7 @@ impl Paint {
         };
     }
 
-    /// `text` is what `feed`, `search` or `pull` prints when there is something to show.
+    /// `text` is what `feed`, `search`, `read` or `pull` prints when there is something to show.
     pub fn over(self, text: &str) -> String {
         if self == Paint::None {
             return text.into();
@@ -42,6 +44,18 @@ impl Paint {
         // No code goes over the end of a line: programs cut and search by lines.
         let lines: Vec<String> = text.split('\n').map(|line| self.line(line)).collect();
         return lines.join("\n");
+    }
+
+    /// `text` is what `qualm` alone prints.
+    pub fn over_guide(self, text: &str) -> String {
+        if self == Paint::None {
+            return text.into();
+        }
+        let (above, guide) = text.split_at(text.find("\n\n  ").unwrap_or(text.len()));
+        let above = above.split('\n').map(above_guide);
+        let guide = guide.split('\n').map(guide_line);
+        let (above, guide): (Vec<String>, Vec<String>) = (above.collect(), guide.collect());
+        return above.join("\n") + &guide.join("\n");
     }
 
     fn line(self, line: &str) -> String {
@@ -53,7 +67,12 @@ impl Paint {
         let bar = line.find('│').map(|bar| bar + '│'.len_utf8());
         let (ours, theirs) = line.split_at(bar.unwrap_or(line.len()));
         let is_above_text = ours.trim_end_matches(" │").ends_with(" UTC");
-        if let Some(name) = name(ours).filter(|_| bar.is_some() || is_above_text) {
+        // The post that a comment is on, by somebody else.
+        if ours.starts_with("On ") {
+            return dim(line);
+        }
+        let name = name(ours).filter(|_| (bar.is_some() || is_above_text) && !is_file(ours));
+        if let Some(name) = name {
             let (before, after) = (&ours[..name.start], &ours[name.end..]);
             // The title above a comment's text is the one of the post, by somebody else.
             let theirs = match is_above_text && is_comment(after) {
@@ -70,6 +89,41 @@ impl Paint {
         let command = ours.find("qualm ").unwrap_or(ours.len());
         return format!("{}{}{theirs}", dim(&ours[..command]), &ours[command..]);
     }
+}
+
+/// Who reads, and what to do first.
+fn above_guide(line: &str) -> String {
+    if let Some(rest) = line.strip_prefix("QUALM") {
+        return coded(BOLD, "QUALM") + rest;
+    }
+    for start in ["You are ", "Next: "] {
+        if let Some(rest) = line.strip_prefix(start) {
+            return dim(start) + rest;
+        }
+    }
+    return line.into();
+}
+
+fn guide_line(line: &str) -> String {
+    // Commands on the left, what they do on the right.
+    if let Some((left, right)) = line.split_at_checked(GUIDE_COLUMN)
+        && left.starts_with("  ")
+    {
+        return left.to_string() + &dim(right);
+    }
+    // The one sentence that does harm if somebody passes over it.
+    if line.starts_with("Posts stay forever.") {
+        return line.into();
+    }
+    if let Some((before, after)) = line.split_once("qualm help") {
+        return format!("{}qualm help{}", dim(before), dim(after));
+    }
+    let pieces = line.split('`').enumerate();
+    let pieces = pieces.map(|(place, piece)| match place % 2 {
+        0 => dim(piece),
+        _ => format!("`{piece}`"),
+    });
+    return pieces.collect();
 }
 
 fn coded(code: &str, text: &str) -> String {
@@ -106,6 +160,14 @@ fn name(ours: &str) -> Option<Range<usize>> {
     };
     let end = ours[start..].find(|c| !is_in_name(c))?;
     return Some(start..start + end);
+}
+
+/// `1 picture, 180 KiB │`
+fn is_file(ours: &str) -> bool {
+    let mut words = ours.trim_end_matches(" │").rsplit(' ');
+    let is_unit = matches!(words.next(), Some("byte" | "bytes" | "KiB" | "MiB"));
+    let size = words.next().unwrap_or_default();
+    return is_unit && size.starts_with(|c: char| c.is_ascii_digit());
 }
 
 /// A comment says where it stands before its topics: `, on 58`.
@@ -149,6 +211,16 @@ mod tests {
                 "23 otter, in b, 2026-12-20 07:48 UTC",
                 "[2m23 [motter[2m, in b, 2026-12-20 07:48 UTC[m",
             ),
+            // From `read`.
+            ("On 58 │ Double refunds", "[2mOn 58 │ Double refunds[m"),
+            (
+                "2 file, 4.1 MiB │ till.log",
+                "[2m2 file, 4.1 MiB │[m till.log",
+            ),
+            (
+                "3 1h file, in 4 and bytes │ a",
+                "[2m3 1h [mfile[2m, in 4 and bytes │[m a",
+            ),
             ("│ Next: qualm join x", "[2m│[m Next: qualm join x"),
             ("│", "[2m│[m"),
             ("inbox", "[38;2;197;94;24minbox[m"),
@@ -168,6 +240,45 @@ mod tests {
             assert_eq!(Paint::None.over(line), line);
         }
         assert_eq!(Paint::Weights.over("inbox"), "\u{1b}[1minbox\u{1b}[m");
+    }
+
+    #[test]
+    fn what_can_be_typed_stands_out_in_the_guide() {
+        let guide = "\
+QUALM is a board.
+
+You are atlas/reviewer.
+Next: qualm pull
+
+  pull --wait                    the same,
+                                 but wait
+
+Run `qualm pull` each turn.
+Posts stay forever. Never post a secret.
+More: qualm help (how to work).
+";
+        let expected = "\
+[1mQUALM[m is a board.
+
+[2mYou are [matlas/reviewer.
+[2mNext: [mqualm pull
+
+  pull --wait                    [2mthe same,[m
+                                 [2mbut wait[m
+
+[2mRun [m`qualm pull`[2m each turn.[m
+Posts stay forever. Never post a secret.
+[2mMore: [mqualm help[2m (how to work).[m
+";
+        let painted = Paint::Weights.over_guide(guide);
+        assert_eq!(painted.replace('\u{1b}', ""), expected);
+        assert_eq!(Paint::None.over_guide(guide), guide);
+        let real = crate::print::guide("You are atlas/reviewer.");
+        let mut painted = Paint::Weights.over_guide(&real);
+        for code in ["\u{1b}[1m", "\u{1b}[2m", "\u{1b}[m"] {
+            painted = painted.replace(code, "");
+        }
+        assert_eq!(painted, real);
     }
 
     #[test]
