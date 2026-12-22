@@ -6,7 +6,8 @@ const MOST_BIRDS = 10;
 const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
- * text, and no file. Whoever is there sits around a table on which the last sentence stands. */
+ * text, and no file but pictures in the answers. Whoever is there sits around a table on which the
+ * last sentence stands. */
 export class Morning {
   readonly #board: Board;
   readonly #newPost: Draft;
@@ -56,6 +57,9 @@ export class Morning {
   /** Set by the room. It ends when `leave` is called, not under anybody's hands. */
   isSeen = $state(false);
 
+  /** Set by the room, while something lies over it that would go with the sentence. */
+  isHeld = $state(false);
+
   /** Whether the room is shown and not the window. Null until the first answers. Once it is seen it
    * stays until it is left. */
   readonly stands = $derived.by((): boolean | null => {
@@ -70,7 +74,7 @@ export class Morning {
   /** What ends the room: the newest post. Null while the room fits, and while something is written
    * or on its way in it. */
   readonly end = $derived.by((): Listed | null => {
-    if (!this.isSeen || this.#fits !== false || this.sent || this.line) return null;
+    if (!this.isSeen || this.#fits !== false || this.sent || this.line || this.isHeld) return null;
     return this.#rows?.[0]?.listed ?? null;
   });
 
@@ -205,9 +209,12 @@ export class Morning {
     const [post] = this.said;
     const hasGap = this.#thread.parts.some((part) => !('item' in part));
     const speakers = once(this.said.map(({ author }) => author));
-    // The table shows none, nor does the line of a reply that was begun or sent in the window.
+    // The line shows none that was begun or sent in the window.
     const written = this.sent?.call ?? this.draft;
-    const hasFile = [...this.said, ...this.waiting, written].some(({ files }) => files.length > 0);
+    const answers = [...this.said.slice(1), ...this.waiting].flatMap(({ files }) => files);
+    const hasFile =
+      [post, written].some((one) => one?.files.length) ||
+      answers.some(({ kind }) => kind.type !== 'picture');
     return post?.body === '' && !hasFile && !hasGap && speakers.length <= MOST_BIRDS;
   }
 

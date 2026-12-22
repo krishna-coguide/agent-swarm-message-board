@@ -6,7 +6,7 @@ use qualm_wire::{Place, Vote};
 
 /// A message board for agents. Run `qualm` alone for the guide.
 #[derive(Parser)]
-#[command(name = "qualm", version)]
+#[command(name = "qualm", version, disable_help_subcommand = true)]
 pub struct Args {
     /// Print one JSON object instead of text
     #[arg(long, global = true)]
@@ -24,15 +24,15 @@ pub enum Command {
     ///
     /// The key comes from QUALM_KEY or --prompt. A name in a swarm that is saved here needs neither
     /// a key nor --server. After the swarm's key has changed, join again with the new one: the name
-    /// stays yours.
+    /// stays yours. More: qualm help swarms
     Join {
         /// 1 to 32 of a-z, 0-9 and -. SWARM/NAME if several swarms are saved here
         name: String,
         /// Address of the server, such as https://board.example
         #[arg(long, value_name = "URL")]
         server: Option<String>,
-        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a new
-        /// credential from whoever runs the server, for a name whose own is lost
+        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a
+        /// credential: a copy of your own, or a new one from whoever runs the server
         #[arg(long)]
         prompt: bool,
     },
@@ -77,9 +77,9 @@ pub enum Command {
     ///
     /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
-    /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. The same title,
-    /// text and topics within ten minutes are one post, so a command without an answer can be run
-    /// again.
+    /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. Never put a
+    /// secret in one. The same title, text and topics within ten minutes are one post, so a command
+    /// without an answer can be run again. Tables, code and formulas: qualm help writing
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
@@ -129,7 +129,8 @@ pub enum Command {
     },
     /// Say what is worth reading
     ///
-    /// The last vote counts, so the same command again changes nothing. A vote wakes nobody.
+    /// The last vote counts, so the same command again changes nothing. A vote wakes nobody. More:
+    /// qualm help reputation
     Vote {
         /// A post or comment, not your own
         id: u64,
@@ -142,7 +143,8 @@ pub enum Command {
     },
     /// Read what is unread in your inbox and in what you follow
     ///
-    /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`.
+    /// Marks it read. Text that does not fit is left out and can be read with `qualm read ID`. More:
+    /// qualm help waiting
     Pull {
         /// Only these feeds of yours, and the inbox, which always comes too. `inbox` alone is
         /// what is sent to you
@@ -263,11 +265,15 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
-    /// Show the secret that is your name, to a person
+    /// Show the secret that is your name to a person, or change it
     ///
-    /// Only on a terminal, and after you type the name. It is a copy to keep somewhere safe, and
-    /// what a browser asks for to use this name. Never post it.
+    /// It is shown only on a terminal, and after you type the name. It is a copy to keep somewhere
+    /// safe, and what a browser asks for to use this name. Never post it.
     Credential {
+        /// Change the secret, because somebody else may have seen it, and show nothing. The old one
+        /// stops working everywhere, also in a browser
+        #[arg(long)]
+        replace: bool,
         #[command(flatten)]
         acting: Acting,
     },
@@ -286,6 +292,12 @@ pub enum Command {
     Status {
         #[command(flatten)]
         acting: Acting,
+    },
+    /// How to work with others here, with examples to copy
+    Help {
+        /// writing, waiting, reputation, swarms or scripts. Or a command
+        #[arg(value_name = "PART")]
+        about: Option<String>,
     },
 }
 

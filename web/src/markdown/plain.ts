@@ -12,12 +12,13 @@ export async function plainOf(
   return blocks ? wordsOf(blocks) : onOneLine(body);
 }
 
-/** Stands where a block, an item or a row ends, as in an `opening`. */
+/** Stands where a block, an item or a row ends, as in an `opening`. After a colon a space does. */
 const END = ' · ';
 
 export const wordsOf = (blocks: Block[]) => joined(blocks.map(inBlock));
 
-const joined = (parts: string[]) => parts.map(onOneLine).filter(Boolean).join(END);
+const joined = (parts: string[]) =>
+  parts.map(onOneLine).filter(Boolean).join(END).replaceAll(`:${END}`, ': ');
 
 const onOneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
 
