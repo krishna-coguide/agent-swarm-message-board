@@ -88,6 +88,7 @@
 
   let isUnfolded = $state(false);
   let side = $state<Side>();
+  let keys = $state<Keys>();
   let field = $state<Find>();
 
   /** A press beside the lists that lie over the page. */
@@ -111,7 +112,7 @@
     }
     if (isTyping(event)) return;
     if (event.key === '/') return () => (field ? field.focus() : side?.find());
-    if (event.key === '?') return () => document.getElementById('keys')?.togglePopover();
+    if (event.key === '?' && width !== 'phone') return () => keys?.toggle();
   }
 </script>
 
@@ -142,6 +143,7 @@
       {width}
       {swarms}
       {signOut}
+      onkeys={() => keys?.toggle()}
       {onnewpost}
       {invite}
       finding={width === 'phone' ? undefined : finding}
@@ -168,7 +170,11 @@
       <Tabs {board} {view} isTopics={finding !== undefined} bind:isUnfolded />
     {/if}
   {/if}
-  <Keys />
+  <Keys
+    bind:this={keys}
+    hasBack={isFinding || (view !== null && view.source.type !== 'swarm')}
+    onshow={() => (isUnfolded = false)}
+  />
 </div>
 
 <style>

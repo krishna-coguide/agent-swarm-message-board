@@ -144,14 +144,14 @@
   </div>
 {/snippet}
 
-<section class={{ list: true, finding: view.words !== '' }} aria-labelledby="list-name">
+<section class={{ list: true, finding: view.words !== '' }} aria-labelledby="list-name" data-keys>
   <header>
     <h1 id="list-name">{nameOf(view)}</h1>
     {#if view.source.type === 'topic' && !view.words}
       <Follow {board} source={view.source} />
     {/if}
     {#if groups && list.waiting && board.offlineSince === null}
-      <button class="fresh" onclick={letIn}>
+      <button class="fresh" data-key="n" onclick={letIn}>
         <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
       </button>
     {/if}

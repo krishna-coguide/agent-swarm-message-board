@@ -33,6 +33,27 @@ test('nothing goes with her unasked, and what she takes goes with her', async ({
   ]);
 });
 
+test('what somebody asked can be left aside, and her words stay', async ({ poster }) => {
+  const { page } = poster;
+  const question = page.getByText('the customer you asked about');
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'One file for each site.');
+  await expect(question).toBeVisible();
+  await poster.button('Something else').click();
+  await expect(question).toBeHidden();
+  await expect(poster.button('Write about this')).toBeHidden();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('One file for each site.');
+  await poster.says('Add a topic');
+
+  await poster.add('design');
+  await poster.says('Nobody named yet.');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ body, topics }) => [body, topics])).toEqual([
+    ['One file for each site.', ['design']],
+  ]);
+});
+
 test('a topic is called empty only if nobody has spoken in it', async ({ poster }) => {
   const first = poster.page.getByText('You are the first.');
   await poster.open(QUESTION);
