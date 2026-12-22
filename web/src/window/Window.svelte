@@ -8,7 +8,7 @@
   import { addressOf, type Go, newPostIn, topicIn, type View } from '../router';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
-  import List, { nameOf } from './List.svelte';
+  import List, { nameIn } from './List.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = {
@@ -107,7 +107,7 @@
 <Columns
   bind:this={columns}
   {room}
-  name={nameOf(view)}
+  name={nameIn(board.swarm, view, room.isSeveral)}
   open={open === null ? null : { board, item: open, file }}
   lost={view.lost}
   {nobody}
@@ -132,7 +132,9 @@
       {open}
       {isTouched}
       isPhone={width === 'phone'}
+      isNarrow={width === 'narrow'}
       search={room.search}
+      isSeveral={room.isSeveral}
       {letIn}
     />
   {/snippet}

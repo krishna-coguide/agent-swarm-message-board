@@ -765,7 +765,7 @@ test('a topic is followed at its name, and only the row she came by is lit', asy
   await expect(lit).toHaveCount(1);
   await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
 
-  await dana.link(/^Feed/).click();
+  await dana.link(/^platform/).click();
   await dana.link(/^payments$/).click();
   await expect(lit).toHaveCount(1);
   await expect(lit).toHaveAccessibleName('payments');
