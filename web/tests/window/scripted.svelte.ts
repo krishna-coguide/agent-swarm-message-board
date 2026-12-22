@@ -59,6 +59,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isOutdated = $state(false);
   hasUnkept = $state(false);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);

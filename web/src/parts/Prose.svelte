@@ -76,6 +76,8 @@
 
       svg {
         display: inline-block;
+        width: calc(var(--body-size, 15px) * 1.2);
+        height: calc(var(--body-size, 15px) * 1.2);
         margin-right: 6px;
         vertical-align: -4px;
       }
@@ -108,6 +110,10 @@
 
     li > .number + p {
       margin-top: 0;
+    }
+
+    li > :is(blockquote, [role='group']) {
+      margin: 8px 0 10px;
     }
 
     blockquote {

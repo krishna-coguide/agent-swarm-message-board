@@ -24,6 +24,7 @@ const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false 
 /** One swarm as one name sees it, for as long as the page is open. */
 export class LiveBoard implements Board {
   offlineSince = $state.raw<number | null>(null);
+  isOutdated = $state.raw(false);
   takesFiles = $state.raw(false);
   topics = $state.raw<Answers['topics'] | null>(null);
   busy = $state.raw<Answers['swarm'] | null>(null);
@@ -195,6 +196,7 @@ export class LiveBoard implements Board {
 
   connected(connection: Connection, takesFiles: boolean): void {
     this.offlineSince = null;
+    this.isOutdated = false;
     this.takesFiles = takesFiles;
     this.calls.connected((id, call) => connection.call(id, call));
     // Before anything is read, or what is stored in between would never be heard of.
@@ -222,6 +224,7 @@ export class LiveBoard implements Board {
   }
 
   shutOut(refusal: Refusal | 'unexpected'): void {
+    if (refusal === 'unexpected' || refusal.code === 'version') this.isOutdated = true;
     if (refusal === 'unexpected') return;
     for (const sent of this.sents) sent.shutOut(refusal);
   }

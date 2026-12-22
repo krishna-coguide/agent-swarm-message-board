@@ -13,6 +13,8 @@ const MANY_PAGES = 10;
 /** Where `places` has that of a topic read best first. There is only one at a time. */
 export const BEST = 'best';
 
+export const keyOf = ({ source, words }: View) => JSON.stringify([source, words]);
+
 /** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
  * itself: nothing may move under the hand of somebody who reads. One for each board, so it is still
  * there when somebody comes back from another page. */
@@ -23,6 +25,10 @@ export class Choice {
   lastOpen: number | null = null;
   /** How far each list was scrolled when it was left. */
   readonly places: Record<string, number> = {};
+  /** The list whose row in the side was pressed, until it has let in what waits. */
+  pressed = $state.raw<string | null>(null);
+  /** Changes each time something is let in. */
+  round = $state(0);
   #best: Best | null = null;
   #ranked = $state.raw<number[] | null>(null);
   /** After more than 200 new ones: what is most agreed is asked for page by page, and until all of
@@ -49,13 +55,31 @@ export class Choice {
     untrack(() => void this.again());
   }
 
-  /** New posts are let in. If they were more than 200, `since` is the newest one before them. */
-  letIn(since: number | null): void {
-    const inbox = this.#board.list(INBOX, '');
-    if (inbox.waiting) inbox.letIn();
-    void this.again(since);
+  /** What waits in a list comes in, and the list is at its top again. Says how much that was. */
+  letIn(view: View): number | 'many' {
+    const { source, words } = view;
+    const list = this.#board.list(source, words);
+    const { waiting } = list;
+    if (waiting === 0) return 0;
+    const newest = rowsOf(list)[0]?.listed.item ?? 0;
+    list.letIn();
+    list.opened();
+    this.round += 1;
+    this.places[keyOf(view)] = 0;
+    if (source.type === 'swarm' && !words) {
+      const inbox = this.#board.list(INBOX, '');
+      if (inbox.waiting) inbox.letIn();
+      void this.again(waiting === 'many' ? newest : null);
+    }
+    // One that is only made now asks by itself.
+    if (this.#best && this.#best === this.bestOf(view)) {
+      this.places[BEST] = 0;
+      void this.#best.again();
+    }
+    return waiting;
   }
 
+  /** More than 200 have come if `since` is given, the newest one before them. */
   async again(since: number | null = null): Promise<void> {
     const turn = (this.#turn += 1);
     this.#isMany = since !== null;
