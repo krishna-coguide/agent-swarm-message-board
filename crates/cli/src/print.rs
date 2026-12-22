@@ -255,7 +255,9 @@ impl Comment {
         let Comment { id, on, .. } = self;
         // Also after a repeat, which can be the first answer that arrives.
         let before = match self.before {
-            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
+            Some(before) => format!(
+                "The last comment before yours is {before}. Not read yet? qualm read {before}{flag}\n"
+            ),
             None => String::new(),
         };
         let rest = before + &missed(&self.unknown_mentions, &self.next);
@@ -726,7 +728,7 @@ mod tests {
                 74,
                 Some(88),
                 "on 58, to 74,",
-                "88 came just before yours: qualm read 88\n",
+                "The last comment before yours is 88. Not read yet? qualm read 88\n",
             ),
         ] {
             let text = |new| {

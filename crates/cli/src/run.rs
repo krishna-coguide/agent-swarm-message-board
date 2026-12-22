@@ -789,7 +789,9 @@ async fn pull(
             let link = |link| {
                 let note = match link {
                     Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
-                    Link::Back => "The server answers now.".into(),
+                    Link::Back => {
+                        "The server answers now. The wait goes on, and what came meanwhile is not skipped.".into()
+                    }
                 };
                 tell(&print::note(&note, None, agent.json));
             };

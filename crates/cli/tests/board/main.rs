@@ -601,7 +601,9 @@ fn a_wait_outlives_a_restart_and_a_server_that_is_gone_is_no_silence() {
     kestrel.succeed(&["post", "Refunds work again", "--topic", "refunds"]);
     let said = Said::new(child.wait_with_output().unwrap());
     assert_eq!(said.code, Some(0));
-    let notes = format!("The server at {url} hung up. Still trying.\nThe server answers now.\n");
+    let notes = format!(
+        "The server at {url} hung up. Still trying.\nThe server answers now. The wait goes on, and what came meanwhile is not skipped.\n"
+    );
     assert_eq!(fs::read_to_string(&err).unwrap(), notes);
     assert!(
         said.out.contains("\n1 now kestrel │ Refunds work again\n"),
