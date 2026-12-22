@@ -245,8 +245,9 @@ pub struct Commented {
 #[serde(deny_unknown_fields)]
 pub struct Subscribed {
     pub holds: Follows,
-    /// Topics just added that no post uses, each with a near one if there is one.
+    /// Topics in this call that no post uses, each with a near one if there is one.
     pub unused_topics: Vec<UnusedTopic>,
+    /// Authors in this call whose name nobody has.
     pub unknown_authors: Vec<String>,
 }
 
