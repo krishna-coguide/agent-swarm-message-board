@@ -49,6 +49,9 @@
     onunfold: () => void;
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
+    /** How far it was scrolled when she left it. */
+    top: number;
+    onscrolled: (top: number) => void;
   };
   let {
     board,
@@ -61,6 +64,8 @@
     covered,
     onunfold,
     ontouch,
+    top,
+    onscrolled,
   }: Props = $props();
 
   // What stays in sight when a page is turned.
@@ -377,6 +382,19 @@
     newest.focus({ preventScroll: true });
   });
 
+  /** Before its text is drawn it is too low to be scrolled there. */
+  const atItsPlace: Attachment<HTMLElement> = (box) => {
+    const wanted = untrack(() => (isComment ? 0 : top));
+    if (wanted === 0) return;
+    const watcher = new ResizeObserver(() => {
+      if (box.querySelector('.first, .bars, .markdown:empty')) return;
+      box.scrollTo({ top: wanted, behavior: 'instant' });
+      watcher.disconnect();
+    });
+    for (const child of box.children) watcher.observe(child);
+    return () => watcher.disconnect();
+  };
+
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
     const settle = () => {
@@ -446,7 +464,11 @@
   data-key="Space"
   class={{ scroll: true, under: isLine, held: isHeld, trying: isComment && !isTried }}
   bind:this={scroll}
-  onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
+  onscroll={() => {
+    scrolled = scroll?.scrollTop ?? 0;
+    onscrolled(scrolled);
+  }}
+  {@attach atItsPlace}
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
