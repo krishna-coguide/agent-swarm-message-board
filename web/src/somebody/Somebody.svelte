@@ -6,7 +6,7 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
-  import { type Choice, rowsOf } from '../window/choice.svelte';
+  import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
   import type { Row } from '../wire';
   import { type Around, NOBODY, speakingWith } from './company';
   import Portrait from './Portrait.svelte';
@@ -106,8 +106,16 @@
     list.letIn();
     list.opened();
     round += 1;
+    choice.places[place] = 0;
     box?.scrollTo(0, 0);
   }
+
+  // As in the window.
+  $effect.pre(() => {
+    if (choice.pressed !== keyOf({ source, words: '', item: null })) return;
+    untrack(letIn);
+    choice.pressed = null;
+  });
 
   function step(by: 1 | -1): void {
     const all = sentences();

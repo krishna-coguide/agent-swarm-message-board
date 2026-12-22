@@ -8,6 +8,7 @@
   import Icon from '../parts/Icon.svelte';
   import { SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
+  import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
   import { filesProblem } from '../writing/filesProblem';
   import Text from '../writing/Text.svelte';
@@ -33,7 +34,8 @@
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
-  const whom = $derived(`Reply to ${answers ?? post.author}`);
+  const answered = $derived(answers ?? post.author);
+  const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
   let field = $state<Text>();
   let isReading = $state(false);
   let input = $state<HTMLInputElement>();
@@ -223,7 +225,13 @@
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
   {:else if draft.body && isOffline}
-    <p class="hint">No connection. What you wrote stays here.</p>
+    <p class="hint">
+      {#if board.isOutdated}
+        <Outdated hasUnkept={board.hasUnkept} />
+      {:else}
+        No connection. What you wrote stays here.
+      {/if}
+    </p>
   {:else if draft.body}
     <div class="hint">
       <div>
@@ -394,7 +402,7 @@
     line-height: 18px;
   }
 
-  .hint b {
+  .hint :global(:is(b, button)) {
     color: var(--text-1);
     font-weight: 600;
   }

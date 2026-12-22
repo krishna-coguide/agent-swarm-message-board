@@ -20,6 +20,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   swarm,
   me,
   offlineSince: null,
+  isOutdated: false,
   takesFiles: false,
   topics: null,
   busy: null,

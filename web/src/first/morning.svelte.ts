@@ -3,6 +3,7 @@ import type { Item, Listed } from '../wire';
 
 /** More are not drawn, and with more who have spoken it is no first morning any more. */
 const MOST_BIRDS = 10;
+const greetingOf = (name: string) => `@${name}, `;
 
 /** What a swarm looks like in which nobody has said much yet: at most one post, and that without a
  * text. Whoever is there sits around a table on which the last sentence stands. */
@@ -89,6 +90,23 @@ export class Morning {
   readonly others = $derived.by(() =>
     (this.#board.busy?.recent_names ?? []).filter((name) => name !== this.#board.me),
   );
+
+  #isNameOut = $state(false);
+  /** What stands in the line before she has written anything: with one other here, her first words
+   * are for him. It is hers only once something follows it, so until then it is neither kept nor
+   * sent. Once she has taken it out, it does not come back. */
+  readonly greeting = $derived.by((): string => {
+    const [name] = this.others;
+    const isFirst = this.on === null && this.said.length === 0 && !this.sent;
+    return name && this.others.length === 1 && isFirst && !this.#isNameOut ? greetingOf(name) : '';
+  });
+
+  /** Her words, which are the title of a post. */
+  write(words: string): void {
+    const greetings = this.others.map(greetingOf);
+    this.#isNameOut = !greetings.some((greeting) => words.startsWith(greeting));
+    this.draft.title = greetings.includes(words) ? '' : words;
+  }
 
   /** At most ten, in their places. */
   readonly birds = $derived.by((): string[] => {

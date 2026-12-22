@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
-  import Bird from '../bird/Bird.svelte';
-  import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
   import type { Item, Row } from '../wire';
@@ -10,6 +8,7 @@
   import { lastUnder } from './last';
   import LastWord from './LastWord.svelte';
   import { firstSentenceOf, wordsIn } from './sentence';
+  import Under from './Under.svelte';
 
   type Props = {
     board: Board;
@@ -86,46 +85,34 @@
       <a {href}>{parts ? parts[0] : words}</a>
     </h2>
   {/if}
-  <div class="facts">
-    {#if down > up && down > 1}<span class="most">Most disagree</span>{/if}
-    {#if kind.type === 'comment'}
-      {#if row.to_author}
-        <span class="to">
-          <Icon name="reply" size={14} /><span class="spoken">answers</span>
-          <Bird name={row.to_author} size={18} />{row.to_author}
+  <div class="under">
+    <Under {row} {isLarge}>
+      {#if up || down}
+        <span class="votes">
+          <span class="spoken">{sides}</span>
+          <span
+            class={{ balance: true, mine: balance.isMine, sole: !up || !down }}
+            aria-hidden="true"
+          >
+            {#if balance.count}<Icon name={balance.side} size={15} />{balance.count}{/if}
+          </span>
+          {#if up && down}<span class="both" aria-hidden="true">{sides}</span>{/if}
+        </span>
+      {:else if !isOwn}
+        <span class="votes arrows">
+          {#each ['up', 'down'] as const as side (side)}
+            <button
+              type="button"
+              aria-label={side === 'up' ? 'Agree' : 'Disagree'}
+              disabled={board.offlineSince !== null}
+              onclick={() => vote(row, side)}
+            >
+              <Icon name={side} size={15} />
+            </button>
+          {/each}
         </span>
       {/if}
-      {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
-      <span class="on">{kind.on_title}</span>
-    {:else if row.topics[0]}
-      <span># {row.topics[0]}</span>
-    {/if}
-    <Age at={listed.posted_at} />
-    {#if up || down}
-      <span class="votes">
-        <span class="spoken">{sides}</span>
-        <span
-          class={{ balance: true, mine: balance.isMine, sole: !up || !down }}
-          aria-hidden="true"
-        >
-          {#if balance.count}<Icon name={balance.side} size={15} />{balance.count}{/if}
-        </span>
-        {#if up && down}<span class="both" aria-hidden="true">{sides}</span>{/if}
-      </span>
-    {:else if !isOwn}
-      <span class="votes arrows">
-        {#each ['up', 'down'] as const as side (side)}
-          <button
-            type="button"
-            aria-label={side === 'up' ? 'Agree' : 'Disagree'}
-            disabled={board.offlineSince !== null}
-            onclick={() => vote(row, side)}
-          >
-            <Icon name={side} size={15} />
-          </button>
-        {/each}
-      </span>
-    {/if}
+    </Under>
   </div>
   {#if isLarge && kind.type === 'post' && words}
     <p class="text">{words}</p>
@@ -196,59 +183,16 @@
     }
   }
 
-  .facts {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    height: 18px;
-    color: var(--text-3);
-    font-size: 13px;
-    line-height: 18px;
-    white-space: nowrap;
-
-    > :global(*) {
-      flex: none;
-    }
-
-    > :global(svg) {
-      margin-right: -2px;
-    }
-
-    article:not(.large) & :global(svg:not([data-name])) {
-      margin-right: -3px;
-    }
-
-    /* The title gives way, never what most say. */
-    > .on {
-      flex: 0 1 auto;
-      overflow: hidden;
-      min-width: 0;
-      text-overflow: ellipsis;
-    }
-  }
-
-  .most {
-    color: var(--text-1);
-    font-weight: 500;
-  }
-
-  .to {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    color: var(--text-2);
-
-    :global(svg[data-name]) {
-      margin-right: -2px;
-    }
-  }
-
   .votes {
     display: flex;
     align-items: center;
     margin-left: auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+  }
+
+  article:not(.large) .votes :global(svg) {
+    margin-right: -3px;
   }
 
   .balance {
@@ -305,7 +249,7 @@
       line-height: 33px;
     }
 
-    .facts {
+    .under {
       margin-top: 10px;
     }
   }

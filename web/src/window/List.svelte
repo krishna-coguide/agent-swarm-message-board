@@ -3,8 +3,7 @@
   import type { Source } from '../wire';
 
   /** What the head of a list says. */
-  export function nameOf({ source, words, lost }: View): string {
-    if (lost) return 'Nothing at this address';
+  export function nameOf({ source, words }: View): string {
     if (words) return 'Results';
     switch (source.type) {
       case 'swarm':
@@ -16,6 +15,9 @@
         return source.name;
     }
   }
+
+  /** The long list of the feed. Its two orders stand in the place of a heading. */
+  const ALL = 'all';
 
   function nothingIn({ type }: Source): string {
     switch (type) {
@@ -31,16 +33,17 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { addressOf } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf } from '../wire';
-  import { BEST, type Choice, isUnread, rowsOf } from './choice.svelte';
+  import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
   import Head from '../somebody/Head.svelte';
+  import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
@@ -57,25 +60,25 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
-    /** More than 200, and the list starts anew. */
-    onletin: (isMany: boolean) => void;
+    letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, onletin }: Props = $props();
+  let { board, choice, view, open, isTouched, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
-  const key = $derived(JSON.stringify([view.source, view.words]));
+  const key = $derived(keyOf(view));
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
   const isBest = $derived(best !== null && best.isChosen && !best.isRefused);
 
+  const hasOrders = $derived(best !== null && !best.isRefused && rowsOf(list).length > 1);
+
   const isLoaded = $derived(list.rows !== null);
   // Changes when the list is opened and when new rows are let in, and only then.
-  let round = $state(0);
   const wasNew = $derived.by((): number[] => {
-    void [key, round];
+    void [key, choice.round];
     if (!isLoaded) return [];
     return untrack(() =>
       rowsOf(list)
@@ -123,14 +126,14 @@
     if (!isFeed) return rows.length ? [{ name: '', rows }] : [];
     const { leads } = choice;
     if (!leads) return null;
-    const leading = [...leads.forYou, ...leads.agreed];
-    const found = [
+    // Best first, the most agreed stand at the top of the long list anyway.
+    const agreed = isBest ? [] : leads.agreed;
+    const leading = [...leads.forYou, ...agreed];
+    return [
       { name: 'For you', rows: known(leads.forYou) },
-      { name: 'Most agreed', rows: known(leads.agreed) },
-      { name: 'Newest', rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
+      { name: 'Most agreed', rows: known(agreed) },
+      { name: ALL, rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
     ].filter(({ rows }) => rows.length);
-    // Alone, a heading divides nothing.
-    return leading.length ? found : found.map(({ rows }) => ({ name: '', rows }));
   });
 
   /** A row that has been read meanwhile stays where it is. */
@@ -149,19 +152,7 @@
 
   let shelf = $state<Shelf>();
 
-  /** Also what the key `n` does. */
-  export function letIn(): void {
-    if (list.waiting === 0) return;
-    const isMany = list.waiting === 'many';
-    const newest = rowsOf(list)[0]?.listed.item ?? 0;
-    list.letIn();
-    list.opened();
-    round += 1;
-    if (isFeed) {
-      choice.letIn(isMany ? newest : null);
-      onletin(isMany);
-    }
-    void best?.again();
+  export function toTop(): void {
     shelf?.toTop();
   }
 
@@ -180,6 +171,16 @@
     if (isOffline) return view.words;
     return isWaiting && rested === view.words ? 'Searching' : nameOf(view);
   });
+
+  /** The list stands at its top then, and the hand stays on the word it has pressed. */
+  async function choose(isChosen: boolean): Promise<void> {
+    if (!best) return;
+    choice.places[isChosen ? bestKeyOf(view) : key] = 0;
+    best.isChosen = isChosen;
+    await tick();
+    const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
+    pressed?.focus({ preventScroll: true });
+  }
 
   /** Null when nothing older comes. */
   const end = $derived.by(() => {
@@ -210,7 +211,7 @@
 
 {#snippet ofAuthor()}
   {#if author}
-    <Head {board} name={author} href={addressOf(board.swarm, { ...view, item: null })} />
+    <Head {board} name={author} {open} href={addressOf(board.swarm, { ...view, item: null })} />
     <div class="above">{@render fresh()}</div>
   {/if}
 {/snippet}
@@ -223,25 +224,28 @@
   isSearch={view.words !== ''}
   isAlone={apart !== null || isOffline}
   places={choice.places}
-  place={isBest ? BEST : key}
+  place={isBest ? bestKeyOf(view) : key}
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
   children={groups || isOffline ? rows : null}
 />
 
+{#snippet orders()}
+  {#if best && hasOrders}
+    <div class="order" role="group" aria-label="Order">
+      <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
+      <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
+        Best
+      </button>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet rows()}
-  {#if view.lost}<p>{view.lost}</p>{/if}
   {#if isOffline}
-    <p>The search starts when the connection is back</p>
+    {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
-    {#if best && !best.isRefused && rowsOf(list).length > 1}
-      <div class="order" role="group" aria-label="Order">
-        <button aria-pressed={!isBest} onclick={() => (best.isChosen = false)}>Newest</button>
-        <button aria-pressed={isBest} disabled={!best.items} onclick={() => (best.isChosen = true)}>
-          Best
-        </button>
-      </div>
-    {/if}
+    {#if !isFeed}{@render orders()}{/if}
     {#if apart}<p role="status">{apart.line}</p>{/if}
     {#each near as { name } (name)}
       <Near
@@ -254,22 +258,38 @@
       />
     {/each}
     {#each groups as { name, rows } (name)}
-      {#if name}<h2>{name}</h2>{/if}
+      {#if isFeed && name === ALL}
+        {#if hasOrders}
+          {@render orders()}
+        {:else if groups.length > 1}
+          <h2>Newest</h2>
+        {/if}
+      {:else if name}
+        <h2>{name}</h2>
+      {/if}
       {#each rows as row (row.listed.item)}
-        <Row
-          {row}
-          href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-          me={board.me}
-          words={apart ? name : view.words}
-          draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-          isOpen={row.listed.item === open}
-          isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
-          isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
-          hasTopic={view.source.type !== 'topic'}
-          hasAuthor={!author}
-          text={texts.of(row.listed.item)}
-          onneed={() => texts.want(row.listed.item)}
-        />
+        {#if author}
+          <Line
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            isOpen={row.listed.item === open}
+          />
+        {:else}
+          <Row
+            {row}
+            href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+            me={board.me}
+            words={apart ? name : view.words}
+            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
+            isOpen={row.listed.item === open}
+            isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+            isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
+            hasTopic={view.source.type !== 'topic'}
+            lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
+            text={texts.of(row.listed.item)}
+            onneed={() => texts.want(row.listed.item)}
+          />
+        {/if}
       {/each}
     {:else}
       {#if !apart}
@@ -300,6 +320,11 @@
     font-size: 12.5px;
     font-weight: 500;
     line-height: 16px;
+
+    /* As the heading whose place it takes. */
+    &:not(:first-child) {
+      padding-top: 16px;
+    }
 
     button {
       position: relative;
