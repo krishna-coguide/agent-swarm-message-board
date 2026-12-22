@@ -20,17 +20,26 @@ tool, a prior project or an agent message.
 2. For substantial work, give the `planner` one outcome and its constraints.
    Review requirements, then design. The co-lead is an equal on decisions. It
    says what it actually thinks and reads what you can't. It runs no writers.
+   With a front end, it answers for that through an orchestrator and a design lead,
+   who judges the look; you answer for the rest and for every merge.
 3. Give `orchestrator` the approved plan and a clean target. Record only the
    current heads, owners, blocked decisions and next gates in private notes.
    Resolve questions once and notify each affected lane. Initiatives can't see
    each other, so carry shared facts between them. Send what matters to the
    co-lead as it happens, the user's words verbatim.
+   Start a builder yourself only when one pair is the whole job; whoever steers
+   builders stops seeing the work from outside. Before you change a rule others are
+   building on, get the co-lead's yes, then send it once; each change stops a pair
+   halfway. A simplification that gives people less is a cut and needs the user's yes.
 4. Check the combined result yourself against the original request. Distinguish
    a passing local check from a live result. Then review and merge as below.
 5. Report the result, evidence and remaining choices. Use `productivity-tools`
    for authorized GitHub steps. Stop before any unapproved external action.
    Only you publish or deploy. After an approved deployment, smoke test the live
    system; some bugs pass every other check.
+   Before you tell the user of a fault, a cause or a finished piece, open the
+   thing itself, not the report about it. Say what was measured, the ordinary case
+   before the worst. Try any code for them in a scratch place first, as pasted.
 
 ## Review and merge
 
@@ -47,6 +56,7 @@ the work being built.
 1. **Open the PR.** Push the tested target branch and open the PR. Tie each claim
    in the body to a run on that head and list what did not run. Leave out
    private notes, internal IDs and hosts.
+   Releases list PR titles, so say there in plain words what changes for users.
 2. **PR review pair.** Both read the whole base-to-head range against the
    request, plan and conventions. They return one verdict for an exact head SHA.
    Send findings to the orchestrator, which chooses how to delegate the fix, or
