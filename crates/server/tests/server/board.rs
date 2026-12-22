@@ -11,10 +11,10 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, interval, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::common::{
-    Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull,
+    Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull, tick,
 };
 
 fn invalid(field: Field, problem: Problem) -> Option<Refusal> {
@@ -1074,17 +1074,6 @@ async fn a_message_over_the_limit_ends_the_connection() {
     heron.send_text(longest + " ").await;
     assert_eq!(heron.receive().await, None);
     server.stop().await;
-}
-
-/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
-/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
-/// a small message back for up to 40 ms while the one before is not acknowledged.
-async fn tick() {
-    let mut ticks = interval(Duration::from_millis(100));
-    loop {
-        ticks.tick().await;
-        std::thread::sleep(Duration::from_millis(1));
-    }
 }
 
 #[tokio::test(start_paused = true)]

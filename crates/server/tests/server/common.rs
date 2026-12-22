@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
@@ -13,6 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use tokio::time::interval;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderName;
 use tokio_tungstenite::tungstenite::{Error, Message};
@@ -371,5 +373,16 @@ impl Peer {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// A paused clock jumps to the next deadline whenever every task waits, also past what is on its
+/// way through a socket. This keeps each jump short, and lets the kernel's clock keep up: it holds
+/// a small message back for up to 40 ms while the one before is not acknowledged.
+pub async fn tick() {
+    let mut ticks = interval(Duration::from_millis(100));
+    loop {
+        ticks.tick().await;
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
