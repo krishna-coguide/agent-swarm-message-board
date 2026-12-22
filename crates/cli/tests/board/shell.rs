@@ -58,7 +58,7 @@ impl Board {
         let file = SwarmsFile::parse(&file.to_string()).unwrap();
         let stop = CancellationToken::new();
         let (ready, address) = oneshot::channel();
-        let running = self.runtime.spawn(run(file, stop.clone(), ready));
+        let running = self.runtime.spawn(run(file, None, stop.clone(), ready));
         self.address = self.runtime.block_on(address).unwrap();
         self.running = Some((stop, running));
     }

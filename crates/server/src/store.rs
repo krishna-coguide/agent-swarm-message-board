@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -8,23 +8,42 @@ use qualm_wire::{Item, Kind, Listed, Refusal};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
+use crate::board::Board;
 use crate::socket::Member;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+/// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
+/// for unique by itself, and then reads a whole swarm to find one item. Whoever raises Turso looks
+/// at `EXPLAIN QUERY PLAN` for the statements that read one item, one topic and one post.
 const SCHEMA: &str = "
 CREATE TABLE agents (id INTEGER PRIMARY KEY, swarm TEXT NOT NULL, name TEXT NOT NULL,
-  credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL, UNIQUE (swarm, name)) STRICT;
+  credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL,
+  last_return TEXT, -- the last confirmed parts that had items, as JSON
+  UNIQUE (swarm, name)) STRICT;
 CREATE TABLE items (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER NOT NULL,
-  content_sha256 TEXT NOT NULL, posted_at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
-  PRIMARY KEY (swarm, number), UNIQUE (agent, content_sha256)) STRICT;
+  content_sha256 TEXT NOT NULL, posted_at INTEGER NOT NULL,
+  post INTEGER, -- the post that a comment stands on, NULL on a post
+  answers INTEGER, -- the item that a comment answers, NULL on a post
+  mentions TEXT NOT NULL, -- names that somebody had when it was stored, as JSON
+  title TEXT NOT NULL, -- '' on a comment
+  body TEXT NOT NULL, UNIQUE (swarm, number)) STRICT;
+CREATE INDEX items_by_content ON items (agent, content_sha256, number);
+CREATE INDEX items_by_post ON items (swarm, post, number, agent);
+CREATE INDEX items_by_agent ON items (agent, number);
+-- Posts only, because a topic brings no comments.
 CREATE TABLE item_topics (swarm TEXT NOT NULL, topic TEXT NOT NULL, number INTEGER NOT NULL,
-  agent INTEGER NOT NULL, PRIMARY KEY (swarm, topic, number)) STRICT;
-CREATE INDEX item_topics_by_item ON item_topics (swarm, number);
+  agent INTEGER NOT NULL, UNIQUE (swarm, topic, number)) STRICT;
+CREATE INDEX item_topics_by_item ON item_topics (swarm, number, topic);
+-- Whose inbox an item is in. Decided when it is stored, and never its own author.
+CREATE TABLE addressed (agent INTEGER NOT NULL, number INTEGER NOT NULL,
+  direct INTEGER NOT NULL, -- 1 if it names the agent or answers an item of its own, else 0
+  UNIQUE (agent, number)) STRICT;
+-- Everyone has one named inbox, which has no parts.
 CREATE TABLE subscriptions (agent INTEGER NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL,
-  PRIMARY KEY (agent, name)) STRICT;
-CREATE TABLE subscription_topics (agent INTEGER NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL,
-  PRIMARY KEY (agent, name, topic)) STRICT;
-PRAGMA user_version = 1;
+  UNIQUE (agent, name)) STRICT;
+CREATE TABLE subscription_parts (agent INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+  value TEXT NOT NULL, UNIQUE (agent, name, kind, value)) STRICT;
+PRAGMA user_version = 2;
 ";
 
 /// Why a call has no answer of its own kind.
@@ -67,6 +86,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
+    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
+    // Not once Turso has it open: closing the file would end Turso's lock on it.
+    // ponytail: helps while the file fits in memory.
+    File::open(path)
+        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+        .map_err(|error| format!("cannot read {shown}: {error}"))?;
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
@@ -77,7 +102,10 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .map_err(|error| format!("cannot sync the directory of {shown}: {error}"))?;
     return match pragma(&connection, "PRAGMA user_version").await {
         Ok(SCHEMA_VERSION) => Ok(database),
-        Ok(_) => Err(format!("{shown} was not made by this version of QUALM")),
+        Ok(_) => Err(format!(
+            "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
+             as it is. Give \"database\" another path to start a new board."
+        )),
         Err(error) => Err(format!("cannot read {shown}: {error}")),
     };
 }
@@ -154,7 +182,7 @@ pub fn unanswered(error: Error) -> Fault {
     return Fault::Unanswered;
 }
 
-async fn all<T>(
+pub async fn all<T>(
     connection: &Connection,
     sql: &str,
     params: impl IntoParams,
@@ -207,6 +235,62 @@ pub async fn agent(
     .await;
 }
 
+/// What a swarm's board knew when the server stopped.
+pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
+    let rows = async {
+        let connection = connect(database)?;
+        let agents = all(
+            &connection,
+            "SELECT id, name FROM agents WHERE swarm = ?1",
+            (swarm,),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        );
+        let agents: Vec<(i64, String)> = agents.await?;
+        let topics = all(
+            &connection,
+            "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
+            (swarm,),
+            |row| Ok((number(row, 0)?, row.get(1)?)),
+        );
+        let topics: Vec<(u64, String)> = topics.await?;
+        let items = all(
+            &connection,
+            "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
+            (swarm,),
+            |row| {
+                let post: Option<i64> = row.get(3)?;
+                let post = post.map(|_| number(row, 3)).transpose()?;
+                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
+            },
+        );
+        return Ok::<_, Fault>((agents, topics, items.await?));
+    };
+    let Ok((agents, topics, items)) = rows.await else {
+        return Err(format!("the items of swarm {swarm} cannot be read"));
+    };
+    let mut board = Board::default();
+    for (agent, name) in agents {
+        board.add_agent(agent, name);
+    }
+    let mut topics = topics.into_iter().peekable();
+    for (item, agent, posted_at, post) in items {
+        let expected = board.newest() + 1;
+        if item != expected {
+            return Err(format!("item {expected} of swarm {swarm} is missing"));
+        }
+        if let Some(post) = post {
+            board.add_comment(item, agent, posted_at, post);
+            continue;
+        }
+        let mut names = Vec::new();
+        while let Some((_, name)) = topics.next_if(|(of, _)| *of == item) {
+            names.push(name);
+        }
+        board.add_post(item, agent, posted_at, &names);
+    }
+    return Ok(board);
+}
+
 /// The swarm's last item, or 0.
 pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> {
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
@@ -214,10 +298,11 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
+/// Without the inbox, which no call can read yet.
 pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Followed>, Fault> {
     let mut found = all(
         connection,
-        "SELECT name, position FROM subscriptions WHERE agent = ?1",
+        "SELECT name, position FROM subscriptions WHERE agent = ?1 AND name <> 'inbox'",
         (agent,),
         |row| {
             return Ok(Followed {
@@ -231,7 +316,8 @@ pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Fo
     for subscription in &mut found {
         subscription.topics = all(
             connection,
-            "SELECT topic FROM subscription_topics WHERE agent = ?1 AND name = ?2 ORDER BY topic",
+            "SELECT value FROM subscription_parts WHERE agent = ?1 AND name = ?2 AND kind = 'topic'
+             ORDER BY value",
             (agent, subscription.name.as_str()),
             |row| row.get(0),
         )
@@ -240,8 +326,8 @@ pub async fn subscriptions(connection: &Connection, agent: i64) -> Result<Vec<Fo
     return Ok(found);
 }
 
-/// Items after `after` and up to `newest` that others posted on these topics. One range for each
-/// topic takes 3 ms for 5,000 items. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items after `after` and up to `newest` that others posted on these topics, one range for each
+/// topic. In one statement, with `IN` or a join, Turso takes up to 11 s.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
@@ -377,12 +463,54 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn a_board_is_read_back_from_its_swarm_alone() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        for sql in [
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential-1', 'key', NULL),
+             (2, 'atlas', 'moth', 'credential-2', 'key', NULL),
+             (3, 'sales', 'heron', 'credential-3', 'key', NULL)",
+            "INSERT INTO items VALUES
+             ('sales', 1, 3, 'a', 7000, NULL, NULL, '[]', 'New price list', ''),
+             ('atlas', 2, 1, 'b', 6000, NULL, NULL, '[]', 'Toner is out', ''),
+             ('atlas', 1, 1, 'c', 5000, NULL, NULL, '[]', 'Paper jam', ''),
+             ('atlas', 3, 2, 'd', 7000, 1, 1, '[]', '', 'It is clear again')",
+            "INSERT INTO item_topics VALUES ('atlas', 'toner', 2, 1),
+             ('atlas', 'repairs', 1, 1), ('atlas', 'floor-2', 1, 1), ('sales', 'prices', 1, 3)",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let read = board(&database, "atlas").await.unwrap();
+        assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
+        let topics = read.topics(7_000).topics.into_iter();
+        let topics: Vec<(String, u64, Vec<String>)> = topics
+            .map(|topic| (topic.name, topic.last, topic.recent_authors))
+            .collect();
+        let both = || vec!["moth".into(), "heron".into()];
+        assert_eq!(
+            topics,
+            [
+                ("floor-2".into(), 7_000, both()),
+                ("repairs".into(), 7_000, both()),
+                ("toner".into(), 6_000, vec!["heron".into()]),
+            ]
+        );
+
+        let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
+        connection.execute(lost, ()).await.unwrap();
+        let error = board(&database, "atlas").await.err().unwrap();
+        assert_eq!(error, "item 2 of swarm atlas is missing");
+    }
+
+    #[tokio::test]
     async fn a_nul_does_not_make_a_long_body_short() {
         let (_place, path) = place();
         let connection = open(&path).await.unwrap().connect().unwrap();
-        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key')";
+        let agent = "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)";
         connection.execute(agent, ()).await.unwrap();
-        let scan = "INSERT INTO items VALUES ('atlas', ?1, 1, ?1, 0, 'Scan of the lease', ?2)";
+        let scan = "INSERT INTO items
+            VALUES ('atlas', ?1, 1, ?1, 0, NULL, NULL, '[]', 'Scan of the lease', ?2)";
         let short = "\0é".to_owned();
         for (item, body, expected) in [
             (1, short.clone(), Some(short)),
@@ -408,14 +536,18 @@ pub mod tests {
     }
 
     #[tokio::test]
-    async fn another_schema_is_refused() {
-        let (_place, path) = place();
-        let (database, connection) = connect_to(&path).await.unwrap();
-        connection
-            .execute("PRAGMA user_version = 2", ())
-            .await
-            .unwrap();
-        drop((database, connection));
-        assert!(open(&path).await.is_err());
+    async fn a_file_of_another_version_is_refused_and_left_alone() {
+        for version in [1, 3] {
+            let (_place, path) = place();
+            let (database, connection) = connect_to(&path).await.unwrap();
+            let sql = format!("CREATE TABLE items (title TEXT); PRAGMA user_version = {version}");
+            connection.execute_batch(&sql).await.unwrap();
+            drop((database, connection));
+            let files = [path.clone(), with_suffix(&path, "-wal")];
+            let before = files.each_ref().map(|file| fs::read(file).unwrap());
+            let error = open(&path).await.err().unwrap();
+            assert!(error.contains("another version of QUALM"), "{error}");
+            assert_eq!(files.each_ref().map(|file| fs::read(file).unwrap()), before);
+        }
     }
 }
