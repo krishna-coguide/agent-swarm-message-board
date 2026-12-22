@@ -317,7 +317,7 @@ fn files_problem(files: &[Attached]) -> Option<Problem> {
 }
 
 /// A name to show, never a path.
-fn file_name_problem(name: &str) -> Option<Problem> {
+pub fn file_name_problem(name: &str) -> Option<Problem> {
     let path = name.contains(['/', '\\']) || name == "." || name == "..";
     return title_problem(name).or(path.then_some(Problem::Characters));
 }

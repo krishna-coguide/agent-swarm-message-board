@@ -1,10 +1,10 @@
 use std::fmt::{self, Display, Formatter};
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{self, DirBuilder, DirEntry, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use qualm_client::new_credential;
 use qualm_wire::{Credential, Key};
@@ -15,6 +15,8 @@ use crate::failure::{Code, Failure};
 
 const DIRECTORY: &str = ".qualm";
 const PLACE: &str = "place.json";
+/// `qualm file --help` says it in words.
+const FILE_KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const IGNORE_ALL: &[u8] = b"*\n";
 
 /// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
@@ -327,6 +329,22 @@ impl Store {
             .map_err(|error| cannot_save(&self.dir, &error));
     }
 
+    /// Where fetched files go, without the old ones. Whether one can write there shows when one does.
+    pub fn files(&self) -> PathBuf {
+        let dir = self.dir.join("files");
+        create_private(&dir).unwrap_or_default();
+        let is_old = |file: &DirEntry| {
+            let found = file.metadata().ok().filter(Metadata::is_file);
+            let age = found.and_then(|found| found.modified().ok()?.elapsed().ok());
+            return age.is_some_and(|age| age > FILE_KEPT);
+        };
+        let files = fs::read_dir(&dir).into_iter().flatten().flatten();
+        for old in files.filter(is_old) {
+            fs::remove_file(old.path()).unwrap_or_default();
+        }
+        return dir;
+    }
+
     /// Held until the returned file is dropped. Never hold it while talking to a server.
     fn lock(&self) -> io::Result<File> {
         let file = private().open(self.dir.join("lock"))?;
@@ -419,6 +437,15 @@ fn create_private(dir: &Path) -> io::Result<()> {
     return DirBuilder::new().mode(0o700).recursive(true).create(dir);
 }
 
+/// For a new file that only this user can read. Never one that is there already.
+pub fn create_new(path: &Path) -> io::Result<File> {
+    return OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path);
+}
+
 fn private() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true).create(true).mode(0o600);
@@ -487,6 +514,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::process::Command;
     use std::thread;
+    use std::time::SystemTime;
 
     use super::*;
 
@@ -756,6 +784,19 @@ mod tests {
         fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o500)).unwrap();
         store.finish_join(&who, &joined, start().unwrap()).unwrap();
         fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn a_fetched_file_goes_after_seven_days() {
+        let project = Project::new("files");
+        let store = Store::make(&project.around("")).unwrap();
+        for (name, days) in [("atlas-52-1.png", 6), ("atlas-52-2.png", 8)] {
+            let file = create_new(&store.files().join(name)).unwrap();
+            let age = Duration::from_secs(days * 24 * 60 * 60);
+            file.set_modified(SystemTime::now() - age).unwrap();
+        }
+        store.files();
+        assert_eq!(store.list("files").unwrap(), ["atlas-52-1.png"]);
     }
 
     #[test]

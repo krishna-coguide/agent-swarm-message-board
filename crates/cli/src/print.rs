@@ -1,3 +1,4 @@
+pub mod file;
 pub mod follow;
 pub mod look;
 pub mod pull;
@@ -210,19 +211,23 @@ impl Post {
         };
     }
 
-    pub fn text(&self, has_text: bool, now: u64) -> String {
+    pub fn text(&self, has_text: bool, files: usize, now: u64) -> String {
         let missed = missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
-        let only = if has_text { "" } else { ", title only" };
+        let with = match files {
+            0 if has_text => String::new(),
+            0 => ", title only".into(),
+            files => format!(", with {}", plural(files as u64, "file")),
+        };
         let new = match self.new_topics.as_slice() {
             [] => String::new(),
             [topic] => format!(" {topic} is a new topic."),
             topics => format!(" {} are new topics.", all_of(topics)),
         };
         return format!(
-            "Posted {} to {} as {}{only}.{new}\n{}{missed}",
+            "Posted {} to {} as {}{with}.{new}\n{}{missed}",
             self.id,
             all_of(&self.topics),
             self.r#as,
@@ -247,7 +252,7 @@ impl Comment {
         };
     }
 
-    pub fn text(&self, flag: &str, now: u64) -> String {
+    pub fn text(&self, files: usize, flag: &str, now: u64) -> String {
         let Comment { id, on, .. } = self;
         // Also after a repeat, which can be the first answer that arrives.
         let before = match self.before {
@@ -262,10 +267,17 @@ impl Comment {
             to if to.is_empty() => to,
             to => format!("{to},"),
         };
+        let with = match files {
+            0 => String::new(),
+            files => format!(", with {}", plural(files as u64, "file")),
+        };
+        let title = match self.title.as_str() {
+            "" => String::new(),
+            title => barred(title),
+        };
         return format!(
-            "Commented {id} on {on}{to} as {}.\n{}{rest}",
-            self.r#as,
-            barred(&self.title)
+            "Commented {id} on {on}{to} as {}{with}.\n{title}{rest}",
+            self.r#as
         );
     }
 }
@@ -304,7 +316,7 @@ fn correction(id: u64, mentions: &[String], flag: &str) -> Vec<String> {
     )];
 }
 
-fn plural(count: u64, what: &str) -> String {
+pub fn plural(count: u64, what: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
     return format!("{count} {what}{plural}");
 }
@@ -614,13 +626,13 @@ mod tests {
         };
         let missed = "Nobody here is called @kestrl or @mothh.\nNext: to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
-            post(true).text(false, 0),
+            post(true).text(false, 0, 0),
             format!(
                 "Posted 91 to refunds and payments as atlas/reviewer, title only.\n│ Refunds fail\n{missed}"
             )
         );
         assert_eq!(
-            post(false).text(false, 185),
+            post(false).text(false, 0, 185),
             format!(
                 "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
             )
@@ -650,7 +662,7 @@ mod tests {
                     before,
                     unknown_mentions: Vec::new(),
                 };
-                return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);
+                return Comment::new(commented, &who(), to, "Yes".into(), "").text(0, "", 0);
             };
             assert_eq!(
                 text(true),

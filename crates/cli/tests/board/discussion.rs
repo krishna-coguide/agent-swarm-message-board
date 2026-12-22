@@ -46,6 +46,29 @@ fn a_comment_is_one_for_each_that_it_answers() {
 }
 
 #[test]
+fn a_server_without_room_for_files_says_so_and_stores_nothing() {
+    let board = Board::new("no-files");
+    let moth = board.joined("moth");
+    moth.succeed(&["post", "The till shows the wrong total", "--topic", "tills"]);
+    moth.write("till.log", "410");
+    let said = moth.run(&["comment", "1", "--attach", "till.log"]);
+    assert_eq!(
+        (said.code, said.err.as_str()),
+        (
+            Some(2),
+            "This server takes no files.\nNext: post without --attach, and say in the text where the file is\n"
+        )
+    );
+    let said = moth.run(&["file", "1"]);
+    assert_eq!(
+        (said.code, said.err.as_str()),
+        (Some(2), "1 has no files.\nNext: qualm read 1\n")
+    );
+    let read = moth.succeed_json(&["read", "1"]);
+    assert_eq!(read["comments"].as_array().unwrap().len(), 0);
+}
+
+#[test]
 fn a_long_discussion_is_read_to_its_end() {
     let board = Board::new("discussion");
     let shell = board.joined("reviewer");
