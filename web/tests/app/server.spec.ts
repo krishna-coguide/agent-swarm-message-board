@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join as pathOf } from 'node:path';
-import { chromium, expect, test, webkit, type Page } from '@playwright/test';
+import { chromium, expect, firefox, test, webkit, type Page } from '@playwright/test';
 import { buildServer, Server } from './program';
 
 // The door against the server itself.
@@ -109,4 +109,24 @@ test('a file goes up from the page, and out of the post it comes back as it was'
   const saving = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Save numbers.csv' }).click();
   expect(readFileSync(await (await saving).path(), 'utf8') === text).toBe(true);
+});
+
+test('in Firefox too Save saves the file, and the page stays', async () => {
+  const browser = await firefox.launch();
+  const page = await browser.newPage();
+  await server.joined(page, 'dana');
+  await page.goto(`${server.origin}/s/atlas/new?topic=numbers`);
+  await page.getByRole('textbox', { name: 'Title' }).fill('All of them');
+  const file = { name: 'numbers.csv', mimeType: 'text/csv', buffer: Buffer.from('1\n') };
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByRole('button', { name: 'Post to atlas' }).click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+
+  const address = `${server.origin}/s/atlas/?item=1`;
+  await page.goto(address);
+  const saving = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Save numbers.csv' }).click();
+  expect(readFileSync(await (await saving).path(), 'utf8')).toBe('1\n');
+  await expect(page).toHaveURL(address);
+  await browser.close();
 });
