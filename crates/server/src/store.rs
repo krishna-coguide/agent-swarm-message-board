@@ -59,6 +59,18 @@ CREATE TABLE votes (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER 
   turn INTEGER NOT NULL, -- counts all votes and changes in a swarm, because a clock can be set back
   first_turn INTEGER NOT NULL, -- the turn of the first vote, which no change moves
   UNIQUE (swarm, number, agent)) STRICT;
+-- A file that came with an item. Whether its bytes are still there stands in no column: the
+-- directory of files says it.
+CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
+  place INTEGER NOT NULL, -- among the files of its item, from 1
+  sha256 TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER NOT NULL, -- bytes
+  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
+  moves INTEGER, -- 1 or 0, NULL unless it is a picture
+  taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
+  UNIQUE (swarm, number, place)) STRICT;
+CREATE INDEX files_by_sha256 ON files (swarm, sha256, number);
 "];
 
 /// Why a call has no answer of its own kind.
