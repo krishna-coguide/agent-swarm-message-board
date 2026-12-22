@@ -400,3 +400,30 @@ test('a dropped picture lands between her lines, and the post waits for it', asy
   expect(post?.body).toBe('What customers see:\n\n![25 hours](<hours.png>)\n\nIt is right.');
   expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
 });
+
+test('a picture is not left behind when she wants to read while it is still prepared', async ({
+  page,
+  poster,
+}) => {
+  await page.routeWebSocket('**/s/platform/socket', () => {});
+  await poster.open();
+  await poster.text.fill('What customers see:');
+  await page.evaluate(async () => {
+    const draw = window.createImageBitmap;
+    const until = new Promise<void>((resolve) => Object.assign(window, { go: resolve }));
+    window.createImageBitmap = (async (file: Blob) => {
+      await until;
+      return draw(file);
+    }) as typeof draw;
+    const canvas = new OffscreenCanvas(40, 20);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+    const paste = { clipboardData, bubbles: true, cancelable: true };
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', paste));
+  });
+  await expect(poster.button('Read it')).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(poster.button('Read it')).toBeEnabled();
+  await expect(page.getByRole('figure', { name: 'hours.png' })).toBeVisible();
+});

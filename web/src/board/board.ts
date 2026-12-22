@@ -2,6 +2,7 @@ import type {
   Answers,
   Attached,
   Call,
+  File,
   Follows,
   Item,
   Refusal,
@@ -9,6 +10,7 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
+import type { Remark } from './place';
 import type { SentUploads, Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
@@ -146,7 +148,13 @@ export type Gap = {
 };
 
 /** `size` in bytes: the server says only to who names it how much of a file is there. */
-export type DraftFile = Attached & { size: number };
+export type DraftFile = Attached & {
+  size: number;
+  /** As the server will say it. Null if an older page has kept the file. */
+  kind: File['kind'] | null;
+  /** What is said beside it, also after the page was loaded anew. */
+  remarks: readonly Remark[];
+};
 
 export type Draft = {
   title: string;
