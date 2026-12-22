@@ -9,7 +9,10 @@
 
   const REMARKS: Record<Remark, string> = {
     stands_still: 'This will not move once it is posted.',
-    too_large: 'This is too large to show here, so it can only be saved.',
+    too_large:
+      'This is too large to show here, so it can only be saved. At half the width it would show.',
+    far_too_large:
+      'This is too large to show here, so it can only be saved. A smaller picture would show.',
     only_saved: "This can't be shown here, only saved.",
     photo_may_tell: 'This photo may say where it was taken.',
     film_may_tell: 'This film may say where it was taken.',

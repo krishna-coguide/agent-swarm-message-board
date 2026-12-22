@@ -390,8 +390,8 @@ async function asSent(file: File): Promise<Chosen> {
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
   const sight = await sightOf(source);
   if (sight) {
-    if (sight.type === 'too_large') remarks.push('too_large');
-    return { source, kind: sight, remarks };
+    if (sight.remark) remarks.push(sight.remark);
+    return { source, kind: sight.kind, remarks };
   }
   const head = await source
     .slice(0, 12)
