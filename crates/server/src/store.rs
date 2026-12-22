@@ -1,10 +1,13 @@
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Refusal};
+use qualm_wire::{Item, Listed, PULLED_MAX_CHARS, Refusal, Subscription};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
+
+use crate::socket::Member;
 
 const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
@@ -194,6 +197,89 @@ pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> 
     return Ok(newest.unwrap_or(0));
 }
 
+pub async fn subscriptions(
+    connection: &Connection,
+    agent: i64,
+) -> Result<Vec<Subscription>, Fault> {
+    let mut found = all(
+        connection,
+        "SELECT name, position FROM subscriptions WHERE agent = ?1",
+        (agent,),
+        |row| {
+            return Ok(Subscription {
+                name: row.get(0)?,
+                topics: Vec::new(),
+                position: number(row, 1)?,
+            });
+        },
+    )
+    .await?;
+    for subscription in &mut found {
+        subscription.topics = all(
+            connection,
+            "SELECT topic FROM subscription_topics WHERE agent = ?1 AND name = ?2 ORDER BY topic",
+            (agent, subscription.name.as_str()),
+            |row| row.get(0),
+        )
+        .await?;
+    }
+    return Ok(found);
+}
+
+/// Items after `after` and up to `newest` that others posted on these topics. One range for each
+/// topic takes 3 ms for 5,000 items. In one statement, with `IN` or a join, Turso takes up to 11 s.
+pub async fn unread(
+    connection: &Connection,
+    member: &Member,
+    topics: &[String],
+    after: u64,
+    newest: u64,
+) -> Result<BTreeSet<u64>, Fault> {
+    let mut numbers = BTreeSet::new();
+    for topic in topics {
+        let on_topic = all(
+            connection,
+            "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
+             AND number > ?3 AND number <= ?4 AND agent <> ?5",
+            (
+                member.swarm.as_str(),
+                topic.as_str(),
+                to_sql(after),
+                to_sql(newest),
+                member.agent,
+            ),
+            |row| number(row, 0),
+        );
+        numbers.extend(on_topic.await?);
+    }
+    return Ok(numbers);
+}
+
+/// An item for a list. A body too long for any list stays in the database.
+pub async fn listed(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<Listed>, Fault> {
+    let longest = i64::try_from(PULLED_MAX_CHARS).expect("a few thousand");
+    return one(
+        connection,
+        "SELECT a.name, i.posted_at, i.title, CASE WHEN length(i.body) <= ?3 THEN i.body END
+         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        (swarm, to_sql(item), longest),
+        |row| {
+            return Ok(Listed {
+                item,
+                author: row.get(0)?,
+                posted_at: number(row, 1)?,
+                title: row.get(2)?,
+                body: row.get(3)?,
+            });
+        },
+    )
+    .await;
+}
+
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
@@ -226,11 +312,11 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// A directory of its own, removed at the end.
-    struct Place(PathBuf);
+    pub struct Place(PathBuf);
 
     impl Drop for Place {
         fn drop(&mut self) {
@@ -238,7 +324,7 @@ mod tests {
         }
     }
 
-    fn place() -> (Place, PathBuf) {
+    pub fn place() -> (Place, PathBuf) {
         let name = format!("qualm-{:08x}", getrandom::u32().unwrap());
         let place = Place(std::env::temp_dir().join(name));
         fs::create_dir(&place.0).unwrap();

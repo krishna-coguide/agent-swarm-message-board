@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use qualm_server::{SwarmsFile, run, sha256_hex};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Key, Posted, Refusal, ServerMessage, SignIn, VERSION,
+    Answer, Call, ClientMessage, Credential, Key, Part, Posted, Refusal, ServerMessage, SignIn,
+    VERSION,
 };
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -95,6 +96,26 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
     };
 }
 
+pub fn follow(topics: &[&str]) -> Call {
+    return Call::Subscribe {
+        name: "helpdesk".into(),
+        topics: topics.iter().copied().map(String::from).collect(),
+    };
+}
+
+pub fn confirm(part: &Part) -> Call {
+    return Call::Confirm {
+        subscription: part.subscription.clone(),
+        run: part.run,
+        from: part.from,
+        to: part.to,
+    };
+}
+
+pub fn items(part: &Part) -> Vec<u64> {
+    return part.items.iter().map(|listed| listed.item).collect();
+}
+
 /// A bare socket that says exactly what a test tells it to.
 pub struct Peer {
     socket: WebSocketStream<TcpStream>,
@@ -181,6 +202,13 @@ impl Peer {
     pub async fn post(&mut self, title: &str, body: &str, topics: &[&str]) -> Posted {
         match self.call(post(title, body, topics)).await {
             Ok(Answer::Posted(posted)) => return posted,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub async fn pull(&mut self, after: Option<u64>) -> Result<Part, Refusal> {
+        match self.call(Call::Pull { after, wait: false }).await? {
+            Answer::Pulled { mut parts } if parts.len() == 1 => return Ok(parts.remove(0)),
             other => panic!("{other:?}"),
         }
     }

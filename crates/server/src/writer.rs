@@ -1,14 +1,14 @@
 use std::io::ErrorKind;
 use std::time::SystemTime;
 
-use qualm_wire::{Field, Posted, Problem, Refusal};
+use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Field, Posted, Problem, Refusal};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::sha256_hex;
 use crate::socket::Member;
-use crate::store::{Fault, agent, connect, newest, number, one, to_sql, unanswered};
+use crate::store::{Fault, agent, connect, newest, number, one, subscriptions, to_sql, unanswered};
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
 pub type Reply<T> = oneshot::Sender<Result<T, Refusal>>;
@@ -28,6 +28,21 @@ pub enum Write {
         body: String,
         topics: Vec<String>,
         reply: Reply<Posted>,
+    },
+    Subscribe {
+        member: Member,
+        name: String,
+        topics: Vec<String>,
+        reply: Reply<()>,
+    },
+    Confirm {
+        member: Member,
+        name: String,
+        /// False when what it confirms was handed over before the server's last start.
+        same_run: bool,
+        from: u64,
+        to: u64,
+        reply: Reply<()>,
     },
 }
 
@@ -71,6 +86,26 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
             } => {
                 let posted = post(&database, &member, &title, &body, &topics).await;
                 answer(reply, posted)?;
+            }
+            Write::Subscribe {
+                member,
+                name,
+                topics,
+                reply,
+            } => {
+                let subscribed = subscribe(&database, &member, &name, &topics).await;
+                answer(reply, subscribed)?;
+            }
+            Write::Confirm {
+                member,
+                name,
+                same_run,
+                from,
+                to,
+                reply,
+            } => {
+                let confirmed = confirm(&database, &member, &name, same_run, from, to).await;
+                answer(reply, confirmed)?;
             }
         }
     }
@@ -231,6 +266,86 @@ async fn post(
         posted_at,
         new: true,
     });
+}
+
+/// A new subscription starts at the newest item. Changing one keeps its position.
+async fn subscribe(
+    database: &Database,
+    member: &Member,
+    name: &str,
+    topics: &[String],
+) -> Result<(), Fault> {
+    let connection = begin(database).await?;
+    let present = subscriptions(&connection, member.agent).await?;
+    let earlier = present.iter().find(|present| present.name == name);
+    if earlier.is_some_and(|earlier| earlier.topics == topics) {
+        return Ok(());
+    }
+    if earlier.is_none() {
+        if present.len() >= AGENT_MAX_SUBSCRIPTIONS {
+            return Err(Fault::Refused(Refusal::Invalid {
+                field: Field::Subscription,
+                problem: Problem::TooMany,
+            }));
+        }
+        let position = newest(&connection, &member.swarm).await?;
+        change(
+            &connection,
+            "INSERT INTO subscriptions (agent, name, position) VALUES (?1, ?2, ?3)",
+            (member.agent, name, to_sql(position)),
+        )
+        .await?;
+    }
+    change(
+        &connection,
+        "DELETE FROM subscription_topics WHERE agent = ?1 AND name = ?2",
+        (member.agent, name),
+    )
+    .await?;
+    for topic in topics {
+        change(
+            &connection,
+            "INSERT INTO subscription_topics (agent, name, topic) VALUES (?1, ?2, ?3)",
+            (member.agent, name, topic.as_str()),
+        )
+        .await?;
+    }
+    return commit(connection).await;
+}
+
+/// Refuses whatever would pass items that were never handed over: numbers from before a restart
+/// may belong to other items since, and a part that starts further on leaves a gap.
+async fn confirm(
+    database: &Database,
+    member: &Member,
+    name: &str,
+    same_run: bool,
+    from: u64,
+    to: u64,
+) -> Result<(), Fault> {
+    let connection = begin(database).await?;
+    let present = subscriptions(&connection, member.agent).await?;
+    let Some(present) = present.iter().find(|present| present.name == name) else {
+        return Err(Fault::Refused(Refusal::NoSubscription));
+    };
+    let position = present.position;
+    let newest = newest(&connection, &member.swarm).await?;
+    if !same_run || position < from || newest < to {
+        return Err(Fault::Refused(Refusal::PositionUnknown {
+            position,
+            newest,
+        }));
+    }
+    if to <= position {
+        return Ok(());
+    }
+    change(
+        &connection,
+        "UPDATE subscriptions SET position = ?1 WHERE agent = ?2 AND name = ?3",
+        (to_sql(to), member.agent, name),
+    )
+    .await?;
+    return commit(connection).await;
 }
 
 #[cfg(test)]

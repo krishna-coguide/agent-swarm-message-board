@@ -1,6 +1,7 @@
 //! QUALM's server: one process, one database, many swarms.
 
 mod file;
+mod pull;
 mod socket;
 mod store;
 mod writer;
@@ -39,6 +40,7 @@ pub async fn run(
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
+    let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
     let rooms: HashMap<String, Room> = file
         .swarms
@@ -54,6 +56,7 @@ pub async fn run(
     let (sockets, opened) = mpsc::channel(QUEUE);
     let context = Context {
         database: database.clone(),
+        run,
         rooms: Arc::new(rooms),
         writes,
     };

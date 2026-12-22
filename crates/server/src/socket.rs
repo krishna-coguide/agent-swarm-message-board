@@ -17,8 +17,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use turso::Database;
 
+use crate::pull::pull;
 use crate::sha256_hex;
-use crate::store::{Fault, agent, connect, item};
+use crate::store::{Fault, agent, connect, item, subscriptions};
 use crate::writer::{Write, written};
 
 /// Bytes. With axum's 128 KiB, 2,000 idle connections take 285 MiB instead of 34.
@@ -30,6 +31,8 @@ const STOPPING_MAX: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
+    /// Picked at random at each start. Numbers handed out by an earlier one prove nothing.
+    pub run: u32,
     pub rooms: Arc<HashMap<String, Room>>,
     pub writes: mpsc::Sender<Write>,
 }
@@ -255,10 +258,40 @@ async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer
         })
         .await
         .map(Answer::Posted),
-        // Not served yet.
-        Call::Subscribe { .. } | Call::Subscriptions | Call::Pull { .. } | Call::Confirm { .. } => {
-            Err(Fault::Unanswered)
+        Call::Subscribe { name, topics } => written(&context.writes, |reply| Write::Subscribe {
+            member: member.clone(),
+            name,
+            topics,
+            reply,
+        })
+        .await
+        .map(|()| Answer::Subscribed),
+        Call::Subscriptions => {
+            let connection = connect(&context.database)?;
+            let subscriptions = subscriptions(&connection, member.agent).await?;
+            Ok(Answer::Subscriptions { subscriptions })
         }
+        // Not served yet.
+        Call::Pull { wait: true, .. } => Err(Fault::Unanswered),
+        Call::Pull { after, wait: false } => {
+            let part = pull(&context.database, member, context.run, after).await?;
+            Ok(Answer::Pulled { parts: vec![part] })
+        }
+        Call::Confirm {
+            subscription,
+            run,
+            from,
+            to,
+        } => written(&context.writes, |reply| Write::Confirm {
+            member: member.clone(),
+            name: subscription,
+            same_run: run == context.run,
+            from,
+            to,
+            reply,
+        })
+        .await
+        .map(|()| Answer::Confirmed),
         Call::Read { item: number } => {
             let connection = connect(&context.database)?;
             let found = item(&connection, &member.swarm, number).await?;

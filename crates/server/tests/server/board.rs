@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use qualm_server::sha256_hex;
-use qualm_wire::{Answer, Call, Field, Problem, Refusal, ServerMessage, SignIn};
+use qualm_wire::{Answer, Call, Field, Problem, Refusal, ServerMessage, SignIn, Subscription};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::time::{Instant, interval, sleep, timeout};
 
-use crate::common::{Peer, Place, Server, credential, join, key, post};
+use crate::common::{Peer, Place, Server, confirm, credential, follow, items, join, key, post};
 
 fn invalid(field: Field, problem: Problem) -> Option<Refusal> {
     return Some(Refusal::Invalid { field, problem });
@@ -137,6 +137,129 @@ async fn nothing_crosses_from_one_swarm_to_another() {
         );
     }
     assert_eq!(other.post(title, body, &["drafts"]).await.item, 1);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_position_never_passes_what_was_not_handed_over() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    assert_eq!(heron.pull(None).await, Err(Refusal::NoSubscription));
+    moth.post("Before heron follows", "", &["printers"]).await;
+    heron.call(follow(&["printers"])).await.unwrap();
+    heron.post("My own", "", &["printers"]).await;
+    for floor in 3..=6 {
+        let title = format!("Paper jam on floor {floor}");
+        moth.post(&title, "", &["printers", "repairs"]).await;
+    }
+    moth.post("Elsewhere", "", &["phones"]).await;
+
+    let unknown = |position| Refusal::PositionUnknown {
+        position,
+        newest: 7,
+    };
+    let part = heron.pull(None).await.unwrap();
+    assert_eq!((part.from, part.to, part.left), (1, 7, 0));
+    assert_eq!(items(&part), [3, 4, 5, 6]);
+    let later = heron.pull(Some(4)).await.unwrap();
+    assert_eq!((later.from, items(&later)), (4, vec![5, 6]));
+    for after in [8, u64::MAX] {
+        assert_eq!(heron.pull(Some(after)).await, Err(unknown(1)));
+    }
+
+    let confirm_with = |run, from, to| Call::Confirm {
+        subscription: "helpdesk".into(),
+        run,
+        from,
+        to,
+    };
+    for refused in [
+        confirm(&later),
+        confirm_with(part.run ^ 1, 1, 7),
+        confirm_with(part.run, 1, 8),
+        confirm_with(part.run, 1, u64::MAX),
+    ] {
+        assert_eq!(heron.call(refused).await, Err(unknown(1)));
+    }
+    assert_eq!(heron.pull(None).await.unwrap(), part);
+    for (to, position) in [(4, 4), (2, 4), (7, 7), (7, 7)] {
+        let confirmed = heron.call(confirm_with(part.run, 1, to)).await;
+        assert_eq!(confirmed, Ok(Answer::Confirmed));
+        assert_eq!(heron.pull(None).await.unwrap().from, position);
+    }
+    let not_followed = Call::Confirm {
+        subscription: "sales".into(),
+        run: part.run,
+        from: 1,
+        to: 7,
+    };
+    assert_eq!(heron.call(not_followed).await, Err(Refusal::NoSubscription));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn following_other_topics_keeps_the_position() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    moth.post("Paper jam", "", &["printers"]).await;
+    for (topics, title) in [
+        (&["printers"][..], "No dial tone"),
+        (&["printers"], "Echo on every call"),
+        (&["phones", "leads"], "Voice mail is full"),
+    ] {
+        heron.call(follow(topics)).await.unwrap();
+        moth.post(title, "", &["phones"]).await;
+    }
+    let subscriptions = vec![Subscription {
+        name: "helpdesk".into(),
+        topics: vec!["leads".into(), "phones".into()],
+        position: 1,
+    }];
+    assert_eq!(
+        heron.call(Call::Subscriptions).await,
+        Ok(Answer::Subscriptions { subscriptions })
+    );
+    // Two of them were posted before heron followed phones.
+    assert_eq!(items(&heron.pull(None).await.unwrap()), [2, 3, 4]);
+
+    let second = Call::Subscribe {
+        name: "sales".into(),
+        topics: vec!["leads".into()],
+    };
+    assert_eq!(
+        heron.call(second).await.err(),
+        invalid(Field::Subscription, Problem::TooMany)
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_long_backlog_comes_once_and_in_order() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    heron.call(follow(&["orders", "refunds"])).await.unwrap();
+    for order in 0..200 {
+        let body = "\"\u{1f}é".repeat(order * 11);
+        let title = format!("{order} {}", "\"".repeat(100));
+        moth.post(&title, &body, &["orders", "refunds"]).await;
+    }
+    let mut seen = Vec::new();
+    loop {
+        let part = heron.pull(None).await.unwrap();
+        seen.extend(items(&part));
+        assert_eq!(part.left, 200 - seen.len() as u64);
+        heron.call(confirm(&part)).await.unwrap();
+        if part.left == 0 {
+            break;
+        }
+    }
+    assert_eq!(seen, (1..=200).collect::<Vec<_>>());
     server.stop().await;
 }
 
