@@ -79,6 +79,63 @@ test('a file that a closed swarm has is only on this page: closing it asks', asy
   expect(await unkept(page)).toBeNull();
 });
 
+test('begun without a swarm and meant for a closed one that has its file: closing the page asks', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(async () => {
+    const { draft, uploads } = window.together;
+    draft.title = 'Hours';
+    draft.choose('support', ['release'], []);
+    await uploads.add([new File(['open'], 'hours.txt')]);
+    draft.body = '[hours.txt](<hours.txt>)';
+    uploads.keep(['hours.txt']);
+  });
+  await expect.poll(() => page.evaluate(() => window.together.uploads.isReady)).toBe(true);
+  expect(await unkept(page)).toBeNull();
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect(await unkept(page)).toBe('file');
+});
+
+test('a reply with a file and one without an answer are there, blanks and topics alone are not', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'heron', 'Refunds fail', T);
+  post(support, 'heron', 'Night', T + 1);
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(async () => {
+    const board = window.together.session('support').board;
+    if (!board) throw new Error('nobody is in');
+    board.draft(null).topics = ['release'];
+    board.draft(2).body = '  ';
+    const uploads = board.uploads(1);
+    await uploads.add([new File(['open'], 'hours.txt')]);
+    board.draft(1).body = '[hours.txt](<hours.txt>)';
+    uploads.keep(['hours.txt']);
+  });
+  const isReady = () =>
+    page.evaluate(() => window.together.session('support').board?.uploads(1).isReady);
+  await expect.poll(isReady).toBe(true);
+  support.onCall = ({ type }) => type !== 'comment' || new Promise(() => {});
+  await page.clock.runFor(1_000);
+  await page.evaluate(() =>
+    window.together
+      .session('support')
+      .board?.send({ type: 'comment', to: 2, body: 'No answer', files: [] }, 2),
+  );
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
+  expect(await words(page)).toEqual([
+    { isReply: true, title: '', body: 'No answer', files: [] },
+    { isReply: true, title: '', body: '[hours.txt](<hours.txt>)', files: [['hours.txt', 4, 4]] },
+  ]);
+});
+
 test('the browser has no room: it is there all the same', async ({ page, swarms: { support } }) => {
   await begin(page);
   await page.evaluate(() => {

@@ -249,16 +249,21 @@ export class LiveTogether implements Together {
   get unkept(): Unkept {
     const words = this.anywhere.hasUnkept ? 'words' : null;
     const inEach = this.known.map((session) => this.unkeptOf(session));
-    return unkeptIn([...inEach, words, this.uploads.unkept]);
+    const { place } = this.draft;
+    const isClosed = place !== null && this.isClosed(place);
+    const draft = isClosed ? inFiles(this.uploads.list.map(({ upload }) => upload)) : null;
+    return unkeptIn([...inEach, words, draft ?? this.uploads.unkept]);
   }
 
   /** A closed swarm gives no file back, so also one that it has got is only on this page. */
-  private unkeptOf({ swarm, unkept, refusal }: LiveSession): Unkept {
-    const isClosed = typeof refusal === 'object' && refusal?.code === 'swarm_closed';
-    if (unkept === 'words' || !isClosed) return unkept;
-    const files = this.wordsIn(swarm).flatMap(({ files }) => files);
-    const { length } = files.filter(({ source }) => source);
-    return length > 1 ? 'files' : length ? 'file' : unkept;
+  private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
+    if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? unkept;
+  }
+
+  private isClosed(swarm: string): boolean {
+    const refusal = this.sessions.get(swarm)?.refusal;
+    return typeof refusal === 'object' && refusal?.code === 'swarm_closed';
   }
 
   get isOnItsWay(): boolean {
@@ -311,6 +316,12 @@ export class LiveTogether implements Together {
     this.stopFollowing();
     for (const session of this.sessions.values()) session.close();
   }
+}
+
+/** Those whose bytes this page has. */
+function inFiles(files: readonly { readonly source: Blob | null }[]): Unkept {
+  const { length } = files.filter(({ source }) => source);
+  return length > 1 ? 'files' : length ? 'file' : null;
 }
 
 const isEverySwarm = (leaving: readonly string[]) =>
