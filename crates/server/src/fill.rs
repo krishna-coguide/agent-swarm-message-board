@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use qualm_wire::{Listed, PULLED_MAX_ITEMS, Part};
+use qualm_wire::{INBOX, Listed, PULLED_MAX_ITEMS, Part};
 
 /// Works out what fits into an answer. It asks for one line at a time, so that the caller reads
 /// hardly more than it sends.
@@ -38,7 +38,7 @@ impl Filling {
         let room = room - 2; // The brackets around the items.
         let parts = parts.into_iter().map(|(part, unread)| {
             let turn = match part.subscription.as_str() {
-                "inbox" => Turn::First,
+                INBOX => Turn::First,
                 _ => Turn::Round(0),
             };
             return Filled { part, unread, turn };

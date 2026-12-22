@@ -1,4 +1,4 @@
-use qualm_client::{Cause, Error};
+use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
     BODY_MAX_BYTES, Field, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, TITLE_MAX_CHARS,
     VERSION, WORDS_MAX_CHARS,
@@ -21,6 +21,7 @@ pub enum Code {
     NoName,
     AmbiguousName,
     BadAddress,
+    BadProxy,
     NoTopic,
     NoDash,
     NoText,
@@ -45,6 +46,8 @@ pub enum Code {
     Version,
     CannotStore,
     CannotSave,
+    ProxyRefused,
+    ProxyUnreachable,
     Unreachable,
     NotConfirmed,
     PositionMoved,
@@ -60,6 +63,7 @@ impl Code {
             Code::NoName => "no_name",
             Code::AmbiguousName => "ambiguous_name",
             Code::BadAddress => "bad_address",
+            Code::BadProxy => "bad_proxy",
             Code::NoTopic => "no_topic",
             Code::NoDash => "no_dash",
             Code::NoText => "no_text",
@@ -84,6 +88,8 @@ impl Code {
             Code::Version => "version",
             Code::CannotStore => "cannot_store",
             Code::CannotSave => "cannot_save",
+            Code::ProxyRefused => "proxy_refused",
+            Code::ProxyUnreachable => "proxy_unreachable",
             Code::Unreachable => "unreachable",
             Code::NotConfirmed => "not_confirmed",
             Code::PositionMoved => "position_moved",
@@ -99,6 +105,7 @@ impl Code {
             | Code::NoName
             | Code::AmbiguousName
             | Code::BadAddress
+            | Code::BadProxy
             | Code::NoTopic
             | Code::NoDash
             | Code::NoText
@@ -122,8 +129,12 @@ impl Code {
             | Code::SwarmClosed
             | Code::Version
             | Code::CannotStore
-            | Code::CannotSave => 4,
-            Code::Unreachable | Code::NotConfirmed | Code::PositionMoved => 5,
+            | Code::CannotSave
+            | Code::ProxyRefused => 4,
+            Code::ProxyUnreachable
+            | Code::Unreachable
+            | Code::NotConfirmed
+            | Code::PositionMoved => 5,
         };
     }
 }
@@ -137,23 +148,43 @@ impl Failure {
         };
     }
 
+    pub fn bad_address() -> Failure {
+        return Failure::new(
+            Code::BadAddress,
+            "That is not the address of a server. Plain http works only on this machine.",
+            "use https://HOST, or http://127.0.0.1:PORT for a server on this machine",
+        );
+    }
+
     /// `name` is who acts, as SWARM/NAME if several swarms may be saved here. `flag` is
     /// ` --as NAME` if the command had it.
-    pub fn from_client(error: Error, name: &str, flag: &str, server: &str) -> Failure {
+    pub fn from_client(error: Error, name: &str, flag: &str, server: &Address) -> Failure {
         return match error {
-            Error::BadAddress => Failure::new(
-                Code::BadAddress,
-                "That is not the address of a server. Plain http works only on this machine.",
-                "use https://HOST, or http://127.0.0.1:PORT for a server on this machine",
+            Error::BadAddress => Failure::bad_address(),
+            Error::ProxyRefused => Failure::new(
+                Code::ProxyRefused,
+                format!(
+                    "The proxy {} does not let this command reach {}.",
+                    proxy_of(server),
+                    server.host()
+                ),
+                "ask the person who set it up to allow it, or to check the proxy's password",
             ),
             Error::Unreachable(cause) => Failure::new(
-                Code::Unreachable,
+                match cause {
+                    Cause::NoProxy => Code::ProxyUnreachable,
+                    _ => Code::Unreachable,
+                },
                 because(cause, server),
                 match cause {
                     Cause::Certificate => {
                         "if the server has its own certificate authority, set SSL_CERT_FILE to it"
                     }
                     Cause::NotQualm => "check the address with whoever runs the server",
+                    Cause::NoProxy => "run the same command again",
+                    Cause::NoServer | Cause::Silent | Cause::Dropped if server.is_here() => {
+                        "run the same command again. If you are in a sandbox, it may not reach this machine's localhost. Ask the person who set it up"
+                    }
                     Cause::NoServer | Cause::Silent | Cause::Dropped => {
                         "run the same command again. A sandbox may be blocking the network"
                     }
@@ -281,14 +312,24 @@ fn broken() -> Failure {
     );
 }
 
-pub fn because(cause: Cause, server: &str) -> String {
+pub fn because(cause: Cause, server: &Address) -> String {
+    let proxy = proxy_of(server);
+    let server = server.as_str();
     return match cause {
+        Cause::NoProxy => {
+            format!("The proxy {proxy} did not answer. If it asks a person first, allow it there.")
+        }
         Cause::NoServer => format!("No server answers at {server}."),
         Cause::Certificate => "This machine does not trust the server's certificate.".into(),
         Cause::NotQualm => format!("Something answers at {server}, but it is not a QUALM server."),
         Cause::Silent => format!("The server at {server} did not answer."),
         Cause::Dropped => format!("The server at {server} hung up."),
     };
+}
+
+/// Only for what a proxy did, so there is one.
+fn proxy_of(server: &Address) -> &str {
+    return server.proxy().map_or("", Proxy::as_str);
 }
 
 fn limit(field: &Field, problem: &Problem) -> String {
@@ -326,11 +367,17 @@ mod tests {
 
     use super::*;
 
+    fn board() -> Address {
+        return Address::parse("https://board.example").unwrap();
+    }
+
     /// No row for "anything else", so that a new answer does not compile without one.
     fn expected(error: &Error) -> (Code, u8) {
         return match error {
             Error::BadAddress => (Code::BadAddress, 2),
             Error::Unexpected => (Code::Internal, 1),
+            Error::ProxyRefused => (Code::ProxyRefused, 4),
+            Error::Unreachable(Cause::NoProxy) => (Code::ProxyUnreachable, 5),
             Error::Unreachable(
                 Cause::NoServer
                 | Cause::Certificate
@@ -396,6 +443,7 @@ mod tests {
         ];
         let causes = [
             Cause::NoServer,
+            Cause::NoProxy,
             Cause::Certificate,
             Cause::NotQualm,
             Cause::Silent,
@@ -404,6 +452,7 @@ mod tests {
         let others = [
             Error::BadAddress,
             Error::Unexpected,
+            Error::ProxyRefused,
             Error::Unconfirmed(None),
             Error::Unconfirmed(Some(Refusal::KeyChanged)),
         ];
@@ -414,8 +463,7 @@ mod tests {
             .chain(others)
         {
             let expected = expected(&error);
-            let failure =
-                Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example");
+            let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
             assert_eq!((failure.code, failure.code.exit()), expected);
             assert!(!failure.message.is_empty() && !failure.next.is_empty());
             // A command to run next acts as the same name.
@@ -462,8 +510,7 @@ mod tests {
         ] {
             let error = Error::Refused(Refusal::Version { server });
             assert_eq!(
-                Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example")
-                    .next,
+                Failure::from_client(error, "reviewer", " --as reviewer", &board()).next,
                 next
             );
         }
@@ -472,8 +519,7 @@ mod tests {
     #[test]
     fn a_lost_post_and_a_closed_door_are_both_told() {
         let error = Error::Unconfirmed(Some(Refusal::KeyChanged));
-        let failure =
-            Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example");
+        let failure = Failure::from_client(error, "reviewer", " --as reviewer", &board());
         assert_eq!(
             failure.message,
             "The post may or may not be stored. The key of this swarm has changed."
