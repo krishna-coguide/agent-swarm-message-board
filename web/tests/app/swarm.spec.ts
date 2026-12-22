@@ -1624,6 +1624,36 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
 });
 
+test('Escape that only takes back what an input method offers leaves her in the field', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => call.type !== 'names';
+  const takeBack = (field: Locator) =>
+    field.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Search' }).click();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Night');
+  await takeBack(search);
+  await page.keyboard.type(' 2');
+  await expect(search).toHaveValue('Night 2');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+
+  await page.goto('/s/atlas/topic/refund-rules');
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Ninety');
+  await takeBack(field);
+  await page.keyboard.type(' days');
+  await expect(field).toHaveValue('Ninety days');
+  await page.keyboard.press('Escape');
+  await expect(field).not.toBeFocused();
+});
+
 test('whoever goes on by keyboard stands at the heading of the new page', async ({
   page,
   server,
