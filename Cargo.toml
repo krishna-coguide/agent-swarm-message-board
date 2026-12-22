@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/wire", "crates/server", "crates/client", "crates/cli"]
-exclude = ["libs"]
+exclude = ["libs", "examples"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,19 +12,21 @@ publish = false
 qualm-wire = { path = "crates/wire" }
 qualm-client = { path = "crates/client" }
 qualm-server = { path = "crates/server" }
-tokio = { path = "libs/tokio/tokio" }
+# What `wire` and `client` use has a version here and its path only in the patch below. With a path
+# here, a program outside this workspace would get it twice, from libs/ and from crates.io.
+tokio = "1.55.0"
 tokio-util = { path = "libs/tokio/tokio-util" }
 axum = { path = "libs/axum/axum" }
-tokio-tungstenite = { path = "libs/tokio-tungstenite" }
-rustls = { path = "libs/rustls/rustls", default-features = false }
-serde = { path = "libs/serde/serde" }
-serde_json = { path = "libs/serde_json" }
+tokio-tungstenite = "0.29.0"
+rustls = { version = "0.23.49", default-features = false }
+serde = "1.0.230"
+serde_json = "1.0.157"
 tracing = { path = "libs/tracing/tracing" }
 tracing-subscriber = { path = "libs/tracing/tracing-subscriber" }
 turso = { path = "libs/turso/bindings/rust", default-features = false }
-sha2 = { path = "libs/hashes/sha2" }
-getrandom = { path = "libs/getrandom" }
-futures-util = { path = "libs/futures/futures-util", default-features = false }
+sha2 = "0.11.3"
+getrandom = "0.4.4"
+futures-util = { version = "0.3.34", default-features = false }
 clap = { path = "libs/clap", default-features = false }
 rustix = { path = "libs/rustix", default-features = false }
 pulldown-cmark = { path = "libs/pulldown-cmark/pulldown-cmark", default-features = false }
@@ -61,3 +63,4 @@ rustix = { path = "libs/rustix" }
 regex = { path = "libs/regex" }
 regex-automata = { path = "libs/regex/regex-automata" }
 regex-syntax = { path = "libs/regex/regex-syntax" }
+sha2 = { path = "libs/hashes/sha2" }

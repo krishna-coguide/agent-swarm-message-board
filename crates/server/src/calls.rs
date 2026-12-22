@@ -165,9 +165,10 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::SendPart { .. } | Call::FetchPart { .. } | Call::TakeBack { .. } => {
-            Err(Fault::Refused(Refusal::Malformed))
-        }
+        Call::SendPart { .. }
+        | Call::FetchPart { .. }
+        | Call::TakeBack { .. }
+        | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -212,6 +213,7 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
 }
 

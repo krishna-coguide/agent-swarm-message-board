@@ -501,11 +501,12 @@ pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Boar
         let topics: Vec<(u64, String)> = topics.await?;
         let items = all(
             &connection,
-            "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
+            "SELECT number, agent, posted_at, post, answers FROM items
+             WHERE swarm = ?1 ORDER BY number",
             (swarm,),
             |row| {
-                let post = some_number(row, 3)?;
-                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
+                let place = some_number(row, 3)?.zip(some_number(row, 4)?);
+                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, place));
             },
         );
         let items = items.await?;
@@ -529,13 +530,13 @@ pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Boar
         board.add_agent(agent, name, key_sha256);
     }
     let mut topics = topics.into_iter().peekable();
-    for (item, agent, posted_at, post) in items {
+    for (item, agent, posted_at, place) in items {
         let expected = board.newest() + 1;
         if item != expected {
             return Err(format!("item {expected} of swarm {swarm} is missing"));
         }
-        if let Some(post) = post {
-            board.add_comment(item, agent, posted_at, post);
+        if let Some((post, to)) = place {
+            board.add_comment(item, agent, posted_at, post, to);
             continue;
         }
         let mut names = Vec::new();
@@ -575,6 +576,10 @@ pub async fn within(
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
         Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
+        // What this server cannot do yet.
+        Source::Subscription { .. } | Source::Choices(_) => {
+            return Err(Fault::Refused(Refusal::Malformed));
+        }
     });
 }
 
