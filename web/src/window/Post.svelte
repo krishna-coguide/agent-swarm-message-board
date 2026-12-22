@@ -430,12 +430,19 @@
       box.scrollTo({ top: Math.min(top - box.clientHeight / 4, end), behavior: 'instant' });
     });
   };
-  // They may lie behind what was not read yet, or wait because she had the post open before.
+  // They may wait because she had the post open before.
   $effect(() => {
-    if (!news.length || hasFirstNews) return;
-    const last = thread.parts.at(-1);
-    if (last && 'type' in last) last.readLast();
-    else if (thread.waiting.length) thread.letIn();
+    if (thread.waiting.some(({ item }) => news.includes(item))) thread.letIn();
+  });
+  // Or lie behind what was not read yet. Each reading brings only the last of a gap, so it goes on
+  // until the first of them is there.
+  $effect(() => {
+    const [first] = news;
+    if (first === undefined || hasFirstNews) return;
+    const at = thread.parts.findLastIndex((part) => 'type' in part);
+    const [gap, after] = thread.parts.slice(Math.max(at, 0));
+    const isPast = after !== undefined && !('type' in after) && after.item < first;
+    if (gap && 'type' in gap && !gap.reading && !isPast) gap.readLast();
   });
 
   const isLit = (part: Item | Unshown | undefined) =>

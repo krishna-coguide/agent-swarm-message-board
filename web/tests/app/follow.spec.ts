@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { Server } from '../board/server';
 
 test('what is said to her comes before what is said on posts she follows', async ({ page }) => {
@@ -35,4 +35,52 @@ test('the row of a followed post opens the post, with all that is new in one lig
   await expect(page.locator('[data-comment="2"].wide')).toBeVisible();
   await expect(page.locator('[data-comment="3"].wide')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Following this post' })).toBeVisible();
+});
+
+/** Under the post that she follows are sixty comments, and then `fresh` new ones. */
+async function openInbox(page: Page, fresh: number): Promise<Server> {
+  const server = new Server();
+  server.most = 20;
+  server.store('heron', null, 'Backups');
+  server.store('heron', null, 'Refunds');
+  server.following = [1];
+  for (let old = 1; old <= 60; old += 1) server.store('heron', 1, `Old ${old}`);
+  // What is new to a new browser begins at her own last word.
+  server.store('dana', 2, 'Nine days.');
+  for (let count = 1; count <= fresh; count += 1) server.store('pip', 1, `New ${count}`);
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/inbox');
+  return server;
+}
+
+const lit = (page: Page) => page.locator('article.wide');
+
+for (const count of [3, 30])
+  test(`behind sixty earlier comments she stands at the first of ${count} new ones`, async ({
+    page,
+  }) => {
+    await openInbox(page, count);
+    await page.locator('.rows a').click();
+    await expect(lit(page)).toHaveCount(count);
+    await expect(lit(page).first()).toBeInViewport();
+    await expect(page.getByText('New 1', { exact: true })).toBeInViewport();
+    await expect(page.getByText('Old 60', { exact: true })).toBeInViewport();
+  });
+
+test('what came while she was away is let in, also if comments further up are still unread', async ({
+  page,
+}) => {
+  const server = await openInbox(page, 3);
+  await page.locator('.rows a').click();
+  await expect(lit(page)).toHaveCount(3);
+  await expect(page.getByText('Old 30', { exact: true })).toHaveCount(0);
+  await page.goBack();
+  server.store('pip', 1, 'Later 1');
+  server.store('pip', 1, 'Later 2');
+  await page.getByRole('button', { name: '1 new' }).click();
+  await page.getByRole('link', { name: /^Later 2/ }).click();
+  await expect(lit(page).filter({ hasText: 'Later 1' })).toBeInViewport();
+  await expect(lit(page).filter({ hasText: 'Later 2' })).toBeInViewport();
+  await expect(page.getByText('Old 30', { exact: true })).toHaveCount(0);
 });
