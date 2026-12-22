@@ -12,6 +12,7 @@
   import { cutOff } from './cutOff';
   import { type Laid, linkedIn } from './laid';
   import { edgeOf, isOneLine, lettersFor } from './letters';
+  import Hidden from './Hidden.svelte';
   import Lies from './Lies.svelte';
   import { spokenIn } from './words';
 
@@ -22,6 +23,12 @@
     laid: Laid;
     /** Where his part of the table ends, if what he lays there lies beside it. */
     side: number | null;
+    /** Something lies there besides the sentence. */
+    isLying: boolean;
+    /** Hers has its place. One press opens it. */
+    isHidden: boolean;
+    /** Hers lies beside it. */
+    isShared: boolean;
     /** The birds make room for what lies below the sentence. */
     isGiving: boolean;
     /** Around what everybody looks at. */
@@ -49,6 +56,9 @@
     now,
     laid,
     side,
+    isLying,
+    isHidden,
+    isShared,
     isGiving,
     lie,
     before,
@@ -65,11 +75,13 @@
 
   const REST_HEIGHT = 28;
 
-  const isLying = $derived(laid.files.length > 0 || laid.text !== '');
   /** The sentence before gives way to it. */
-  const isAlone = $derived(isBrief || isLying);
+  const isAlone = $derived(isBrief || isLying || side !== null);
+  /** From three on the table keeps its height without the one before, and the sentence its place. */
+  const isLone = $derived(isSeated && !isPhone && !before && !isAlone);
   const edge = $derived(edgeOf(width));
   const GAP = 24;
+  const SHARED = 240;
   const roomFor = ({ kind }: Item | Listed) => ({
     width,
     isPhone,
@@ -143,11 +155,17 @@
     </p>
   {/each}
 </div>
-<div class={{ now: true, aside: side !== null, only: !laid.sentence }}>
+<div class={{ now: true, lone: isLone, aside: side !== null, only: !laid.sentence }}>
   {#each [now] as item (item.item)}
     <div in:rise out:sink>
       <p class="who">
         <b>{item.author}</b>
+        {#if isHidden && 'mentions' in item}
+          <span class="hidden">
+            {#if laid.files.length}<Hidden {item} {laid} swarm={board.swarm} />{/if}
+            {#if laid.text || isCut}<a href={rest}>Read the rest</a>{/if}
+          </span>
+        {/if}
         {#if waiting}
           <button
             type="button"
@@ -171,7 +189,7 @@
         <div
           class={{
             words: true,
-            alone: (!before || isAlone) && side === null,
+            alone: (!before || isAlone) && side === null && !isLone,
             brief: isBrief,
             lying: isLying,
           }}
@@ -194,13 +212,14 @@
           {/if}
         </div>
       {/if}
-      {#if isLying && !isBrief && 'mentions' in item}
+      {#if isLying && !isHidden && 'mentions' in item}
         <div class="thing" style:left={side && `${side + GAP - edge}px`}>
           <Lies
             {item}
             {laid}
             swarm={board.swarm}
-            beside={side && width - side - GAP - edge}
+            beside={side && (isShared ? SHARED : width - side - GAP - edge)}
+            {isShared}
             taken={laid.sentence ? Math.max(0, high - ONE_LINE) : 0}
             {isGiving}
             {isPhone}
@@ -213,7 +232,7 @@
     </div>
   {/each}
 </div>
-{#if isCut && (!isLying || isBrief)}
+{#if isCut && !isLying}
   <a class="rest" href={rest}>Read the rest<Icon name="unfold" /></a>
 {/if}
 
@@ -231,6 +250,23 @@
     font-weight: 650;
   }
 
+  .hidden {
+    display: flex;
+    gap: 12px;
+    margin-left: 12px;
+
+    :global(:is(a, button)) {
+      height: auto;
+      color: var(--text-2);
+      font-weight: 500;
+      text-decoration: none;
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
   .note {
     margin: 0 6px 0 auto;
   }
@@ -240,7 +276,7 @@
     padding-right: 6px;
 
     b {
-      margin-right: 9px;
+      margin-right: 8px;
     }
 
     /* The large sentence itself, only smaller. */
@@ -255,12 +291,17 @@
 
   .now {
     position: relative;
+
+    /* As high as the line of the one before. */
+    &.lone {
+      margin-top: 36px;
+    }
   }
 
   /* The sentence stands where it does with the one before above it, and beside it the thing hangs from
    * the edge of the table. */
   .aside {
-    height: 113px;
+    height: 112px;
     margin-top: 36px;
 
     &.only .who {
@@ -270,6 +311,8 @@
     .thing {
       position: absolute;
       top: -61px;
+      /* It may have lain below the sentence, and the table has to get as long as the room first. */
+      animation: appear 0.15s 0.25s backwards;
     }
   }
 
@@ -348,6 +391,18 @@
       &.alone.lying {
         margin-top: 5px;
       }
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aside .thing {
+      animation: none;
     }
   }
 </style>

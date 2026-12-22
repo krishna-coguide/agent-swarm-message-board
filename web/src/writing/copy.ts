@@ -26,7 +26,8 @@ export function endOf(copy: HTMLElement, text: string, at: number): Point {
     const last = [...range.getClientRects()].at(-1);
     if (last) return { x: last.right, y: last.top + last.height / 2 };
   }
-  const line = node as HTMLElement;
+  // A letter that is not shown has no place, and its line has none either.
+  const line = node instanceof HTMLElement ? node : (node.parentElement ?? copy);
   const { left: x, top } = line.getBoundingClientRect();
   return { x, y: top + parseFloat(getComputedStyle(line).lineHeight) / 2 };
 }

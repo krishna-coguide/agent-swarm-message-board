@@ -43,7 +43,7 @@
     position: static;
     width: auto;
     margin: 0;
-    padding: 0 2px;
+    padding: 0 2px 4px;
     border: 0;
     background: none;
     color: inherit;

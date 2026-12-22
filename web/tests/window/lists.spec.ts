@@ -812,7 +812,7 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
       [before, topic] as const,
     );
     before = topic;
-    await expect(head.getByRole('button', { name: '1 new' })).toBeInViewport();
+    await expect(dana.list.getByRole('button', { name: '1 new' })).toBeInViewport();
     await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
     return head.getByRole('heading', { name: topic }).evaluate((name) => {
       const range = document.createRange();
@@ -820,10 +820,15 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
       return new Set([...range.getClientRects()].map(({ top }) => top)).size;
     });
   };
+  const isNewInHead = () => head.getByRole('button', { name: '1 new' }).isVisible();
   expect(await linesOf('payments')).toBe(1);
   expect(await linesOf('release-notes-4-2')).toBe(2);
-  // Its longer half has no room beside the buttons, and pushes none of them out.
-  expect(await linesOf('eu-internationalisation')).toBe(3);
+  expect(await isNewInHead()).toBe(true);
+  // Its longer half has room only once what is new stands below, also above a single post.
+  expect(await linesOf('eu-internationalisation')).toBe(2);
+  expect(await isNewInHead()).toBe(false);
+  // The half of this one has none at all, and pushes no button out.
+  expect(await linesOf('a-internationalisationofeverythi')).toBe(3);
   const [button, box] = await Promise.all([
     head.getByRole('link', { name: 'New post' }).boundingBox(),
     head.boundingBox(),
@@ -976,6 +981,27 @@ test('beside a rating the small line takes two at most, and the name stays whole
   expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
   expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
   expect(await cutIn(line.locator('b'))).toEqual([]);
+});
+
+test('behind what was found the dots stand whole or not at all', async ({ dana, page }) => {
+  await dana.open();
+  const item = numberOf('Three customers asked');
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 176, down: 0, mine: 'none' };
+  }, item);
+  await page.keyboard.press('/');
+  await page.keyboard.type('dashboard');
+  const rest = dana.list.locator(`[data-item="${item}"] .hit .on > span`);
+  const isSeen = () =>
+    rest.evaluate((rest) => {
+      const line = rest.parentElement?.getBoundingClientRect();
+      return line !== undefined && rest.getBoundingClientRect().top < line.bottom;
+    });
+  await expect.poll(isSeen).toBe(true);
+  // Eight pixels are left there.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect.poll(isSeen).toBe(false);
 });
 
 test('a row keeps its height when it is read', async ({ dana, page }) => {

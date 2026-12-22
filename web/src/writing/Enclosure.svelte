@@ -1,24 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
   import { addressOf, endingOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
-
-  const REMARKS: Record<Remark, string> = {
-    stands_still: 'This will not move once it is posted.',
-    too_large:
-      'This is too large to show here, so it can only be saved. At half the width it would show.',
-    far_too_large:
-      'This is too large to show here, so it can only be saved. A smaller picture would show.',
-    only_saved: "This can't be shown here, only saved.",
-    photo_may_tell: 'This photo may say where it was taken.',
-    film_may_tell: 'This film may say where it was taken.',
-    film_lost: 'Without its film.',
-  };
+  import { remarkOn } from './remarks';
 
   type Props = {
     file: FileLine;
@@ -130,7 +118,7 @@
 {/snippet}
 
 {#snippet remarks()}
-  {#each upload.remarks as remark (remark)}<p>{REMARKS[remark]}</p>{/each}
+  {#each upload.remarks as remark (remark)}<p>{remarkOn(remark)}</p>{/each}
 {/snippet}
 
 {#if isPicture}

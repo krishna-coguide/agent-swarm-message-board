@@ -17,7 +17,7 @@
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
-  import { type Laid, laidIn, shortened } from './laid';
+  import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor } from './letters';
   import type { Morning } from './morning.svelte';
   import Said from './Said.svelte';
@@ -34,8 +34,9 @@
     side: number | null;
     /** The birds make room for what lies below his sentence. */
     isGiving: boolean;
-    /** Around what everybody looks at. */
+    /** Around what everybody looks at, and around what only she sees so far. */
     lie: Attachment<HTMLElement>;
+    lieHers: Attachment<HTMLElement>;
     /** Leads to New post, with what is begun there. */
     onnewpost?: () => void;
     /** The height of what was said. */
@@ -51,6 +52,7 @@
     side,
     isGiving,
     lie,
+    lieHers,
     onnewpost,
     above = $bindable(),
     below = $bindable(),
@@ -88,14 +90,6 @@
     return () => clearTimeout(timer);
   });
   const seen = $derived(isSeated ? standing : now);
-  /** What he says, and what lies there. Beside the large seat there is room for less. */
-  const layOut = (item: Item | Listed): { laid: Laid; side: number | null } => {
-    const laid = side === null ? laidIn(item) : shortened(laidIn(item));
-    const isLying = holds === null && (laid.files.length > 0 || laid.text !== '');
-    return { laid, side: isLying ? side : null };
-  };
-  /** Sentence and line go to the left for it, once the one before has sat down. */
-  const mine = $derived(seen ? layOut(seen).side : null);
   const answered = $derived.by(() => {
     const at = said.findIndex(({ item }) => item === seen?.item);
     return said.slice(0, at < 0 ? undefined : at + 1).findLast(({ author }) => author !== board.me);
@@ -109,7 +103,7 @@
   /** After the wait it is hers again, and she writes on where it stands. */
   const isLocked = $derived(sent !== null && !isLate);
   /** Another post is begun under New post, and both would become one. */
-  const isApart = $derived(isPost && isLate && draft.changedAt !== null);
+  const isOtherBegun = $derived(isPost && isLate && draft.changedAt !== null);
   /** Why it waits or has waited, in two lines. */
   const wait = $derived.by((): [string, string] | null => {
     if (!sent) return null;
@@ -149,12 +143,15 @@
   /** Who has just come. */
   let came = $state<string | null>(null);
   const CAME_MS = 4000;
-  // Whoever is there when it is first known has not come just now.
-  const count = $derived(board.busy ? morning.birds.length : 0);
-  let known = untrack(() => count);
+  // Whoever is there when it is first known has not come just now. As one text: the list is made anew
+  // with each word that is said.
+  const here = $derived(board.busy ? morning.birds.join(' ') : '');
+  let known = untrack(() => here);
   $effect(() => {
-    came = known > 0 && count > known && count > 2 ? untrack(() => others[0] ?? null) : null;
-    known = count;
+    const names = here.split(' ');
+    const before = known.split(' ');
+    came = (known && names.length > 2 && names.findLast((name) => !before.includes(name))) || null;
+    known = here;
     const timer = setTimeout(() => (came = null), CAME_MS);
     return () => clearTimeout(timer);
   });
@@ -177,6 +174,36 @@
   let withFiles = $state<WithFiles>();
   /** Files stand in the line, with her words beside the first one. */
   const holds = $derived(!isPost && (isAdding || morning.holdsFiles) ? morning.on : null);
+  const edge = $derived(edgeOf(width));
+  /** Hers lies beside the sentence, and her words stay in the line. */
+  const isApart = $derived(holds !== null && side !== null);
+  const GAP = 24;
+  const ROOMY = 500;
+  /** Of the room at the right. */
+  const beside = $derived(side === null ? null : width - side - GAP - edge);
+  /** What he says, and what lies there. Beside the large seat there is room for less. Hers lies
+   * beside his where both fit, and takes its place where they do not. */
+  const layOut = (item: Item | Listed) => {
+    const laid = side === null ? laidIn(item) : shortened(laidIn(item));
+    const isLying = laid.files.length > 0 || laid.text !== '';
+    const isHidden = holds !== null && (beside === null || beside < ROOMY);
+    return {
+      laid,
+      side: isLying || isApart ? side : null,
+      isHidden: isLying && isHidden,
+      isLying,
+    };
+  };
+  const OTHER = 280;
+  /** The height of what is remarked about her files. */
+  let warned = $state(0);
+  const hersAt = $derived.by(() => {
+    if (!isApart || side === null || !now) return null;
+    const { isLying, isHidden } = layOut(now);
+    return side + GAP + (isLying && !isHidden ? OTHER : 0);
+  });
+  /** Sentence and line go to the left for it, once the one before has sat down. */
+  const mine = $derived(seen ? layOut(seen).side : null);
   let isFileRefused = $state(false);
   const problem = $derived.by(() => {
     if (isPost) return titleProblem(line);
@@ -205,8 +232,13 @@
    * from the start: so nothing in the room moves while she waits. */
   const isHeld = $derived(
     !isPost &&
-      holds === null &&
-      (sent || kept || isFileRefused || problem || unheard || isOffline || isOutdated),
+      (holds === null || isApart) &&
+      (sent ||
+        kept ||
+        unheard ||
+        isOffline ||
+        isOutdated ||
+        (!isApart && (isFileRefused || problem))),
   );
   let topicWidth = $state(0);
   // The sides of the table, the button, the gaps, and the longest sentence of a wait.
@@ -220,6 +252,9 @@
         ? unheard || wait || kept > 0 || (isPost && (problem || (refusal && !isFull)))
         : isTight && (wait || kept > 1)),
   );
+  const LONG_LINE = 500;
+  /** Only the short words fit beside the button. */
+  const isNarrow = $derived(isPhone || (mine !== null && mine < LONG_LINE));
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
   /** More than the name of somebody. */
@@ -244,7 +279,7 @@
     isFileRefused = false;
     if (!isPost) writeAnswer(morning.ownOf(next));
     // There she sees both, what has waited first.
-    else if (isApart) onnewpost?.();
+    else if (isOtherBegun) onnewpost?.();
     else {
       const own = morning.ownOf(next.replaceAll(/\s*\n\s*/g, ' '));
       regain();
@@ -301,7 +336,7 @@
   }
 
   async function addFiles(chosen: File[], at?: number): Promise<void> {
-    if (isApart) return onnewpost?.();
+    if (isOtherBegun) return onnewpost?.();
     flushSync(regain);
     if (!board.takesFiles) isFileRefused = true;
     else if (holds !== null) await withFiles?.enclose(chosen, at);
@@ -365,6 +400,7 @@
     if (canGoAgain) return retry();
     if (sent) return;
     if (canSend) isFileRefused = false;
+    else withFiles?.showBlocking();
     if (canSend && isWordy) kept ||= 1;
     if (!line.trim()) focus();
     else if (isPost && !topic) topicField?.focus();
@@ -429,7 +465,7 @@
   }
 
   const topicOnly = namesOnly((name) => {
-    if (isApart) return onnewpost?.();
+    if (isOtherBegun) return onnewpost?.();
     hasChosen = true;
     regain();
     Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
@@ -454,10 +490,13 @@
       quiet: progress === 'queued',
       held: isHeld,
       wordy: isWordy,
-      holds: holds !== null,
+      holds: holds !== null && !isApart,
+      apart: isApart,
       left: mine,
     }}
-    style:--table-air="{edgeOf(width)}px"
+    style:--table-air="{edge}px"
+    style:--hers={hersAt && `${hersAt}px`}
+    style:--warned="{isApart ? warned : 0}px"
     style:width={mine && `${mine}px`}
     style:margin-bottom="{spare}px"
     onsubmit={send}
@@ -497,7 +536,8 @@
             joined={silent ?? morning.coming ?? came}
             isUngreeted={silent !== null && line === '' && !isGreeted}
             {isSeated}
-            isBrief={holds !== null}
+            isBrief={holds !== null && !isApart}
+            isShared={isApart}
             {width}
             {isPhone}
           />
@@ -521,6 +561,9 @@
             {sent}
             {isLocked}
             onwrite={writeAnswer}
+            {isApart}
+            lie={lieHers}
+            bind:warned
             people={others}
             {label}
             onsend={() => button?.click()}
@@ -600,7 +643,7 @@
               {reasonOf(refusal, board.swarm, sent)}
             {:else if isUnsure}
               <b>Not confirmed.</b>
-              {#if !isPhone}It may be there already.{/if}
+              {#if !isNarrow}It may be there already.{/if}
               {#if isPost && !isPhone}<br />{/if}
               Retrying is safe.
               {#if isPost && !isPhone}It will never be there twice.{/if}
@@ -610,11 +653,12 @@
               {problem}
             {:else if isOffline}
               <b>No connection.</b>
-              <span>{isPhone ? 'It' : 'Go on writing, it'} is kept here.</span>
+              <span>{isNarrow ? 'It' : 'Go on writing, it'} is kept here.</span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
             {:else if holds !== null}
-              Words stay for good, so no secrets. Files stay while there is room.
+              <span class="keeps">Words stay for good, so no secrets.</span>
+              <span class="keeps">Files stay while there is room.</span>
             {:else if isPost && !shown && !others.length}
               <span class="hint">
                 <span>A hello is enough.</span> <span>The next one will find it.</span>
@@ -706,6 +750,9 @@
 
 <style>
   .table {
+    /* By night a little lighter than elsewhere: the ground is darker here. */
+    --line: light-dark(#00000012, #ffffff14);
+
     position: absolute;
     right: var(--table-side, calc(50% - 320px));
     bottom: 0;
@@ -1002,7 +1049,7 @@
     margin-left: auto;
     padding: 0 18px;
     border-radius: 10px;
-    background: var(--on);
+    background: var(--line);
     color: var(--text-3);
     font-weight: 600;
 
@@ -1012,7 +1059,7 @@
     }
 
     &:disabled {
-      background: var(--on);
+      background: var(--line);
       color: var(--text-3);
     }
   }
@@ -1057,18 +1104,18 @@
       grid-template-columns: 1fr auto auto;
       align-items: end;
       padding-top: 15px;
-      border-top: 1px solid var(--edge);
+      border-top: 1px solid var(--line);
     }
 
     .said {
       padding-bottom: 20px;
 
-      &:has(:global(.before)) {
+      &:has(:global(:is(.before, .lone))) {
         padding-bottom: 35px;
       }
 
       &:has(:global(.lies)) {
-        padding-bottom: 17px;
+        padding-bottom: 16px;
       }
 
       &:has(:global(.aside)) {
@@ -1101,7 +1148,7 @@
     }
 
     .invitation {
-      margin-left: 4px;
+      margin-left: 5px;
       color: var(--text-3);
 
       b {
@@ -1156,6 +1203,41 @@
       }
     }
 
+    /* What she shows lies at the right, and what is said about it below that. */
+    &.apart {
+      --short: max(0px, var(--warned) - 44px);
+      --below-hers: calc(193px - var(--short));
+
+      .how {
+        display: none;
+      }
+
+      &:not(.held) .status {
+        position: absolute;
+        top: var(--below-hers);
+        left: var(--hers);
+        display: block;
+        width: 240px;
+        font-size: 13px;
+        line-height: 18px;
+      }
+
+      /* What lies there is no picture, or one that is gone. */
+      &:has(:global([data-front='row'])) {
+        --below-hers: 88px;
+      }
+
+      &:has(:global([data-front='name'])) {
+        --below-hers: 60px;
+      }
+
+      /* A remark about one of them has the same place, and goes first. */
+      &:has(:global(.files > .remarks > p)) .keeps,
+      &:not(.held, :has(.keeps)) :global(.files > .remarks) {
+        display: none;
+      }
+    }
+
     /* Her line and what is said about it are as high together as the button beside them. */
     &.held {
       .write {
@@ -1173,6 +1255,13 @@
       .copy,
       textarea {
         padding: 0;
+      }
+
+      /* The field with what she shows beside the sentence. */
+      .write :global(.files) {
+        grid-row: 1;
+        padding: 0;
+        line-height: 22px;
       }
 
       .status {
@@ -1226,10 +1315,16 @@
       padding: 20px 20px 14px;
     }
 
+    /* What is said there lies below it. */
     .invite {
       position: absolute;
       top: 20px;
       right: 20px;
+      pointer-events: none;
+
+      > :global(*) {
+        pointer-events: auto;
+      }
     }
 
     .away > :global(button) {

@@ -78,8 +78,19 @@ export class Morning {
     return this.#rows?.[0]?.listed ?? null;
   });
 
-  /** That post, if it is another than the one on the table. It stands there last. */
-  readonly news = $derived.by(() => (this.end?.item === this.on ? null : this.end));
+  /** After which sentence the title of another post was asked to the table. */
+  #endsAfter = $state<number | null>(null);
+
+  /** That post, if it is another than the one on the table. It stands there last, and comes like any
+   * other sentence: her own at once, and else when the one before has been read. */
+  readonly news = $derived.by((): Listed | null => {
+    const isHeard =
+      this.end?.author === this.#board.me || this.#endsAfter === (this.said.at(-1)?.item ?? 0);
+    return isHeard && this.#endsOnAnother ? this.end : null;
+  });
+
+  /** It is there, and its title is not on the table yet. */
+  readonly isEndWaiting = $derived.by(() => this.#endsOnAnother && this.news === null);
 
   /** The post that the line answers, or null if the line is a post itself. A line stays what it
    * was when it was begun: a hello must not become a comment because somebody else was faster. */
@@ -190,11 +201,20 @@ export class Morning {
 
   /** What waits comes to the table. What stands in the line answers it from then on. */
   hear(): void {
+    // What else waits is in the window, and there is only one change.
+    if (this.isEndWaiting) {
+      this.#endsAfter = this.said.at(-1)?.item ?? 0;
+      return;
+    }
     const next = this.waiting.at(-1);
     if (!next) return;
     this.#heard = next.item;
     this.#thread?.letIn();
     if (this.on !== null && this.draft.body) this.draft.to = next.item;
+  }
+
+  get #endsOnAnother(): boolean {
+    return this.end !== null && this.end.item !== this.on;
   }
 
   get #fits(): boolean | null {
