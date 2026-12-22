@@ -16,7 +16,7 @@
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
   import Piece from './Piece.svelte';
-  import { birdSize, silentHours } from './places';
+  import { birdSize, silenceOf } from './places';
   import Register from './Register.svelte';
   import Speaking from './Speaking.svelte';
   import Title from './Title.svelte';
@@ -74,12 +74,25 @@
       ? 'Nothing new since you were here'
       : 'New since you were here';
   });
-  const hours = $derived(silentHours(page?.answer.topics ?? [], now()) ?? 0);
+  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
+   * nobody knows. */
+  const silence = $derived(
+    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
+  );
 
   const axis = $derived.by(() => {
     if (isQuiet) return isPhone ? 64 : 76;
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
+  });
+  const REST_MS = 500;
+  /** For a screen reader, once typing rests. */
+  let found = $state('');
+  $effect(() => {
+    const { length } = typing.hits;
+    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const timer = setTimeout(() => (found = isTyped ? says : ''), REST_MS);
+    return () => clearTimeout(timer);
   });
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
@@ -89,6 +102,8 @@
   let isArriving = $state(untrack(() => topics.arrive()));
   const arrived = () => (isArriving = false);
   const atItsPlace: Attachment<HTMLElement> = (box) => {
+    // Made anew it begins at the top.
+    void topics.page;
     box.scrollTop = untrack(() => topics.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
@@ -101,7 +116,6 @@
   async function again(): Promise<void> {
     arrived();
     await topics.again(room.moving);
-    box?.scrollTo(0, 0);
   }
 
   function press(event: KeyboardEvent): void {
@@ -181,6 +195,7 @@
         {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
       </span>
     {/if}
+    <p role="status">{found}</p>
     {#if topics.spoken && board.offlineSince === null}
       <button class="fresh" onclick={again}>
         <Icon name="send" size={14} />{topics.spoken} spoke
@@ -207,10 +222,8 @@
           {#if isPhone}<Herself size={axis} />{:else}<Bird name={board.me} size={axis} />{/if}
           <div>
             <h2>{sentence}</h2>
-            {#if !page.talking.length && hours > 0}
-              <div class="silence">
-                Nobody has spoken for {hours === 1 ? 'an hour' : `${hours} hours`}
-              </div>
+            {#if !page.talking.length && silence}
+              <div class="silence">Nobody has spoken for {silence}</div>
             {/if}
           </div>
         </div>
@@ -309,6 +322,14 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     white-space: nowrap;
+  }
+
+  p {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .fresh {

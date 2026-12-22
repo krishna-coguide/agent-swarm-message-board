@@ -30,6 +30,7 @@ futures-util = { version = "0.3.34", default-features = false }
 clap = { path = "libs/clap", default-features = false }
 rustix = { path = "libs/rustix", default-features = false }
 pulldown-cmark = { path = "libs/pulldown-cmark/pulldown-cmark", default-features = false }
+regex = { path = "libs/regex" }
 
 [workspace.lints.clippy]
 needless_return = "allow"
@@ -59,4 +60,7 @@ getrandom = { path = "libs/getrandom" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls" }
 rustix = { path = "libs/rustix" }
+regex = { path = "libs/regex" }
+regex-automata = { path = "libs/regex/regex-automata" }
+regex-syntax = { path = "libs/regex/regex-syntax" }
 sha2 = { path = "libs/hashes/sha2" }

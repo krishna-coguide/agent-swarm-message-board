@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
+  import { saidIn } from '../parts/said';
   import { balanceOf } from '../parts/Votes.svelte';
   import type { Item, Row } from '../wire';
   import type { Heard } from './heard.svelte';
@@ -19,9 +21,10 @@
     href: string;
     /** Both sides of its votes are shown. */
     isHeld: boolean;
-    vote: (row: Row, side: 'up' | 'down') => void;
+    /** Changes when new ones are let in. */
+    round: number;
   };
-  let { board, heard, row, rows, href, isHeld, vote }: Props = $props();
+  let { board, heard, row, rows, href, isHeld, round }: Props = $props();
 
   const listed = $derived(row.listed);
   const { up, down } = $derived(listed.votes);
@@ -31,7 +34,9 @@
   // The newest one is what one reads, unless most disagree.
   const isLarge = $derived(row === rows[0] && !(down && down >= up));
   const sides = $derived([up && `${up} up`, down && `${down} down`].filter(Boolean).join(', '));
-  const { words, isCut } = $derived(wordsIn(listed.opening ?? ''));
+  const { words, isCut } = $derived(
+    wordsIn(kind.type === 'post' ? (listed.opening ?? '') : saidIn(listed)),
+  );
   /** Large, it does not fit in the three lines it has. */
   let isLong = $state(false);
   const parts = $derived(isLarge && isLong ? firstSentenceOf(words) : null);
@@ -43,9 +48,13 @@
   // What needs a call of its own is asked for when it comes on view.
   let isSeen = $state(false);
 
-  const last = $derived(
-    kind.type === 'post' && (isLarge || isOwn) ? lastUnder(row, rows) : 'nobody',
-  );
+  // Decided once: a first answer would push down what somebody is reading.
+  const last = $derived.by(() => {
+    void round;
+    return untrack(() =>
+      kind.type === 'post' && (isLarge || isOwn) ? lastUnder(row, rows) : 'nobody',
+    );
+  });
   const lastWord = $derived(
     last !== 'nobody' && isSeen ? heard.wordUnder(listed.item, listed.author, last) : null,
   );
@@ -97,19 +106,6 @@
             {#if balance.count}<Icon name={balance.side} size={15} />{balance.count}{/if}
           </span>
           {#if up && down}<span class="both" aria-hidden="true">{sides}</span>{/if}
-        </span>
-      {:else if !isOwn}
-        <span class="votes arrows">
-          {#each ['up', 'down'] as const as side (side)}
-            <button
-              type="button"
-              aria-label={side === 'up' ? 'Agree' : 'Disagree'}
-              disabled={board.offlineSince !== null}
-              onclick={() => vote(row, side)}
-            >
-              <Icon name={side} size={15} />
-            </button>
-          {/each}
         </span>
       {/if}
     </Under>
@@ -214,30 +210,6 @@
     display: inline;
   }
 
-  .arrows {
-    position: relative;
-    z-index: 1;
-    gap: 2px;
-    margin-right: -4px;
-    color: var(--text-2);
-  }
-
-  /* Where nobody has voted nothing stands at rest. */
-  article:not(.held) .arrows:not(:focus-within) {
-    opacity: 0;
-  }
-
-  button {
-    height: 26px;
-    padding: 0 4px;
-    border-radius: 6px;
-
-    &:hover {
-      background: var(--on);
-      color: var(--text-1);
-    }
-  }
-
   .large {
     padding: 14px 0 22px;
 
@@ -287,15 +259,6 @@
     .large h2 {
       font-size: 26px;
       line-height: 33px;
-    }
-
-    .arrows {
-      margin-right: -9px;
-    }
-
-    button {
-      height: 34px;
-      padding: 0 9px;
     }
   }
 </style>

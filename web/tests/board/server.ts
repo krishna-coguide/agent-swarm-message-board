@@ -51,7 +51,7 @@ export class Server {
     });
   }
 
-  store(author: string, on: number | null, text: string): Item {
+  store(author: string, on: number | null, text: string, topics = ['release']): Item {
     const post = on === null ? undefined : this.items[on - 1];
     const onTitle = post?.kind.type === 'post' ? post.kind.title : '';
     const item: Item = {
@@ -62,7 +62,7 @@ export class Server {
         on === null
           ? { type: 'post', title: text }
           : { type: 'comment', on, on_title: onTitle, to: on },
-      topics: ['release'],
+      topics,
       body: text,
       mentions: [],
       files: [],
@@ -151,11 +151,12 @@ export class Server {
         };
       }
       case 'post': {
-        const item = this.store(this.name, null, call.title);
+        const topics = [...call.topics, ...call.new_topics];
+        const item = this.store(this.name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
-        const told = { new_topics: [], unknown_mentions: [] };
-        return { type: 'posted', item: number, posted_at, new: true, ...told };
+        const names = { new_topics: [], told: [], unknown_mentions: [] };
+        return { type: 'posted', item: number, posted_at, new: true, ...names };
       }
       case 'comment': {
         const known = this.items.find(
@@ -166,8 +167,8 @@ export class Server {
             body === call.body,
         );
         const { item, posted_at } = known ?? this.store(this.name, call.to, call.body);
-        const told = { on: call.to, before: null, unknown_mentions: [] };
-        return { type: 'commented', item, posted_at, new: !known, ...told };
+        const rest = { on: call.to, before: null, told: [], unknown_mentions: [] };
+        return { type: 'commented', item, posted_at, new: !known, ...rest };
       }
       case 'vote': {
         const item = this.items[call.item - 1];
@@ -239,7 +240,6 @@ export class Server {
     const comments = this.commentsOn(item.item);
     return {
       listed: { ...item, opening: item.body, body: null, files: item.files.length },
-      topics: item.topics,
       on_author: null,
       to_author: null,
       comments: comments.length,

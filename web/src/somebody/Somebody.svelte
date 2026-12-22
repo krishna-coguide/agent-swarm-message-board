@@ -7,7 +7,6 @@
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
   import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
-  import type { Row } from '../wire';
   import { type Around, NOBODY, speakingWith } from './company';
   import Portrait from './Portrait.svelte';
   import { Heard } from './heard.svelte';
@@ -37,7 +36,8 @@
   const isKnown = $derived(isLoaded && room.moving.answer !== null);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
   const around = $derived.by(() => {
-    void round;
+    // After more than 200 new ones the list comes a moment later.
+    void [round, list.talksWith];
     return isKnown ? untrack(gather) : null;
   });
 
@@ -74,9 +74,10 @@
     const scrolling = isPhone ? element.parentElement : element;
     if (!scrolling) return;
     scrolling.scrollTop = untrack(() => choice.places[place]) ?? 0;
-    untrack(() => sentences().find((one) => itemAt(one) === held))?.scrollIntoView({
-      block: 'nearest',
-    });
+    const lit = untrack(() => sentences().find((one) => itemAt(one) === held));
+    lit?.scrollIntoView({ block: 'nearest' });
+    // The keyboard goes on from there.
+    lit?.querySelector<HTMLElement>('h2 a')?.focus({ preventScroll: true });
     let from = scrolling.scrollTop;
     const keep = () => {
       if (scrolling.scrollTop === from) return;
@@ -104,7 +105,6 @@
   function letIn(): void {
     if (list.waiting === 0) return;
     list.letIn();
-    list.opened();
     round += 1;
     choice.places[place] = 0;
     box?.scrollTo(0, 0);
@@ -123,18 +123,6 @@
     const next = all[from < 0 ? 0 : from + by];
     next?.querySelector<HTMLElement>('h2 a')?.focus({ preventScroll: true });
     next?.scrollIntoView({ block: 'nearest' });
-  }
-
-  /** A second press takes it back. Nobody votes on what they said themselves. */
-  function vote({ listed }: Row, side: 'up' | 'down'): void {
-    if (board.offlineSince !== null || name === board.me) return;
-    const { item, votes } = listed;
-    void board.ask({ type: 'vote', item, vote: votes.mine === side ? 'none' : side });
-  }
-
-  function voteOnHeld(side: 'up' | 'down'): void {
-    const row = rows.find(({ listed }) => listed.item === held);
-    if (row) vote(row, side);
   }
 
   /** First it lets go of a sentence, then it leads to the feed. */
@@ -157,7 +145,7 @@
     does();
   }
 
-  function actionOf({ key, repeat }: KeyboardEvent): (() => void) | undefined {
+  function actionOf({ key }: KeyboardEvent): (() => void) | undefined {
     switch (key) {
       case 'j':
       case 'ArrowDown':
@@ -165,10 +153,6 @@
       case 'k':
       case 'ArrowUp':
         return () => step(-1);
-      case 'u':
-        return repeat ? undefined : () => voteOnHeld('up');
-      case 'd':
-        return repeat ? undefined : () => voteOnHeld('down');
       case 'n':
         return letIn;
       case 'c':
@@ -224,7 +208,7 @@
           {rows}
           href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
           isHeld={held === row.listed.item}
-          {vote}
+          {round}
         />
       {/each}
       {#if list.hasMore}{#key rows.length}<div {@attach goesOn}></div>{/key}{/if}

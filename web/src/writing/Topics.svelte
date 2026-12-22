@@ -3,6 +3,7 @@
   import { LIMITS } from '../board/contract';
   import type { Topic } from '../wire';
   import Icon from '../parts/Icon.svelte';
+  import { namesOnly } from '../parts/name';
 
   type Props = {
     chosen: string[];
@@ -15,12 +16,26 @@
     isLocked: boolean;
     onadd: (name: string) => void;
     onremove: (name: string) => void;
+    /** Missing if the server takes no files. */
+    onfiles?: ((chosen: File[]) => void) | undefined;
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
   };
-  let { chosen, topics, offeredFirst, isFirst, isLocked, onadd, onremove, onenter, onsend }: Props =
-    $props();
+  let {
+    chosen,
+    topics,
+    offeredFirst,
+    isFirst,
+    isLocked,
+    onadd,
+    onremove,
+    onfiles,
+    onenter,
+    onsend,
+  }: Props = $props();
+
+  let input = $state<HTMLInputElement>();
 
   const MOST_OFFERED = 6;
   const id = $props.id();
@@ -53,14 +68,10 @@
   const rows = $derived(isNew ? [...offered, typed] : offered);
   const current = $derived(lit ?? (typed ? 0 : null));
 
-  /** What of it can stand in a name. */
-  function nameIn(text: string): string {
-    const name = text
-      .toLowerCase()
-      .replaceAll(' ', '-')
-      .replaceAll(/[^a-z0-9-]/g, '');
-    return name.replace(/^-+/, '').slice(0, LIMITS.name_max_chars);
-  }
+  const nameOnly = namesOnly((name) => {
+    typed = name;
+    lit = null;
+  });
 
   async function add(name: string): Promise<void> {
     typed = '';
@@ -126,13 +137,8 @@
   {#if isOpen && !isFull && !isLocked}
     <span class="field">
       #<input
-        bind:value={
-          () => typed,
-          (text) => {
-            typed = nameIn(text);
-            lit = null;
-          }
-        }
+        value={typed}
+        maxlength={LIMITS.name_max_chars}
         role="combobox"
         aria-label="Topic"
         aria-expanded={rows.length > 0}
@@ -144,6 +150,7 @@
         {onkeydown}
         onblur={() => (isOpen = false)}
         {@attach (input) => input.focus({ preventScroll: true })}
+        {@attach nameOnly}
       />
       {#if rows.length > 0}
         <!-- A press must not take the focus from the field, or the rows are gone before it counts. -->
@@ -184,6 +191,29 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
+  {#if onfiles && !isLocked}
+    <!-- The caret stays in the text: there the file goes. -->
+    <button
+      type="button"
+      class="add"
+      data-part="leaves"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => input?.click()}
+    >
+      <Icon name="plus" size={15} />File
+    </button>
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      hidden
+      onchange={({ currentTarget }) => {
+        onfiles([...(currentTarget.files ?? [])]);
+        // Or the same one could not be chosen a second time.
+        currentTarget.value = '';
+      }}
+    />
+  {/if}
   {#if isFirst}<span class="first">Nobody has spoken here yet. You are the first.</span>{/if}
 </div>
 
@@ -221,6 +251,11 @@
 
   .first {
     margin-left: 4px;
+  }
+
+  :global([data-size='phone']) .first {
+    flex-basis: 100%;
+    margin: 4px 0 0;
   }
 
   .field {

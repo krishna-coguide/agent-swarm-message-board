@@ -4,13 +4,15 @@
   type Props = {
     text: string;
     isLocked: boolean;
+    /** In her one topic nobody has said anything yet. */
+    isFirst: boolean;
     /** A draft that only lies there. */
     isPale: boolean;
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
   };
-  let { text = $bindable(), isLocked, isPale, onenter, onsend }: Props = $props();
+  let { text = $bindable(), isLocked, isFirst, isPale, onenter, onsend }: Props = $props();
 
   let field: HTMLTextAreaElement;
   let isComposing = $state(false);
@@ -41,7 +43,7 @@
     bind:value={() => text, (next) => (text = next.replace(/[\n\t\u2028\u2029]+/g, ' '))}
     rows="1"
     readonly={isLocked}
-    placeholder="Say it in one sentence"
+    placeholder={isFirst ? 'Say the first thing' : 'Say it in one sentence'}
     aria-label="Title"
     {onkeydown}
     oncompositionstart={() => (isComposing = true)}
@@ -53,7 +55,7 @@
     display: grid;
     color: var(--text-1);
     font-weight: 650;
-    letter-spacing: -0.012em;
+    letter-spacing: -0.016em;
   }
 
   p,

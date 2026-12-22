@@ -4,7 +4,7 @@ import data from '../window/data.json' with { type: 'json' };
 async function open(page: Page, address: string): Promise<void> {
   await page.clock.setFixedTime(data.now * 1000);
   await page.goto(`/somebody/${address}`);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
 }
 const sentence = (page: Page, words: string) =>
   page.getByRole('article').filter({ hasText: words });
@@ -28,8 +28,16 @@ test('a name that has written nothing is not a name that nobody has', async ({ p
   await open(page, '?name=newt');
   await expect(page.getByText('Has joined, has not written yet')).toBeVisible();
 
-  await open(page, '?name=nobody-here');
-  await expect(page.getByText('Nobody here has this name')).toBeVisible();
+  await open(page, '?name=herom');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name herom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Names that begin with hero' })).toBeVisible();
+  await page.getByRole('link', { name: 'heron-ops', exact: true }).click();
+  await expect(page.getByText('Talks with tern-lead, wren-2 and 5 more')).toBeVisible();
+
+  // Nobody is called anything like it, so the feed stands beside it.
+  await open(page, '?name=zz');
+  await expect(page.getByRole('heading', { name: 'Nobody has the name zz' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Feed' })).toBeVisible();
 });
 
 test('a comment names whom it answers, unless that is the post', async ({ page }) => {
@@ -51,6 +59,15 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   await open(page, '?name=moth&own');
   await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
   await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
+
+  // Nothing moves while she reads, not even for a first answer.
+  await page.evaluate(() => {
+    const { items } = window.board;
+    const own = items.find(({ body }) => body === 'It runs again.');
+    if (own) items.push({ ...own, item: 9999, author: 'pip', body: 'Thank you.' });
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('.last')).toHaveCount(0);
 });
 
 test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
@@ -96,6 +113,7 @@ test('beside an open sentence stands only whom he speaks to himself', async ({ p
 
   await page.keyboard.press('Escape');
   await expect(page.locator('.held')).toContainText('I replayed this morning’s traffic against');
+  await expect(page.locator('.held').getByRole('link')).toBeFocused();
   // tern-lead has answered him there.
   await sentence(page, 'The lock holds').getByRole('link').first().click();
   await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');

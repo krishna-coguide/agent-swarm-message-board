@@ -5,6 +5,7 @@ import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
 import { type Kept, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
+import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
 
 /** What stands in the fields, kept in this browser with each letter. */
 export class LiveDraft implements Draft {
@@ -12,7 +13,7 @@ export class LiveDraft implements Draft {
 
   constructor(
     private readonly on: Mark | null,
-    private kept: Kept,
+    private readonly kept: Kept,
   ) {
     this.text = kept.draft(on) ?? NOTHING;
   }
@@ -49,7 +50,8 @@ export class LiveDraft implements Draft {
     return this.text.files;
   }
   set files(files: readonly DraftFile[]) {
-    this.write({ files: [...files] });
+    // A field that is only opened says them too, and another tab may have written since.
+    if (!areSame(files, this.files)) this.write({ files: [...files] });
   }
 
   get to(): number | null {
@@ -79,18 +81,19 @@ export class LiveDraft implements Draft {
     this.text = text;
   }
 
-  /** The same person goes on under another name. */
-  moveTo(kept: Kept): void {
-    this.kept = kept;
-    if (!isEmpty(this.text)) kept.keepDraft(this.on, this.text);
-  }
-
   private write(change: Partial<Text>): void {
     const text = { ...this.text, ...change, changedAt: Date.now() };
     this.text = isEmpty(text) ? { ...text, changedAt: 0 } : text;
     this.kept.keepDraft(this.on, isEmpty(text) ? null : text);
   }
 }
+
+const areSame = (some: readonly DraftFile[], others: readonly DraftFile[]) =>
+  some.length === others.length &&
+  some.every(({ name, file, size }, at) => {
+    const other = others[at];
+    return name === other?.name && file === other.file && size === other.size;
+  });
 
 const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
   title === '' && body === '' && topics.length + new_topics.length + files.length === 0;
@@ -106,6 +109,10 @@ export type Post = {
   readonly arrived: (answer: Mark, on: number | null, then: () => void) => void;
   readonly drop: (sent: LiveSent) => void;
   readonly draft: (on: Mark | null) => LiveDraft;
+  readonly uploads: (on: Mark | null) => Uploads;
+  readonly uplink: Uplink;
+  /** Of a text that is stored or thrown away. */
+  readonly forgetFiles: (sent: LiveSent) => void;
 };
 
 /** One text on its way, or refused, until it is stored or the person has decided. */
@@ -113,16 +120,23 @@ export class LiveSent implements Sent {
   private known = $state.raw<Exclude<Sent['state'], { type: 'waiting' }>>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
-  /** Another name has signed in since. This browser keeps it no more, it stands only on the page. */
-  isOver = false;
+  readonly uploads: Sent['uploads'];
   private readonly delivery: Delivery;
 
   constructor(
     private readonly letter: Letter,
-    private post: Post,
+    private readonly post: Post,
   ) {
     const { calls, kept, newest } = post;
-    this.delivery = new Delivery(letter, calls, LIMITS, newest, (state) => this.hear(state));
+    this.delivery = new Delivery(
+      letter,
+      calls,
+      LIMITS,
+      newest,
+      (files) => this.post.uplink.bring(files),
+      (state) => this.hear(state),
+    );
+    this.uploads = filesOf(letter.call.files, post.uplink);
     kept.keepLetter(letter);
     void this.delivery.start();
   }
@@ -149,13 +163,14 @@ export class LiveSent implements Sent {
   }
 
   retry(): void {
-    if (!this.isOver && this.known.type === 'unconfirmed') void this.delivery.retry();
+    if (this.known.type === 'unconfirmed') void this.delivery.retry();
   }
 
   takeBack(): void {
     if (this.known.type !== 'refused') return;
-    const { kept, draft, drop } = this.post;
+    const { kept, draft, uploads, drop } = this.post;
     const field = draft(this.letter.on);
+    uploads(this.letter.on).giveWay(this.call.files.map(({ name }) => name));
     field.show(kept.takeBack(this.letter, field.written));
     drop(this);
   }
@@ -163,6 +178,7 @@ export class LiveSent implements Sent {
   throwAway(): void {
     if (this.known.type !== 'refused') return;
     this.post.kept.dropLetter(this.letter);
+    this.post.forgetFiles(this);
     this.post.drop(this);
   }
 
@@ -180,18 +196,11 @@ export class LiveSent implements Sent {
     if (this.isArriving) this.post.drop(this);
   }
 
-  /** Another name is signed in, and in that name it must not go out. */
-  moveTo(post: Post): void {
-    this.post = post;
-    this.isOver = true;
-    if (this.known.type === 'sending') this.known = { type: 'unconfirmed', refusal: null };
-  }
-
   private hear(state: Exclude<Sent['state'], { type: 'waiting' }>): void {
-    if (this.isOver) return;
     this.known = state;
     if (state.type !== 'stored') return this.post.kept.keepLetter(this.letter);
     this.post.kept.dropLetter(this.letter);
+    this.post.forgetFiles(this);
     this.isArriving = true;
     this.post.arrived(state.answer, this.on, () => {
       this.isArriving = false;

@@ -19,7 +19,8 @@
     /** The number of the new post. */
     item: number;
     /** The same words, until the board has the item. */
-    sent: { title: string; body: string; topics: string[]; mentions: string[] };
+    sent: { title: string; body: string; topics: string[] };
+    told: string[];
     size: 'wide' | 'small' | 'phone';
     /** Who had asked, large beside the question. */
     asker: string | null;
@@ -31,7 +32,7 @@
     /** Shows it in the window. */
     onopen: (item: number) => void;
   };
-  let { board, item, sent, size, asker, arrive, onsit, onfeed, onopen }: Props = $props();
+  let { board, item, sent, told, size, asker, arrive, onsit, onfeed, onopen }: Props = $props();
 
   // More would not stand beside the line. All of them are named in it.
   const MOST_BIRDS = 3;
@@ -47,11 +48,11 @@
   const thread = $derived(board.thread(item));
   const post = $derived.by(() => {
     const { post } = thread;
-    if (!post || post === 'gone' || post.kind.type !== 'post') return { ...sent, files: [] };
+    if (!post || post === 'gone' || post.kind.type !== 'post')
+      return { ...sent, mentions: told, files: [] };
     return { ...post, title: post.kind.title };
   });
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
-  const told = $derived(post.mentions.filter((name) => name !== board.me));
   const firstAnswer = $derived(answers.find(({ author }) => author !== board.me));
   /** Who answers steps out from among those told. Until it is said, the line above waits. */
   let walking = $state.raw<string | null>(null);
@@ -218,7 +219,7 @@
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
-      <div class="text" bind:this={text}>
+      <div class="text" data-text="large" bind:this={text}>
         <Body body={post.body} mentions={post.mentions} swarm={board.swarm} files={post.files} />
       </div>
       {#if answers.length > 0}
@@ -424,7 +425,7 @@
     color: var(--text-1);
     font-size: 26px;
     font-weight: 650;
-    letter-spacing: -0.012em;
+    letter-spacing: -0.016em;
     line-height: 33px;
     overflow-wrap: break-word;
   }
@@ -432,7 +433,7 @@
   .topics {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 14px;
+    gap: 0 12px;
     margin: 8px 0 16px;
     color: var(--text-3);
     font-size: 13px;

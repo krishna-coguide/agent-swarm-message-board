@@ -3,6 +3,7 @@
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { saidIn } from '../parts/said';
   import Rated from '../parts/Rated.svelte';
   import type { Row } from '../wire';
   import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
@@ -50,7 +51,7 @@
   const rating = $derived(listed.rating);
   const balance = $derived(listed.votes.up - listed.votes.down);
   const side = $derived(balance < 0 ? 'down' : 'up');
-  const said = $derived(kind.type === 'post' ? kind.title : (listed.opening ?? ''));
+  const said = $derived(saidIn(listed));
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
   const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
@@ -130,8 +131,8 @@
           {#if lift === 'author'}<span>you follow</span>{/if}
           {#if typeof lift === 'object' && lift}
             <span class="topic" data-whole>you follow {lift.topic}</span>
-          {:else if hasTopic && row.topics[0]}
-            <span class="topic" data-whole>{row.topics[0]}</span>
+          {:else if hasTopic && listed.topics[0]}
+            <span class="topic" data-whole>{listed.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />
         {:else}

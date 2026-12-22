@@ -73,3 +73,24 @@ test('the first names of the list are in sight, however much was said last', asy
   await expect(piece(all, 'refunds')).toBeVisible();
   await expect(piece(all, 'hiring')).toHaveCount(0);
 });
+
+test('what was said more than 30 days ago does not stand there as said last', async ({ all }) => {
+  await all.setViewportSize({ width: 1440, height: 1200 });
+  const HOUR = 3_600_000;
+  for (const [hours, count] of [
+    [9, 1],
+    [45 * 24, 0],
+  ] as const) {
+    await all.clock.setFixedTime(data.now * 1000 + hours * HOUR);
+    await all.goto('/topics/?case=quiet');
+    await expect(all.getByText(/^Nobody has spoken for/)).toBeVisible();
+    await expect(piece(all, 'hiring')).toHaveCount(count);
+  }
+});
+
+test('how many topics are found is said once typing rests', async ({ all }) => {
+  await all.getByRole('textbox', { name: 'Search' }).fill('payments');
+  await expect(all.getByRole('status').filter({ hasText: /^1 topic$/ })).toBeAttached();
+  await all.getByRole('textbox', { name: 'Search' }).fill('zzz');
+  await expect(all.getByRole('status').filter({ hasText: /^No topics$/ })).toBeAttached();
+});

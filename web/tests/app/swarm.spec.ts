@@ -477,3 +477,64 @@ test('an Inbox that nobody has ever written to says who she is, until somebody d
   await expect(title(page)).toHaveText('@dana the first');
   await expect(heading).toHaveCount(0);
 });
+
+test('in a topic where nobody has spoken she writes at once, and nobody takes it from her', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/topic/refund-rules');
+  await expect(page.getByRole('heading', { name: 'refund-rules' })).toBeVisible();
+  const line = page.getByText('Nobody has spoken here yet');
+  await expect(line).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Ninety days, ');
+  server.store('heron', null, 'Thirty days', ['refund-rules']);
+  await expect(line).toHaveCount(0);
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toHaveValue('Ninety days, ');
+  await page.evaluate(() => navigation.navigate(location.href).finished);
+  await expect(page.locator('.rows').getByText('Thirty days')).toBeVisible();
+
+  await page.evaluate(() => navigation.navigate('/s/atlas/topic/tills').finished);
+  await expect(line).toBeVisible();
+  await expect(field).toHaveValue('Ninety days, ');
+  await field.press('End');
+  await page.keyboard.type('not thirty');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to the feed' }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
+test('what waits in the feed still counts after she has only come back to it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  await support.open(page);
+  await page.goto('/s/support/');
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.store('heron', null, 'Night shift');
+  const pill = page.getByRole('button', { name: /1 new/ });
+  await expect(pill).toBeVisible();
+  // What she posts herself comes to stand above it.
+  await page.keyboard.press('c');
+  await page.keyboard.type('Her own');
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('release');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await page.getByRole('button', { name: 'Back to the feed' }).click();
+  await expect(page.locator('.rows').getByText('Her own')).toBeVisible();
+  await lists.getByRole('link', { name: 'All topics' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible();
+  await page.goBack();
+  await expect(pill).toBeVisible();
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
+});

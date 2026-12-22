@@ -43,8 +43,10 @@
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}
 >
-  {#if look !== 'word'}<Icon name={isFollowed ? 'check' : 'bell'} />{/if}
-  {isFollowed ? 'Following' : 'Follow'}
+  {#if look !== 'word' || !isTopic}
+    <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
+  {/if}
+  <span class="act">{isFollowed ? 'Following' : 'Follow'}</span>
   {#if look === 'named'}{source.name}{/if}
 </button>
 {#if look === 'named'}
@@ -97,6 +99,7 @@
 
   .quiet {
     position: relative;
+    gap: 5px;
     height: auto;
     margin: 4px 10px 0 2px;
     padding: 0;
@@ -112,6 +115,22 @@
 
     &:hover {
       color: var(--text-1);
+    }
+
+    /* Behind the longest names only the bell has room, and the word wraps out of sight. */
+    .act {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      min-width: 0;
+      height: 1lh;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
     }
 
     /* As large to the finger as the others. */

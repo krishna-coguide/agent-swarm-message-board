@@ -64,9 +64,19 @@
       text-underline-offset: 3px;
     }
 
+    /* The line ends with the last letter, and not with the space before the site. */
+    a:has(> .text) {
+      text-decoration-line: none;
+    }
+
+    a > .text {
+      text-decoration: underline var(--text-3);
+    }
+
     .site {
       color: var(--text-3);
       font-size: 13px;
+      line-height: 18px;
     }
 
     .mention {
@@ -83,18 +93,17 @@
       }
     }
 
-    ul {
+    ul,
+    ol {
       padding-left: 20px;
     }
 
-    ol {
-      padding-left: 26px;
-    }
-
+    /* Two digits stand out a little, so that every text begins at the same place. */
     .number {
-      width: 26px;
-      margin-left: -26px;
+      width: 28px;
+      margin-left: -28px;
       padding-right: 7px;
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
 
@@ -103,8 +112,8 @@
     }
 
     li > * + p,
-    li > * + ul,
-    li > * + ol {
+    li > ul,
+    li > ol {
       margin-top: 6px;
     }
 
@@ -125,9 +134,17 @@
       }
     }
 
-    code,
     .source {
       font: 13px/20px var(--mono);
+    }
+
+    /* Lower than the line that it stands in, or it would push that line down. */
+    code {
+      font: 13px/18px var(--mono);
+    }
+
+    pre:not(.source) > code {
+      line-height: inherit;
     }
 
     pre:not(.source) {
@@ -183,6 +200,37 @@
       margin: 20px 0;
       border: 0;
       border-top: 1px solid var(--edge-strong);
+    }
+
+    :is(.markdown, .step) > * + hr {
+      margin-top: 20px;
+    }
+  }
+
+  /* Where a post is written and stands alone afterwards: stronger names, and a point that does not
+     look like a hole. The browser's own stays, unseen, or WebKit takes the list for none. */
+  :global([data-text='large']) .body :global {
+    .mention {
+      font-weight: 600;
+    }
+
+    ul:not(.flat) > li {
+      position: relative;
+
+      &::marker {
+        color: transparent;
+      }
+
+      &::before {
+        position: absolute;
+        top: calc(0.5lh - 2px);
+        left: -16px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
+      }
     }
   }
 

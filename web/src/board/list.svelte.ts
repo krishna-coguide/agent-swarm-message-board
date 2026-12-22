@@ -28,6 +28,8 @@ export class LiveList implements List, Live {
   /** What the server said last. It would move the faces while somebody looks at them. */
   private lastTalksWith: TalksWith | null = null;
   private takesTalksWith = true;
+  /** More than 200 were let in. The first page then says what is newest. */
+  private isComingAnew = false;
   private readonly shownRows = $derived.by(() => {
     const { shown } = this.held;
     return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
@@ -92,8 +94,11 @@ export class LiveList implements List, Live {
   }
 
   letIn(): void {
-    if (this.held.many) this.takesTalksWith = true;
-    else this.talksWith = this.lastTalksWith;
+    if (this.held.many) {
+      this.takesTalksWith = true;
+      // There a call that is not read stays new.
+      this.isComingAnew = this.source.type !== 'inbox';
+    } else this.talksWith = this.lastTalksWith;
     this.keeper.letIn();
     this.opened();
   }
@@ -103,10 +108,14 @@ export class LiveList implements List, Live {
   }
 
   opened(): void {
-    if (this.source.type === 'inbox') return;
+    const { shown, waiting } = this.held;
     // Before the rows are there, the first page says what is newest.
-    if (this.held.many || !Array.isArray(this.held.shown)) this.mark = null;
-    else this.setMark(newestOf(this.held)[0]);
+    if (this.source.type === 'inbox' || !Array.isArray(shown)) return;
+    // Only what she was shown: what waits is still new to her, also below what she has just written.
+    const oldest = waiting.at(-1);
+    const seen = oldest ? shown.find((row) => isNewer(oldest, row)) : shown[0];
+    if (this.mark && (!seen || !isNewer(seen, this.mark))) return;
+    this.setMark(seen);
   }
 
   /** Another tab may have opened it. */
@@ -170,10 +179,11 @@ export class LiveList implements List, Live {
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
-      if (!this.mark && !this.words) {
+      if (!this.words && (!this.mark || this.isComingAnew)) {
         const newest = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
         if (newest === 'lost') return 'lost';
         this.setMark(newest);
+        this.isComingAnew = false;
       }
       this.hearTalksWith(answer.talks_with);
     }
@@ -201,14 +211,14 @@ function newestOf({ shown, waiting }: Rows<Held>): Held[] {
   return [...waiting, ...(Array.isArray(shown) ? shown : [])].sort((a, b) => b.item - a.item);
 }
 
-function isAbout(source: Source, { listed, topics }: Row, isForInbox: boolean): boolean {
+function isAbout(source: Source, { listed }: Row, isForInbox: boolean): boolean {
   switch (source.type) {
     case 'swarm':
       return true;
     case 'inbox':
       return isForInbox;
     case 'topic':
-      return topics.includes(source.name);
+      return listed.topics.includes(source.name);
     case 'author':
       return listed.author === source.name;
   }

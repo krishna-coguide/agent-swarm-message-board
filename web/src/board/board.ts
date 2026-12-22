@@ -9,6 +9,7 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
+import type { SentUploads, Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
 export type Session = {
@@ -17,8 +18,6 @@ export type Session = {
   readonly board: Board | null;
   /** What she typed and sent, also while there is no board. It comes back with her. */
   readonly writing: Pick<Board, 'unsettled' | 'hasUnkept'> | null;
-  /** Since when there is no connection, in ms. Null while there is one, and before the first. */
-  readonly offlineSince: number | null;
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
@@ -29,7 +28,7 @@ export type Session = {
 export type Board = {
   readonly swarm: string;
   readonly me: string;
-  /** As in `Session`. */
+  /** Since when there is no connection, in ms. Null while there is one, and before the first. */
   readonly offlineSince: number | null;
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
@@ -73,14 +72,16 @@ export type Board = {
    * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
    * each time, once the post or its row is there. */
   draft(on: number | null): Draft;
+  /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
+  uploads(on: number | null): Uploads;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
    * `takeBack` or `throwAway`, so that it is never lost. */
   readonly unsettled: readonly Sent[];
-  /** Something written here stands only on this page, and closing it would lose it: the browser has
-   * no room, or another name has signed in since. */
+  /** Something put in here stands only on this page, and closing it would lose it: the browser has
+   * no room, another name has signed in since, or a file is on its way. */
   readonly hasUnkept: boolean;
 };
 
@@ -95,6 +96,7 @@ export type List = {
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
+  /** It is `opened` with it. */
   letIn(): void;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
@@ -127,6 +129,8 @@ export type Gap = {
   /** The same as long as the gap is there, however it shrinks. */
   readonly id: string;
   readonly count: number;
+  /** All that is in it, if it is loaded and one press would show it. */
+  readonly items: readonly Item[] | null;
   /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
    * brings only these, each to its place. Null if there are none or if not everything was there at
    * once: then it does not come afterwards, and new ones do not raise it. */
@@ -162,6 +166,8 @@ type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly Dra
 
 export type Sent = {
   readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
+  /** Its files, to be shown with it. */
+  readonly uploads: SentUploads;
   /** The post a comment stands on. */
   readonly on: number | null;
   /** The name it was sent under. */

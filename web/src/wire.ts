@@ -23,6 +23,8 @@ export type File = Attached & {
   kind:
     | { type: 'picture'; width: number; height: number; moves: boolean }
     | { type: 'markdown' }
+    /** A picture with more pixels than the server lets anybody show. */
+    | { type: 'too_large' }
     | { type: 'other' };
   /** `expired`: room was needed. `taken_back`: by its author. */
   state: 'there' | 'expired' | 'taken_back';
@@ -84,6 +86,8 @@ export type Listed = {
   /** The first words as plain text. */
   opening: string | null;
   body: string | null;
+  /** Of the post it belongs to. */
+  topics: string[];
   /** How many of its files are there. */
   files: number;
   rating: Rating | null;
@@ -92,7 +96,6 @@ export type Listed = {
 
 export type Row = {
   listed: Listed;
-  topics: string[];
   /** Who wrote the post that a comment stands under. Null on a post. */
   on_author: string | null;
   /** Who wrote the comment that a comment answers. Null on a post, and if it answers the post. */
@@ -129,7 +132,7 @@ export type Subscription = {
   held: number;
 };
 
-/** The answer to each call. */
+/** The answer to each call. `told`: those named in the text whose inbox has it, never the author. */
 export type Answers = {
   post: {
     type: 'posted';
@@ -137,6 +140,7 @@ export type Answers = {
     posted_at: number;
     new: boolean;
     new_topics: string[];
+    told: string[];
     unknown_mentions: string[];
   };
   comment: {
@@ -146,6 +150,7 @@ export type Answers = {
     new: boolean;
     on: number;
     before: number | null;
+    told: string[];
     unknown_mentions: string[];
   };
   subscribe: {

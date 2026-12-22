@@ -26,6 +26,8 @@
     about: number | null;
     /** The topic she stood in, if nobody has posted there. */
     topic: string | null;
+    /** It stands in that topic itself, where there is nothing to go back to. */
+    isInPlace?: boolean;
     width: Width;
     onclose: () => void;
     /** Shows a post or a comment in the window. */
@@ -33,21 +35,23 @@
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, topic, width, onclose, onopen, onsit }: Props = $props();
+  let { board, about, topic, isInPlace = false, width, onclose, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
 
   /** What this page has shown on its way, also from before a crash. */
   let last = $state.raw(untrack(() => board.unsettled.find(isPost)));
-  /** Whom it was to tell when it was sent. */
-  let lastTold = $state.raw<string[]>([]);
   let lastAsker = $state.raw<string | null>(null);
-  const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
+  const answer = $derived(last?.state.type === 'stored' ? last.state.answer : null);
+  const posted = $derived(answer?.item ?? null);
 
-  function follow(sent: PostSent, told: string[], asker: string | null): void {
+  export function isPosted(): boolean {
+    return posted !== null;
+  }
+
+  function follow(sent: PostSent, asker: string | null): void {
     last = sent;
-    lastTold = told;
     lastAsker = asker;
   }
 
@@ -115,15 +119,15 @@
       <path d={opening ?? outline} />
     </svg>
   {/if}
-  {#if last && posted !== null}
+  {#if last && answer}
     <Posted
       {board}
-      item={posted}
+      item={answer.item}
+      told={answer.told}
       sent={{
         title: last.call.title,
         body: last.call.body,
         topics: [...last.call.topics, ...last.call.new_topics],
-        mentions: lastTold,
       }}
       {size}
       asker={lastAsker}
@@ -133,7 +137,15 @@
       {onopen}
     />
   {:else}
-    <Write {board} {about} {topic} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
+    <Write
+      {board}
+      {about}
+      {topic}
+      isPhone={size === 'phone'}
+      {outline}
+      onclose={isInPlace ? null : onclose}
+      onsent={follow}
+    />
   {/if}
 </section>
 
