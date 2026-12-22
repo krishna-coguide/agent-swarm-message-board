@@ -648,21 +648,25 @@
       onfound={onunfold}
     />
     <div class="acts">
-      {#if post.author !== board.me}
-        <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
-      {:else if balanceOf(post.votes).count}
-        <span class="tally">
-          <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
-        </span>
-      {/if}
-      {#if post.votes.up && post.votes.down}
-        <span class="split">{post.votes.up} up, {post.votes.down} down</span>
-      {/if}
-      {#if count}
-        <span class="count">
-          <Icon name="talk" />{count}
-          {count === 1 ? 'comment' : 'comments'}
-        </span>
+      {#if post.author !== board.me || post.votes.up || post.votes.down || count}
+        <div class="numbers">
+          {#if post.author !== board.me}
+            <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
+          {:else if balanceOf(post.votes).count}
+            <span class="tally">
+              <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
+            </span>
+          {/if}
+          {#if post.votes.up && post.votes.down}
+            <span class="split">{post.votes.up} up, {post.votes.down} down</span>
+          {/if}
+          {#if count}
+            <span class="count">
+              <Icon name="talk" />{count}
+              <span>{count === 1 ? 'comment' : 'comments'}</span>
+            </span>
+          {/if}
+        </div>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
           <Unfold files={foldedFiles} onclick={onunfold} />
@@ -879,6 +883,17 @@
     }
   }
 
+  .numbers {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-width: 0;
+
+    > :global(*) {
+      flex: none;
+    }
+  }
+
   .tally,
   .count {
     display: flex;
@@ -890,6 +905,28 @@
   .tally {
     gap: 4px;
     color: var(--text-2);
+  }
+
+  /* Where it gets tight only the word gives way: it wraps out of sight. */
+  .numbers > .count {
+    flex: 0 1 auto;
+    min-width: 0;
+
+    > span {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      min-width: 0;
+      height: 1lh;
+      margin-left: -2px;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+    }
   }
 
   .split {
@@ -979,10 +1016,13 @@
       text-wrap: pretty;
     }
 
-    .acts {
-      flex-wrap: wrap;
-      /* At 360 px its three parts have room with a smaller gap. */
-      gap: 0 clamp(8px, 100vw - 350px, 14px);
+    .acts,
+    .numbers {
+      column-gap: 14px;
+    }
+
+    .split {
+      margin-inline: -2px;
     }
 
     .hidden {

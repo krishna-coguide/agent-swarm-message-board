@@ -225,6 +225,39 @@ test('the rest of a long text cannot be reached before it is opened', async ({ d
   await expect(link).toBeVisible();
 });
 
+test('at 360 the votes keep their distance, and with large numbers only a word gives way', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const numbers = dana.post.locator('.numbers');
+  const look = async (up: number, down: number) => {
+    await page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [CHECKOUT, up, down] as const,
+    );
+    await expect(numbers).toContainText(`${up} up, ${down} down`);
+    await expect(numbers).toContainText(/6\s*comments/);
+    return numbers.evaluate((row) => {
+      const [vote, split, count] = [...row.children].map((part) => part.getBoundingClientRect());
+      const word = row.querySelector('.count span');
+      const text = new Range();
+      if (word) text.selectNodeContents(word);
+      return {
+        gaps: [(split?.left ?? 0) - (vote?.right ?? 0), (count?.left ?? 0) - (split?.right ?? 0)],
+        isInside: (count?.right ?? 0) <= row.getBoundingClientRect().right,
+        hasWord: text.getBoundingClientRect().top < (word?.getBoundingClientRect().bottom ?? 0) - 1,
+      };
+    });
+  };
+  expect(await look(22, 1)).toEqual({ gaps: [12, 12], isInside: true, hasWord: true });
+  expect(await look(1214, 338)).toEqual({ gaps: [12, 12], isInside: true, hasWord: false });
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
