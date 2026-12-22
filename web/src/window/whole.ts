@@ -2,11 +2,17 @@ import type { Attachment } from 'svelte/attachments';
 
 const partsIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-whole]')];
 
+function hideCut(parts: HTMLElement[]): void {
+  const cut = parts.filter((part) => part.scrollWidth > part.clientWidth);
+  for (const part of cut) part.hidden = true;
+}
+
 function measure(lines: Element[]): void {
   const parts = lines.flatMap(partsIn);
   for (const part of parts) part.hidden = false;
-  const cut = parts.filter((part) => part.scrollWidth > part.clientWidth);
-  for (const part of cut) part.hidden = true;
+  const isLast = ({ dataset }: HTMLElement) => dataset.whole === 'last';
+  hideCut(parts.filter((part) => !isLast(part)));
+  hideCut(parts.filter(isLast));
 }
 
 const lineOf = new WeakMap<Element, Element>();
@@ -19,7 +25,8 @@ const observer = new ResizeObserver((entries) => {
   if (document.fonts.status === 'loading') void document.fonts.ready.then(() => measure(lines));
 });
 
-/** In a line of this kind a part with `data-whole` stands whole or not at all. */
+/** In a line of this kind a part with `data-whole` stands whole or not at all. One with `last` goes
+ * only if there is too little room even without the others. */
 export const whole: Attachment = (line) => {
   // A part gets tighter also when only a number beside it grows.
   const watched = [line, ...partsIn(line)];
