@@ -1,5 +1,5 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import type { Item } from '../wire';
+import type { Attached, Item } from '../wire';
 import type { Board } from './board';
 import { LIMITS } from './contract';
 import type { Kept, TakingMark } from './kept';
@@ -47,6 +47,13 @@ export class Takings {
         }
       });
     }
+  }
+
+  /** She has sent them in another text since. */
+  sentAgain(files: readonly Attached[]): void {
+    for (const { on, file, taking } of this.all.values())
+      if (taking === 'gone' && files.some((sent) => sent.file === file))
+        this.set(on, file, 'twice');
   }
 
   /** Its author has seen the answers. */
