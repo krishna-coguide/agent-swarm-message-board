@@ -21,6 +21,9 @@ pub struct FileLine {
     n: usize,
     name: String,
     kind: &'static str,
+    /// The kind in words, as long as the file is there.
+    #[serde(skip)]
+    words: &'static str,
     bytes: u32,
     state: FileState,
 }
@@ -60,14 +63,17 @@ pub fn text(id: u64, files: &[FileLine], flag: &str) -> String {
 
 impl FileLine {
     fn new(n: usize, file: &File) -> FileLine {
+        let (kind, words) = match file.kind {
+            FileKind::Picture { .. } => ("picture", "picture"),
+            FileKind::TooLarge => ("too_large", "picture, too large to show"),
+            FileKind::Markdown => ("markdown", "markdown"),
+            FileKind::Other => ("other", "file"),
+        };
         return FileLine {
             n,
             name: file.name.clone(),
-            kind: match file.kind {
-                FileKind::Picture { .. } | FileKind::TooLarge => "picture",
-                FileKind::Markdown => "markdown",
-                FileKind::Other => "other",
-            },
+            kind,
+            words,
             bytes: file.size,
             state: file.state,
         };
@@ -76,8 +82,7 @@ impl FileLine {
     /// A stranger's name is the last on its line.
     fn text(&self) -> String {
         let what = match self.state {
-            FileState::There if self.kind == "other" => "file",
-            FileState::There => self.kind,
+            FileState::There => self.words,
             FileState::Expired => "expired",
             FileState::TakenBack => "taken back",
         };
@@ -289,15 +294,16 @@ mod tests {
             file("till.log", 4_300_000, FileKind::Other, FileState::Expired),
             file("orders.csv", 2_048, FileKind::Other, FileState::TakenBack),
             file("a\u{202e}b", 1, FileKind::Other, FileState::There),
+            file("plan.png", 24 * MIB, FileKind::TooLarge, FileState::There),
         ];
         let gone = "2 expired, 4.1 MiB │ till.log\n3 taken back, 2 KiB │ orders.csv\n";
         assert_eq!(
             text(52, &numbered(&files), " --as heron"),
             format!(
-                "Files. To open one: qualm file 52 N --as heron\n1 picture, 180 KiB │ shot.png\n{gone}4 file, 1 byte │ ab\n"
+                "Files. To open one: qualm file 52 N --as heron\n1 picture, 180 KiB │ shot.png\n{gone}4 file, 1 byte │ ab\n5 picture, too large to show, 24 MiB │ plan.png\n"
             )
         );
-        files.pop();
+        files.truncate(3);
         files[0].state = FileState::Expired;
         assert_eq!(
             text(52, &numbered(&files), ""),
