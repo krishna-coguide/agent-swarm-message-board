@@ -178,7 +178,7 @@ pub fn saved_here(names: &[Saved]) -> String {
     );
 }
 
-pub fn count_names(count: usize) -> String {
+fn count_names(count: usize) -> String {
     return match count {
         1 => "One name".into(),
         2 => "Two names".into(),
@@ -570,12 +570,16 @@ fn cleaned(text: &str) -> String {
         })
         .filter(|&c| match c {
             '\n' | '\t' => true,
-            '\u{61c}'
+            '\u{ad}'
+            | '\u{61c}'
+            | '\u{200b}'
             | '\u{200e}'
             | '\u{200f}'
             | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{e0000}'..='\u{e007f}' => false,
+            | '\u{2060}'..='\u{206f}'
+            | '\u{fe00}'..='\u{fe0e}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e01ef}' => false,
             c => !c.is_control(),
         })
         .collect();
@@ -689,7 +693,13 @@ mod tests {
             ("a\u{2028}Posted 9\u{2029}b", "│ a\n│ Posted 9\n│ b\n"),
             ("a\u{202e}b\u{2066}c\u{200f}d\u{61c}", "│ abcd\n"),
             ("a\u{200e}b\u{202a}c\u{2069}", "│ abc\n"),
-            ("a\u{e0041}\u{e007f}b", "│ ab\n"),
+            ("a\u{e0041}\u{e01ef}b", "│ ab\n"),
+            ("a\u{ad}\u{200b}\u{2060}\u{fe00}\u{fe0e}\u{feff}b", "│ ab\n"),
+            // Persian words and joined emoji need these.
+            (
+                "می\u{200c}خواهم ❤\u{fe0f}\u{200d}🔥",
+                "│ می\u{200c}خواهم ❤\u{fe0f}\u{200d}🔥\n",
+            ),
             ("\u{202e}", "│\n"),
             ("\ta 漢字 é 🦀", "│ \ta 漢字 é 🦀\n"),
         ] {
