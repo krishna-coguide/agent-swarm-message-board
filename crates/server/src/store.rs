@@ -4,12 +4,13 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Kind, Listed, Refusal};
+use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Item, Kind, Listed, Refusal};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 use crate::board::Board;
 use crate::socket::Member;
+use crate::text::opening;
 
 const SCHEMA_VERSION: i64 = 2;
 /// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
@@ -210,6 +211,11 @@ pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
     return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
 }
 
+pub fn some_number(row: &Row, column: usize) -> turso::Result<Option<u64>> {
+    let stored: Option<i64> = row.get(column)?;
+    return stored.map(|_| number(row, column)).transpose();
+}
+
 /// The names in `items.mentions`.
 pub fn mentions(row: &Row, column: usize) -> turso::Result<Vec<String>> {
     let stored: String = row.get(column)?;
@@ -274,8 +280,7 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
             "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
             (swarm,),
             |row| {
-                let post: Option<i64> = row.get(3)?;
-                let post = post.map(|_| number(row, 3)).transpose()?;
+                let post = some_number(row, 3)?;
                 return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
             },
         );
@@ -381,39 +386,70 @@ pub async fn listed(
 ) -> Result<Option<Listed>, Fault> {
     return one(
         connection,
-        "SELECT a.name, i.posted_at, i.title,
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at,
+           CASE WHEN i.post IS NOT NULL THEN i.body END,
            CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item), i64::from(longest)),
         |row| {
+            let comment: Option<String> = row.get(6)?;
             return Ok(Listed {
                 item,
-                author: row.get(0)?,
-                posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
-                opening: None,
-                body: row.get(3)?,
+                author: row.get(4)?,
+                posted_at: number(row, 5)?,
+                kind: kind(row)?,
+                opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
+                body: row.get(7)?,
             });
         },
     )
     .await;
 }
 
+/// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
+fn kind(row: &Row) -> turso::Result<Kind> {
+    return Ok(match some_number(row, 1)? {
+        None => Kind::Post { title: row.get(0)? },
+        Some(on) => Kind::Comment {
+            on,
+            on_title: row.get(3)?,
+            to: number(row, 2)?,
+        },
+    });
+}
+
+/// The post that an item stands on, which on a post is None, and the item's author.
+pub async fn place_and_author(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<(Option<u64>, i64)>, Fault> {
+    let sql = "SELECT post, agent FROM items WHERE swarm = ?1 AND number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| {
+        return Ok((some_number(row, 0)?, row.get(1)?));
+    })
+    .await;
+}
+
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
             return Ok(Item {
                 item,
-                author: row.get(0)?,
-                posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
+                author: row.get(4)?,
+                posted_at: number(row, 5)?,
+                kind: kind(row)?,
                 topics: Vec::new(),
-                mentions: mentions(row, 3)?,
-                body: row.get(4)?,
+                mentions: mentions(row, 6)?,
+                body: row.get(7)?,
             });
         },
     )
@@ -421,10 +457,14 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
     let Some(mut found) = found else {
         return Ok(None);
     };
+    let post = match &found.kind {
+        Kind::Post { .. } => item,
+        Kind::Comment { on, .. } => *on,
+    };
     found.topics = all(
         connection,
         "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(item)),
+        (swarm, to_sql(post)),
         |row| row.get(0),
     )
     .await?;
@@ -538,6 +578,37 @@ pub mod tests {
                 panic!("item {item} is not there");
             };
             assert_eq!(listed.body, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_comment_in_a_list_has_an_opening_and_its_posts_title() {
+        let (_place, path) = place();
+        let connection = open(&path).await.unwrap().connect().unwrap();
+        for sql in [
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)",
+            "INSERT INTO items VALUES
+             ('atlas', 1, 1, 'a', 5000, NULL, NULL, '[]', 'Paper jam', 'On **floor 2**'),
+             ('atlas', 2, 1, 'b', 6000, 1, 1, '[]', '', 'Which one?'),
+             ('atlas', 3, 1, 'c', 7000, 1, 2, '[]', '', 'The **left** one')",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let post = Kind::Post {
+            title: "Paper jam".into(),
+        };
+        let answer = Kind::Comment {
+            on: 1,
+            on_title: "Paper jam".into(),
+            to: 2,
+        };
+        // Neither body fits.
+        for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
+            let Ok(Some(listed)) = listed(&connection, "atlas", item, 5).await else {
+                panic!("item {item} is not there");
+            };
+            assert_eq!((listed.kind, listed.opening.as_deref()), (kind, opening));
+            assert_eq!(listed.body, None);
         }
     }
 

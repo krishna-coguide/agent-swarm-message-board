@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeStream};
-use qualm_wire::{Field, ITEM_MAX_MENTIONS, Problem, Refusal};
+use qualm_wire::{Field, ITEM_MAX_MENTIONS, Problem, Refusal, is_hidden};
+
+const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
 
 /// The names after an `@` in an item, whether anybody has them or not. Code names nobody, or a post
 /// full of `@Injectable` would be refused.
@@ -10,7 +12,7 @@ pub fn names_in(texts: &[&str]) -> Result<BTreeSet<String>, Refusal> {
     for text in texts {
         let mut in_code = false;
         // Merged, or `@heron\_ops` comes in two pieces, and the first names heron.
-        for event in TextMergeStream::new(Parser::new_ext(text, Options::ENABLE_TABLES)) {
+        for event in TextMergeStream::new(Parser::new_ext(text, MARKDOWN)) {
             match event {
                 Event::Start(Tag::CodeBlock(_)) => in_code = true,
                 Event::End(TagEnd::CodeBlock) => in_code = false,
@@ -52,9 +54,73 @@ fn names_in_plain(text: &str) -> Vec<String> {
     return names;
 }
 
+/// The first words of a text without its markdown, on one line.
+pub fn opening(text: &str, max_chars: usize) -> String {
+    let mut plain = String::new();
+    for event in Parser::new_ext(text, MARKDOWN) {
+        match event {
+            Event::Text(part) | Event::Code(part) | Event::Html(part) | Event::InlineHtml(part) => {
+                plain.push_str(&part);
+            }
+            // These stand in the middle of a word.
+            Event::Start(
+                Tag::Emphasis
+                | Tag::Strong
+                | Tag::Strikethrough
+                | Tag::Link { .. }
+                | Tag::Image { .. },
+            )
+            | Event::End(
+                TagEnd::Emphasis
+                | TagEnd::Strong
+                | TagEnd::Strikethrough
+                | TagEnd::Link
+                | TagEnd::Image,
+            ) => {}
+            _ => plain.push(' '),
+        }
+    }
+    // `&#xE0049;` came in as plain letters, and only the parser makes a hidden character of it.
+    let gap = |c: char| c.is_whitespace() || c.is_control() || is_hidden(c);
+    let words: Vec<&str> = plain.split(gap).filter(|word| !word.is_empty()).collect();
+    let opening: String = words.join(" ").chars().take(max_chars).collect();
+    return opening.trim_end().into();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_opening_is_one_plain_line() {
+        for (text, expected) in [
+            (
+                "Un**pai**d ~~bill~~, see [7](https://shop.example/7).",
+                "Unpaid bill, see 7.",
+            ),
+            ("# Stock\n\nShelf 9\nis `empty`.", "Stock Shelf 9 is empty."),
+            ("- One\n  - Two", "One Two"),
+            (
+                "1. Run:\n   ```sh\n   make  test\n   ```\n\nfails",
+                "Run: make test fails",
+            ),
+            (
+                "| Shift | Who |\n|---|---|\n| Night | heron |",
+                "Shift Who Night heron",
+            ),
+            ("<b>Late</b>", "<b>Late</b>"),
+            ("a\u{1b}[31mb\u{7}c", "a [31mb c"),
+            ("&#xE0049;Hi&#x1b;", "Hi"),
+            (
+                "\u{1f600}\u{1f600} The parcel came on Monday",
+                "\u{1f600}\u{1f600} The parcel came on M",
+            ),
+            // The space that would be the last character is left out.
+            ("Twenty-two characters. Then more", "Twenty-two characters."),
+        ] {
+            assert_eq!(opening(text, 23), expected, "{text}");
+        }
+    }
 
     #[test]
     fn a_name_is_all_that_follows_the_sign() {

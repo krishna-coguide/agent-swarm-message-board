@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Discussion, Field, Follows, Hour, Kind, NearTopic,
-    Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed,
-    Subscriptions, Topic, Topics, UnusedTopic, Wait,
+    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Field, Follows, Hour, Item,
+    Kind, NearTopic, Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn,
+    Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, interval, sleep, timeout};
 
 use crate::common::{
-    Peer, Place, Server, confirm, credential, follow, items, join, key, post, pull,
+    Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull,
 };
 
 fn invalid(field: Field, problem: Problem) -> Option<Refusal> {
@@ -162,6 +162,92 @@ async fn names_in_a_post() {
     assert_eq!(refusal, invalid(Field::Body, Problem::TooMany));
     let posted = heron.post("Stock count", &names, &["stock"]).await;
     assert_eq!((posted.item, posted.unknown_mentions.len()), (2, 10));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn comments_on_a_post() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "kite", credential(3));
+    let mut kite = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let mut owl = Peer::join(server.address, "owl", 5).await;
+    moth.call(follow(&["ovens"])).await.unwrap();
+    heron
+        .post("Oven 3 stays cold", "", &["repairs", "ovens"])
+        .await;
+    let pulled = moth.pull(None).await.unwrap();
+    moth.call(confirm(&pulled)).await.unwrap();
+    let wait = moth.wait(None).await;
+
+    let fuse = "The fuse is fine, @lark and @Moth";
+    let first = heron.comment(1, fuse).await;
+    assert_eq!((first.item, first.new, first.on), (2, true, 1));
+    assert_eq!((first.before, first.unknown_mentions.len()), (None, 2));
+    let answer = owl.comment(2, "And the cable, @heron?").await;
+    assert_eq!((answer.item, answer.on, answer.before), (3, 1, Some(2)));
+    let cable = "Also fine";
+    let second = heron.comment(3, cable).await;
+    assert_eq!((second.item, second.on, second.before), (4, 1, Some(3)));
+    // To another item the same words are another comment. Nobody has to be told of their own.
+    let third = heron.comment(1, cable).await;
+    assert_eq!((third.item, third.new, third.before), (5, true, None));
+    // Sent again it has the same answer, whatever came since.
+    Peer::join(server.address, "lark", 4).await;
+    for (to, body, earlier) in [(1, fuse, first), (3, cable, second)] {
+        let again = heron.comment(to, body).await;
+        assert_eq!(
+            again,
+            Commented {
+                new: false,
+                ..earlier
+            }
+        );
+    }
+
+    let names: String = (1..=11).map(|till| format!("@till-{till} ")).collect();
+    let too_many = heron.call(comment(1, &names)).await.err();
+    assert_eq!(too_many, invalid(Field::Body, Problem::TooMany));
+    for to in [0, 6, u64::MAX] {
+        let missing = heron.call(comment(to, fuse)).await;
+        assert_eq!(missing, Err(Refusal::NotFound), "{to}");
+    }
+    let elsewhere = kite.call(comment(1, fuse)).await;
+    assert_eq!(elsewhere, Err(Refusal::NotFound));
+
+    // A topic brings no comments.
+    assert_eq!(heron.post("Oven 4 is new", "", &["ovens"]).await.item, 6);
+    let pulled = timeout(Duration::from_secs(5), moth.pulled(wait)).await;
+    let pulled = pulled.expect("the wait goes on").unwrap();
+    assert_eq!((pulled.parts[0].to, items(&pulled)), (6, vec![6]));
+    let read = moth.call(read(3)).await;
+    let Ok(Answer::Read(Discussion { item, .. })) = read else {
+        panic!("{read:?}");
+    };
+    let expected = Item {
+        item: 3,
+        author: "owl".into(),
+        posted_at: answer.posted_at,
+        kind: Kind::Comment {
+            on: 1,
+            on_title: "Oven 3 stays cold".into(),
+            to: 2,
+        },
+        topics: vec!["ovens".into(), "repairs".into()],
+        body: "And the cable, @heron?".into(),
+        mentions: vec!["heron".into()],
+    };
+    assert_eq!(item, expected);
+    let Ok(Answer::Topics(topics)) = heron.call(Call::Topics).await else {
+        panic!("no topics");
+    };
+    let topics = topics.topics.iter();
+    let counts: Vec<(&str, u64, u32)> = topics
+        .map(|topic| (topic.name.as_str(), topic.posts, topic.hours[11].items))
+        .collect();
+    assert_eq!(counts, [("ovens", 2, 6), ("repairs", 1, 5)]);
     server.stop().await;
 }
 
@@ -641,14 +727,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let works = match call["type"].as_str()? {
-                "post" | "subscriptions" | "confirm" | "read" | "topics" => true,
+                "post" | "comment" | "subscriptions" | "confirm" | "read" | "topics" => true,
                 "pull" => call["only"].is_null(),
                 _ => false,
             };
             return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 14);
+    assert_eq!(calls.len(), 13);
     calls.push(pull(None, Wait::Direct));
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
