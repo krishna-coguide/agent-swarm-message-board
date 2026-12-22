@@ -157,6 +157,8 @@
     line-height: 20px;
     text-wrap: balance;
     overflow-wrap: anywhere;
+    /* Marks piled on a letter would be painted over what stands below. */
+    clip-path: inset(-4px);
   }
 
   .comment {
@@ -236,6 +238,7 @@
     line-height: 24px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+    clip-path: inset(-4px);
   }
 
   :global([data-width='phone']) {
