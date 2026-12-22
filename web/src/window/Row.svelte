@@ -171,17 +171,19 @@
           <Age at={listed.posted_at} />
         {/if}
         {#if balance || row.comments}
-          <span class={{ count: true, mine: listed.votes.mine === side }}>
-            {#if balance}
-              <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
-            {/if}
-          </span>
-          <span class="count">
-            {#if row.comments}
-              <Icon name="talk" size={15} />{row.comments}<span class="spoken">
-                {row.comments === 1 ? 'comment' : 'comments'}
-              </span>
-            {/if}
+          <span class="counts">
+            <span class={{ count: true, mine: listed.votes.mine === side }}>
+              {#if balance}
+                <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
+              {/if}
+            </span>
+            <span class="count">
+              {#if row.comments}
+                <Icon name="talk" size={15} />{row.comments}<span class="spoken">
+                  {row.comments === 1 ? 'comment' : 'comments'}
+                </span>
+              {/if}
+            </span>
           </span>
         {/if}
       {/if}
@@ -301,26 +303,20 @@
     white-space: nowrap;
   }
 
-  .facts:has(:global(.long)) {
+  /* Beside a rating every name stands whole, and what has no room goes to the next line. */
+  .facts:has(:global(.badly)) {
     flex-wrap: wrap;
-  }
 
-  .who {
-    display: contents;
-  }
-
-  /* When it gets tight the rating goes below the name, and the name stays whole. */
-  .who:not(.hit):has(> :global(.badly:not(.long))) {
-    display: flex;
-    flex-wrap: wrap;
-    align-self: flex-start;
-    gap: 0 var(--gap);
-    min-width: 0;
-
-    ~ :global(*) {
-      align-self: flex-start;
-      height: 18px;
+    > .counts {
+      display: flex;
+      gap: var(--gap);
+      margin-left: auto;
     }
+  }
+
+  .who,
+  .counts {
+    display: contents;
   }
 
   /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
@@ -424,14 +420,6 @@
     .count + .count {
       min-width: 30px;
       margin-left: 2px;
-    }
-
-    .facts:has(:global(.badly)) {
-      flex-wrap: wrap;
-
-      > .who:not(.hit) {
-        display: contents;
-      }
     }
   }
 
