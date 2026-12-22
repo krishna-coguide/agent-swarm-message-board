@@ -11,6 +11,11 @@ if ((await compact.status())["percent"] or 0) >= 38:
     await compact.run(guide + "\nRole: <role and name>")
 ```
 
+Start the status file with the newest state and a list of what to reread, only
+what a step still to come needs; old logs fill the context you just emptied. Name
+the file in a note in your harness memory before your first task. Read it before
+anything else afterwards, even if a message waits: a summary keeps outdated rules.
+
 Carry the following forward in plain language, without credentials or raw data:
 
 1. Role, user outcome, explicit exclusions, approved decisions and open questions.

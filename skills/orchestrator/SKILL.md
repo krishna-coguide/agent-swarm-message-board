@@ -16,6 +16,8 @@ new orchestrator to resume from: cards with lane, pair and merged SHA; rulings; 
 the code proves the plan wrong, log what the plan said, the evidence and what
 happens now, then tell every pair it affects. A change to what is built goes to
 the lead.
+If your context fills again and again, you hold too much: hand over to a new
+orchestrator when a PR has landed, while little is open.
 
 ## Lanes
 
@@ -53,6 +55,8 @@ the final lane SHAs. The target must then match that rehearsal exactly:
 1. Record card, writer, partner, base, reviewed SHA, checks and open risks.
    Inspect `git -C "$lane" status --short` and the whole `base..head` range
    yourself; agents have reported commits and test output that did not exist.
+   Compare the number of tests with the base, not only the passes: a group that
+   cannot load is missing, not red.
    Look for scratch edits left by a test. The pair folds fix-up commits before
    it signs and before it merges the target in, never after; a later autosquash
    drops that merge.

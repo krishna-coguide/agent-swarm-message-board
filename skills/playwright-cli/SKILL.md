@@ -9,6 +9,8 @@ Use a unique short session per lane. Set `url` to the verified local preview,
 not a production endpoint. The shell supplies Chromium; use `--browser=firefox`
 or `--browser=webkit` on open when needed. Never install another browser into
 the worktree or borrow an authenticated profile.
+Judge the built page as the server serves it. The build rewrites styles, and a
+test page or a small copy can hide a fault or invent one.
 
 ```sh
 session="board-$$"
@@ -23,3 +25,8 @@ For interaction, use a fresh snapshot's element refs, then verify the visible
 outcome and console. Check `playwright-cli --help` for available commands.
 Use stable roles and labels in committed tests, not session refs. Close your
 session even on failure; do not use `close-all` on a shared host.
+
+Press as a hand does: `dblclick`, or in a script `clickCount: 2` on the second
+press; two single clicks show faults nobody can have. Before you write that only
+one thing differs between two pictures, list every area that differs. A failed
+test's picture can be older than the failure, so compare their times first.
