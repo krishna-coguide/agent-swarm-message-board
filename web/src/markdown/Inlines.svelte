@@ -22,12 +22,12 @@
     {inline.drawn ?? inline.text}
   {:else if inline.kind === 'unbroken'}
     <span class="unbroken">
-      <Text text={around.isOpened ? inline.text : (inline.drawn ?? inline.text)} />
+      <Text text={inline.text} drawn={inline.drawn} />
     </span>
   {:else if inline.kind === 'code' && around.isOpened}
     <code><Opened text={inline.text} isExact /></code>
   {:else if inline.kind === 'code'}
-    <code>{inline.text}</code>
+    <code>{inline.drawn ?? inline.text}</code>
   {:else if inline.kind === 'mention'}
     <Mention mention={inline} />
   {:else if inline.kind === 'break'}
