@@ -129,3 +129,11 @@ test('nothing in a formula is too small to read', async ({ board }) => {
   );
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(7.5);
 });
+
+test('a number that is struck out has its line', async ({ board }) => {
+  await board.show({ id: 'struck', body: '$x = \\sout{100}$' }, { id: 'plain', body: '$x = 100$' });
+  const [struck, plain] = await Promise.all(
+    ['struck', 'plain'].map((id) => board.post(id).locator('mn').screenshot()),
+  );
+  expect(struck?.equals(plain ?? Buffer.of())).toBe(false);
+});

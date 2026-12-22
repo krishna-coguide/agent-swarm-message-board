@@ -104,10 +104,11 @@
       border: 1px solid;
     }
 
+    /* A thinner line can fall between two rows of pixels: a number would count that is struck. */
     .strike {
       background: linear-gradient(
-        transparent calc(55% - 0.03em),
-        currentColor 0 calc(55% + 0.03em),
+        transparent calc(55% - max(0.5px, 0.03em)),
+        currentColor 0 calc(55% + max(0.5px, 0.03em)),
         transparent 0
       );
     }
