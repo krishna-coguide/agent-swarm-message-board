@@ -5,6 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{Item, Kind, Listed, Refusal};
+use tokio::task::yield_now;
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
@@ -163,6 +164,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     return PathBuf::from(name);
 }
 
+/// Rows after which a long read lets others go on. Turso never does so by itself.
+const ROWS_AT_ONCE: usize = 20;
+
 /// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
 /// transaction. After a failed commit it is of no more use.
 pub fn connect(database: &Database) -> Result<Connection, Fault> {
@@ -185,6 +189,9 @@ pub async fn all<T>(
     let mut found = Vec::new();
     while let Some(row) = rows.next().await.map_err(unanswered)? {
         found.push(decode(&row).map_err(unanswered)?);
+        if found.len().is_multiple_of(ROWS_AT_ONCE) {
+            yield_now().await;
+        }
     }
     return Ok(found);
 }
@@ -354,7 +361,10 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
 
 #[cfg(test)]
 pub mod tests {
+    use std::future::ready;
     use std::os::unix::fs::PermissionsExt;
+
+    use tokio::select;
 
     use super::*;
 
@@ -419,6 +429,23 @@ pub mod tests {
             };
             assert_eq!(listed.body, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn a_long_read_lets_others_go_on() {
+        let (_place, path) = place();
+        let connection = open(&path).await.unwrap().connect().unwrap();
+        let topic = "INSERT INTO item_topics VALUES ('atlas', 'orders', ?1, 1)";
+        for item in 1..=20 {
+            connection.execute(topic, (item,)).await.unwrap();
+        }
+        let sql = "SELECT number FROM item_topics";
+        let gave_way = select! {
+            biased;
+            _ = all(&connection, sql, (), |row| number(row, 0)) => false,
+            () = ready(()) => true,
+        };
+        assert!(gave_way);
     }
 
     #[tokio::test]
