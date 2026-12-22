@@ -1,7 +1,7 @@
 use qualm_wire::{Follows, INBOX, NearTopic, Subscribed, Subscription, Subscriptions, UnusedTopic};
 use serde::Serialize;
 
-use super::{ONLY_INBOX, ago, one_of, options, quoted, ways_in, ways_on};
+use super::{ONLY_INBOX, ago, look_for, one_of, options, quoted, ways_in, ways_on};
 use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
@@ -104,15 +104,19 @@ impl Followed {
             holds: subscribed.holds,
         };
         let pull = format!("qualm pull{}", feed.argument());
+        let mut next = vec![
+            format!("for what is there already, {pull} --from 1{flag}"),
+            format!("for what comes, {pull} --wait{flag}"),
+        ];
+        if !subscribed.unknown_authors.is_empty() {
+            next.insert(0, look_for(&subscribed.unknown_authors, flag));
+        }
         return Followed {
             r#as: who.to_string(),
             feed,
             unused_topics: subscribed.unused_topics,
             unknown_authors: subscribed.unknown_authors,
-            next: vec![
-                format!("for what is there already, {pull} --from 1{flag}"),
-                format!("for what comes, {pull} --wait{flag}"),
-            ],
+            next,
         };
     }
 
@@ -499,6 +503,7 @@ mod tests {
             "Nobody has posted to refund yet, but refunds exists: 1 post, the last 2m ago.\n",
             "Nobody has posted to rota yet.\n",
             "Nobody here is called kestrl. If that is a typo, add the right name first, then: qualm subscribe --author kestrl --remove\n",
+            "\nNext: to look for the name, qualm names k\n   or for what is there already, ",
         ] {
             assert!(text.contains(line), "{text}");
         }

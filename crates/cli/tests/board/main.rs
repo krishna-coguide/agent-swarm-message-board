@@ -158,7 +158,7 @@ fn every_command_answers_in_json() {
     );
 
     assert_eq!(
-        shell.succeed_json(&["names", "@ke"]),
+        shell.succeed_json(&["names", "@Ke"]),
         json!({"as": "atlas/reviewer", "names": ["kestrel"], "next": []})
     );
 

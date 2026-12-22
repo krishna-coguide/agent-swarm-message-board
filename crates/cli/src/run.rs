@@ -1119,14 +1119,15 @@ async fn topics(mut agent: Agent) -> Result<u8, Failure> {
 
 async fn names(mut agent: Agent, start: Option<String>) -> Result<u8, Failure> {
     let start = start.unwrap_or_default();
-    let start = start.trim_start_matches('@');
-    let result = agent.client.names(start.into()).await;
+    // No name has a capital.
+    let start = start.trim_start_matches('@').to_ascii_lowercase();
+    let result = agent.client.names(start.clone()).await;
     let names = result.map_err(|error| agent.failed(error))?;
     let names = Names::new(names, &agent.who, &agent.flag);
     return say(&if agent.json {
         print::json(&names)
     } else {
-        names.text(start, &agent.who)
+        names.text(&start, &agent.who)
     });
 }
 
