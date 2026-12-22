@@ -226,7 +226,7 @@ class Signs {
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
     return [
       {
-        element: ROWS.has(type) ? 'mrow' : (type as Sign['element']),
+        element: elementOf(type, drawn.length),
         settings,
         styles:
           isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
@@ -257,6 +257,12 @@ class Signs {
     this.room += taken;
     return taken;
   }
+}
+
+function elementOf(type: string, count: number): Sign['element'] {
+  if (ROWS.has(type)) return 'mrow';
+  // So Temml says it of `\overbrace` with something below and above.
+  return type === 'mover' && count === 3 ? 'munderover' : (type as Sign['element']);
 }
 
 const rowOf = (children: Part[]): Sign => ({

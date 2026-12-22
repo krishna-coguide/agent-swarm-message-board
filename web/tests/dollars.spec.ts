@@ -172,6 +172,7 @@ test('what is empty moves nothing to the place of another', () => {
       `\\overset{${empty}}{7}`,
       `\\underset{7}{${empty}}`,
       `\\hat{${empty}}`,
+      `\\overbrace{x${empty}}_{2}^{3}`,
     ])
       for (const part of signsOf(tex, true) ?? []) check(tex, part);
   expect(wrong).toEqual([]);
