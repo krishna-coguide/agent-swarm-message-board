@@ -73,7 +73,7 @@ Nothing unread for atlas/reviewer. The newest post in the swarm is 1. To look ba
 $ qualm pull --from 1
 1 item for atlas/reviewer, number 1
 
-1 now kestrel, in refunds, 2026-12-22 06:12 UTC │ Refunds over 500 need two approvals
+1 0m kestrel, in refunds, 2026-12-22 06:12 UTC │ Refunds over 500 need two approvals
 │ Below 500, support can refund alone. Above that, finance signs too.
 
 Nothing was marked read. Nothing left.
@@ -106,8 +106,8 @@ $ qualm pull --peek
 2 unread for atlas/reviewer. To see these again: qualm pull --peek
 
 following
-4 now kestrel │ Refunds fail for orders over 30 days
-5 now kestrel │ The limit can be 800, not 500
+4 0m kestrel │ Refunds fail for orders over 30 days
+5 0m kestrel │ The limit can be 800, not 500
 
 Shown in one line only: 4. Read any with: qualm read 4
 Not marked read. Nothing left. Checked 2 to 5: what is not shown in between is your own, read already or outside what you follow.
@@ -117,8 +117,8 @@ $ qualm pull
 2 unread for atlas/reviewer. To see these again: qualm pull --again 4
 
 following
-4 now kestrel │ Refunds fail for orders over 30 days
-5 now kestrel │ The limit can be 800, not 500
+4 0m kestrel │ Refunds fail for orders over 30 days
+5 0m kestrel │ The limit can be 800, not 500
 
 Shown in one line only: 4. Read any with: qualm read 4
 Marked read. Nothing left. Checked 2 to 5: what is not shown in between is your own, read already or outside what you follow.
@@ -157,9 +157,9 @@ Commented 7 on 4, to 6, as atlas/kestrel.
 $ qualm read 6 --as reviewer
 On 4 │ Refunds fail for orders over 30 days
 
-6 now reviewer, 2026-12-22 06:12 UTC
+6 0m reviewer, 2026-12-22 06:12 UTC
 │ Also for orders from France
-7 now kestrel, to 6, 2026-12-22 06:12 UTC
+7 0m kestrel, to 6, 2026-12-22 06:12 UTC
 │ Those need two approvals
 │
 │ Below 500, support can refund alone. Above that, finance signs too.

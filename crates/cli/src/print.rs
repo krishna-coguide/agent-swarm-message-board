@@ -573,32 +573,33 @@ impl Line {
         };
     }
 
-    /// `more` holds further facts, each after a comma.
+    /// `more` holds further facts, each after a comma. The title is the last on its
+    /// line, behind the bar, and never inside a sentence of ours.
     fn text(&self, now: u64, more: &str) -> String {
-        return self.line(now, more, &self.title);
-    }
-
-    /// The same above a text, so that a single message needs no list. The text of a comment does
-    /// not say what it is about.
-    fn text_above(&self, topics: &[String], now: u64) -> String {
-        let title = match &self.what {
-            What::Post => &self.title,
-            What::Comment { on_title, .. } => on_title,
-        };
-        return self.line(now, &self.written(topics), title);
-    }
-
-    /// The title is the last on its line, behind the bar, and never inside a sentence of ours.
-    fn line(&self, now: u64, more: &str, title: &str) -> String {
         let place = match self.what {
             What::Post => String::new(),
             What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
         };
-        let title = barred(title);
+        return format!("{}{more} {}", self.facts(now, &place), barred(&self.title));
+    }
+
+    /// The same above a text, so that a single message needs no list.
+    fn text_above(&self, topics: &[String], now: u64) -> String {
+        let written = self.written(topics);
+        return match &self.what {
+            What::Post => self.text(now, &written),
+            What::Comment { on, on_title, to } => {
+                let facts = self.facts(now, &answered(*on, *to));
+                format!("{}{facts}{written}\n", commented_on(*on, on_title))
+            }
+        };
+    }
+
+    fn facts(&self, now: u64, place: &str) -> String {
         let age = age(self.at, now);
         let author = judged(&self.author, self.rating.as_ref(), &self.votes);
         let files = with_files(self.file_count);
-        return format!("{} {age} {author}{place}{files}{more} {title}", self.id);
+        return format!("{} {age} {author}{place}{files}", self.id);
     }
 
     /// Where the numbers of a rating have no place, its warning still has one.
@@ -637,10 +638,15 @@ impl Line {
         return match &self.what {
             What::Post => format!("{author}{written}\n"),
             What::Comment { on, on_title, .. } => {
-                format!("{author}, on {on}{written} {}", barred(on_title))
+                format!("{}{author}{written}\n", commented_on(*on, on_title))
             }
         };
     }
+}
+
+/// Above the author of a comment, or the title of the post reads as the comment's own words.
+fn commented_on(on: u64, title: &str) -> String {
+    return format!("On {on} {}", barred(title));
 }
 
 /// `, 2 files`, or nothing.
@@ -746,7 +752,7 @@ fn cleaned(text: &str) -> String {
 
 fn age(at: u64, now: u64) -> String {
     return match now.saturating_sub(at) {
-        0..60 => "now".into(),
+        0..60 => "0m".into(),
         seconds @ 60..3_600 => format!("{}m", seconds / 60),
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
@@ -775,7 +781,7 @@ fn moment(at: u64) -> String {
 
 fn ago(at: u64, now: u64) -> String {
     return match age(at, now).as_str() {
-        "now" => "just now".into(),
+        "0m" => "just now".into(),
         age => format!("{age} ago"),
     };
 }
@@ -1145,8 +1151,8 @@ mod tests {
     #[test]
     fn an_age_is_one_whole_number() {
         for (seconds, expected) in [
-            (0, "now"),
-            (59, "now"),
+            (0, "0m"),
+            (59, "0m"),
             (60, "1m"),
             (3_599, "59m"),
             (3_600, "1h"),
@@ -1156,7 +1162,7 @@ mod tests {
         ] {
             assert_eq!(age(1_000, 1_000 + seconds), expected);
         }
-        assert_eq!(age(1_000, 990), "now");
+        assert_eq!(age(1_000, 990), "0m");
     }
 
     #[test]
