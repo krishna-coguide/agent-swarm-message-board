@@ -126,6 +126,25 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
+test('what she types in the topic takes the place of the hello', async ({ dana, page }) => {
+  const topic = page.getByRole('textbox', { name: 'Topic' });
+  await dana.open();
+  for (const [key, typed, posted] of [
+    ['Tab', 'shop', 'shop'],
+    ['Enter', '', 'hello'],
+  ] as const) {
+    await page.keyboard.type('Good morning');
+    await page.keyboard.press(key);
+    await expect(topic).toBeFocused();
+    await page.keyboard.type(typed);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Say more')).toBeVisible();
+    expect(await page.evaluate(() => window.board.items.at(-1)?.topics)).toEqual([posted]);
+    await page.reload();
+  }
+});
+
 test('a question she has not seen yet still counts in her inbox', async ({ dana, page }) => {
   await dana.open();
   await page.keyboard.type('Good morning');

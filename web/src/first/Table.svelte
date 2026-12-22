@@ -302,6 +302,7 @@
                 readonly={sent !== null}
                 value={topic}
                 onkeydown={press}
+                onfocus={({ currentTarget }) => currentTarget.select()}
                 bind:this={topicField}
                 {@attach topicOnly}
               />
