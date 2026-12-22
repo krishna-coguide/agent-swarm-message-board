@@ -30,6 +30,18 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
+        Call::Comment { to, body } => {
+            let names = names_in(&[&body]).map_err(Fault::Refused)?;
+            written(&context.writes, |reply| Write::Comment {
+                member: member.clone(),
+                to,
+                body,
+                names,
+                reply,
+            })
+            .await
+            .map(Answer::Commented)
+        }
         Call::Subscribe {
             name,
             add:
@@ -96,8 +108,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .await
         .map(Answer::Topics),
         // What this server cannot do yet.
-        Call::Comment { .. }
-        | Call::Subscribe { .. }
+        Call::Subscribe { .. }
         | Call::Unsubscribe { .. }
         | Call::Pull { .. }
         | Call::Again

@@ -1,11 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS,
-    Subscribed, Topics,
+    Commented, Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN,
+    SUBSCRIPTION_MAX_PARTS, Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
@@ -16,8 +16,8 @@ use crate::board::Board;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, agent, agent_named, connect, mentions, newest, number, one, subscriptions, to_sql,
-    unanswered,
+    Fault, agent, agent_named, all, connect, mentions, newest, number, one, place_and_author,
+    subscriptions, to_sql, unanswered,
 };
 
 /// Dropped without an answer when the server cannot tell whether the write is stored.
@@ -40,6 +40,14 @@ pub enum Write {
         /// The names in it, whether anybody has them or not.
         names: BTreeSet<String>,
         reply: Reply<Posted>,
+    },
+    Comment {
+        member: Member,
+        to: u64,
+        body: String,
+        /// As in `Post`.
+        names: BTreeSet<String>,
+        reply: Reply<Commented>,
     },
     Subscribe {
         member: Member,
@@ -134,6 +142,20 @@ pub async fn write(
                     tell(&member.news, stored);
                 }
                 answer(reply, posted)?;
+            }
+            // No wait hears of it, because none reads the inbox yet.
+            Write::Comment {
+                member,
+                to,
+                body,
+                names,
+                reply,
+            } => {
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("each swarm has a board");
+                let commented = comment(&database, board, &member, to, body, &names).await;
+                answer(reply, commented)?;
             }
             Write::Subscribe {
                 member,
@@ -307,10 +329,11 @@ async fn post(
         number,
         content_sha256,
         posted_at,
+        place: None,
         title,
         body,
     };
-    let mentions = insert(&connection, member, item, names).await?;
+    let mentions = insert(&connection, member, item, names, BTreeMap::new()).await?;
     for topic in topics {
         change(
             &connection,
@@ -333,6 +356,89 @@ async fn post(
         new_topics: board.new_topics(number),
         unknown_mentions: unknown(names, &mentions),
     });
+}
+
+async fn comment(
+    database: &Database,
+    board: &mut Board,
+    member: &Member,
+    to: u64,
+    body: String,
+    names: &BTreeSet<String>,
+) -> Result<Commented, Fault> {
+    // It begins with a number and a post's with a text, so the two are never the same.
+    let content = serde_json::to_string(&(to, &body)).expect("strings are always JSON");
+    let content_sha256 = sha256_hex(&content);
+    let posted_at = now();
+    let swarm = member.swarm.as_str();
+    let connection = begin(database).await?;
+    let Some((post, answered)) = place_and_author(&connection, swarm, to).await? else {
+        return Err(Fault::Refused(Refusal::NotFound));
+    };
+    let on = post.unwrap_or(to);
+    if let Some(earlier) = earlier(&connection, member, &content_sha256, posted_at).await? {
+        return Ok(Commented {
+            item: earlier.number,
+            posted_at: earlier.posted_at,
+            new: false,
+            on,
+            before: comment_before(&connection, member, on, earlier.number).await?,
+            unknown_mentions: unknown(names, &earlier.mentions),
+        });
+    }
+    // Whoever takes part, and directly the one who is answered.
+    let mut addressed: BTreeMap<i64, bool> = all(
+        &connection,
+        "SELECT agent FROM items WHERE swarm = ?1 AND post = ?2",
+        (swarm, to_sql(on)),
+        |row| Ok((row.get(0)?, false)),
+    )
+    .await?
+    .into_iter()
+    .collect();
+    if let Some((_, author)) = place_and_author(&connection, swarm, on).await? {
+        addressed.insert(author, false);
+    }
+    addressed.insert(answered, true);
+    let number = newest(&connection, swarm).await? + 1;
+    let before = comment_before(&connection, member, on, number).await?;
+    let item = NewItem {
+        number,
+        content_sha256,
+        posted_at,
+        place: Some((on, to)),
+        title: String::new(),
+        body,
+    };
+    let mentions = insert(&connection, member, item, names, addressed).await?;
+    commit(connection).await?;
+    board.add_comment(number, member.agent, posted_at, on);
+    return Ok(Commented {
+        item: number,
+        posted_at,
+        new: true,
+        on,
+        before,
+        unknown_mentions: unknown(names, &mentions),
+    });
+}
+
+/// The last comment on a post before this number, unless it is the same agent's.
+async fn comment_before(
+    connection: &Connection,
+    member: &Member,
+    post: u64,
+    before: u64,
+) -> Result<Option<u64>, Fault> {
+    let latest: Option<(u64, i64)> = one(
+        connection,
+        "SELECT number, agent FROM items WHERE swarm = ?1 AND post = ?2 AND number < ?3
+         ORDER BY number DESC LIMIT 1",
+        (member.swarm.as_str(), to_sql(post), to_sql(before)),
+        |row| Ok((number(row, 0)?, row.get(1)?)),
+    )
+    .await?;
+    return Ok(latest.and_then(|(number, agent)| (agent != member.agent).then_some(number)));
 }
 
 struct Earlier {
@@ -378,22 +484,25 @@ struct NewItem {
     number: u64,
     content_sha256: String,
     posted_at: u64,
+    /// On a comment, the post it stands on and the item it answers.
+    place: Option<(u64, u64)>,
     title: String,
     body: String,
 }
 
-/// Stores an item, puts it into the inbox of everyone it names, and returns those names.
+/// Stores an item and puts it into the inbox of everyone it names and of everyone in `addressed`,
+/// where true means directly. Returns the names that somebody has.
 async fn insert(
     connection: &Connection,
     member: &Member,
     item: NewItem,
     names: &BTreeSet<String>,
+    mut addressed: BTreeMap<i64, bool>,
 ) -> Result<Vec<String>, Fault> {
-    let mut addressed = BTreeSet::new();
     let mut mentions = Vec::new();
     for name in names {
         if let Some(agent) = agent_named(connection, &member.swarm, name).await? {
-            addressed.insert(agent);
+            addressed.insert(agent, true);
             mentions.push(name.clone());
         }
     }
@@ -401,25 +510,28 @@ async fn insert(
     let number = to_sql(item.number);
     change(
         connection,
-        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, mentions, title, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO items (swarm, number, agent, content_sha256, posted_at, post, answers,
+           mentions, title, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
             member.swarm.as_str(),
             number,
             member.agent,
             item.content_sha256,
             to_sql(item.posted_at),
+            item.place.map(|(on, _)| to_sql(on)),
+            item.place.map(|(_, to)| to_sql(to)),
             serde_json::to_string(&mentions).expect("strings are always JSON"),
             item.title,
             item.body,
         ),
     )
     .await?;
-    for agent in addressed {
+    for (agent, direct) in addressed {
         change(
             connection,
-            "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, 1)",
-            (agent, number),
+            "INSERT INTO addressed (agent, number, direct) VALUES (?1, ?2, ?3)",
+            (agent, number, i64::from(direct)),
         )
         .await?;
     }
@@ -534,8 +646,9 @@ async fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::open;
     use crate::store::tests::place;
-    use crate::store::{all, open};
+    use crate::text::names_in;
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -641,6 +754,69 @@ mod tests {
         assert_eq!(inbox(&database, &moth).await, [(1, true)]);
         assert_eq!(inbox(&database, &heron).await, []);
         assert_eq!(inbox(&database, &wren).await, []);
+    }
+
+    #[tokio::test]
+    async fn a_comment_reaches_whoever_takes_part_on_its_post() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        // Sales has an item 1 as well, with a comment on it.
+        let mut boards = [Board::default(), Board::default()];
+        let wren = joined(&database, "sales", "wren").await;
+        let kite = joined(&database, "sales", "kite").await;
+        let heron = joined(&database, "atlas", "heron").await;
+        let moth = joined(&database, "atlas", "moth").await;
+        let lark = joined(&database, "atlas", "lark").await;
+        let owl = joined(&database, "atlas", "owl").await;
+        for (author, title) in [
+            (&wren, "New price list"),
+            (&heron, "Oven 3 stays cold"),
+            (&heron, "Who works on Sunday?"),
+        ] {
+            let board = &mut boards[usize::from(author.swarm == "sales")];
+            let (body, names) = (String::new(), BTreeSet::new());
+            let posted = post(&database, board, author, title.into(), body, &[], &names).await;
+            assert!(posted.is_ok());
+        }
+        let ten: Vec<String> = (1..=10)
+            .map(|hour| format!("{hour}:00, still cold"))
+            .collect();
+        let ten = ten.iter().map(|body| (&moth, 1, body.as_str()));
+        let comments = [(&kite, 1, "Since when?"), (&lark, 2, "I do")].into_iter();
+        for (author, to, body) in comments.chain(ten).chain([
+            (&owl, 1, "Is the fuse out?"),
+            (&moth, 14, "No, I looked"),
+            (&owl, 14, "Then @lark has to come. Signed, @owl"),
+            (&lark, 15, "On my way, @owl"),
+            (&heron, 2, "Me too"),
+        ]) {
+            let board = &mut boards[usize::from(author.swarm == "sales")];
+            let names = names_in(&[body]).unwrap();
+            let commented = comment(&database, board, author, to, body.into(), &names).await;
+            assert!(commented.is_ok(), "{body}");
+        }
+        let direct = |item| (item, true);
+        let takes_part = |item| (item, false);
+        let on_ovens: Vec<(u64, bool)> = (4..=14).map(direct).collect();
+        for (agent, expected) in [
+            (&wren, vec![direct(2)]),
+            (&kite, vec![]),
+            (
+                &heron,
+                [
+                    vec![direct(3)],
+                    on_ovens,
+                    vec![takes_part(15), takes_part(16), takes_part(17)],
+                ]
+                .concat(),
+            ),
+            (&moth, vec![takes_part(14), takes_part(16), direct(17)]),
+            // Nothing of what was there before its first comment.
+            (&owl, vec![direct(15), direct(17)]),
+            (&lark, vec![direct(16), takes_part(18)]),
+        ] {
+            assert_eq!(inbox(&database, agent).await, expected, "{}", agent.name);
+        }
     }
 
     /// No call makes a second subscription yet, so both are put in by hand.

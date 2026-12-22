@@ -210,6 +210,11 @@ pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
     return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
 }
 
+pub fn some_number(row: &Row, column: usize) -> turso::Result<Option<u64>> {
+    let stored: Option<i64> = row.get(column)?;
+    return stored.map(|_| number(row, column)).transpose();
+}
+
 /// The names in `items.mentions`.
 pub fn mentions(row: &Row, column: usize) -> turso::Result<Vec<String>> {
     let stored: String = row.get(column)?;
@@ -274,8 +279,7 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
             "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
             (swarm,),
             |row| {
-                let post: Option<i64> = row.get(3)?;
-                let post = post.map(|_| number(row, 3)).transpose()?;
+                let post = some_number(row, 3)?;
                 return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
             },
         );
@@ -399,18 +403,40 @@ pub async fn listed(
     .await;
 }
 
+/// The post that an item stands on, which on a post is None, and the item's author.
+pub async fn place_and_author(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<(Option<u64>, i64)>, Fault> {
+    let sql = "SELECT post, agent FROM items WHERE swarm = ?1 AND number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| {
+        return Ok((some_number(row, 0)?, row.get(1)?));
+    })
+    .await;
+}
+
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body, i.post, i.answers, p.title
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
             return Ok(Item {
                 item,
                 author: row.get(0)?,
                 posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
+                kind: match some_number(row, 5)? {
+                    None => Kind::Post { title: row.get(2)? },
+                    Some(on) => Kind::Comment {
+                        on,
+                        on_title: row.get(7)?,
+                        to: number(row, 6)?,
+                    },
+                },
                 topics: Vec::new(),
                 mentions: mentions(row, 3)?,
                 body: row.get(4)?,
@@ -421,10 +447,14 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
     let Some(mut found) = found else {
         return Ok(None);
     };
+    let post = match &found.kind {
+        Kind::Post { .. } => item,
+        Kind::Comment { on, .. } => *on,
+    };
     found.topics = all(
         connection,
         "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(item)),
+        (swarm, to_sql(post)),
         |row| row.get(0),
     )
     .await?;
