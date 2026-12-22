@@ -54,10 +54,11 @@
     void [topic.name, swarm, birds, voices, isWide];
     return isSmall;
   });
-  /** Beside the name it takes the room of the faces first, as a long name does. */
+  /** Beside the name it would take the room of the birds, as a long name does. */
   function fit(beside: HTMLElement): void {
-    void [birds, voices, isWide];
-    if (beside.scrollWidth > beside.clientWidth) isBelow = true;
+    void [voices, isWide];
+    const isPushed = crowd && seats().length < birds.length;
+    if (isPushed || beside.scrollWidth > beside.clientWidth) isBelow = true;
   }
 
   let line = $state<HTMLElement>();
@@ -238,6 +239,7 @@
 
   .topic:not(.small, .wide):has(> .below) {
     flex-wrap: wrap;
+    row-gap: 0;
 
     /* However long the name is, the birds stay beside it. */
     > .line {

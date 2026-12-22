@@ -168,7 +168,9 @@
   let before: readonly Swarm[] = [];
   /** As the rows have made room for their words. Under her hand none changes its height. */
   const settled = $derived.by(() => {
-    if (!isInUse()) before = swarms;
+    // Read in any case: the focus can have gone without a word.
+    const now = swarms;
+    if (!isInUse()) before = now;
     return before;
   });
   const unheard = $derived(
@@ -241,11 +243,15 @@
 
   const searched = $derived(view?.words ?? '');
 
+  let nav = $state<HTMLElement>();
   let isPointedAt = $state(false);
   let hasKeyboard = $state(false);
 
   export function isInUse(): boolean {
-    return isUnfolded || isPointedAt || hasKeyboard;
+    // Firefox and WebKit don't tell when what has the focus goes from the page.
+    return (
+      isUnfolded || isPointedAt || (hasKeyboard && Boolean(nav?.contains(document.activeElement)))
+    );
   }
 
   /** A pressed link keeps the focus too, long after the pointer has left. */
@@ -285,6 +291,7 @@
 {/snippet}
 
 <nav
+  bind:this={nav}
   class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: searched !== '' }}
   aria-label="Lists"
   onpointerenter={() => (isPointedAt = true)}

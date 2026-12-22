@@ -390,12 +390,26 @@ test('payments moves in one swarm and is followed in another: both rows say whic
   const named = lists(page).getByRole('link', { name: /^payments/ });
   await expect(named).toHaveText([
     /^\s*payments\s*3\s*the-support-desk-of-the-platform\s*$/,
-    /^\s*payments\s*support\s*2\s*$/,
+    /^\s*payments\s*2\s*support\s*$/,
     'paymentsplatform',
   ]);
   const isCut = (one: Element) => one.scrollWidth > one.clientWidth;
   for (const swarm of await named.locator('.swarm').all())
     expect(await swarm.evaluate(isCut)).toBe(false);
+  // It takes no bird its place, and stands as close below the name as in Following.
+  const below = await named.first().evaluate((row) => {
+    const middleOf = (one: Element | null) => {
+      const { top = 0, bottom = 0 } = one?.getBoundingClientRect() ?? {};
+      return (top + bottom) / 2;
+    };
+    const line = middleOf(row.querySelector('.name'));
+    const birds = [...row.querySelectorAll('.seat')].map((bird) => middleOf(bird) - line);
+    const text = document.createRange();
+    text.selectNodeContents(row.querySelector('.swarm') ?? row);
+    const { top = 0, bottom = 0 } = text.getClientRects()[0] ?? {};
+    return { birds, swarm: (top + bottom) / 2 - line };
+  });
+  expect(below).toEqual({ birds: [0, 0, 0], swarm: 20 });
   // Its line counts: before a swarm falls out below, Moving gives way.
   const isOver = () =>
     lists(page)
@@ -455,6 +469,33 @@ test('the word for a swarm with a long name stands below it, but no row changes 
   expect(await height()).toBe(32);
   await page.mouse.move(800, 400);
   await expect.poll(height).toBe(48);
+});
+
+test('the row that had the focus is gone with its swarm: the other rows still make room', async ({
+  page,
+  swarms: { support },
+}) => {
+  const long = new Server('customer-support');
+  await long.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/customer-support', 'dana'));
+  store(support, 'Promises', 1);
+  support.speaking = ['heron'];
+  await page.goto('/');
+  const topic = lists(page).getByRole('link', { name: /^talk/ });
+  await expect(topic).toBeVisible();
+  // Firefox and WebKit do not tell of it either.
+  await page.evaluate(() =>
+    window.addEventListener('focusout', (event) => event.stopImmediatePropagation(), true),
+  );
+  await lists(page).getByRole('link', { name: 'Feed' }).focus();
+  await page.keyboard.press('Tab');
+  await topic.focus();
+  expect(await topic.evaluate((row) => row.matches(':focus-visible'))).toBe(true);
+  support.turnOut({ code: 'key_changed' });
+  await expect(topic).toHaveCount(0);
+  await long.cut();
+  const row = lists(page).getByRole('link', { name: 'customer-support, no connection' });
+  await expect.poll(async () => (await row.boundingBox())?.height).toBe(48);
 });
 
 test('Moving gives way for a word below its swarm, and comes back only when it is made anew', async ({
