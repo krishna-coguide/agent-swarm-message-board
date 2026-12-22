@@ -23,9 +23,8 @@
     isLarge?: boolean;
     /** Where she came from. Only the phone shows it. */
     back: { href: string; name: string };
-    swarm: string;
-    /** The open post: a new one begins with its topics. */
-    about: number | null;
+    /** The address of New post. */
+    newPost: string;
     /** What came meanwhile, or that the connection is gone. */
     fresh?: Snippet;
     /** It has no room beside the name and stands at the end of the line with Newest and Best. */
@@ -42,8 +41,7 @@
     follows,
     isLarge = false,
     back,
-    swarm,
-    about,
+    newPost,
     fresh,
     isFreshBelow = $bindable(false),
     stands,
@@ -123,7 +121,7 @@
     <div class="beside" bind:clientWidth={() => left, (room) => measured(room, postWidth)}>
       {#if fresh && !isFreshBelow}<div class="fresh">{@render fresh()}</div>{/if}
       <div bind:offsetWidth={() => postWidth, (post) => measured(left, post)}>
-        <NewPostLink {swarm} {about} {isSign} />
+        <NewPostLink href={newPost} {isSign} />
       </div>
     </div>
   </div>

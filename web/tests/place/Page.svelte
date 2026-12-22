@@ -26,8 +26,7 @@
     follows={place.follows}
     isLarge={place.name === 'Following'}
     back={{ href: '#', name: 'dana' }}
-    swarm="platform"
-    about={null}
+    newPost="/s/platform/new"
     {fresh}
     bind:isFreshBelow
     stands={place.stands}

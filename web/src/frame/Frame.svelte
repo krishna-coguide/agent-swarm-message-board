@@ -60,8 +60,6 @@
     isCommon?: boolean;
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
-    /** There the row stays lit that she came by. */
-    cameBy?: View | null;
     go: Go;
     /** A row in the side was pressed, or a sign in the bar of the phone. */
     onenter?: (address: URL) => void;
@@ -90,7 +88,6 @@
     at,
     isCommon = false,
     view,
-    cameBy = null,
     go,
     onenter,
     swarms,
@@ -287,7 +284,7 @@
       {isCommon}
       {news}
       {moving}
-      view={view ?? cameBy}
+      {view}
       search={hear}
       onask={isStrip ? ask : undefined}
       {width}

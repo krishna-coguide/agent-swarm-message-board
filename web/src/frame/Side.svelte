@@ -134,9 +134,10 @@
     !(isLitInMoving && source.type === 'topic') &&
     !(isInOne && source.type === 'swarm') &&
     isHere(board, source);
-  /** The swarm she is in is white, and lit while she looks at its feed. */
+  const isNewPost = $derived(view === null && !finding);
+  /** The swarm she is in is white, and lit while she looks at its feed. Beside a new post no row is. */
   const markOf = (name: string) => {
-    if (!isInOne || name !== at.swarm) return undefined;
+    if (!isInOne || isNewPost || name !== at.swarm) return undefined;
     return isHere(at, { type: 'swarm' }) ? 'page' : 'true';
   };
 
@@ -145,6 +146,11 @@
       const shown = topics.filter((placed) => placed.board === board);
       return (moving.answerOf(board)?.total ?? 0) > shown.length;
     }),
+  );
+  /** Nobody hears of that swarm now. What stands here of it is from before. */
+  const isQuiet = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
+  const unheard = $derived(
+    swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
   );
   const hasNews = $derived(
     followed.some(({ board, source }) => newsIn(board, source) !== 0) ||
@@ -237,15 +243,16 @@
   icon: IconName | null,
   count: number | 'many',
   href: string,
+  isOld = false,
 )}
   <a
-    class="link"
+    class={{ link: true, quiet: isOld }}
     {href}
     aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
     aria-label={count ? `${name}, ${amount(count)} new` : name}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isOld} />{/if}
     <span class="name">{name}</span>
     {#if count}
       <span class={{ count: true, you: source.type === 'inbox' }}>{amount(count)}</span>
@@ -311,6 +318,7 @@
             {rest}
             {isWide}
             isSmall={isStrip}
+            isQuiet={isQuiet(board.swarm)}
             onclick={fold}
           />
         {/each}
@@ -319,7 +327,7 @@
     {#if isStrip}
       <button
         class={{ link: true, news: hasNews }}
-        aria-label="Following and swarms{hasNews ? ', something new' : ''}"
+        aria-label="Following and swarms{hasNews ? ', something new' : ''}{unheard}"
         aria-expanded="false"
         onclick={() => (isUnfolded = true)}
       >
@@ -331,21 +339,22 @@
         {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
           {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
           {const href = $derived(leadTo(board.swarm, source))}
-          {@render link(board, source, source.name, icon, newsIn(board, source), href)}
+          {const isOld = $derived(isQuiet(board.swarm))}
+          {@render link(board, source, source.name, icon, newsIn(board, source), href, isOld)}
         {/each}
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
-      {#each swarms as { name, news } (name)}
+      {#each swarms as { name, news, word } (name)}
         <a
-          class="link"
+          class={{ link: true, quiet: word }}
           aria-current={markOf(name)}
-          aria-label={news ? `${name}, ${amount(news)} new` : name}
+          aria-label={word ? `${name}, ${word}` : news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
           <span class="name">{name}</span>
-          {#if news}<span class="count">{amount(news)}</span>{/if}
+          {#if word || news}<span class="count">{word ?? amount(news)}</span>{/if}
         </a>
       {/each}
     {/if}
@@ -474,6 +483,14 @@
     }
   }
 
+  /* The ground shows through a bird, and it keeps its colour: grey is whoever is badly rated. */
+  .quiet:not(:hover, [aria-current]) {
+    --clear: 55%;
+    --haze: var(--ground);
+
+    color: var(--text-3);
+  }
+
   .link .name,
   .herself .name {
     overflow: hidden;
@@ -482,6 +499,7 @@
   }
 
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 12.5px;
