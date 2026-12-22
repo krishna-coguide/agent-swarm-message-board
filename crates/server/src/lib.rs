@@ -1,5 +1,6 @@
 //! QUALM's server: one process, one database, many swarms.
 
+mod board;
 mod calls;
 mod file;
 mod fill;
@@ -44,6 +45,13 @@ pub async fn run(
 ) -> Result<(), String> {
     let page = web.as_deref().map(read_pages).transpose()?;
     let database = store::open(&file.database).await?;
+    let mut boards = HashMap::new();
+    for swarm in &file.swarms {
+        let board = store::board(&database, &swarm.id)
+            .await
+            .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
+        boards.insert(swarm.id.clone(), board);
+    }
     let listener = TcpListener::bind(file.listen)
         .await
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
@@ -101,7 +109,7 @@ pub async fn run(
         }
     };
     let write = async {
-        let result = write(database, queued).await;
+        let result = write(database, boards, queued).await;
         stop.cancel();
         return result;
     };

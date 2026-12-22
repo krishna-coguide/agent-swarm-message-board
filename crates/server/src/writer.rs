@@ -1,16 +1,18 @@
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
     Field, Follows, Part, Posted, Problem, Refusal, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS,
-    Subscribed,
+    Subscribed, Topics,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
+use crate::board::Board;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{Fault, agent, connect, newest, number, one, subscriptions, to_sql, unanswered};
@@ -47,6 +49,8 @@ pub enum Write {
         parts: Vec<Part>,
         reply: Reply<()>,
     },
+    /// Writes nothing. It stands in the queue because only the writer has the boards.
+    Topics { swarm: String, reply: Reply<Topics> },
     /// The last one. Whatever comes after it is dropped without an answer.
     End,
 }
@@ -79,9 +83,14 @@ pub async fn written<T>(
 }
 
 /// The only one that writes. Ends when it is told to, when the last sender is gone, or with an error
-/// when the disk may hold something other than what the server shows.
+/// when the disk may hold something other than what the server shows. `boards` has one for each
+/// swarm, and hears of a write after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
-pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Result<(), String> {
+pub async fn write(
+    database: Database,
+    mut boards: HashMap<String, Board>,
+    mut writes: mpsc::Receiver<Write>,
+) -> Result<(), String> {
     while let Some(write) = writes.recv().await {
         match write {
             Write::Join {
@@ -92,6 +101,10 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 reply,
             } => {
                 let joined = join(&database, &swarm, &key_sha256, &name, &credential_sha256).await;
+                if let Ok(agent) = joined {
+                    let board = boards.get_mut(&swarm).expect("each swarm has a board");
+                    board.add_agent(agent, name);
+                }
                 answer(reply, joined)?;
             }
             Write::Post {
@@ -101,7 +114,10 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 topics,
                 reply,
             } => {
-                let posted = post(&database, &member, &title, &body, &topics).await;
+                let board = boards
+                    .get_mut(&member.swarm)
+                    .expect("each swarm has a board");
+                let posted = post(&database, board, &member, &title, &body, &topics).await;
                 if let Ok(Posted {
                     item, new: true, ..
                 }) = posted
@@ -121,7 +137,8 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
                 topics,
                 reply,
             } => {
-                let subscribed = subscribe(&database, &member, &name, &topics).await;
+                let board = &boards[&member.swarm];
+                let subscribed = subscribe(&database, board, &member, &name, &topics).await;
                 if subscribed.is_ok() {
                     let agent = member.agent;
                     tell(&member.news, News::Followed { agent });
@@ -136,6 +153,9 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
             } => {
                 let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
+            }
+            Write::Topics { swarm, reply } => {
+                answer(reply, Ok(boards[&swarm].topics(now())))?;
             }
             Write::End => return Ok(()),
         }
@@ -164,6 +184,12 @@ fn tell(news: &broadcast::Sender<News>, message: News) {
     if news.send(message).is_err() {
         debug!("nobody is waiting");
     }
+}
+
+fn now() -> u64 {
+    return SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
 }
 
 async fn begin(database: &Database) -> Result<Connection, Fault> {
@@ -255,6 +281,7 @@ async fn join(
 /// `topics` are sorted, so an agent's same post always has the same hash.
 async fn post(
     database: &Database,
+    board: &mut Board,
     member: &Member,
     title: &str,
     body: &str,
@@ -262,9 +289,7 @@ async fn post(
 ) -> Result<Posted, Fault> {
     let content = serde_json::to_string(&(title, body, topics)).expect("strings are always JSON");
     let content_sha256 = sha256_hex(&content);
-    let posted_at = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let posted_at = now();
     let connection = begin(database).await?;
     let latest = one(
         &connection,
@@ -272,11 +297,12 @@ async fn post(
          ORDER BY number DESC LIMIT 1",
         (member.agent, content_sha256.as_str()),
         |row| {
+            let item = number(row, 0)?;
             return Ok(Posted {
-                item: number(row, 0)?,
+                item,
                 posted_at: number(row, 1)?,
                 new: false,
-                new_topics: Vec::new(),
+                new_topics: board.new_topics(item),
                 unknown_mentions: Vec::new(),
             });
         },
@@ -315,11 +341,12 @@ async fn post(
         .await?;
     }
     commit(connection).await?;
+    board.add_post(item, member.agent, posted_at, topics);
     return Ok(Posted {
         item,
         posted_at,
         new: true,
-        new_topics: Vec::new(),
+        new_topics: board.new_topics(item),
         unknown_mentions: Vec::new(),
     });
 }
@@ -328,6 +355,7 @@ async fn post(
 /// Changing one keeps its position.
 async fn subscribe(
     database: &Database,
+    board: &Board,
     member: &Member,
     name: &str,
     topics: &[String],
@@ -379,7 +407,7 @@ async fn subscribe(
             topics: holds,
             ..Follows::default()
         },
-        unused_topics: Vec::new(),
+        unused_topics: board.unused(topics),
         unknown_authors: Vec::new(),
     });
 }
