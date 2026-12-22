@@ -271,7 +271,7 @@
       type="button"
       class="close"
       aria-label="Reply to the post instead"
-      onmousedown={keepCaret}
+      onmousedown={(event) => event.preventDefault()}
       onclick={() => (draft.to = null)}
     >
       <Icon name="close" size={isOpen ? 14 : 16} />
@@ -540,6 +540,8 @@
       background: var(--on);
       color: var(--text-3);
       cursor: default;
+      /* A press goes to what is around it, and leads into the words. */
+      pointer-events: none;
     }
   }
 

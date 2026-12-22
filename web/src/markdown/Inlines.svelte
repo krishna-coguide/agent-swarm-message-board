@@ -36,7 +36,12 @@
   {:else if inline.kind === 'link'}
     {#snippet text()}<span class="text"><Inlines inlines={inline.children} /></span>{/snippet}
     {#snippet site()}<span class="site">({inline.site})</span>{/snippet}
-    <a href={inline.address} title={inline.address} rel="noopener noreferrer">
+    <a
+      class={{ beside: around.isOpened && !inline.hidden }}
+      href={inline.address}
+      title={inline.address}
+      rel="noopener noreferrer"
+    >
       {#if inline.isLong && !around.isOpened}
         {@render site()} {@render text()}
       {:else}
@@ -62,25 +67,8 @@
     white-space: pre-wrap;
   }
 
-  /* Paragraphs of their own: no writing from right to left, and no characters before them that
-     turn it, can part a link from its site or turn the site's name. An isolating element does
-     not hold against 125 of those, nor where a line wraps. */
-  a,
-  .site {
-    display: inline-block;
-    max-width: 100%;
-  }
-
-  /* Else a bullet or number stands beside the last line of a long link. */
-  a {
-    vertical-align: top;
-  }
-
-  .text {
-    unicode-bidi: isolate;
-  }
-
-  a:has(+ mark) {
+  /* Its address. `:has(+ mark)` would be asked anew of all links with every one that is drawn. */
+  .beside {
     margin-right: 5px;
   }
 

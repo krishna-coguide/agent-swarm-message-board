@@ -127,7 +127,11 @@
   const loaded = $derived(
     thread.parts.flatMap((part) => ('type' in part ? (part.items ?? []) : [part])),
   );
-  const steps = $derived(stepsOf(parts));
+  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
+  // What was just written stands under what it was written to, before those that are not shown.
+  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
+  const end = $derived(isOpenEnded ? parts.length - 1 : parts.length);
+  const steps = $derived(stepsOf([...parts.slice(0, end), ...unsettled]));
   /** Those already sitting there: a line leads to nobody else. */
   const seated = $derived.by(() => {
     const last = parts.findIndex(
@@ -161,7 +165,8 @@
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
-  let foldedFiles = $state(0);
+  /** Null if there is not more than what is shown. */
+  let foldedFiles = $state<number | null>(null);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
   /** Not even its beginning has room above a comment that answers it, or late not even its head. */
   let isPushedOut = $state(false);
@@ -174,9 +179,6 @@
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
   let own = $state.raw<Sent[]>([]);
-  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
-  // What was just written stands under what it was written to, before those that are not shown.
-  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   /** How many characters nobody sees, for each text that is read. */
   const hiddenIn = new SvelteMap<number, number>();
@@ -301,7 +303,12 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
+  const DOUBLE_MS = 500;
+  /** When she last pressed a button beside a text that is not posted. */
+  let pressedAt = -DOUBLE_MS;
+
   function retry(sent: Sent) {
+    pressedAt = performance.now();
     if (sent.state.type !== 'refused') {
       own = [...own, sent];
       sent.retry();
@@ -315,9 +322,19 @@
   }
 
   function takeBack(sent: Sent) {
+    pressedAt = performance.now();
     sent.takeBack();
     reply?.touch();
     reply?.focus();
+  }
+
+  /** After a press this button can come under her hand, of the same text or of the next one, and the
+   * second press of a double one would throw away what she never meant. */
+  function throwAway(sent: Sent) {
+    const at = performance.now();
+    if (at - pressedAt < DOUBLE_MS) return;
+    pressedAt = at;
+    sent.throwAway();
   }
 
   export function press(vote: 'up' | 'down'): void {
@@ -394,8 +411,8 @@
     followed = sent;
   }
 
-  /** What she has just sent stays in sight until it is stored: then it stands elsewhere, below those
-   * that are not shown. That can take minutes, so only until she does anything. */
+  /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
+   * That can take minutes, so only until she does anything. */
   let followed = $state.raw<Sent | null>(null);
   $effect(() => {
     if (!followed) return;
@@ -419,7 +436,10 @@
     const toEnd = () => {
       const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
       if (last) last.scrollIntoView({ block: 'nearest' });
-      else scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+      else if (scroll) {
+        const { scrollHeight, clientHeight } = scroll;
+        scroll.scrollTo({ top: scrollHeight - (room?.offsetHeight ?? 0) - clientHeight });
+      }
     };
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
@@ -558,21 +578,24 @@
   };
 
   // On the phone the post covers the list the focus was in. Only when it opens: when the window gets
-  // narrow while she writes, her words go on into the field.
+  // narrow or she unfolds it while she writes, her words go on into the field.
   const takeFocus = (heading: HTMLElement) => {
-    if (untrack(() => isCovering)) heading.focus({ preventScroll: true });
+    const isWriting = document.activeElement?.closest('.post form');
+    if (!isWriting && untrack(() => isCovering)) heading.focus({ preventScroll: true });
   };
 </script>
 
 {#snippet sending()}
-  {#each unsettled as sent (sent)}
+  {#each unsettled as sent, index (sent)}
     <Sending
       {board}
       {sent}
-      answers={sent.call.type === 'comment' ? authorOf(sent.call.to) : null}
+      answers={authorOf(toComment(sent))}
+      step={steps[end + index] ?? 0}
+      lines={linesAt(steps, end + index)}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
-      onthrowaway={() => sent.throwAway()}
+      onthrowaway={() => throwAway(sent)}
     />
   {/each}
 {/snippet}
@@ -674,7 +697,7 @@
             gap={part}
             where={whereIs(index)}
             asker={found?.author}
-            lines={linesAt(seated, index)}
+            lines={index < end ? linesAt(seated, index) : []}
             onnewest={() => {
               part.readLast();
               isGoingToNewest = true;
@@ -693,6 +716,7 @@
               step={steps[index] ?? 0}
               lines={linesAt(seated, index)}
               isFound={part.item === item}
+              isJustSent={answerTo(part) !== null}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
                 : isComing
@@ -744,10 +768,7 @@
 
 {#snippet text(post: Item)}
   <div
-    class={[
-      'text',
-      { beginning: isComment && !isPostShown && !isAllShown, bare: isBare, asked: isAsked },
-    ]}
+    class={{ text: true, bare: isBare, asked: isAsked }}
     {@attach !isBare && (() => untrack(() => forget(post.item)))}
   >
     {#if !isBare}
@@ -788,11 +809,14 @@
           {/if}
         </div>
       {/if}
-      {#if !isAllShown}<span class="unfold" data-key="Enter">
+      {#if !isAllShown}<span
+          class={{ unfold: true, more: isBare || foldedFiles !== null }}
+          data-key="Enter"
+        >
           {#if isBare}
             <Unfold onclick={() => (isAsked = true)}>Read the post<Icon name="unfold" /></Unfold>
           {:else}
-            <Unfold files={foldedFiles} onclick={onunfold} />
+            <Unfold files={foldedFiles ?? 0} onclick={onunfold} />
           {/if}
         </span>{/if}
       {@render word()}
@@ -954,14 +978,7 @@
     visibility: hidden;
   }
 
-  .bare .unfold,
-  .beginning:has(:global(.markdown > * + *)) .unfold,
-  .text:not(.beginning):has(
-      :global(
-        :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6)
-      )
-    )
-    .unfold {
+  .more {
     display: block;
 
     /* First the rest, then this. */

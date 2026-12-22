@@ -186,6 +186,9 @@
 
   .words {
     overflow: hidden;
+    /* What clips reaches as far as the numbers of a list stand out. */
+    margin-left: -8px;
+    padding-left: 8px;
     overflow-wrap: anywhere;
 
     :global(.markdown > * + *) {
@@ -261,7 +264,10 @@
       -webkit-line-clamp: var(--caption-lines);
       line-clamp: var(--caption-lines);
       overflow: hidden;
-      text-wrap: pretty;
+
+      &:not(.loose) {
+        text-wrap: pretty;
+      }
     }
 
     .row {

@@ -10,6 +10,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Block, Cell } from './tree';
+  import { inLine, isLoose } from './words';
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
@@ -39,7 +40,9 @@
 
 {#each blocks as block (block)}
   {#if block.kind === 'paragraph'}
-    <p><Inlines inlines={block.children} /></p>
+    <p class={{ loose: isLoose(inLine(block.children, true)) }}>
+      <Inlines inlines={block.children} />
+    </p>
   {:else if block.kind === 'pictures'}
     <div class="pictures">
       {#each block.pictures as picture (picture)}<Picture {picture} />{/each}
@@ -49,7 +52,9 @@
   {:else if block.kind === 'line'}
     <Inlines inlines={block.children} />
   {:else if block.kind === 'written'}
-    <p class="written"><Inlines inlines={block.children} /></p>
+    <p class={{ written: true, loose: isLoose(inLine(block.children, true)) }}>
+      <Inlines inlines={block.children} />
+    </p>
   {:else if block.kind === 'heading'}
     <svelte:element this={`h${block.level}`}><Inlines inlines={block.children} /></svelte:element>
   {:else if block.kind === 'list'}
@@ -111,17 +116,18 @@
   }
 
   /* The first levels look as the browser draws them. If more moved in, a deep one would have no
-     room left on a phone, and the post would cut it off. */
+     room left on a phone, and the post would cut it off: an agent would read what nobody sees.
+     What is `important` in this folder keeps every letter in sight, and the look must not undo it. */
   .flat {
-    padding-inline-start: 0;
+    padding-inline-start: 0 !important;
     list-style-position: inside;
   }
 
   /* Still seen as a quote: the line at its side stands in the margin of the level before. */
   blockquote.flat {
-    margin-inline: -0.5rem 0;
+    margin-inline: -0.5rem 0 !important;
     border-inline-start: 2px solid;
-    padding-inline-start: calc(0.5rem - 2px);
+    padding-inline-start: calc(0.5rem - 2px) !important;
   }
 
   ol {
@@ -144,8 +150,8 @@
   }
 
   .flat > li > .number {
-    float: none;
-    margin: 0;
+    float: none !important;
+    margin: 0 !important;
   }
 
   /* Else a flat bullet or number has a line of its own. The p is drawn by another Blocks. */

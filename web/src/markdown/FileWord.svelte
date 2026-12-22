@@ -13,11 +13,12 @@
 </script>
 
 <!-- As a link names its site: words alone could call a program a report. A picture shows itself. -->
+{#snippet text()}<span class="text"><Inlines inlines={word.children} /></span>{/snippet}
 {#snippet words()}
   {#if word.isNamed || isPicture}
-    <Inlines inlines={word.children} />
+    {@render text()}
   {:else}
-    <Inlines inlines={word.children} /> <bdi class="site">({word.name})</bdi>
+    {@render text()} <bdi class="site">({word.name})</bdi>
   {/if}
 {/snippet}
 

@@ -5,6 +5,7 @@
   import ScrollBox from './ScrollBox.svelte';
   import Text from './Text.svelte';
   import type { Cell } from './tree';
+  import { wordsOf } from './words';
 
   /** One long block, as far as it is there. */
   let { block, pieces }: { block: Long; pieces: Long[] } = $props();
@@ -13,10 +14,27 @@
   // that comes. The columns are as wide as the first rows have made them.
   let head = $state<HTMLTableRowElement>();
   const isSpread = $derived(pieces.length > 1);
+  // Stops here if it is the same: every step brings a new object around it, and the widths stay.
+  const whole = $derived(block);
   const widths = $derived(
     isSpread && head ? [...head.cells].map((cell) => cell.getBoundingClientRect().width) : null,
   );
   const total = $derived(widths?.reduce((sum, width) => sum + width, 0) ?? 0);
+
+  /** What is longest in each column of the whole table. The browser sees it in the first rows until
+   * the widths are read, and so gives them the widths that all of it would have. A word without an
+   * end is no reason for a wide column. */
+  const longest = $derived.by(() => {
+    if (whole.kind !== 'table') return [];
+    const { head, rows } = whole;
+    return head.map((_, column) => {
+      const words = rows.reduce((most, { [column]: cell }) => {
+        const own = cell ? wordsOf([{ kind: 'line', children: cell.children }]) : '';
+        return own.length > most.length ? own : most;
+      }, '');
+      return words.replaceAll(/(\S{24})\S+/g, '$1').slice(0, 100);
+    });
+  });
 
   // Several tables that are one for a screen reader. Inside of what is no table to it, a row is a
   // row only if it says so.
@@ -66,6 +84,13 @@
               {#each piece.rows as row (row)}<tr role={ROLES.row}>
                   {@render cells('td', row)}
                 </tr>{/each}
+              {#if at === 0 && !widths}
+                <tr aria-hidden="true">
+                  {#each longest as words, column (column)}
+                    <td class="longest"><div>{words}</div></td>
+                  {/each}
+                </tr>
+              {/if}
             </tbody>
           </table>
         {/if}
@@ -91,6 +116,18 @@
   .fixed {
     table-layout: fixed;
     width: 100%;
+    /* Its columns do not grow, so a long word would lie over the cells beside it. */
+    overflow-wrap: anywhere !important;
+  }
+
+  .longest {
+    padding-block: 0 !important;
+    border: 0 !important;
+
+    > div {
+      overflow: hidden;
+      height: 0;
+    }
   }
 
   code {

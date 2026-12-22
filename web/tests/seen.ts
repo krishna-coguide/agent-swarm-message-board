@@ -130,7 +130,8 @@ export function whatIsNotSeen(post: Element): string[] {
     const words = own.filter(({ inSite }) => !inSite);
     if (!site || words.length === 0) continue;
     const name = own.map(({ sign }) => sign).join('');
-    const line = site.box.height * 1.6;
+    // Its letters are smaller, so on the next line it begins up to 5 px lower than a word would.
+    const line = Number.parseFloat(getComputedStyle(link).lineHeight) + 5;
     const sameBlock = signs.filter((sign) => blockOf(sign) === blockOf(site));
     const beside = sameBlock
       .filter(({ box }) => onOneLine(box, site.box) && box.right <= site.box.left + 1)

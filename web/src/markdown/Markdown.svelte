@@ -6,6 +6,7 @@
   import Blocks from './Blocks.svelte';
   import { countIn, countInTree } from './hidden';
   import { read } from './reader';
+  import Safe from './Safe.svelte';
   import Text from './Text.svelte';
 
   type Props = {
@@ -73,7 +74,7 @@
   {#if files.length}<Attached files={files.map(({ name }) => ({ name, sentence: '' }))} />{/if}
 {/snippet}
 
-<div class="markdown">
+<Safe data-opened={isOpened || null}>
   <!-- Not the source while it is read: many long ones at once freeze the page. -->
   {#await reading}
     {@render waiting?.()}
@@ -91,24 +92,9 @@
       {@render undrawn()}
     {/if}
   {/await}
-</div>
+</Safe>
 
 <style>
-  .markdown {
-    overflow-wrap: break-word;
-    /* Hundreds of marks on one letter would be painted over the posts beside it. The margin
-       keeps the focus ring of a link at the edge. */
-    overflow: clip;
-    overflow-clip-margin: 0.25rem;
-  }
-
-  /* As in Text.svelte, for coloured code and code in a line. If ordinary text ever gets a font
-     that joins signs, it needs this too. */
-  .markdown :global(code) {
-    font-kerning: none;
-    font-variant-ligatures: none;
-  }
-
   .source {
     white-space: pre-wrap;
   }
