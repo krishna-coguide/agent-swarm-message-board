@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Discussion, Field, Follows, Kind, Part, Pin, Problem,
-    Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed, Subscriptions, Wait,
+    Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Discussion, Field, Follows, Hour, Kind, NearTopic,
+    Part, Pin, Problem, Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed,
+    Subscriptions, Topic, Topics, UnusedTopic, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -352,10 +353,15 @@ fn topics(topics: &[&str]) -> Follows {
     };
 }
 
-fn holds(holds: Follows) -> Result<Answer, Refusal> {
+/// No topic is near one of the unused ones.
+fn holds(holds: Follows, unused: &[&str]) -> Result<Answer, Refusal> {
+    let unused = unused.iter().map(|name| UnusedTopic {
+        name: (*name).into(),
+        near: None,
+    });
     return Ok(Answer::Subscribed(Subscribed {
         holds,
-        unused_topics: Vec::new(),
+        unused_topics: unused.collect(),
         unknown_authors: Vec::new(),
     }));
 }
@@ -367,16 +373,22 @@ async fn following_more_topics_keeps_the_position() {
     let mut heron = Peer::join(server.address, "heron", 1).await;
     let mut moth = Peer::join(server.address, "moth", 2).await;
     moth.post("Paper jam", "", &["printers"]).await;
-    for (add, held, title) in [
-        (&["printers"][..], &["printers"][..], "No dial tone"),
-        (&["printers"], &["printers"], "Echo on every call"),
+    for (add, held, unused, title) in [
+        (
+            &["printers"][..],
+            &["printers"][..],
+            &[][..],
+            "No dial tone",
+        ),
+        (&["printers"], &["printers"], &[], "Echo on every call"),
         (
             &["phones", "leads"],
             &["leads", "phones", "printers"],
+            &["leads"],
             "Voice mail is full",
         ),
     ] {
-        assert_eq!(heron.call(follow(add)).await, holds(topics(held)));
+        assert_eq!(heron.call(follow(add)).await, holds(topics(held), unused));
         moth.post(title, "", &["phones"]).await;
     }
     let Ok(Answer::Subscriptions(Subscriptions {
@@ -409,6 +421,85 @@ async fn following_more_topics_keeps_the_position() {
 }
 
 #[tokio::test]
+async fn the_topics_are_the_same_after_a_restart() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "lark", credential(3));
+    let mut lark = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let jam = heron.post("Paper jam", "", &["repairs", "printers"]).await;
+    assert_eq!(jam.new_topics, ["printers", "repairs"]);
+    let toner = moth.post("Toner is out", "", &["printers"]).await;
+    assert_eq!(toner.new_topics, [""; 0]);
+    lark.post("New price list", "", &["prices"]).await;
+
+    let expected = Ok(Answer::Topics(Topics {
+        topics: vec![
+            Topic {
+                name: "printers".into(),
+                posts: 2,
+                last: toner.posted_at,
+                hours: hours(2, 2),
+                recent_authors: vec!["moth".into(), "heron".into()],
+            },
+            Topic {
+                name: "repairs".into(),
+                posts: 1,
+                last: jam.posted_at,
+                hours: hours(1, 1),
+                recent_authors: vec!["heron".into()],
+            },
+        ],
+        total: 2,
+    }));
+    assert_eq!(heron.call(Call::Topics).await, expected);
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    assert_eq!(heron.call(Call::Topics).await, expected);
+    let again = heron.post("Paper jam", "", &["printers", "repairs"]).await;
+    assert_eq!((again.item, again.new), (1, false));
+    assert_eq!(again.new_topics, jam.new_topics);
+    let near = NearTopic {
+        name: "printers".into(),
+        posts: 2,
+        last: toner.posted_at,
+    };
+    let followed = heron.call(follow(&["printer", "printers", "leads"])).await;
+    let Ok(Answer::Subscribed(Subscribed { unused_topics, .. })) = followed else {
+        panic!("{followed:?}");
+    };
+    assert_eq!(
+        unused_topics,
+        [
+            UnusedTopic {
+                name: "leads".into(),
+                near: None,
+            },
+            UnusedTopic {
+                name: "printer".into(),
+                near: Some(near),
+            },
+        ]
+    );
+    server.stop().await;
+}
+
+/// All of them in the last hour.
+fn hours(items: u32, authors: u32) -> Vec<Hour> {
+    let hour = |ago| match ago {
+        0 => Hour { items, authors },
+        _ => Hour {
+            items: 0,
+            authors: 0,
+        },
+    };
+    return (0..12).rev().map(hour).collect();
+}
+
+#[tokio::test]
 async fn two_shells_that_follow_at_once_lose_nothing() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
@@ -430,7 +521,7 @@ async fn two_shells_that_follow_at_once_lose_nothing() {
     );
     assert_eq!(
         heron.call(follow(&names[..1])).await,
-        holds(topics(&names[..50]))
+        holds(topics(&names[..50]), &names[..1])
     );
     server.stop().await;
 }
@@ -507,14 +598,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let works = match call["type"].as_str()? {
-                "post" | "subscriptions" | "confirm" | "read" => true,
+                "post" | "subscriptions" | "confirm" | "read" | "topics" => true,
                 "pull" => call["only"].is_null(),
                 _ => false,
             };
             return (!works).then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 15);
+    assert_eq!(calls.len(), 14);
     calls.push(pull(None, Wait::Direct));
     // Only a broken program asks for so little room.
     calls.push(Call::Read {

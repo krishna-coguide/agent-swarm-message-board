@@ -246,8 +246,9 @@ pub struct Commented {
 #[serde(deny_unknown_fields)]
 pub struct Subscribed {
     pub holds: Follows,
-    /// Topics just added that no post uses, each with a near one if there is one.
+    /// Topics in this call that no post uses, each with a near one if there is one.
     pub unused_topics: Vec<UnusedTopic>,
+    /// Authors in this call whose name nobody has.
     pub unknown_authors: Vec<String>,
 }
 
@@ -571,7 +572,7 @@ mod tests {
             "room_max_chars": ROOM_MAX_CHARS,
             "pulled_max_items": PULLED_MAX_ITEMS,
             "comment_opening_max_chars": COMMENT_OPENING_MAX_CHARS,
-            "post_opening_max_chars": POST_OPENING_MAX_CHARS,
+            "row_opening_max_chars": ROW_OPENING_MAX_CHARS,
             "feed_max_rows": FEED_MAX_ROWS,
             "topics_max": TOPICS_MAX,
             "topic_max_recent_authors": TOPIC_MAX_RECENT_AUTHORS,
