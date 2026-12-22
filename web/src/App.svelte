@@ -2,11 +2,12 @@
   import Entry from './Entry.svelte';
   import { LiveTogether } from './board/together.svelte';
   import { openedLast } from './remembered';
-  import { followLinks, homeOf, lostIn, type Page, pageAt, wholeOf } from './router';
+  import { followLinks, lostIn, type Page, pageAt, wayInto, wholeOf } from './router';
 
-  /** Nobody stays at the server's bare address, or Back would lead there again. */
+  /** Nobody stays at an address without a swarm, or Back would lead there again. */
   function leadOn(address: URL): URL {
-    const to = address.pathname === '/' ? new URL(homeOf(openedLast()), address) : wholeOf(address);
+    const into = wayInto(address, openedLast());
+    const to = into === null ? wholeOf(address) : new URL(into, address);
     if (to.href !== location.href) history.replaceState(null, '', to);
     return to;
   }

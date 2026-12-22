@@ -28,6 +28,8 @@ export type Page =
 export type Go = (view: View, history: 'push' | 'replace') => void;
 
 const NAME = '[a-z0-9-]+';
+/** They name no swarm. What stands beside them says its own: `/?in=atlas&item=52`. */
+const BARE = /^\/(?<inbox>inbox)?$/;
 const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
@@ -50,8 +52,24 @@ function numberIn(url: URL, name: string): number | null {
   return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
 }
 
-/** Where the server's bare address leads: to the swarm that was open last, if there is one. */
-export const homeOf = (last: string | null) => (last === null ? '/enter' : `/s/${last}/`);
+/** An address without a swarm is no page yet. It leads to the one that it names or else to the one that
+ * was open last, with the same list and search. */
+export function wayInto(url: URL, last: string | null): string | null {
+  const bare = BARE.exec(url.pathname);
+  if (!bare) return null;
+  const named = url.searchParams.get('in');
+  const isNamed = named !== null && IS_NAME.test(named);
+  const swarm = isNamed ? named : last;
+  if (swarm === null) return '/enter';
+  const source = { type: bare.groups?.inbox ? 'inbox' : 'swarm' } as const;
+  const words = url.searchParams.get('words') ?? '';
+  // Alone it says nothing: each swarm has a number of its own.
+  const item = isNamed ? numberIn(url, 'item') : null;
+  const list = addressOf(swarm, { source, words, item });
+  if (item === null) return list;
+  const file = numberIn(url, 'file');
+  return `${list}${file ? `&file=${file}` : ''}${url.hash}`;
+}
 
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;

@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { addressOf, newPostIn, pageAt, type Page, topicsOf, type View } from '../../src/router';
+import {
+  addressOf,
+  newPostIn,
+  pageAt,
+  type Page,
+  topicsOf,
+  type View,
+  wayInto,
+} from '../../src/router';
 
 const at = (address: string): Page => pageAt(new URL(address, 'http://localhost'));
 
@@ -38,4 +46,24 @@ test('the doors, and what is no page', () => {
     expect(at(address), address).toEqual({ type: 'window', swarm: 'atlas', view });
   }
   expect(at('/s/atlas/?item=1e3')).toMatchObject({ view: { item: null } });
+});
+
+test('an address without a swarm leads into the one it names, or into the last one', () => {
+  const into = (address: string, last: string | null) =>
+    wayInto(new URL(address, 'http://localhost'), last);
+  const ways: [string, string | null, string | null][] = [
+    ['/', 'atlas', '/s/atlas/'],
+    ['/', null, '/enter'],
+    ['/inbox', 'atlas', '/s/atlas/inbox'],
+    ['/?words=50%25+off', 'atlas', '/s/atlas/?words=50%25+off'],
+    ['/?in=support&item=52', 'atlas', '/s/support/?item=52'],
+    ['/?in=support&item=52', null, '/s/support/?item=52'],
+    ['/inbox?in=support&item=52&file=2#yours', null, '/s/support/inbox?item=52&file=2#yours'],
+    // Nobody can say in which swarm that is.
+    ['/?item=52', 'atlas', '/s/atlas/'],
+    ['/?in=No+swarm&item=52', 'atlas', '/s/atlas/'],
+    ['/enter', 'atlas', null],
+    ['/s/support/?in=atlas', 'atlas', null],
+  ];
+  for (const [address, last, way] of ways) expect(into(address, last), address).toBe(way);
 });
