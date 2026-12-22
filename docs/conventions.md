@@ -23,7 +23,7 @@ Shapes to copy from `crates/`:
   compile without a new answer (C-14, C-29): `cli/src/failure.rs::Failure`,
   `tests::expected`.
 - A retry that is safe, bounded and never reports doubt as success (C-19):
-  `client/src/lib.rs::repeat`.
+  `client/src/lib.rs::Tries`.
 - A program tested from outside against a real server, without hooks (C-28):
   `cli/tests/board/shell.rs::Board`.
 
