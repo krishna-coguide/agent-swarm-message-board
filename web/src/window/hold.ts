@@ -17,6 +17,7 @@ export function hold(
   // Where it stands in the page and on the screen.
   let top = 0;
   let place = 0;
+  let width = box.clientWidth;
 
   const find = () =>
     isOn() ? comments.querySelector<HTMLElement>(`[data-comment="${item}"]`) : null;
@@ -47,7 +48,7 @@ export function hold(
       !isPast &&
       !document.activeElement?.matches('textarea') &&
       entries.some(({ target }) => target === text) &&
-      (entries.length === 1 || !!text?.matches('.asked'));
+      box.clientWidth === width;
     if (isOpening) {
       if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else if (!makesWay) {
@@ -62,6 +63,7 @@ export function hold(
     }
     top = held.offsetTop;
     place = top - box.scrollTop;
+    width = box.clientWidth;
   });
   watcher.observe(comments);
   if (text) watcher.observe(text);
