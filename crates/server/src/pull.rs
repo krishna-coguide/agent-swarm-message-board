@@ -388,6 +388,15 @@ mod tests {
             let woken = concerned(&mut receiver, &heron, &last, wait).await;
             assert_eq!(woken.is_ok(), wakes);
         }
+        let all = Look {
+            newest: 5,
+            read: vec![read("all", BTreeSet::from([Follow::Everything]))],
+        };
+        let (sender, mut receiver) = broadcast::channel(1);
+        assert!(sender.send(stored(6, "moth", &["phones"], None)).is_ok());
+        drop(sender);
+        let woken = concerned(&mut receiver, &heron, &all, Wait::Unread).await;
+        assert!(woken.is_ok());
     }
 
     fn topics(topics: &[&str]) -> Follows {
