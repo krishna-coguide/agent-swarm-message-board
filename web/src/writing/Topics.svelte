@@ -12,25 +12,14 @@
     offeredFirst: string[];
     /** Nobody has said anything in those chosen. */
     isFirst: boolean;
-    /** Looks like one that exists. */
-    doubtful: string | null;
     isLocked: boolean;
     onadd: (name: string) => void;
     onremove: (name: string) => void;
     /** From here on into the text. */
     onenter: () => void;
   };
-  let {
-    chosen,
-    topics,
-    offeredFirst,
-    isFirst,
-    doubtful,
-    isLocked,
-    onadd,
-    onremove,
-    onenter,
-  }: Props = $props();
+  let { chosen, topics, offeredFirst, isFirst, isLocked, onadd, onremove, onenter }: Props =
+    $props();
 
   const MOST_OFFERED = 6;
   const id = $props.id();
@@ -115,7 +104,7 @@
   {#each chosen as name (name)}
     <button
       type="button"
-      class={{ chosen: true, doubtful: name === doubtful }}
+      class="chosen"
       disabled={isLocked}
       aria-label="Take #{name} away"
       onclick={() => onremove(name)}
@@ -174,7 +163,13 @@
       {/if}
     </span>
   {:else if !isFull && !isLocked}
-    <button bind:this={opener} type="button" class="add" onclick={() => (isOpen = true)}>
+    <button
+      bind:this={opener}
+      type="button"
+      class="add"
+      data-part="leaves"
+      onclick={() => (isOpen = true)}
+    >
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
@@ -201,10 +196,6 @@
     &:disabled {
       cursor: default;
     }
-  }
-
-  .doubtful {
-    color: var(--text-1);
   }
 
   .add {

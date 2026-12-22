@@ -168,6 +168,11 @@ export class LiveSent implements Sent {
     if (this.known.type === 'sending') this.delivery.shutOut(refusal);
   }
 
+  /** What would show it is gone. A stored one needs nothing more. */
+  letGo(): void {
+    if (this.isArriving) this.post.drop(this);
+  }
+
   /** Another name is signed in, and in that name it must not go out. */
   moveTo(post: Post): void {
     this.post = post;

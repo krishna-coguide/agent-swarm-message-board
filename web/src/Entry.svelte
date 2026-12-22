@@ -22,11 +22,12 @@
     untrack(() => (page.type === 'door' ? null : new LiveSession(page.swarm))),
   );
   // Behind the door nobody is in the swarm yet: a window there would count what it shows as read.
-  // Only who was in already stays, with the place in each list and what is being written.
   let isIn = $state(untrack(() => page.type !== 'door'));
   let isAtDoor = $state(untrack(() => page.type === 'door'));
 
   const board = $derived(session?.board ?? null);
+  /** Hers, also while nobody is let in. */
+  const writing = $derived(session?.writing ?? null);
   const refusal = $derived(session?.refusal ?? null);
   const isTooOld = $derived(
     refusal === 'unexpected' ||
@@ -70,7 +71,7 @@
   /** The server has said yes, and the password still stands on the door. */
   function letIn(swarm: string): void {
     isAtDoor = true;
-    if (!board) isIn = false;
+    isIn = false;
     connect(swarm);
   }
 
@@ -102,7 +103,7 @@
   // What is kept comes back, so for that nobody has to be asked.
   let isReloading = false;
   function reload(): void {
-    isReloading = !board?.hasUnkept;
+    isReloading = !writing?.hasUnkept;
     location.reload();
   }
 
@@ -110,8 +111,8 @@
    * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     if (isReloading) return;
-    const isOnItsWay = board?.unsettled.some(({ state }) => state.type !== 'refused');
-    if (board?.hasUnkept || isOnItsWay) event.preventDefault();
+    const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
+    if (writing?.hasUnkept || isOnItsWay) event.preventDefault();
   }
 
   onMount(() => {
@@ -136,23 +137,18 @@
     <Door swarm={page.swarm} refusal={shutOut} {isFirst} joined={letIn} {enter} />
   </div>
 {/if}
-{#if isIn && session && place.type !== 'door'}
-  <div class={{ behind: isBehind, over: seat }} inert={isBehind}>
-    <Swarm page={place} {session} {morning} {isBehind} {seat} uncover={() => (seat = null)} />
+<!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
+{#if isIn && session && !shutOut && place.type !== 'door'}
+  <div class={{ over: seat }}>
+    <Swarm page={place} {session} {morning} {seat} uncover={() => (seat = null)} />
   </div>
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
 {#if isTooOld || (isFileGone && !isBehind)}
-  <Updated hasUnkept={board?.hasUnkept ?? false} {reload} />
+  <Updated hasUnkept={writing?.hasUnkept ?? false} {reload} />
 {/if}
 
 <style>
-  .behind {
-    position: fixed;
-    inset: 0;
-    opacity: 0;
-  }
-
   .under {
     position: fixed;
     inset: 0;

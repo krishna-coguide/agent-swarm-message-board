@@ -1,24 +1,34 @@
-/** On the step at the upper left of the sheet stands whoever has the word. */
+export type Box = { left: number; top: number; right: number; bottom: number };
+
+/** In the step at the upper left of the sheet stands whoever has the word. */
 export type Step = {
+  /** Where it ends, from the left and from above. */
   width: number;
   height: number;
-  /** How round it is at its two ends, and in between. */
+  /** How round it is where it begins at the top, in between, and where it ends at the left. */
   round: number;
   inner: number;
+  corner: number;
 };
 
 type Point = { x: number; y: number; round: number };
 
 /** The outline of the sheet, half a pixel inside, so that its line is sharp. */
-export function sheetPath(width: number, height: number, round: number, step: Step): string {
-  const [left, top, right, bottom] = [0.5, 0.5, width - 0.5, height - 0.5];
-  return roundedPath([
-    { x: left, y: top + step.height, round: step.round },
-    { x: step.width, y: top + step.height, round: step.inner },
-    { x: step.width, y: top, round: step.round },
+export function sheetPath(box: Box, round: number, step?: Step): string {
+  const [left, top] = [box.left + 0.5, box.top + 0.5];
+  const [right, bottom] = [box.right - 0.5, box.bottom - 0.5];
+  const others = [
     { x: right, y: top, round },
     { x: right, y: bottom, round },
     { x: left, y: bottom, round },
+  ];
+  if (!step) return roundedPath([{ x: left, y: top, round }, ...others]);
+  const [stepRight, stepBottom] = [Math.max(left, step.width), step.height + 0.5];
+  return roundedPath([
+    { x: left, y: stepBottom, round: step.corner },
+    { x: stepRight, y: stepBottom, round: step.inner },
+    { x: stepRight, y: top, round: step.round },
+    ...others,
   ]);
 }
 
