@@ -4,7 +4,7 @@ import type { Sent } from '../../src/board/board';
 import { Calls } from '../../src/board/calls';
 import type { AnyCall } from '../../src/board/checks';
 import { Delivery } from '../../src/board/delivery';
-import type { Item } from '../../src/wire';
+import type { Attached, Item } from '../../src/wire';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
 const MINUTE = 60;
@@ -17,6 +17,7 @@ const POST = {
   new_topics: [],
   files: [],
 } as const;
+const HOURS = { name: 'hours.png', file: 'a'.repeat(64), size: 9 };
 
 /** A server that keeps what it is sent, and a line that can lose a call or its answer. */
 class Server {
@@ -45,7 +46,7 @@ class Server {
     });
   }
 
-  private store(posted_at: number): Item {
+  store(posted_at: number, files: readonly Attached[] = []): Item {
     const item: Item = {
       item: this.items.length + 1,
       author: 'dana',
@@ -54,7 +55,12 @@ class Server {
       topics: [...POST.topics],
       body: POST.body,
       mentions: [],
-      files: [],
+      files: files.map((file) => ({
+        ...file,
+        size: 9,
+        kind: { type: 'other' },
+        state: 'there',
+      })),
       rating: null,
       votes: { up: 0, down: 0, mine: 'none' },
     };
@@ -68,7 +74,7 @@ class Server {
       case 'post': {
         const last = this.items.at(-1);
         const isNew = !last || now - last.posted_at >= 10 * MINUTE;
-        const { item, posted_at } = isNew ? this.store(now) : last;
+        const { item, posted_at } = isNew ? this.store(now, call.files) : last;
         return {
           type: 'posted',
           item,
@@ -87,7 +93,7 @@ class Server {
           last_item: 0,
           last: 0,
         }));
-        return { type: 'feed', rows, next: null, mine: null };
+        return { type: 'feed', rows, next: null };
       }
       case 'read': {
         const item = this.items[call.item - 1];
@@ -104,7 +110,7 @@ test.afterEach(() => mock.timers.reset());
 function send(server: Server) {
   const states: Sent['state'][] = [];
   const letter = {
-    call: { ...POST, topics: [...POST.topics], new_topics: [], files: [] },
+    call: { ...POST, topics: [...POST.topics], new_topics: [], files: [HOURS] },
     on: null,
   };
   const delivery = new Delivery(
@@ -164,6 +170,19 @@ for (const what of ['call', 'answer'] as const) {
     expect(server.items).toHaveLength(2);
   });
 }
+
+test('the same words with another file are not the same post', async () => {
+  const server = new Server();
+  server.lose('call');
+  server.connect();
+  const { delivery, sent, last } = send(server);
+  server.store(START, [{ ...HOURS, file: 'b'.repeat(64) }]);
+  mock.timers.tick(11 * MINUTE * 1_000);
+  await sent;
+  server.connect();
+  await delivery.retry();
+  expect(last()).toMatchObject({ type: 'stored', answer: { item: 3, new: true } });
+});
 
 test('after a sleep it does not go out by itself, although no clock has rung', async () => {
   const server = new Server();
