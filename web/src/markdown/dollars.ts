@@ -33,10 +33,10 @@ export function placeOfOwn(source: string, length: number): number | null {
 }
 
 // A backtick begins code. Shell variables and prices are no formulas: `$HOME/$USER`, `${A}-${B}`,
-// `$(A)/$(B)`, `$(A)/$<`, `$5 and 10$`. None ends with a slash. Nor is the number of a process one:
-// `/tmp/$$.log and /tmp/$$.err`.
+// `$(A)/$(B)`, `$(A)/$<`, `$5 and 10$`. None begins or ends with a slash: `($/hour), ($/day)`. Nor
+// is the number of a process one: `/tmp/$$.log and /tmp/$$.err`.
 const IN_LINE = new RegExp(
-  String.raw`(?<![_$])(?:(?<![^\s([{*~\u2010-\uffff])\$\$([^$\n]{1,${MAX_LINE_FORMULA}})\$\$|\$(?![\s$])((?:\\.|[^\\$\n${'`'}]){1,${MAX_LINE_FORMULA}})(?<![\s/])\$)(?![_^({$])`,
+  String.raw`(?<![_$])(?:(?<![^\s([{*~\u2010-\uffff])\$\$([^$\n]{1,${MAX_LINE_FORMULA}})\$\$|\$(?![\s$/])((?:\\.|[^\\$\n${'`'}]){1,${MAX_LINE_FORMULA}})(?<![\s/])\$)(?![_^({$])`,
   'uy',
 );
 const IS_WORDLIKE = /[\p{L}\p{N}]/u;
@@ -103,8 +103,10 @@ function isFormula(tex: string, isUnsure: boolean): boolean {
   return !isUnsure || !/\p{L}{3}/u.test(tex) || /[^\p{L}\p{M}\s.,;:!?'"’“”-]/u.test(tex);
 }
 
-/** Two words side by side. A formula would be drawn without the room between them. */
-const isProse = (tex: string) => /\p{L}{3}\s+\p{L}{3}/u.test(tex.replace(COMMANDS, '\\'));
+/** Two words side by side, which would be drawn without the room between them, but not a list in
+ * brackets: `$O(rows, cols)$`. Or a quotation mark: `"$BIN" "$@"`. */
+const isProse = (tex: string) =>
+  /"|\p{L}{3}(?:[,;.:](?![^([{]*[)\]}]))?\s+\p{L}{3}/u.test(tex.replace(COMMANDS, '\\'));
 // With the words of those that set text.
 const COMMANDS =
   /\\(?:(?:text|math|operatorname|[mhf]box|label|tag|begin|end)[a-zA-Z]*\*?\s*\{[^{}]*\}|[a-zA-Z]+)/g;

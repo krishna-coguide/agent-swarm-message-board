@@ -40,6 +40,10 @@ test('shell variables, prices and brackets stay text', () => {
     'The key is **"$$" and "$$"**, and $A/$_B_ is none.',
     "Here $_POST['a'].$b, lib${A}-$B and x${A}/$B.",
     'A gap d$\\sim$15.',
+    'Run exec "$BIN" "$@" or docker run img:$TAG "$@", then.',
+    'Or run ${CMD} "$@" now, foo${A} "$@" and "$A" "$*", "$A" "$#".',
+    'Input ($/MTok), output ($/MTok): 3 and 15.',
+    'A $420M+ bill, when we have <10$ per month.',
     'By $. The speed of light$, \\(failed runs / all runs\\) and $$ > the pid; kill it $$.',
     'a $ b $ c, $$, \\$x$, costs $5 or `a$`',
     'As above \\(see below\\), and\n\n\\[not decided yet\\]',
@@ -60,6 +64,7 @@ test('formulas are found in a line and on lines of their own', () => {
     ['With $HOME at 42$^\\circ$', '$^\\circ$'],
     ['The $^{87}$Sr in Ca$_{3}$BiBr$_{3}$ and H$_2$O', '$^{87}$', '$_{3}$', '$_{3}$', '$_2$'],
     ['If $x > 0 \\text{ for all of them}$', '$x > 0 \\text{ for all of them}$'],
+    ['In $O(rows, cols)$ steps, $x$@heron.', '$O(rows, cols)$', '$x$'],
     ['$2n$ or $3(n-1)$ and $0.5x$.', '$2n$', '$3(n-1)$', '$0.5x$'],
     ['A $3$-cycle, $3/4$ and $0.31$.', '$3$', '$3/4$', '$0.31$'],
     ['\\$5 [ $x$, but not \\$y$ nor _$z$.', '$x$'],
@@ -367,6 +372,13 @@ test('what is empty never joins two numbers', () => {
     '\\frac{~}{~}',
   ];
   expect(empty.map((tex) => `5${tex}3`).filter(isDrawn)).toEqual([]);
+  // Nor does a formula of nothing, between two that stand at its sides.
+  expect(
+    formulasIn('Pay 5$^{}$3 or 1$_{}$0$^{\\,}$0, $~$, $\\,$, ${}$; ${}^{14}C$, $\\boxed{}$'),
+  ).toEqual({
+    drawn: ['${}^{14}C$', '$\\boxed{}$'],
+    written: ['$^{}$', '$_{}$', '$^{\\,}$', '$~$', '$\\,$', '${}$'],
+  });
   // Boxes to fill in are none of it, and neither is one empty place.
   const box = '\\boxed{}';
   const boxes = [

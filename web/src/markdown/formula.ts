@@ -47,7 +47,8 @@ export function readFormula(raw: string, tex: string, isOwn: boolean): Formula |
   const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
   const signs =
     signsOf(unnamed, isOwn) ?? (unnamed.includes('\\\\') ? signsOf(inLines, isOwn) : null);
-  if (!signs) return null;
+  // One of nothing would join what stands beside it: `5$^{}$3` would read 53.
+  if (!signs?.some(hasSign)) return null;
   const rows = rowsOf(signs);
   return {
     kind: 'formula',
