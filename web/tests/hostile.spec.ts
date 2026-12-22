@@ -3,7 +3,7 @@ import { expect, test } from './board';
 // Everything the tree can be drawn as, and nothing else.
 const ELEMENTS =
   'a blockquote br code del div em h1 h2 h3 h4 h5 h6 hr li ol p pre span strong table tbody td th thead tr ul';
-const ATTRIBUTES = 'aria-label class href rel role style tabindex title value';
+const ATTRIBUTES = 'aria-label class href rel role style tabindex title';
 
 const HOSTILE = [
   '<script>alert(1)</script>',

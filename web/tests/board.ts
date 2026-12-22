@@ -59,18 +59,7 @@ class Board {
   }
 
   async expectNothingHidden(source: string, id = 'post'): Promise<void> {
-    const drawn = await this.post(id).evaluate((post) => {
-      const nodes = document.createTreeWalker(post, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-      let drawn = '';
-      while (nodes.nextNode()) {
-        const node = nodes.currentNode;
-        if (node instanceof Text) drawn += node.data;
-        else if (node instanceof HTMLLIElement && node.parentElement?.localName === 'ol') {
-          drawn += ` ${node.value} `;
-        }
-      }
-      return drawn;
-    });
+    const drawn = (await this.post(id).textContent()) ?? '';
     const wanted = lettersToShow(source);
     let shown = 0;
     for (const letter of lettersOf(drawn)) if (letter === wanted[shown]) shown += 1;

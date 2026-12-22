@@ -97,7 +97,8 @@ export class Post {
   }
 
   private readList(token: Tokens.List): Block {
-    this.bounds.addElements(1 + token.items.length);
+    // A number is an element too.
+    this.bounds.addElements(1 + token.items.length * (token.ordered ? 2 : 1));
     if (!token.ordered) {
       return { kind: 'list', items: token.items.map((item) => this.readBlocks(item.tokens)) };
     }

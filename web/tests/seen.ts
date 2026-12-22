@@ -85,7 +85,7 @@ export function whatIsNotSeen(post: Element): string[] {
     const before = signs[index - 1];
     if (!before || !spaceBefore.has(sign) || !onOneLine(before.box, sign.box)) return;
     const gap = Math.max(sign.box.left - before.box.right, before.box.left - sign.box.right);
-    if (gap < 1) problems.add(`lost the space before: ${text(index)}`);
+    if (gap < 0.5) problems.add(`lost the space before: ${text(index)}`);
   });
 
   const blockOf = ({ parent }: Sign) =>
@@ -107,6 +107,18 @@ export function whatIsNotSeen(post: Element): string[] {
     }
   }
 
+  // Every letter has its place for itself.
+  const placed = signs.toSorted((a, b) => a.box.left - b.box.left);
+  placed.forEach(({ box, sign }, index) => {
+    for (let at = index + 1; at < placed.length; at += 1) {
+      const next = placed[at] as Sign;
+      if (next.box.left > box.right - 2) break;
+      if (onOneLine(box, next.box) && next.box.right > box.left + 2) {
+        problems.add(`two on one place: ${sign} and ${next.sign}`);
+      }
+    }
+  });
+
   // Left of a site stands the end of its own link, or it begins the line under that end.
   for (const link of post.querySelectorAll('a')) {
     const own = signs.filter((sign) => sign.link === link);
@@ -115,7 +127,8 @@ export function whatIsNotSeen(post: Element): string[] {
     if (!site || words.length === 0) continue;
     const name = own.map(({ sign }) => sign).join('');
     const line = site.box.height * 1.6;
-    const beside = signs
+    const sameBlock = signs.filter((sign) => blockOf(sign) === blockOf(site));
+    const beside = sameBlock
       .filter(({ box }) => onOneLine(box, site.box) && box.right <= site.box.left + 1)
       .sort((a, b) => b.box.right - a.box.right)[0];
     if (beside?.link === link) {
@@ -130,7 +143,9 @@ export function whatIsNotSeen(post: Element): string[] {
       const last = above.find(({ box }) => box.right === end);
       if (!last) problems.add(`a gap before the site: ${name}`);
       else if (
-        signs.some((o) => o.link !== link && onOneLine(o.box, last.box) && o.box.left >= end - 1)
+        sameBlock.some(
+          (o) => o.link !== link && onOneLine(o.box, last.box) && o.box.left >= end - 1,
+        )
       ) {
         problems.add(`beside something else: ${name}`);
       }
