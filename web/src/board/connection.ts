@@ -21,6 +21,8 @@ type Listener = {
   /** False if it is not what was asked for. Then this page and the server do not fit together. */
   heard(message: Heard): boolean;
   lost(): void;
+  /** After `lost`: what the server sent must go. It may let her in again in a moment, or never. */
+  sentAway?(): void;
   /** A try has failed before anybody was let in. */
   unreached?(): void;
   /** For good: it does not connect again. */
@@ -35,6 +37,8 @@ const pauseMs = (failures: number) =>
 export class Connection {
   private socket: WebSocket | undefined;
   private isWelcome = false;
+  /** Sent away since the last welcome. */
+  private isLastTry = false;
   private openedAt = 0;
   private heardAt = 0;
   private failures = 0;
@@ -97,6 +101,7 @@ export class Connection {
         return this.send({ type: 'beat' });
       case 'welcome':
         this.isWelcome = true;
+        this.isLastTry = false;
         return this.listener.welcomed(message.name, message.takes_files);
       case 'refused':
         // Whoever has another password now is sent away in the middle of anything: with the number of
@@ -104,6 +109,8 @@ export class Connection {
         if (message.id !== null && message.refusal.code !== 'bad_credential') break;
         // Lines that are dead already count too for a while, so it is no fault of hers.
         if (message.refusal.code === 'over_limit') return this.lose(message.refusal.seconds);
+        if (message.refusal.code === 'bad_credential' && !this.isLastTry)
+          return void this.tryOnceMore();
         return this.end(message.refusal.code === 'malformed' ? 'unexpected' : message.refusal);
     }
     if (!this.listener.heard(message)) this.end('unexpected');
@@ -136,6 +143,19 @@ export class Connection {
   private end(refusal: Refusal | 'unexpected'): void {
     this.close();
     this.listener.shutOut(refusal);
+  }
+
+  /** Another page of this browser may have changed the password. The server ends the open lines
+   * before that page has the new cookie. */
+  private async tryOnceMore(): Promise<void> {
+    this.isLastTry = true;
+    this.leave();
+    this.listener.sentAway?.();
+    const { signal } = this.closed;
+    // Alone, so it waits for every page that shares it. It is let go at once, and rejects only if
+    // this line is closed meanwhile.
+    await navigator.locks.request(this.address, { signal }, () => {}).catch(() => {});
+    if (!signal.aborted) this.connect();
   }
 
   private leave(): void {

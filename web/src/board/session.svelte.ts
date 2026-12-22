@@ -57,6 +57,7 @@ export class LiveSession implements Session {
       },
       heard: (message) => this.last?.heard(message) ?? false,
       lost: () => this.last?.lost(),
+      sentAway: () => this.leave(null),
       unreached: () => (this.offlineSince ??= Date.now()),
       shutOut: (refusal) => {
         this.last?.shutOut(refusal);
