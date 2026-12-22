@@ -1,0 +1,9 @@
+import { LiveSession } from '../../src/board/session.svelte';
+import { carryOut } from '../../src/feeds/carryOut';
+
+const session = new LiveSession('atlas', () => false);
+window.session = session;
+window.carryOut = (press) => {
+  if (!session.board) throw new Error('nobody is let in yet');
+  return carryOut(session.board, press);
+};

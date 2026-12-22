@@ -1,5 +1,7 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
+import type { Step } from '../../src/feeds/press';
+import { Feeds } from '../feeds/feeds';
 import type {
   Choices,
   Follows,
@@ -44,6 +46,8 @@ export class Server {
   following: number[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
+  /** Those with a name. */
+  readonly feeds = new Feeds();
   /** By the number of the post. */
   readonly ranks = new Map<number, number>();
   /** Of every author. */
@@ -253,6 +257,7 @@ export class Server {
           })),
         };
       case 'subscribe':
+        if (call.name !== 'following') return this.held('subscribed', call);
         this.following.push(...call.add.posts);
         return {
           type: 'subscribed',
@@ -261,6 +266,7 @@ export class Server {
           unknown_authors: [],
         };
       case 'unsubscribe': {
+        if (call.name !== 'following') return this.held('unsubscribed', call);
         const { remove } = call;
         this.following = this.following.filter(
           (post) => remove.type === 'parts' && !remove.posts.includes(post),
@@ -277,10 +283,21 @@ export class Server {
     throw new Error(call.type);
   }
 
+  private held(type: string, call: Step): object {
+    const holds = this.feeds.answer(call);
+    if (holds && 'code' in holds) return holds;
+    return {
+      type,
+      holds,
+      ...(type === 'subscribed' && { unused_topics: [], unknown_authors: [] }),
+    };
+  }
+
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
       ...(this.following.length && { following }),
+      ...Object.fromEntries(this.feeds),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }

@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
-import { countOf, isNothing, NOTHING, plus, without } from '../../src/feeds/parts';
+import { NOTHING, plus, without } from '../../src/feeds/parts';
 import { next, type Outcome, type Press, type Step } from '../../src/feeds/press';
 import type { Follows } from '../../src/wire';
+import { Feeds } from './feeds';
 
 const about = (...topics: string[]): Follows => ({ ...NOTHING, topics });
 const by = (...authors: string[]): Follows => ({ ...NOTHING, authors });
@@ -10,40 +11,15 @@ const many = (count: number, name = 'topic') =>
   about(...Array.from({ length: count }, (_, at) => `${name}-${at}`));
 const EVERYTHING: Follows = { ...NOTHING, everything: true };
 
-/** Does what the server does, and refuses what it refuses. */
-class Server {
-  readonly feeds = new Map<string, Follows>();
-
-  constructor(morning: Follows | null) {
-    if (morning) this.feeds.set('morning', morning);
-  }
-
-  answer(call: Step): void {
-    const { name } = call;
-    const held = this.feeds.get(name);
-    if (call.type === 'subscribe') {
-      const holds = plus(held ?? NOTHING, call.add);
-      if (isNothing(call.add)) throw new Error('empty');
-      if (countOf(holds) > examples.limits.subscription_max_parts) throw new Error('too_many');
-      this.feeds.set(name, holds);
-    } else if (call.remove.type === 'whole') {
-      this.feeds.delete(name);
-    } else if (held) {
-      const holds = without(held, call.remove);
-      if (isNothing(holds) || isNothing(call.remove)) throw new Error('empty');
-      this.feeds.set(name, holds);
-    }
-  }
-}
-
 /** `meanwhile`: what somebody does in the terminal right before the call with this number. */
-function run(server: Server, press: Press, meanwhile: Record<number, () => void> = {}) {
+function run(feeds: Feeds, press: Press, meanwhile: Record<number, () => void> = {}) {
   const calls: Step[] = [];
   for (let going = press; calls.length < 9;) {
-    const step = next(server.feeds, going, examples.limits);
+    const step = next(feeds, going, examples.limits);
     if (step.type !== 'step') return { calls, outcome: step };
     meanwhile[calls.length]?.();
-    server.answer(step.call);
+    const answer = feeds.answer(step.call);
+    if (answer && 'code' in answer) throw new Error(answer.code);
     calls.push(step.call);
     going = step.then;
   }
@@ -164,55 +140,55 @@ const TABLE: [string, Follows | null, Press, Step[], Outcome][] = [
 
 for (const [name, morning, press, calls, outcome] of TABLE) {
   test(name, () => {
-    expect(run(new Server(morning), press)).toEqual({ calls, outcome });
+    expect(run(new Feeds(morning && [['morning', morning]]), press)).toEqual({ calls, outcome });
   });
 }
 
 test('fifty for fifty others', () => {
-  const server = new Server(many(50));
-  const { outcome } = run(server, change(many(50), many(50, 'other')));
+  const feeds = new Feeds([['morning', many(50)]]);
+  const { outcome } = run(feeds, change(many(50), many(50, 'other')));
   expect(outcome.type).toBe('done');
-  const { topics = [] } = server.feeds.get('morning') ?? {};
+  const { topics = [] } = feeds.get('morning') ?? {};
   expect(topics.toSorted()).toEqual(many(50, 'other').topics.toSorted());
 });
 
 test('nineteen have a name, and following and the inbox are none of them', () => {
-  const server = new Server(null);
-  for (const name of ['following', 'inbox', ...many(18).topics]) server.feeds.set(name, HERS);
-  expect(run(server, make(HERS)).outcome).toEqual(done(HERS));
-  server.feeds.delete('morning');
-  server.feeds.set('one-more', HERS);
-  expect(run(server, make(HERS))).toEqual({ calls: [], outcome: { type: 'full', named: 19 } });
+  const feeds = new Feeds();
+  for (const name of ['following', 'inbox', ...many(18).topics]) feeds.set(name, HERS);
+  expect(run(feeds, make(HERS)).outcome).toEqual(done(HERS));
+  feeds.delete('morning');
+  feeds.set('one-more', HERS);
+  expect(run(feeds, make(HERS))).toEqual({ calls: [], outcome: { type: 'full', named: 19 } });
 });
 
 test('it ends right before her word comes in: all of it comes back, and she hears of it', () => {
-  const server = new Server(HERS);
-  const { calls, outcome } = run(server, change(HERS, WITH_PRICING), {
-    0: () => server.feeds.delete('morning'),
+  const feeds = new Feeds([['morning', HERS]]);
+  const { calls, outcome } = run(feeds, change(HERS, WITH_PRICING), {
+    0: () => feeds.delete('morning'),
   });
   expect(calls).toEqual([add(about('pricing')), add(HERS)]);
   expect(outcome).toEqual(done(plus(about('pricing'), HERS), true));
 });
 
 test('it ends right before her word comes in, and somebody makes another one: it stays', () => {
-  const server = new Server(HERS);
-  const { calls, outcome } = run(server, change(HERS, WITH_PRICING), {
-    0: () => server.feeds.set('morning', about('nightly')),
+  const feeds = new Feeds([['morning', HERS]]);
+  const { calls, outcome } = run(feeds, change(HERS, WITH_PRICING), {
+    0: () => feeds.set('morning', about('nightly')),
   });
   expect(calls).toEqual([add(about('pricing'))]);
   expect(outcome).toEqual({ type: 'other', follows: about('nightly', 'pricing') });
 });
 
 test('a word that somebody has taken out does not come back', () => {
-  const server = new Server(about('b'));
-  const { outcome } = run(server, change(about('a', 'b'), about('a', 'c')));
+  const feeds = new Feeds([['morning', about('b')]]);
+  const { outcome } = run(feeds, change(about('a', 'b'), about('a', 'c')));
   expect(outcome).toEqual(done(about('c')));
 });
 
 test('somebody makes one with the same name right before hers', () => {
-  const server = new Server(null);
-  const { outcome } = run(server, make(HERS), {
-    0: () => server.feeds.set('morning', about('nightly')),
+  const feeds = new Feeds();
+  const { outcome } = run(feeds, make(HERS), {
+    0: () => feeds.set('morning', about('nightly')),
   });
   expect(outcome).toEqual({ type: 'taken', follows: plus(about('nightly'), HERS) });
 });
