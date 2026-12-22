@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { addressOf, topicIn } from '../router';
   import { apartOf } from './apart';
@@ -54,7 +54,6 @@
   import Shelf from './Shelf.svelte';
   import { topicsNear } from './slip';
   import { Texts } from './texts.svelte';
-  import { Names } from '../writing/told.svelte';
 
   type Props = {
     board: Board;
@@ -130,6 +129,23 @@
     const timer = setTimeout(() => (rested = words), REST_MS);
     return () => clearTimeout(timer);
   });
+  /** What was searched, if it is one word. */
+  const word = $derived.by(() => {
+    const typed = view.words.trim().toLowerCase();
+    return /\s/.test(typed) ? '' : typed;
+  });
+  $effect(() => {
+    const [begun, signal] = [word, getAbortSignal()];
+    if (begun) untrack(() => void choice.findMembers(begun, signal));
+  });
+  const members = $derived(word ? choice.membersOf(word) : []);
+  /** Above the posts: who is called exactly so, then whom she follows. */
+  function leading(names: string[]): string[] {
+    const placeOf = (name: string) =>
+      name === word ? 0 : board.following?.authors.includes(name) ? 1 : 2;
+    return names.toSorted((a, b) => placeOf(a) - placeOf(b)).slice(0, 3);
+  }
+
   const isNowhere = $derived(view.words !== '' && isLoaded && rowsOf(list).length === 0);
   const apart = $derived.by(() => {
     if (!isNowhere) return null;
@@ -141,13 +157,7 @@
   });
 
   /** The only word, if it is nowhere. It can still be the name of somebody or something. */
-  const lone = $derived(
-    apart && !/\s/.test(apart.head) && !apart.groups.length ? apart.head.toLowerCase() : '',
-  );
-  const names = $derived(new Names((call, signal) => board.ask(call, signal)));
-  const members = $derived(
-    lone && rested === view.words ? names.find(lone).catch((): string[] => []) : null,
-  );
+  const lone = $derived(apart ? word : '');
   const topics = $derived(board.topics?.topics ?? []);
 
   /** Nothing is asked for it. */
@@ -161,7 +171,8 @@
       const rows = known(choice.leads?.forYou ?? []);
       return rows.length ? [{ name: 'For you', rows }] : null;
     }
-    if (!list.rows) return null;
+    // Together, or the members would push down what she is about to press.
+    if (!list.rows || !members) return null;
     if (isNowhere) return apart && apart.groups;
     const rows = isBest ? known(best?.items ?? []) : rowsOf(list);
     if (isInbox) return groupsOfInbox(rows);
@@ -320,15 +331,22 @@
     {#if !isFeed}{@render orders()}{/if}
     {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
     {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
-    {#if members}
-      {#await members then found}
-        {#each found as name (name)}
-          <Near swarm={board.swarm} source={{ type: 'author', name }} rating={ratingOf(name)} />
+    {#if members && (!lone || rested === view.words)}
+      <div class={{ members: !lone && members.length }}>
+        {#each lone ? members : leading(members) as name (name)}
+          <Near
+            swarm={board.swarm}
+            source={{ type: 'author', name }}
+            rating={ratingOf(name)}
+            letters={lone ? 0 : word.length}
+          />
         {/each}
+      </div>
+      {#if lone}
         {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
         <p role="status">{apart?.line}</p>
-        {@render topicRows(found.length ? [] : topicsNear(lone, topics))}
-      {/await}
+        {@render topicRows(members.length ? [] : topicsNear(lone, topics))}
+      {/if}
     {/if}
     {#each groups as { name, rows } (name)}
       {#if isFeed && name === ALL}
@@ -388,6 +406,10 @@
       min-width: 0;
       margin: 0;
     }
+  }
+
+  .members {
+    margin-bottom: 20px;
   }
 
   .above {

@@ -4,7 +4,7 @@
   let { hasUnkept }: { hasUnkept: boolean } = $props();
 </script>
 
-<div class="updated" role="status"><Outdated {hasUnkept} /></div>
+<div class="updated"><Outdated {hasUnkept} isApart /></div>
 
 <style>
   .updated {

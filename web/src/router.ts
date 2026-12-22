@@ -13,7 +13,7 @@ export type View = {
 
 export type Page =
   /** Without a swarm at the server's bare address. */
-  | { type: 'door'; swarm: string | null }
+  | { type: 'door'; swarm: string | null; isBack?: boolean }
   /** `file` says which file of the open item is read in its place, from 1. */
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
@@ -48,6 +48,9 @@ function numberIn(url: URL, name: string): number | null {
   return asked && /^[1-9]\d{0,15}$/.test(asked) ? Number(asked) : null;
 }
 
+/** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
+export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
@@ -73,7 +76,10 @@ export function pageAt(address: URL): Page {
     };
   }
   const door = DOOR.exec(url.pathname);
-  if (door) return { type: 'door', swarm: door.groups?.swarm ?? null };
+  if (door) {
+    const isBack = url.searchParams.has('back') || undefined;
+    return { type: 'door', swarm: door.groups?.swarm ?? null, isBack };
+  }
   const lost = `${url.host}${url.pathname}${url.search}`;
   const swarm = IN_SWARM.exec(url.pathname)?.groups?.swarm;
   return swarm ? lostIn(swarm, lost) : { type: 'unknown', lost };
@@ -147,6 +153,15 @@ export function followLinks(show: (url: URL) => void): () => void {
   };
   navigation.addEventListener('navigate', follow);
   return () => navigation.removeEventListener('navigate', follow);
+}
+
+/** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
+ * the next Back leads on instead of in again. */
+export function goBackTo(address: string): void {
+  const { href } = new URL(address, location.href);
+  const here = 'navigation' in window ? (navigation.currentEntry?.index ?? 0) : 0;
+  if (here > 0 && navigation.entries()[here - 1]?.url === href) navigation.back();
+  else goTo(address, 'push');
 }
 
 export function goTo(address: string, history: 'push' | 'replace'): void {

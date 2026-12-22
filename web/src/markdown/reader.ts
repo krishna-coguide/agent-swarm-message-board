@@ -72,5 +72,5 @@ function ask(question: Question): Promise<Block[] | undefined> {
 
 const asWritten = ({ body, files }: Question): Block[] => [
   { kind: 'written', children: [{ kind: 'unbroken', text: body }] },
-  { kind: 'files', files: files.map((name) => ({ name, sentence: '' })) },
+  ...files.map((name): Block => ({ kind: 'files', files: [{ name, sentence: '' }] })),
 ];

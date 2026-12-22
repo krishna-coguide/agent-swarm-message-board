@@ -14,7 +14,7 @@
   import { isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
-  import { goTo } from '../router';
+  import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
 
@@ -101,11 +101,11 @@
   function goBack(event: KeyboardEvent) {
     if (document.querySelector(':popover-open')) return;
     if (!opened && !isTyping(event) && post?.lookAway()) return;
-    if (open && opened) goTo(placeOf(open.item), 'push');
-    else if (width === 'phone' && (open || lost)) goTo(closed, 'push');
+    if (open && opened) goBackTo(placeOf(open.item));
+    else if (width === 'phone' && (open || lost)) goBackTo(closed);
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (isSearch || room.search.isAtHead) room.search.leave();
-    else if (back !== null) goTo(back, 'push');
+    else if (back !== null) goBackTo(back);
   }
 
   function unfold() {
@@ -188,12 +188,12 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <button type="button" class="back" onclick={() => goTo(closed, 'push')}>
+      <button type="button" class="back" onclick={() => goBackTo(closed)}>
         <Icon name="back" size={20} />{name}
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
+        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} isApart /></p>
       {/if}
     {/if}
     {#if nobody}

@@ -88,7 +88,8 @@ test('signing out in one tab ends the other one too, and nothing is left', async
   await context.route('**/s/atlas/sign-out', (route) => route.fulfill({ status: 204 }));
   await askToSignOut(page);
   for (const tab of [page, other]) {
-    await expect(tab).toHaveURL(/\/enter$/);
+    await expect(tab.getByRole('heading', { name: /What is your name\?/ })).toBeVisible();
+    await expect(tab.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('');
     await expect(title(tab)).toHaveCount(0);
   }
   expect(await other.evaluate(() => Object.keys(localStorage))).toEqual([]);
@@ -133,8 +134,13 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  // At the foot of the list, and under what she is writing.
-  await expect(page.getByText('Qualm was updated.')).toHaveCount(2);
+  // Said once: under what she is writing, and at the foot of the list while she writes nothing.
+  const said = page.getByText('Qualm was updated.').filter({ visible: true });
+  await expect(said).toHaveCount(1);
+  await expect(page.locator('form').filter({ has: said })).toBeVisible();
+  await reply(page).fill('');
+  await expect(said).toHaveCount(1);
+  await reply(page).fill('Half a line');
   await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
