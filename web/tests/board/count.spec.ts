@@ -1,4 +1,5 @@
 import { expect, type Page, test as base } from '@playwright/test';
+import type { Item } from '../../src/wire';
 import { Server } from './server';
 
 /** The swarm that is remembered here and not open. */
@@ -56,6 +57,24 @@ test('a swarm that is not open says how many posts are new, and nothing goes out
   await expect(count(page)).toHaveText('New in support: 3');
   expect([...new Set(support.calls.map(({ type }) => type))]).toEqual(['watch', 'feed']);
   expect(await page.evaluate(() => localStorage.getItem('last'))).toBe('atlas');
+});
+
+test('read or opened in another tab: here it counts less', async ({ page, support, context }) => {
+  const markOf = ({ item, posted_at }: Item) => ({ item, posted_at });
+  await page.goto('/whole/');
+  await expect(count(page)).toHaveText('New in support: 1');
+  const other = await context.newPage();
+  await other.goto('/whole/index.html');
+  const write = (what: string, value: object) =>
+    other.evaluate(([key, text]) => localStorage.setItem(key, text), [
+      `of/support/dana/${what}`,
+      JSON.stringify(value),
+    ] as const);
+  await write('read', support.items.map(markOf));
+  await expect(count(page)).toHaveText('New in support: 0');
+  await write('opened/swarm/', markOf(support.store('moss', null, 'One more')));
+  support.store('moss', null, 'And another');
+  await expect(count(page)).toHaveText('New in support: 1');
 });
 
 test('signed out of it in another tab: its line is closed, and nothing is written', async ({

@@ -31,7 +31,7 @@
   const spare = $derived(isPhone ? Math.max(0, 157 - above - below) : 0);
   let isAtEnd = $state(true);
 
-  const { said, sent, others, draft, line, greeting, addressee } = $derived(morning);
+  const { said, sent, others, draft, line, silent, greeting, addressee } = $derived(morning);
   /** What stands in the line. */
   const shown = $derived(line || greeting);
   const isPost = $derived(sent ? sent.call.type === 'post' : morning.on === null);
@@ -82,9 +82,8 @@
       others.filter((name) => !isToldAnyway(name)),
     );
     if (called) return { ...called, words: `@${called.name}` };
-    const [name] = others;
-    if (!isPost || !name || others.length > 1 || readText(line).names.includes(name)) return null;
-    return { name, start: 0, end: 0, words: `@${name}, ` };
+    if (!silent || readText(line).names.includes(silent)) return null;
+    return { name: silent, start: 0, end: 0, words: `@${silent}, ` };
   });
   /** Something has to be said about the line. */
   const isTold = $derived(
@@ -109,13 +108,14 @@
   }
 
   function write(next: string): void {
+    const own = morning.ownOf(isPost ? next.replaceAll(/\s*\n\s*/g, ' ') : next);
     if (isPost) {
-      morning.write(next.replaceAll(/\s*\n\s*/g, ' '));
+      draft.title = own;
       return;
     }
     // Whom it answers stays as it was at the first letter, whoever says something meanwhile.
     if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
-    draft.body = next;
+    draft.body = own;
   }
 
   function change(): void {
@@ -226,11 +226,20 @@
             {/if}
           </p>
         {:else if now}
-          <Said swarm={board.swarm} {now} {before} {addressee} {width} {isPhone} />
+          <Said
+            swarm={board.swarm}
+            {now}
+            {before}
+            {addressee}
+            joined={silent}
+            isBegun={line !== ''}
+            {width}
+            {isPhone}
+          />
         {/if}
       </div>
     </div>
-    {#if isPhone && !(isPost && shown && faster)}
+    {#if isPhone && !(isPost ? shown && faster : silent)}
       <div class="invite"><Invite swarm={board.swarm} /></div>
     {/if}
     <div class={{ own: true, idle: !shown }} style:height={below ? `${below}px` : null}>

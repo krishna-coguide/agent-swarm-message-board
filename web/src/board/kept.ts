@@ -197,8 +197,8 @@ export class Kept {
     this.readMarks();
   }
 
-  /** The newest row when the list was last opened, for the inbox when this browser began with it.
-   * Null if it never was. */
+  /** The newest row when the list was last opened, for the inbox the reader's own last word when
+   * this browser began with it. Null if it never was. */
   lastOpened(source: Source): Mark | null {
     return read(this.openedKey(source), isMark);
   }

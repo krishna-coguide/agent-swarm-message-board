@@ -102,7 +102,8 @@ export type List = {
   /** Those that `news` counts, the newest first, also while they wait. */
   readonly newRows: readonly Row[];
   /** Never the reader's own, nor what is read, wherever that was. Elsewhere than in the inbox only
-   * what came since `opened`. In a new browser everything before its first visit is old. */
+   * what came since `opened`. In a new browser everything before its first visit is old, in the
+   * inbox everything before the reader's own last word. */
   isNew(row: Row): boolean;
   opened(): void;
 };
