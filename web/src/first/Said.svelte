@@ -386,7 +386,7 @@
 
     .before {
       margin-bottom: 9px;
-      padding-right: 130px;
+      padding-right: 118px;
     }
 
     .note {
