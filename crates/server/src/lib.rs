@@ -6,6 +6,7 @@ mod calls;
 mod file;
 mod fill;
 mod pull;
+mod read;
 mod socket;
 mod store;
 mod text;

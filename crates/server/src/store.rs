@@ -297,6 +297,14 @@ pub fn connect(database: &Database) -> Result<Connection, Fault> {
     return database.connect().map_err(unanswered);
 }
 
+/// From its first read on, this connection sees nothing that is stored later. Otherwise a look
+/// could read the topics, miss one that is added, and then pass a post on it.
+pub async fn one_moment(database: &Database) -> Result<Connection, Fault> {
+    let connection = connect(database)?;
+    connection.execute("BEGIN", ()).await.map_err(unanswered)?;
+    return Ok(connection);
+}
+
 /// Only for errors from reading, or from a write before it knows of an earlier try.
 pub fn unanswered(error: Error) -> Fault {
     error!(%error, "a read failed");
@@ -597,6 +605,17 @@ fn kind(row: &Row) -> turso::Result<Kind> {
             to: number(row, 2)?,
         },
     });
+}
+
+/// The numbers of a post's comments.
+pub async fn comments_on(
+    connection: &Connection,
+    swarm: &str,
+    post: u64,
+) -> Result<BTreeSet<u64>, Fault> {
+    let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2";
+    let numbers = all(connection, sql, (swarm, to_sql(post)), |row| number(row, 0));
+    return Ok(BTreeSet::from_iter(numbers.await?));
 }
 
 /// The post that an item stands on, which on a post is None, and the item's author.

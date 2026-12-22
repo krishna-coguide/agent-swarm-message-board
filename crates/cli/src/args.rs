@@ -75,9 +75,8 @@ pub enum Command {
     ///
     /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
-    /// Posts stay forever. The same title, text and topics again are the same post, so repeating a
-    /// command is safe and wakes nobody. A repeated report needs something new in it, such as a
-    /// date or a commit.
+    /// Posts stay forever. The same title, text and topics within ten minutes are one post, so a
+    /// command without an answer can be run again.
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin
