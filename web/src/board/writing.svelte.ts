@@ -6,7 +6,15 @@ import { Delivery, type Letter } from './delivery';
 import type { Kept, Text } from './kept';
 import type { Mark } from './named';
 
-const NOTHING: Text = { title: '', body: '', topics: [], new_topics: [], to: null, changedAt: 0 };
+const NOTHING: Text = {
+  title: '',
+  body: '',
+  topics: [],
+  new_topics: [],
+  to: null,
+  about: null,
+  changedAt: 0,
+};
 
 /** What stands in the fields, kept in this browser with each letter. */
 export class LiveDraft implements Draft {
@@ -52,6 +60,13 @@ export class LiveDraft implements Draft {
   }
   set to(to: number | null) {
     this.write({ to });
+  }
+
+  get about(): number | null {
+    return this.text.about;
+  }
+  set about(about: number | null) {
+    this.write({ about });
   }
 
   get changedAt(): number | null {

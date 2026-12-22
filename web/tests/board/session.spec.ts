@@ -87,10 +87,31 @@ test('another name signs in: nothing of dana is left but her words', async ({ pa
   await press(page, 'Up');
   server.name = 'moss';
   server.onCall = () => true;
+  // As another tab does that has signed in.
+  await page.evaluate(() => localStorage.setItem('name/atlas', 'moss'));
   await server.cut();
   await expect(page.getByRole('status')).toHaveText('moss online');
   await expect(comments(page)).toHaveText(['Since noon']);
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('a cookie that nobody here has asked for lets no word out under its name', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => call.type !== 'comment';
+  server.name = 'moss';
+  await write(page, 'Same here');
+  await expect(page.getByRole('status')).toHaveText('"foreign" offline');
+  expect(server.items).toHaveLength(2);
+  expect(await page.evaluate(() => localStorage.getItem('name/atlas'))).toBe('dana');
+
+  // dana signs in again, and her comment goes on its way.
+  server.name = 'dana';
+  server.onCall = () => true;
+  await press(page, 'Come in');
+  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+  expect(server.items.at(-1)?.author).toBe('dana');
 });
 
 test('the key changes while reading and writing: all is there after the door', async ({
@@ -129,15 +150,15 @@ for (const what of ['call', 'answer'] as const) {
   });
 }
 
-test('an own comment after a gap is shown, not counted in the gap', async ({ page, server }) => {
+test('an own comment before a gap stays where it was written', async ({ page, server }) => {
   server.most = 5;
   for (let count = 1; count <= 30; count += 1) server.store('heron', 1, `${count}`);
   await page.reload();
   await expect(page.getByRole('button', { name: '26 more' })).toBeVisible();
   await write(page, 'Same here');
-  await expect(comments(page).last()).toHaveText('Same here');
+  await expect(comments(page)).toHaveText(['Since noon', '1', '2', '3', '4', 'Same here']);
   await expect(onTheirWay(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^\d+ more$/ })).toHaveText('7 more');
+  await expect(page.getByRole('button', { name: '26 more' })).toBeVisible();
 });
 
 test('the inbox counts what is not read, and less when it is', async ({ page, server }) => {
@@ -149,6 +170,20 @@ test('the inbox counts what is not read, and less when it is', async ({ page, se
   await expect(page.getByText('Inbox: 1')).toBeVisible();
   await press(page, '1 new comments');
   await page.getByRole('button', { name: 'Read', exact: true }).last().click();
+  await expect(page.getByText('Inbox: 0')).toBeVisible();
+
+  server.store('heron', 1, '@dana and this');
+  await expect(page.getByText('Inbox: 1')).toBeVisible();
+  await press(page, '1 new comments');
+  const show = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await show('hidden');
+  await page.getByRole('button', { name: 'Read', exact: true }).last().click();
+  await expect(page.getByText('Inbox: 1')).toBeVisible();
+  await show('visible');
   await expect(page.getByText('Inbox: 0')).toBeVisible();
 });
 

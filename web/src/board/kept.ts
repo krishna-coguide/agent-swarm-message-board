@@ -24,6 +24,7 @@ export type Text = {
   /** Those of the topics that the person wants although nobody has used them. */
   new_topics: string[];
   to: number | null;
+  about: number | null;
   /** In ms. */
   changedAt: number;
 };
@@ -43,6 +44,7 @@ const isText = object<Text>({
   topics: isNames,
   new_topics: isNames,
   to: orNull(isCount),
+  about: orNull(isCount),
   changedAt: isCount,
 });
 const isLetter = object<Letter>({
@@ -121,9 +123,11 @@ export class Kept {
     const text: Text = {
       title,
       body: [call.body, ...(rest ?? [])].filter((part) => part !== '').join('\n\n'),
-      topics: isPost ? call.topics : [],
-      new_topics: isPost ? call.new_topics : [],
+      // All of them, also more than a post may have: which one goes the person decides.
+      topics: isPost ? joined(call.topics, now?.topics) : [],
+      new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
       to: isPost || call.to === on?.item ? null : call.to,
+      about: now?.about ?? null,
       changedAt: Date.now(),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
@@ -189,6 +193,8 @@ export class Kept {
     return this.key(`opened/${source.type}/${'name' in source ? source.name : ''}`);
   }
 }
+
+const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...other])];
 
 function read<T>(key: string, check: Check<T>): T | null {
   try {

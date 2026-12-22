@@ -112,6 +112,11 @@ export class LiveBoard implements Board {
   }
 
   markRead(item: Item): void {
+    if (document.visibilityState === 'hidden') {
+      // It arrived behind somebody's back.
+      document.addEventListener('visibilitychange', () => this.markRead(item), { once: true });
+      return;
+    }
     this.kept.markRead(item);
     this.marksChanged();
   }
@@ -167,8 +172,9 @@ export class LiveBoard implements Board {
       void this.calls.ask({ type: 'watch', source: { type } });
     }
     for (const sent of this.sents) sent.connected();
-    for (const live of this.shared.live) live.connected();
+    for (const live of this.shared.live()) live.connected();
     void this.learn('subscriptions');
+    void this.learn('swarm');
     this.askedAt = 0;
     this.askAgain();
     this.clock ??= setInterval(() => this.askAgain(), ASK_EARLY_EVERY_MS);
@@ -190,11 +196,11 @@ export class LiveBoard implements Board {
         const { row } = message;
         this.items.hearRow(row);
         const isForInbox = this.calls.watched(message.id)?.type !== 'swarm';
-        for (const live of this.shared.live) live.knock(row, isForInbox);
+        for (const live of this.shared.live()) live.knock(row, isForInbox);
         return true;
       }
       case 'missed':
-        for (const live of this.shared.live) live.connected();
+        for (const live of this.shared.live()) live.connected();
         return true;
     }
   }
@@ -247,24 +253,23 @@ export class LiveBoard implements Board {
     const { rows, waiting, hasMore } = this.list(SWARM, '');
     const isEarly =
       Array.isArray(rows) && !hasMore && waiting !== 'many' && rows.length + waiting < EARLY_POSTS;
+    if (isEarly) void this.learn('swarm');
     if (!isEarly && Date.now() - this.askedAt < ASK_EVERY_MS) return;
     this.askedAt = Date.now();
     void this.learn('topics');
-    void this.learn('swarm');
   }
 
   private arrived(answer: Mark, on: number | null, then: () => void): void {
     this.shared.wrote(answer);
     void this.learn('topics');
-    void this.learn('swarm');
     const shown = this.threads
       .entries()
       .map(([, thread]) => thread)
-      .filter((thread) => this.shared.live.has(thread) && thread.isOn(on));
-    for (const thread of shown) thread.wrote(then);
+      .filter((thread) => this.shared.threads.has(thread) && thread.isOn(on));
+    for (const thread of shown) thread.wrote(answer, then);
     if (shown.length === 0) then();
     // It may stand there as new already, if its answer was lost and it was only found now.
-    for (const live of this.shared.live) live.connected();
+    for (const live of this.shared.live()) live.connected();
   }
 
   private markOf(item: number): Mark {

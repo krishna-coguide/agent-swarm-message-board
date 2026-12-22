@@ -59,6 +59,21 @@
     parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting),
   );
 
+  // Who may be meant by an `@`: the author, who commented last, and who was in these topics last.
+  const people = $derived.by(() => {
+    const recent = (board.topics?.topics ?? [])
+      .filter(({ name }) => topics.includes(name))
+      .flatMap(({ recent_authors }) => recent_authors);
+    const commented = comments.map(({ author }) => author).reverse();
+    return [...(post ? [post.author] : []), ...commented, ...recent].filter(
+      (name, index, all) => name !== board.me && all.indexOf(name) === index,
+    );
+  });
+  const hasOthers = $derived(
+    comments.length < count ||
+      comments.some(({ author }) => author !== board.me && author !== post?.author),
+  );
+
   // Somebody came for a comment. If it answers another one, the post is only a line on top; if it
   // answers the post, the post stands above it with its beginning.
   const found = $derived(comments.find((comment) => comment.item === item));
@@ -262,6 +277,8 @@
     bind:this={reply}
     {board}
     {post}
+    {people}
+    {hasOthers}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     {ontouch}

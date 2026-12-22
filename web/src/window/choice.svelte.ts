@@ -27,7 +27,8 @@ export class Choice {
   constructor(board: Board, isOpen: (item: number) => boolean) {
     this.#board = board;
     this.#isOpen = isOpen;
-    void this.again();
+    // What the board looks at while it asks must not make this anew.
+    untrack(() => void this.again());
   }
 
   async again(): Promise<void> {

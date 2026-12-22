@@ -3,6 +3,7 @@ import type { Item, Row } from '../wire';
 import type { Gap, Thread } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
+import type { Mark } from './named';
 import type { Live, Shared } from './shared';
 import { type Discussion, type Hole, isHole, type Read, type Room, ThreadKeeper } from './thread';
 
@@ -81,16 +82,19 @@ export class LiveThread implements Thread, Live {
   }
 
   /** A comment of this page is stored here. Calls back when it is shown, or nobody looks. */
-  wrote(then: () => void): void {
-    this.keeper.wrote(then);
+  wrote(comment: Mark, then: () => void): void {
+    this.keeper.wrote(comment, then);
     this.unused.signal.addEventListener('abort', then);
   }
 
-  private gap({ id, loaded, left, reading }: Hole<Held>): Gap {
+  private gap({ id, loaded, left, reading, answers }: Hole<Held>): Gap {
     return {
       type: 'gap',
       id: `gap ${id}`,
       count: loaded.length + left,
+      answers: answers.length
+        ? { count: answers.length, show: () => this.keeper.showAnswers(id) }
+        : null,
       reading,
       readFirst: () => this.keeper.readOn(id, 'first'),
       readLast: () => this.keeper.readOn(id, 'last'),
@@ -98,10 +102,11 @@ export class LiveThread implements Thread, Live {
   }
 
   private use(): () => void {
-    this.shared.live.add(this);
+    this.shared.threads.add(this);
     this.keeper.connected();
     return () => {
-      this.shared.live.delete(this);
+      this.shared.threads.delete(this);
+      this.keeper.leave();
       this.unused.abort();
       this.unused = new AbortController();
     };

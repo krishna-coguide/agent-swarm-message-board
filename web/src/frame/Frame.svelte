@@ -55,8 +55,20 @@
   const currentWidth = followWidth();
   const width = $derived(currentWidth());
   const moving = $derived(new Moving(board));
+  const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(board.list({ type: 'inbox' }, '').news);
+
+  // The first time it asks by itself.
+  let wasFeed = true;
+  $effect(() => {
+    if (isFeed && !wasFeed) void moving.again();
+    wasFeed = isFeed;
+  });
+
+  function comeBack() {
+    if (document.visibilityState === 'visible') void moving.again();
+  }
 
   let isUnfolded = $state(false);
   let side = $state<Side>();
@@ -93,6 +105,7 @@
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
 <svelte:window onkeydowncapture={press} onclickcapture={fold} />
+<svelte:document onvisibilitychange={comeBack} />
 
 <div
   class={{ frame: true, unfolded: isUnfolded, finding: isFinding, strip: !invite }}
@@ -114,7 +127,7 @@
     />
   {/if}
   <main class={{ bare: isBare }}>
-    {@render children({ width, isUnfolded, moveAgain: () => moving.again() })}
+    {@render children({ width, isUnfolded, moveAgain: () => void moving.again() })}
   </main>
   {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
   <Keys />
@@ -141,6 +154,7 @@
   }
 
   .bare {
+    overflow: visible;
     border-radius: 0;
     background: none;
     box-shadow: none;

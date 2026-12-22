@@ -56,6 +56,7 @@ export class ScriptedBoard implements Board {
   #opened = $state<Data['opened']>({});
   #read: SvelteSet<number>;
   #sent = $state<ScriptedSent[]>([]);
+  readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
@@ -79,6 +80,7 @@ export class ScriptedBoard implements Board {
   answer(): void {
     const { topics, busy, following } = this.data;
     this.isAnswered = true;
+    this.#answered.resolve(true);
     this.topics = { type: 'topics', topics, total: topics.length };
     this.busy = busy;
     this.following = following;
@@ -180,6 +182,9 @@ export class ScriptedBoard implements Board {
     switch (call.type) {
       case 'vote':
         return this.#vote(call);
+      case 'topics':
+        await this.#answered.promise;
+        return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
         const balance = ({ votes }: Item) => votes.up - votes.down;
@@ -413,6 +418,7 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
+      answers: null,
       reading: this.#reading[id] ?? null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),
       readLast: () => show('last', inside.slice(-GAP_STEP)),
@@ -437,6 +443,7 @@ class ScriptedDraft implements Draft {
   topics = $state<string[]>([]);
   new_topics = $state<string[]>([]);
   to = $state<number | null>(null);
+  about = $state<number | null>(null);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 

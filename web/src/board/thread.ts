@@ -1,4 +1,4 @@
-import { isSame, type Named } from './named';
+import { isSame, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** One press brings the nearest ones, at most so many. */
@@ -31,13 +31,16 @@ export type Hole<T> = {
   readonly next: number | null;
   /** Which end the reader asked for and does not have yet. */
   readonly reading: 'first' | 'last' | null;
+  /** Those of them that answer the comment the reader was led to, if all were known at once. */
+  readonly answers: readonly number[];
 };
 
 /** A post and its comments. */
 export type Discussion<T> = {
   /** `gone`: there is no such item. Null until the first answer. */
   post: T | 'gone' | null;
-  /** In the order of their numbers, but for the reader's own, which do not wait. */
+  /** In the order of their numbers. Only what the reader has just written stands where it was
+   * written, until `leave`. */
   parts: (T | Hole<T>)[];
   /** New ones, held back from a reader who has the end in sight. */
   waiting: T[];
@@ -46,7 +49,9 @@ export type Discussion<T> = {
 /** Keeps a discussion like the server's, one question at a time. */
 export class ThreadKeeper<T extends Named> {
   private lastId = 0;
-  private written: (() => void)[] = [];
+  private written: { mark: Mark; shown: () => void }[] = [];
+  /** Written here, and not at their place by number. */
+  private misplaced: T[] = [];
   private readonly wants = new Wants({
     refresh: () => this.refresh(),
     ours: () => this.showOurs(),
@@ -78,8 +83,8 @@ export class ThreadKeeper<T extends Named> {
   }
 
   /** The reader's own comment is stored. Calls back when it is shown. */
-  wrote(shown: () => void): void {
-    this.written.push(shown);
+  wrote(mark: Mark, shown: () => void): void {
+    this.written.push({ mark, shown });
     this.wants.want('refresh');
     this.wants.want('ours');
   }
@@ -88,6 +93,39 @@ export class ThreadKeeper<T extends Named> {
     const { thread } = this;
     thread.parts = withComments(thread.parts, thread.waiting);
     thread.waiting = [];
+  }
+
+  /** The answers in the hole come out, each at its place. */
+  showAnswers(id: number): void {
+    this.change(id, (hole) => {
+      const parts: (T | Hole<T>)[] = [];
+      let loaded: T[] = [];
+      for (const comment of hole.loaded) {
+        if (!hole.answers.includes(comment.item)) {
+          loaded.push(comment);
+          continue;
+        }
+        parts.push(...this.hole(loaded, 0, null), comment);
+        loaded = [];
+      }
+      // The last piece stays the same gap: more may be on its way to it.
+      return [...parts, ...asPart({ ...hole, loaded, answers: [] })];
+    });
+  }
+
+  /** Nobody looks any more, so everything goes to its place. */
+  leave(): void {
+    const { thread, misplaced } = this;
+    this.misplaced = [];
+    for (const comment of shownIn(thread.parts)) {
+      if (!misplaced.includes(comment)) continue;
+      const parts = thread.parts.filter((part) => part !== comment);
+      const place = parts.findLastIndex((part) => startOf(part) < comment.item);
+      const above = parts[place];
+      thread.parts = isHole(above)
+        ? parts.with(place, { ...above, loaded: inOrder([...above.loaded, comment]) })
+        : parts.toSpliced(place + 1, 0, comment);
+    }
   }
 
   /** The nearest to what stands above the hole, or to what stands below it. */
@@ -185,6 +223,9 @@ export class ThreadKeeper<T extends Named> {
       return !belongs;
     });
     const run = end < 0 ? after : after.slice(0, end);
+    const rest = after.slice(run.length);
+    const isAnswer = ({ kind }: T) => kind.type === 'comment' && kind.to === comment.item;
+    const answers = target.left > 0 ? [] : rest.filter(isAnswer).map(({ item }) => item);
 
     this.thread.post = post.item;
     this.thread.parts = [
@@ -193,7 +234,7 @@ export class ThreadKeeper<T extends Named> {
       ...(isShort ? between : this.hole(between, left, start.next)),
       ...(comment === first ? [] : [comment]),
       ...run,
-      ...this.hole(after.slice(run.length), target.left, target.next),
+      ...this.hole(rest, target.left, target.next, answers),
     ];
     this.thread.waiting = [];
     return 'done';
@@ -205,12 +246,22 @@ export class ThreadKeeper<T extends Named> {
   }
 
   private async showOurs(): Promise<'done' | 'lost'> {
-    const end = this.thread.parts.at(-1);
-    if (isHole(end)) this.change(end.id, () => [{ ...end, reading: 'last' }]);
-    const { written } = this;
-    if ((await this.fillHoles()) === 'lost') return 'lost';
-    this.written = this.written.filter((shown) => !written.includes(shown));
-    for (const shown of written) shown();
+    const { thread, written } = this;
+    for (let end = thread.parts.at(-1); isHole(end) && end.left > 0; end = thread.parts.at(-1)) {
+      const result = await this.load(end);
+      if (result === 'lost') return 'lost';
+    }
+    const end = thread.parts.at(-1);
+    this.written = this.written.filter((other) => !written.includes(other));
+    if (isHole(end)) {
+      const isWritten = ({ item, posted_at }: T) =>
+        written.some(({ mark }) => mark.item === item && mark.posted_at === posted_at);
+      const ours = end.loaded.filter(isWritten);
+      const rest = end.loaded.filter((comment) => !isWritten(comment));
+      this.change(end.id, (hole) => [...ours, ...asPart({ ...hole, loaded: rest })]);
+      this.misplaced.push(...ours);
+    }
+    for (const { shown } of written) shown();
     return 'done';
   }
 
@@ -218,20 +269,9 @@ export class ThreadKeeper<T extends Named> {
     for (;;) {
       const hole = this.thread.parts.find((part) => isHole(part) && part.reading !== null);
       if (!isHole(hole)) return 'done';
-      const { id, loaded, left, next, reading } = hole;
-      if (left > 0 && next !== null && (reading === 'last' || loaded.length < STEP)) {
-        const answer = await this.read(next, 'some');
-        if (answer === 'lost') return 'lost';
-        if (answer === 'gone') return this.open();
-        const comments = [answer.item, ...answer.comments].filter(isComment).slice(0, left);
-        this.change(id, (now) => [
-          {
-            ...now,
-            loaded: [...loaded, ...comments],
-            left: left - comments.length,
-            next: answer.next,
-          },
-        ]);
+      const { id, loaded, left, reading } = hole;
+      if (left > 0 && (reading === 'last' || loaded.length < STEP)) {
+        if ((await this.load(hole)) === 'lost') return 'lost';
         continue;
       }
       const cut = reading === 'first' ? STEP : Math.max(loaded.length - STEP, 0);
@@ -244,15 +284,35 @@ export class ThreadKeeper<T extends Named> {
     }
   }
 
+  private async load({ id, left, next }: Hole<T>): Promise<'done' | 'lost'> {
+    const answer = next === null ? 'gone' : await this.read(next, 'some');
+    if (answer === 'lost') return 'lost';
+    if (answer === 'gone') return this.open();
+    const comments = [answer.item, ...answer.comments].filter(isComment).slice(0, left);
+    this.change(id, (now) => [
+      {
+        ...now,
+        loaded: [...now.loaded, ...comments],
+        left: left - comments.length,
+        next: answer.next,
+      },
+    ]);
+    return 'done';
+  }
+
   private change(id: number, into: (hole: Hole<T>) => (T | Hole<T>)[]): void {
     this.thread.parts = this.thread.parts.flatMap((part) =>
       isHole(part) && part.id === id ? into(part) : [part],
     );
   }
 
-  private hole(loaded: T[], left: number, next: number | null): Hole<T>[] {
+  private hole(loaded: T[], left: number, next: number | null, answers: number[] = []): Hole<T>[] {
+    return asPart({ id: this.newId(), loaded, left, next, reading: null, answers });
+  }
+
+  private newId(): number {
     this.lastId += 1;
-    return asPart({ id: this.lastId, loaded, left, next, reading: null });
+    return this.lastId;
   }
 }
 
@@ -264,14 +324,22 @@ export const shownIn = <T extends Named>(parts: readonly (T | Hole<T>)[]): T[] =
 
 const isComment = ({ kind }: Named) => kind.type === 'comment';
 
+const startOf = <T extends Named>(part: T | Hole<T>): number =>
+  isHole(part) ? (part.loaded[0]?.item ?? part.next ?? Infinity) : part.item;
+
 /** Nothing, if there is nothing in it. */
-const asPart = <T>(hole: Hole<T>): Hole<T>[] => (hole.loaded.length + hole.left > 0 ? [hole] : []);
+function asPart<T extends Named>(hole: Hole<T>): Hole<T>[] {
+  if (hole.loaded.length + hole.left === 0) return [];
+  const isIn = (answer: number) => hole.loaded.some(({ item }) => item === answer);
+  return [{ ...hole, answers: hole.answers.filter(isIn) }];
+}
 
 /** Without what comes after this number. A hole at the end then leads on from there. */
 function upTo<T extends Named>(parts: readonly (T | Hole<T>)[], last: number): (T | Hole<T>)[] {
   const kept = parts.flatMap((part): (T | Hole<T>)[] => {
     if (!isHole(part)) return part.item <= last ? [part] : [];
-    return [{ ...part, loaded: part.loaded.filter(({ item }) => item <= last) }];
+    const loaded = part.loaded.filter(({ item }) => item <= last);
+    return [{ ...part, loaded, answers: part.answers.filter((item) => item <= last) }];
   });
   // A hole stays where it is as long as something stands below it.
   const end = kept.findLastIndex((part) => !isHole(part));
