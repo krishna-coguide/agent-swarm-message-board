@@ -46,8 +46,21 @@ test('from the title Tab leads into the text, and only then to the topics', asyn
   await page.keyboard.press('Tab');
   await page.keyboard.type('They are back at noon.');
   await expect(poster.text).toHaveValue('They are back at noon.');
+  // Into the line itself, on to the foot with nothing taken, and all the way back.
+  const line = page.getByRole('combobox', { name: 'Topic' });
   await page.keyboard.press('Tab');
-  await expect(poster.button('Topic')).toBeFocused();
+  await expect(line).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(poster.button('Read it')).toBeFocused();
+  await expect(line).toBeHidden();
+  while (!(await line.isVisible())) await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(poster.text).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('nightly');
+  await page.keyboard.press('Escape');
+  await expect(poster.text).toBeFocused();
+  await expect(poster.button('Topic')).toBeVisible();
 });
 
 test('a typed topic is never left out in silence', async ({ poster }) => {
