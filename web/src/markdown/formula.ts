@@ -43,7 +43,7 @@ export function readFormula(raw: string, tex: string, isOwn: boolean): Formula |
   // Temml has lines only in a table: a `\\\\` without one would run two of them into each other.
   const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
   const signs =
-    signsOf(unnamed, isOwn) ?? (isOwn && unnamed.includes('\\\\') ? signsOf(inLines, true) : null);
+    signsOf(unnamed, isOwn) ?? (unnamed.includes('\\\\') ? signsOf(inLines, isOwn) : null);
   if (!signs) return null;
   const rows = rowsOf(signs);
   return {
@@ -189,10 +189,8 @@ class Signs {
     // Beside a number at the side, which we do not have: nothing in a post stands at the right.
     if (type === 'mtd' && String(node.style?.width).endsWith('%') && !children.length) return [];
     const attributes = node.attributes ?? {};
-    if (type === 'mo' && !children.length) {
-      if (attributes.linebreak) return [];
-      throw new RangeError('the end of a line that is none');
-    }
+    // Without it `{5\\3}` would read 53.
+    if (type === 'mo' && !children.length) throw new RangeError('the end of a line that is none');
     // A black box: without its ground nobody would see that something stands there.
     if (type === 'mspace' && 'mathbackground' in attributes) throw new RangeError('a box');
     const classes = node.classes ?? [];

@@ -226,6 +226,21 @@ test('what is not so never reads as if it were', () => {
   ).toEqual([]);
 });
 
+test('the end of a line never joins two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const broken = [
+    '{5\\\\3}',
+    'x_{5\\\\3}',
+    '\\frac{5\\\\3}{2}',
+    '\\sqrt{5\\\\3}',
+    '\\mathrm{5\\\\3}',
+    '\\text{5\\\\3}',
+  ];
+  expect([...broken, '{5\\newline 3}'].filter(isDrawn)).toEqual([]);
+  const rows = JSON.stringify(readFormula('$5\\\\3$', '5\\\\3', false)?.rows).match(/"mtr"/g);
+  expect(rows).toHaveLength(2);
+});
+
 test('an arrow keeps the length that Temml gives it', () => {
   expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
 });
