@@ -111,6 +111,8 @@
   .small {
     display: flex;
     flex-wrap: wrap;
+    /* Below a long site: the room for a finger does not reach into its last line. */
+    row-gap: 9px;
     margin-top: 4px;
     color: var(--text-3);
     font-size: 13px;

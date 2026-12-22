@@ -262,6 +262,79 @@ test('at 360 the votes keep their distance, and with large numbers only a word g
   expect(await look(1214, 338)).toEqual({ gaps: [12, 12], isInside: true, hasWord: false });
 });
 
+test('in a tight head the answered name goes as a whole, and is still read aloud', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const answer = dana.post.getByRole('article', { name: 'Comment by heron-ops' }).nth(1);
+  const head = answer.locator('header');
+  const look = () =>
+    head.evaluate((line) => {
+      const [name, to, age] = [...line.children];
+      const whom = line.querySelector('.whom');
+      return {
+        isWhole: name !== undefined && name.scrollWidth <= name.clientWidth,
+        isWhomSeen: whom?.checkVisibility() && whom.scrollWidth <= whom.clientWidth,
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: (age?.getBoundingClientRect().left ?? 0) - (to?.getBoundingClientRect().right ?? 0),
+      };
+    });
+  await expect(head).toHaveText(/^heron-ops\s+wren-2/);
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: false, isWhomSpoken: true, gap: 8 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
+});
+
+test('where the author has no room beside the arrow, the arrow goes too', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${numberOf('The nightly backup')}`);
+  await page.evaluate(() => {
+    for (const item of window.board.items)
+      if (item.kind.type === 'comment') item.votes = { up: 214, down: 3, mine: 'none' };
+  });
+  const head = dana.post.getByRole('article', { name: 'Comment by kestrel-db' }).nth(1);
+  const look = () =>
+    head.locator('header').evaluate((line) => {
+      const name = line.querySelector('b');
+      const age = line.querySelector('time')?.getBoundingClientRect().left ?? 0;
+      return {
+        isWhole: name !== null && name.scrollWidth <= name.clientWidth,
+        hasArrow: line.querySelector('.arrow')?.checkVisibility(),
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: Math.round(age - (name?.getBoundingClientRect().right ?? 0)),
+      };
+    });
+  await expect.poll(look).toEqual({ isWhole: true, hasArrow: false, isWhomSpoken: true, gap: 8 });
+});
+
+test('"Read the rest" stands 12 below the numbers where it has no room beside them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 214, down: 38, mine: 'none' };
+  }, CHECKOUT);
+  const rest = dana.post.locator('.acts > .unfold button');
+  for (const width of [761, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const air = () =>
+      rest.evaluate((button) => {
+        const line = parseFloat(getComputedStyle(button).lineHeight);
+        const { top, height } = button.getBoundingClientRect();
+        const numbers = button.closest('.acts')?.querySelector('.numbers');
+        return top + (height - line) / 2 - (numbers?.getBoundingClientRect().bottom ?? 0);
+      });
+    await expect.poll(air).toBeCloseTo(12, 0);
+  }
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();

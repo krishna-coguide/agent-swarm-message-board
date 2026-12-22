@@ -3,6 +3,7 @@
   import { cubicInOut, cubicOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { birdOf } from '../bird/bird';
+  import { AT_ONCE_MS } from './atOnce';
   import Expected from './Expected.svelte';
   import {
     EXPECTED,
@@ -65,7 +66,7 @@
     {
       // When the window changes its size everything just stands in its place.
       duration: (from, to) => {
-        if (prefersReducedMotion.current || !isSameSize(from.space, to.space)) return 0;
+        if (prefersReducedMotion.current || !isSameSize(from.space, to.space)) return AT_ONCE_MS;
         if (to.seats.length < 3) return SECOND_MS;
         return to.seats.length > from.seats.length ? COME_MS : CHANGE_MS;
       },

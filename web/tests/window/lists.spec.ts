@@ -850,6 +850,65 @@ test('on the phone the word of Follow goes before the name of a topic is cut', a
   await expect(head.getByRole('button', { name: `Follow ${topic}` })).toBeInViewport();
 });
 
+test('on the phone a longer name takes two lines, and nothing moves because something new came', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open();
+  const topic = 'eu-internationalisation';
+  const head = dana.list.locator('header');
+  const heading = head.getByRole('heading', { name: topic });
+  /** So many of its posts are there, and one more waits or not. */
+  const look = async (shown: number, isNew: boolean) => {
+    await page.evaluate(
+      async ([topic, shown, isNew]) => {
+        const { items, data } = window.board;
+        const posts = items.filter(({ kind }) => kind.type === 'post');
+        const waiting = posts.filter(({ item }) => data.waiting.includes(item));
+        const there = posts.filter((post) => !waiting.includes(post)).slice(0, shown);
+        const own = isNew ? [...there, ...waiting.slice(0, 1)] : there;
+        for (const post of posts) post.topics = own.includes(post) ? [topic] : ['other'];
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [topic, shown, isNew] as const,
+    );
+    await expect(dana.list.getByRole('button', { name: '1 new' })).toHaveCount(isNew ? 1 : 0);
+    expect(await cutIn(heading)).toEqual([]);
+    const parts = [heading, head.getByRole('button', { name: `Follow ${topic}` })];
+    return Promise.all(
+      [...parts, dana.list.locator('a.row').first()].map((part) => part.boundingBox()),
+    );
+  };
+  for (const shown of [1, 3]) expect(await look(shown, true)).toEqual(await look(shown, false));
+  await look(3, true);
+  await expect(head.getByRole('button', { name: '1 new' })).toHaveCount(0);
+});
+
+test('in the small line of a row the topic goes as a whole before the author is cut', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await dana.open();
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ }).locator('.facts');
+  const vote = async (up: number) => {
+    await page.evaluate(
+      ([item, up]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down: 0, mine: 'none' };
+      },
+      [CHECKOUT, up] as const,
+    );
+    await expect(row).toContainText(String(up));
+  };
+  await vote(1);
+  await expect(row.locator('.topic')).toBeVisible();
+  await vote(1176);
+  await expect(row.locator('.topic')).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');
