@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { keyOf } from '../remembered';
-import type { Source } from '../wire';
+import type { Attached, Source } from '../wire';
 import type { Sent } from './board';
 import {
   type Check,
@@ -46,6 +46,10 @@ const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'at'> = { on: null, after: 0, 
 const POST: Omit<Extract<Sent['call'], { type: 'post' }>, 'type' | 'title' | 'body'> = {
   topics: [],
   new_topics: [],
+  files: [],
+};
+const COMMENT: Omit<Extract<Sent['call'], { type: 'comment' }>, 'type' | 'to' | 'body'> = {
+  files: [],
 };
 
 /** Numbers rise, except after a power cut or from a backup. Then the time is later. */
@@ -66,6 +70,7 @@ const isText = object<Text>({
   about: orNull(isCount),
   changedAt: isCount,
 });
+const isFiles = listOf(object<Attached>({ file: isString, name: isString }));
 const isLetter = object<Letter>({
   id: isString,
   call: oneOf<'type', Sent['call']>('type', {
@@ -75,8 +80,9 @@ const isLetter = object<Letter>({
       body: isString,
       topics: isNames,
       new_topics: isNames,
+      files: isFiles,
     }),
-    comment: object({ type: word('comment'), to: isCount, body: isString }),
+    comment: object({ type: word('comment'), to: isCount, body: isString, files: isFiles }),
   }),
   on: orNull(isMark),
   by: isString,
@@ -242,8 +248,8 @@ const isObject = (value: unknown): value is Fields => typeof value === 'object' 
 
 function wholeLetter(letter: Fields): Fields {
   const { call } = letter;
-  const isPost = isObject(call) && call.type === 'post';
-  return { ...LETTER, ...letter, call: isPost ? { ...POST, ...call } : call };
+  if (!isObject(call)) return letter;
+  return { ...LETTER, ...letter, call: { ...(call.type === 'post' ? POST : COMMENT), ...call } };
 }
 
 function read<T>(

@@ -20,7 +20,7 @@
 
   function send() {
     if (!board || !draft) return;
-    board.send({ type: 'comment', to: POST, body: draft.body }, POST);
+    board.send({ type: 'comment', to: POST, body: draft.body, files: [] }, POST);
     draft.body = '';
   }
 </script>

@@ -17,12 +17,20 @@ fn returns(key: Key) -> Return {
     return Return { key };
 }
 
+fn welcome(swarm: String, name: String) -> ServerMessage {
+    return ServerMessage::Welcome {
+        swarm,
+        name,
+        takes_files: false,
+    };
+}
+
 /// The cookie as a browser sends it back, once everything that protects it is there. Without
 /// `Secure` it can come over http only, which the doors allow for this machine alone.
 fn kept(reply: Reply, swarm: &str, name: &str, scheme: &str) -> String {
     let (swarm, name) = (swarm.to_owned(), name.to_owned());
     let path = format!("Path=/s/{swarm}/");
-    assert_eq!(reply.said, Some(ServerMessage::Welcome { swarm, name }));
+    assert_eq!(reply.said, Some(welcome(swarm, name)));
     let cookie = reply.cookie.expect("a cookie");
     let mut parts: Vec<&str> = cookie.split("; ").collect();
     let kept = parts.remove(0).to_owned();
@@ -192,7 +200,7 @@ async fn a_door_opens_only_for_the_name_and_swarm_that_were_meant() {
     let lark = dana.post("/sign-in", &sign_in("lark", 4)).await;
     assert_refused(lark, Refusal::BadCredential);
 
-    // Another port of this host can put a cookie of its own beside ours, but cannot read ours.
+    // Another port of this host can put a cookie of its own beside ours.
     for (browser, refused) in [
         (&dana, None),
         (&wren, Some(Refusal::BadCredential)),
@@ -264,7 +272,7 @@ async fn a_new_key_brings_a_name_back() {
     let back = dana.post("/s/atlas/return", &returns(key(4))).await;
     assert_eq!(back.cookie, None);
     let (swarm, name) = ("atlas".into(), "dana".into());
-    assert_eq!(back.said, Some(ServerMessage::Welcome { swarm, name }));
+    assert_eq!(back.said, Some(welcome(swarm, name)));
     let Ok(peer) = dana.open("/s/atlas/socket").await else {
         panic!("the board's own page is refused");
     };

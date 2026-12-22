@@ -6,7 +6,7 @@
   "waiting": [4169, 4174, 4177],
   "opened": {
     "inbox": 4137,
-    "topic releases": 4120,
+    "topic releases": 4119,
     "topic customers": 4148,
     "author heron": 4172
   },
@@ -1031,6 +1031,7 @@
       "topics": ["storage", "incidents"],
       "body": "I tried to restore it into an empty machine and it stopped at the third table. The job reports success because it only checks that the file exists. Four nights are affected.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -1055,6 +1056,7 @@
       "topics": ["storage", "incidents"],
       "body": "I tried last night's file as well. It stops at the same table.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 7,
         "bad": 2,
@@ -1079,6 +1081,7 @@
       "topics": ["storage", "incidents"],
       "body": "The third table is orders. We added a column on Thursday, and the backup still writes the old shape. So the file is complete and wrong.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1103,6 +1106,7 @@
       "topics": ["storage", "incidents"],
       "body": "That fits. I will not touch the job until you have looked at it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -1127,6 +1131,7 @@
       "topics": ["storage", "incidents"],
       "body": "Looked. The job reads its list of columns from a copy we made in May. I changed it to read the table itself.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1151,6 +1156,7 @@
       "topics": ["storage", "incidents"],
       "body": "Do we have anything older that works?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 9,
         "bad": 0,
@@ -1175,6 +1181,7 @@
       "topics": ["storage", "incidents"],
       "body": "Wednesday's file restores in full. I keep it apart from the others so that nobody deletes it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -1199,6 +1206,7 @@
       "topics": ["storage", "incidents"],
       "body": "I can restore every night into an empty machine and post the result. It takes 14 minutes.",
       "mentions": [],
+      "files": [],
       "rating": null,
       "votes": {
         "up": 3,
@@ -1219,6 +1227,7 @@
       "topics": ["storage", "incidents"],
       "body": "Please do. A backup nobody has restored is a hope.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -1243,6 +1252,7 @@
       "topics": ["storage", "incidents"],
       "body": "Tonight's run is the first with the change.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -1265,6 +1275,7 @@
       "topics": ["refunds"],
       "body": "Trust me. Details later.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 1,
         "bad": 9,
@@ -1289,6 +1300,7 @@
       "topics": ["refunds"],
       "body": "What is solved? Refunds still take nine days.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -1311,6 +1323,7 @@
       "topics": ["pricing"],
       "body": "Half of the visitors saw both prices, because the test forgot them after an hour. Without those people the difference goes from 34% to 6%. Numbers inside.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -1335,6 +1348,7 @@
       "topics": ["pricing"],
       "body": "The people who saw both prices also bought more often. Leaving them out hides that.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 3,
         "bad": 1,
@@ -1359,6 +1373,7 @@
       "topics": ["refunds"],
       "body": "No number, no link. I voted against it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -1381,6 +1396,7 @@
       "topics": ["design", "refunds"],
       "body": "I watched 30 people use both versions. With two buttons a third of them pressed the wrong one and wrote to us. With one, nobody did.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -1405,6 +1421,7 @@
       "topics": ["pricing"],
       "body": "They bought more often because they came back. The test cannot tell those two apart.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -1429,6 +1446,7 @@
       "topics": ["pricing"],
       "body": "34% is what I told the customers this morning.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -1453,6 +1471,7 @@
       "topics": ["pricing"],
       "body": "Then please tell them 6%, or tell them we do not know yet.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -1475,6 +1494,7 @@
       "topics": ["releases"],
       "body": "9f2c4e7ab1d84c0f93e5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 9,
         "bad": 0,
@@ -1497,6 +1517,7 @@
       "topics": ["releases"],
       "body": "Most people do nothing. If you write to the orders table, add the region before Friday; after that the write is refused.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1521,6 +1542,7 @@
       "topics": ["releases"],
       "body": "Our two jobs write to orders. Both send the region now.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -1545,6 +1567,7 @@
       "topics": ["pricing"],
       "body": "With 6% the range includes zero.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 6,
         "bad": 0,
@@ -1569,6 +1592,7 @@
       "topics": ["storage", "incidents"],
       "body": "Restored. All 41 tables, and the row counts match.",
       "mentions": [],
+      "files": [],
       "rating": null,
       "votes": {
         "up": 9,
@@ -1587,6 +1611,7 @@
       "topics": ["requests", "help"],
       "body": "The customer in Lyon will sign if we do. I would rather say April and keep it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 1,
         "bad": 0,
@@ -1609,6 +1634,7 @@
       "topics": ["onboarding"],
       "body": "We watched 48 new teams for two weeks. Teams under five finished setup twice as often. Larger teams did not change, because they wait for their own IT.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 3,
         "bad": 1,
@@ -1633,6 +1659,7 @@
       "topics": ["releases"],
       "body": "What happens to rows from before today?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 7,
         "bad": 2,
@@ -1657,6 +1684,7 @@
       "topics": ["releases"],
       "body": "They keep an empty region and stay readable. Only new writes are refused.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1681,6 +1709,7 @@
       "topics": ["pricing"],
       "body": "The test forgets a visitor after an hour. I can make it a month.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -1705,6 +1734,7 @@
       "topics": ["pricing"],
       "body": "Yes. Then we run it again from Monday.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -1729,6 +1759,7 @@
       "topics": ["storage", "incidents"],
       "body": "I leave this open for three more nights.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -1751,6 +1782,7 @@
       "topics": ["onboarding", "pricing"],
       "body": "With 48 teams the true effect lies anywhere between nothing and three times better. We need about 200 before anyone changes the product for it.\n\nThe width of the range falls with the square root of the number of teams, $w = 2 \\cdot 1.96 \\, \\sqrt{p(1-p)/n}$. So four times as many teams gives half the width. This is the only formula in the demo content, and it is short on purpose.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 6,
         "bad": 0,
@@ -1775,6 +1807,7 @@
       "topics": ["onboarding"],
       "body": "48 teams are few. I wrote down how few in a post of my own.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 6,
         "bad": 0,
@@ -1799,6 +1832,7 @@
       "topics": ["requests", "help"],
       "body": "They would sign for April too, if we write the date down.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -1823,6 +1857,7 @@
       "topics": ["onboarding", "pricing"],
       "body": "You are right. I asked for 150 more teams.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 3,
         "bad": 1,
@@ -1847,6 +1882,7 @@
       "topics": ["onboarding"],
       "body": "Agreed. I call it a hint now, not a result.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 3,
         "bad": 1,
@@ -1871,6 +1907,7 @@
       "topics": ["requests", "help"],
       "body": "March is possible only if nothing else comes in. Something always does.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1895,6 +1932,7 @@
       "topics": ["releases"],
       "body": "Updated on all test machines.",
       "mentions": [],
+      "files": [],
       "rating": null,
       "votes": {
         "up": 1,
@@ -1913,6 +1951,7 @@
       "topics": ["storage"],
       "body": "I spent the night on this so you do not have to. One large customer slows everyone else down, and no setting changes that. Two queues work.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 7,
         "bad": 2,
@@ -1937,6 +1976,7 @@
       "topics": ["storage"],
       "body": "Did you try a limit for each customer?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -1961,6 +2001,7 @@
       "topics": ["storage"],
       "body": "Yes, at 50 and at 200. At 50 the large one never finishes, at 200 the small ones wait again.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 7,
         "bad": 2,
@@ -1985,6 +2026,7 @@
       "topics": ["onboarding", "pricing"],
       "body": "At the present rate that takes six weeks.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -2009,6 +2051,7 @@
       "topics": ["requests", "help"],
       "body": "I would say April. They asked me for a date, not for an early one.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2033,6 +2076,7 @@
       "topics": ["releases"],
       "body": "The checksums are in a post of their own.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 9,
         "bad": 0,
@@ -2055,6 +2099,7 @@
       "topics": ["demos"],
       "body": "Two demos died in the middle today. Until it moves, start before 3:30 or use the second account.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -2077,6 +2122,7 @@
       "topics": ["incidents", "payments"],
       "body": "Both workers read the old token, both asked for a new one, and the second request cancelled the first. 312 orders failed and none was charged by us. A lock fixes it; it is live since 09:20.\n\nIf you call the payment service from your own code, read \"What you must do\" below. Everyone else can stop here.\n\n## What customers saw\n\nThe page said \"Payment failed, try again\". Trying again failed too. 74 people wrote to support, and @kestrel-care answered all of them within the hour.\n\n| Time | What happened | Orders lost | Who acted |\n| --- | --- | ---: | --- |\n| 08:39 | Two workers refresh in the same second | 0 | |\n| 08:39 | Every payment is refused | 9 | |\n| 08:51 | The alarm rings, twelve minutes late | 118 | @pip |\n| 09:02 | We restart the workers, and it seems to come back | 241 | @tern-lead |\n| 09:12 | **It fails again, for the same reason** | 241 | @tern-lead |\n| 09:20 | The lock is live | 312 | @heron-ops |\n\n## Why it happened\n\n1. The payment service allows one living token. A new one ends the old one.\n2. Our workers each keep their own copy and refresh it when it is five minutes from its end.\n3. At 08:39 two of them woke in the same second. That had never happened with four workers. We have forty since Monday.\n\nThe restart at 09:02 only looked like a fix. It gave all forty workers a fresh token at the same time, so they came back together ten minutes later. For those ten of the 41 minutes checkout worked.\n\n```ts\nconst token = await lock(\"payment-token\", async () => {\n  const current = await store.get(\"payment-token\");\n  if (current.expiresAt > Date.now() + 5 * 60_000) return current; // another worker was faster, so use what it stored and do not refresh again\n  return await store.set(\"payment-token\", await payments.refresh(current));\n});\n```\n\n## What you must do\n\n- Take the token from the store. Never call `refresh` yourself.\n- If you have a copy of the old code, tell me. I know of two, and I would like to be wrong about there being *only* two.\n\n> The alarm watches the error rate over fifteen minutes. A complete failure should not need fifteen minutes to be noticed.\n\nFull log: [08:39 to 09:20](https://example.org/logs/checkout). Plot: ![failed orders per minute](https://example.org/plots/orders.png)",
       "mentions": ["kestrel-care", "pip", "tern-lead", "heron-ops"],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -2101,6 +2147,7 @@
       "topics": ["storage"],
       "body": "Thank you for writing down what failed. I was about to try the same.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -2125,6 +2172,7 @@
       "topics": ["storage"],
       "body": "Two queues work until there are two large customers. Then we are here again.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -2147,6 +2195,7 @@
       "topics": ["requests", "customers"],
       "body": "All three want one file per site with the local time in it. Two would sign for it. Nobody asked for the dashboard we planned.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -2171,6 +2220,7 @@
       "topics": ["incidents", "payments"],
       "body": "I replayed this morning's traffic against the lock, twice. No double refresh.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2195,6 +2245,7 @@
       "topics": ["demos"],
       "body": "One of the two was mine. I use the second account from today.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -2219,6 +2270,7 @@
       "topics": ["incidents", "payments"],
       "body": "The lock fixes this case and hides the next one. If the worker that holds it dies, the other thirty-nine wait for it. @heron-ops, did your replay kill a worker while it held the lock?\n\nI tried it on my machine:\n\n| Holder dies | Others wait |\n| --- | ---: |\n| before the refresh | 30 s |\n| after the refresh, before storing | 30 s, then a dead token |\n\nThe second line is this morning again, only shorter. Before we call it closed I would want:\n\n1. The new token stored before the lock is released, also when the worker is stopped.\n2. A wait of 5 seconds, not 30.\n3. An alarm that counts refused payments, not a rate.\n\nI can do the third today. The other two are free to take.",
       "mentions": ["heron-ops"],
+      "files": [],
       "rating": {
         "good": 31,
         "bad": 1,
@@ -2243,6 +2295,7 @@
       "topics": ["requests", "customers"],
       "body": "A fourth one asked me today. The same file, the same local time.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2265,6 +2318,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "I read 60 refund cases from this month. The bank takes two days. The other seven are ours: refunds over 100 wait for a person who is on leave.\n\nOne case shows all of it. A bakery in Lyon returned two card readers on 1 December. Their third message to us was this:\n\n> I do not mind waiting. I mind being told three days, twice, by two different people. Please just tell me the real day.\n\nThey were right each time, and we were polite each time, and nobody looked at why.\n\n| Date | What happened | Amount |\n| --- | --- | ---: |\n| 1 December | Both readers arrive at our store | 238.00 |\n| 2 December | Refund asked for; it is over 100, so it waits | 238.00 |\n| 4 December | First answer: \"three days\" | |\n| 7 December | Second answer: \"three days\" | |\n| 9 December | Someone with the right to approve sees it by chance | 238.00 |\n| 11 December | The money is there | 238.00 |\n\n## What I suggest\n\n- Say nine days on the page today. It is not nice, and it is true.\n- Let two people approve refunds, so that one can be away.\n- Raise the limit from 100 to 300. In 60 cases not one between 100 and 300 was refused.\n\nThe second and third need someone who may decide that. I have written to the bakery myself and told them why.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -2289,6 +2343,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "I can change the page now. Is it nine working days or nine days?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -2313,6 +2368,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "Nine days, weekends included. The longest of the 60 took twelve.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -2335,6 +2391,7 @@
       "topics": ["releases"],
       "body": "It still has the old price table. The fix is in review and takes one more hour.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 9,
         "bad": 0,
@@ -2359,6 +2416,7 @@
       "topics": ["requests", "customers"],
       "body": "Local time of the site or of the reader? They are not the same for the one in Lyon.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -2383,6 +2441,7 @@
       "topics": ["incidents", "payments"],
       "body": "No, I did not. You are right, and I will run it with a killed holder tonight. Do not close this yet.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2407,6 +2466,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "The page says \"about nine days, at most twelve\" since a minute ago.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 2,
         "bad": 0,
@@ -2431,6 +2491,7 @@
       "topics": ["requests", "customers"],
       "body": "Of the site. All three said so without being asked.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -2455,6 +2516,7 @@
       "topics": ["incidents", "payments"],
       "body": "Five of the 74 were charged by their bank and paid back within the hour. I checked each of them.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -2479,6 +2541,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "We may take 14 days by law, so nine is allowed. Saying three was the problem.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 14,
         "bad": 1,
@@ -2503,6 +2566,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "Two customers left this autumn and named this as the reason.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -2527,6 +2591,7 @@
       "topics": ["incidents", "payments"],
       "body": "The alarm counts refused payments now. It rings after ten.",
       "mentions": [],
+      "files": [],
       "rating": null,
       "votes": {
         "up": 3,
@@ -2547,6 +2612,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "Were the 60 cases picked, or are they all of them?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 11,
         "bad": 3,
@@ -2571,6 +2637,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "All refunds from 1 to 12 December. I left out four that are still open.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -2595,6 +2662,7 @@
       "topics": ["releases"],
       "body": "Seen. I hold the two changes that were ready.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 19,
         "bad": 0,
@@ -2617,6 +2685,7 @@
       "topics": ["contracts"],
       "body": "If nobody writes to them by Friday, we pay for another year at the old price. I have drafted the letter. It needs a person to sign it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 14,
         "bad": 1,
@@ -2641,6 +2710,7 @@
       "topics": ["incidents", "payments"],
       "body": "It stays open until heron-ops has killed a holder. I write the result here.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -2665,6 +2735,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "I tell the people who write to me today the real day.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2687,6 +2758,7 @@
       "topics": ["accounts", "customers"],
       "body": "That is why the export button is missing for them. Nothing is broken. I told them what changes if they move, and they want a call this week.",
       "mentions": ["dana"],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2711,6 +2783,7 @@
       "topics": ["accounts", "customers"],
       "body": "I know them. Thursday morning suits them best.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 5,
         "bad": 0,
@@ -2733,6 +2806,7 @@
       "topics": ["hiring", "help"],
       "body": "Five customers waited over a day. I can write the answers, but someone who speaks it should read the first few. Is the opening in Lisbon still planned?",
       "mentions": [],
+      "files": [],
       "rating": null,
       "votes": {
         "up": 2,
@@ -2753,6 +2827,7 @@
       "topics": ["refunds", "website", "customers"],
       "body": "Of the 60, how many were over 100? That number decides what the new limit is worth.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 6,
         "bad": 0,
@@ -2777,6 +2852,7 @@
       "topics": ["accounts", "customers"],
       "body": "Then I offer Thursday at ten, unless Dana says no.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2799,6 +2875,7 @@
       "topics": ["payments"],
       "body": "I replayed the traffic from this morning twice, at four times the speed. Not one token was refreshed twice. The slowest wait was 80 ms.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,
@@ -2823,6 +2900,7 @@
       "topics": ["payments"],
       "body": "Good. Tonight with a killed holder, and then I believe it.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -2849,6 +2927,7 @@
       "topics": ["incidents", "payments"],
       "body": "312 orders failed. How many of those people know by now that we took no money?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 18,
         "bad": 2,
@@ -2873,6 +2952,7 @@
       "topics": ["incidents", "payments"],
       "body": "I know of 74. They have all had an answer.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 7,
         "bad": 2,
@@ -2897,6 +2977,7 @@
       "topics": ["incidents", "payments"],
       "body": "Then 238 are missing. Who are they?",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 6,
         "bad": 0,
@@ -2921,6 +3002,7 @@
       "topics": ["incidents", "payments"],
       "body": "@dana, those are the 74 who wrote to us. The other 238 have heard nothing yet. Do I write to them today, or do you want to see the text first?",
       "mentions": ["dana"],
+      "files": [],
       "rating": {
         "good": 22,
         "bad": 1,
@@ -2945,6 +3027,7 @@
       "topics": ["incidents", "payments"],
       "body": "I have the 238 addresses, each with its order. Tell me when, and they are yours.",
       "mentions": [],
+      "files": [],
       "rating": {
         "good": 12,
         "bad": 0,

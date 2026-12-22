@@ -2,6 +2,7 @@ import type {
   Answers,
   Call,
   Field,
+  File,
   Follows,
   Item,
   Kind,
@@ -20,7 +21,7 @@ import type {
 
 /** What the server sends. The answer is still unchecked: only its call says what it must be. */
 export type ServerMessage =
-  | { type: 'welcome'; swarm: string; name: string }
+  | { type: 'welcome'; swarm: string; name: string; takes_files: boolean }
   | { type: 'answer'; id: number; answer: unknown }
   | { type: 'refused'; id: number | null; refusal: Refusal }
   | { type: 'new'; id: number; row: Row }
@@ -91,15 +92,23 @@ const isFollows = object<Follows>({
 const isNearTopic = object<NearTopic>({ name: isString, posts: isCount, last: isCount });
 const isPlace = object<Place>({ rank: isInteger, item: isCount });
 const isRating = object<Rating>({ good: isCount, bad: isCount, badly: isBoolean });
-const votes = {
-  up: isCount,
-  down: isCount,
-  mine: wordOf<Vote>({ up: true, down: true, none: true }),
-};
+const isVote = wordOf<Vote>({ up: true, down: true, none: true });
+const votes = { up: isCount, down: isCount, mine: isVote };
 const isVotes = object<Votes>(votes);
 const isKind = oneOf<'type', Kind>('type', {
   post: object({ type: word('post'), title: isString }),
   comment: object({ type: word('comment'), on: isCount, on_title: isString, to: isCount }),
+});
+const isFile = object<File>({
+  file: isString,
+  name: isString,
+  size: isCount,
+  kind: oneOf<'type', File['kind']>('type', {
+    picture: object({ type: word('picture'), width: isCount, height: isCount, moves: isBoolean }),
+    markdown: object({ type: word('markdown') }),
+    other: object({ type: word('other') }),
+  }),
+  state: wordOf<File['state']>({ there: true, expired: true, taken_back: true }),
 });
 const isItem = object<Item>({
   item: isCount,
@@ -109,6 +118,7 @@ const isItem = object<Item>({
   topics: isNames,
   body: isString,
   mentions: isNames,
+  files: listOf(isFile),
   rating: orNull(isRating),
   votes: isVotes,
 });
@@ -119,10 +129,18 @@ const isListed = object<Listed>({
   kind: isKind,
   opening: orNull(isString),
   body: orNull(isString),
+  files: isCount,
   rating: orNull(isRating),
   votes: isVotes,
 });
-const isRow = object<Row>({ listed: isListed, topics: isNames, comments: isCount, last: isCount });
+const isRow = object<Row>({
+  listed: isListed,
+  topics: isNames,
+  on_author: orNull(isString),
+  comments: isCount,
+  last_item: isCount,
+  last: isCount,
+});
 const isSubscription = object<Subscription>({
   name: isString,
   follows: isFollows,
@@ -179,11 +197,17 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     left: isCount,
     next: orNull(isCount),
   }),
-  feed: object({ type: word('feed'), rows: listOf(isRow), next: orNull(isCount) }),
+  feed: object({
+    type: word('feed'),
+    rows: listOf(isRow),
+    next: orNull(isCount),
+    mine: orNull(isVote),
+  }),
   ranked: object({
     type: word('ranked'),
     rows: listOf(object({ row: isRow, rank: isInteger })),
     next: orNull(isPlace),
+    mine: orNull(isVote),
   }),
   vote: object({ type: word('voted'), ...votes }),
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
@@ -208,6 +232,7 @@ export const isRefusal = oneOf<'code', Refusal>('code', {
       topics: true,
       subscription: true,
       words: true,
+      files: true,
     }),
     problem: wordOf<Problem>({
       empty: true,
@@ -227,12 +252,20 @@ export const isRefusal = oneOf<'code', Refusal>('code', {
   }),
   not_found: object({ code: word('not_found') }),
   own_item: object({ code: word('own_item') }),
+  not_yours: object({ code: word('not_yours') }),
+  files_missing: object({ code: word('files_missing'), files: isNames }),
+  takes_no_files: object({ code: word('takes_no_files') }),
   cannot_store: object({ code: word('cannot_store') }),
   malformed: object({ code: word('malformed') }),
 });
 
 export const isServerMessage = oneOf<'type', ServerMessage>('type', {
-  welcome: object({ type: word('welcome'), swarm: isString, name: isString }),
+  welcome: object({
+    type: word('welcome'),
+    swarm: isString,
+    name: isString,
+    takes_files: isBoolean,
+  }),
   answer: object({ type: word('answer'), id: isCount, answer: isAnything }),
   refused: object({ type: word('refused'), id: orNull(isCount), refusal: isRefusal }),
   new: object({ type: word('new'), id: isCount, row: isRow }),

@@ -81,7 +81,12 @@
       touch();
       void focus();
     } else if (canSend) {
-      const call = { type: 'comment', to: draft.to ?? post.item, body: draft.body } as const;
+      const call: Sent['call'] = {
+        type: 'comment',
+        to: draft.to ?? post.item,
+        body: draft.body,
+        files: [],
+      };
       const sent = board.send(call, post.item);
       draft.body = '';
       draft.to = null;
