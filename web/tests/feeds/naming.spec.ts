@@ -1,7 +1,11 @@
 import { devices, expect, type Page, test } from '@playwright/test';
 import type { Case } from '../naming/world.svelte';
 
-const open = (page: Page, name: Case) => page.goto(`/naming/?case=${name}`);
+async function open(page: Page, name: Case): Promise<void> {
+  await page.goto(`/naming/?case=${name}`);
+  // Not every browser says of the first move on a page how far it went.
+  await page.mouse.move(700, 20);
+}
 const lineOf = (page: Page) => page.locator('.small');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));

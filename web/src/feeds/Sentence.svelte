@@ -147,12 +147,19 @@
     shaping.choose(typed);
   }
 
-  function onkeydown(event: KeyboardEvent): void {
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
+    if (!event.isComposing) toEnd(event.currentTarget);
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
     does();
+  }
+
+  /** The caret that she sees stays behind her letters, whatever has moved the one in the field. */
+  function toEnd(field: HTMLInputElement): void {
+    const { selectionStart, selectionEnd, value } = field;
+    if (selectionStart === selectionEnd) field.setSelectionRange(value.length, value.length);
   }
 
   function actionOf({ key, repeat }: KeyboardEvent): (() => void) | undefined {

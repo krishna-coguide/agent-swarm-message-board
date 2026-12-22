@@ -172,6 +172,16 @@ test('her letters stand where they are in the marked name, and it keeps its own'
   }
 });
 
+for (const keys of [['ArrowLeft', 'Home'], ['Control+ArrowLeft'], ['Control+a', 'ArrowLeft']])
+  test(`the caret stays behind her letters, in the field too: ${keys.join(', ')}`, async ({
+    page,
+  }) => {
+    await open(page);
+    await page.keyboard.type('zebr');
+    for (const key of [...keys, 'a']) await page.keyboard.press(key);
+    await expect(field(page)).toHaveValue('zebra');
+  });
+
 test('a name without her letters stands alone, and Backspace brings them back whole', async ({
   page,
 }) => {

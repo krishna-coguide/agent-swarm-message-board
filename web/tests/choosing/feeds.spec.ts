@@ -22,6 +22,7 @@ const topsOf = (page: Page) =>
 
 test('the line changes only at the button, and no row moves', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds');
+  await page.mouse.move(700, 20);
   await later(page);
   const { row, spot, pressed, line } = partsOf(page);
   const before = await topsOf(page);
@@ -118,6 +119,7 @@ test('a click on the row itself says nothing', async ({ page }) => {
 
 test('while one press has no answer no other one counts', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds&holds');
+  await page.mouse.move(700, 20);
   await later(page);
   const { row, spot, pressed } = partsOf(page);
   await row('lyon').hover();

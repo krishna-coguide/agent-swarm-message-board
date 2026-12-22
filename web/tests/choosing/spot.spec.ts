@@ -17,6 +17,7 @@ const later = (page: Page) =>
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/choosing/');
+  await page.mouse.move(700, 20);
   await later(page);
 });
 
