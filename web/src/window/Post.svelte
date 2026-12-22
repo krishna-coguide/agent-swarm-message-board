@@ -281,7 +281,8 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(settle);
     });
-    watcher.observe(element);
+    // The text of the post may be drawn after the comments.
+    for (const child of element.parentElement?.children ?? []) watcher.observe(child);
     return () => {
       watcher.disconnect();
       cancelAnimationFrame(frame);
