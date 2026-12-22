@@ -20,14 +20,13 @@
   type Props = {
     together: LiveTogether;
     common: Common;
-    /** Of the swarm she was in last. */
-    at: Board;
     open: Placed | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    newPost: string;
     letIn: () => void;
   };
-  let { together, common, at, open, isTouched, letIn }: Props = $props();
+  let { together, common, open, newPost, isTouched, letIn }: Props = $props();
 
   const feed = $derived(together.list({ type: 'swarm' }, ''));
   const { gathered } = $derived(common);
@@ -74,7 +73,7 @@
     <Fresh waiting={feed.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
-  <NewPostLink swarm={at.swarm} isPale={!groups} />
+  <NewPostLink href={newPost} isPale={!groups} />
   <Herself />
 {/snippet}
 

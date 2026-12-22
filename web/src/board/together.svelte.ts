@@ -211,10 +211,11 @@ export class LiveTogether implements Together {
   }
 
   isPostToCome(id: string | null): boolean {
-    return this.known.some((session) => {
-      if (session.mine || !isInside(session) || session.silence) return false;
-      const who = this.whoIn(session.swarm);
-      const letters = who ? new Kept(who.swarm, who.name).letters() : [];
+    return swarms().some(({ swarm, name }) => {
+      // While the page is being built it has no line yet.
+      const session = this.sessions.get(swarm);
+      if (session && (session.mine || !isInside(session) || session.silence)) return false;
+      const letters = new Kept(swarm, name).letters();
       return letters.some((letter) => (id ? letter.id === id : letter.from !== null));
     });
   }

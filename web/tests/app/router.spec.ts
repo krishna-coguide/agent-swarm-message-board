@@ -5,9 +5,11 @@ import { expect, test } from '@playwright/test';
 import {
   addressOf,
   besideAll,
+  newPostAmong,
   newPostIn,
   pageAt,
   type Page,
+  sentPostAmong,
   topicsOf,
   type View,
   wayInto,
@@ -90,4 +92,28 @@ test('with several swarms the feed is a page of all of them, and says of what is
   expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
   expect(into('/?words=late')).toBe('/s/atlas/?words=late');
   expect(into('/inbox')).toBe('/s/atlas/inbox');
+});
+
+test('a new post has a page without a swarm only as long as there are several', () => {
+  const open = { swarm: 'support', item: 52 };
+  const ways: [string, object, string][] = [
+    [newPostAmong(null), { open: null, sent: null }, '/s/atlas/new'],
+    // What was open is of a swarm that she has left.
+    [newPostAmong(open), { open, sent: null }, '/s/atlas/new'],
+    [
+      newPostAmong({ swarm: 'atlas', item: 7 }),
+      { open: { swarm: 'atlas', item: 7 } },
+      '/s/atlas/new?item=7',
+    ],
+    [sentPostAmong('one'), { open: null, sent: 'one' }, '/s/atlas/new?sent=one'],
+  ];
+  for (const [address, page, alone] of ways) {
+    const url = new URL(address, 'http://localhost');
+    expect(at(address), address).toMatchObject({ type: 'newAmong', ...page });
+    expect(wayInto(url, 'atlas', ['atlas', 'support']), address).toBe(null);
+    expect(wayInto(url, 'atlas', ['atlas']), address).toBe(alone);
+  }
+  const nobody = (address: string) => wayInto(new URL(address, 'http://localhost'), null, []);
+  expect(nobody(newPostAmong(null))).toBe('/enter');
+  expect(nobody(newPostAmong(open))).toBe('/s/support/new?item=52');
 });

@@ -9,7 +9,8 @@
   import { LiveTogether } from './board/together.svelte';
   import { Common } from './window/common.svelte';
   import { openedLast, swarms } from './remembered';
-  import { followLinks, lostIn, type Page, pageAt, wayInto, wholeOf } from './router';
+  import { followLinks, lostIn, newPostIn, type Page, pageAt, wayInto, wholeOf } from './router';
+  import { takeNext } from './writing/returning';
 
   // Not state: only the next address looks at it. Another tab may have opened another one since.
   let lastHere = openedLast();
@@ -26,16 +27,25 @@
   }
 
   let url = $state.raw(leadOn(new URL(location.href)));
-  const page = $derived.by((): Place | Extract<Page, { type: 'all' }> => {
+  const page = $derived.by((): Place | Extract<Page, { type: 'all' | 'newAmong' }> => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
     const swarm = openedLast();
     return swarm ? lostIn(swarm, page.lost) : { type: 'door', swarm: null };
   });
 
+  /** A draft of hers was to come after the last one: its own swarm's New post opens in place of this. */
+  function withNext(address: URL): URL {
+    const page = pageAt(address);
+    // That one she has opened herself.
+    if (page.type !== 'newAmong' || page.sent !== null) return address;
+    const next = takeNext(together);
+    return next === null ? address : new URL(newPostIn(next, null), address);
+  }
+
   $effect(() =>
     followLinks((next) => {
-      url = leadOn(next);
+      url = leadOn(withNext(next));
     }),
   );
 
@@ -59,8 +69,12 @@
     return to.swarm === from.swarm || (from.swarm === null && to.swarm === found);
   }
 
+  /** She looks at all swarms together, or writes there. */
+  const isAmong = (page: Page): page is Extract<Page, { type: 'all' | 'newAmong' }> =>
+    page.type === 'all' || page.type === 'newAmong';
+
   const visit = $derived.by(() => {
-    if (page.type === 'all') {
+    if (isAmong(page)) {
       last = null;
       return visits;
     }
@@ -81,7 +95,7 @@
 
 <svelte:window ondragover={keepPage} ondrop={keepPage} />
 
-{#if page.type === 'all'}
+{#if isAmong(page)}
   <All {page} {together} common={common()} last={lastOf()} />
 {:else}
   {#key visit}

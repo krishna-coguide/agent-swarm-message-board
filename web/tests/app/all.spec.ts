@@ -82,28 +82,25 @@ test('while the swarm of the address is late nothing else opens in its place', a
   await expect(title(page)).toHaveText('Promises');
 });
 
-test('her name and New post are of the swarm she was in last here, whatever another tab opens', async ({
+test('her name and a search are of the swarm she was in last here, whatever another tab opens', async ({
   page,
   swarms: { support },
 }) => {
   support.name = 'dana-2';
   await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
   await page.goto('/');
-  const newPost = page.getByRole('link', { name: 'New post' });
-  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
   await lists(page).getByRole('link', { name: 'platform' }).click();
   await expect(page).toHaveURL('/s/platform/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('last'))).toBe('platform');
   await page.evaluate(() => localStorage.setItem('last', 'support'));
   await page.goBack();
   await expect(page).toHaveURL('/');
-  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
   await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
   await page.evaluate(() => void navigation.navigate('/?words=late'));
   await expect(page).toHaveURL('/s/platform/?words=late');
 });
 
-test('the feed is lit and no swarm, and New post begins without the open post', async ({
+test('the feed is lit and no swarm, and New post knows only what is open', async ({
   page,
   swarms: { support },
 }) => {
@@ -114,14 +111,15 @@ test('the feed is lit and no swarm, and New post begins without the open post', 
   await expect(lists(page).getByRole('link', { name: 'Feed' })).toHaveAttribute('href', '/');
   await expect(page.getByRole('link', { name: 'New post' })).toHaveAttribute(
     'href',
-    '/s/platform/new',
+    '/new?in=support&item=1',
   );
   await lists(page).getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Sign out of both' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^New password/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('c');
-  await expect(page).toHaveURL('/s/platform/new');
+  await expect(page).toHaveURL('/new?in=support&item=1');
+  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
 });
 
 test('from one swarm the feed leads back to all, and lets in what waits there', async ({
@@ -158,7 +156,7 @@ test('from a page that she opened from the feed of all, the way back leads there
   await page.getByRole('link', { name: 'Feed' }).click();
   await expect(page).toHaveURL('/');
   await page.getByRole('link', { name: 'New post' }).click();
-  await expect(page).toHaveURL('/s/support/new');
+  await expect(page).toHaveURL('/new');
   await press(page, 'Close');
   await expect(page).toHaveURL('/');
   await page.evaluate(() => void navigation.navigate('/s/support/by/heron'));

@@ -19,7 +19,7 @@
   import Swarm from './Swarm.svelte';
 
   type Props = {
-    page: Exclude<Page, { type: 'unknown' | 'all' }>;
+    page: Exclude<Page, { type: 'unknown' | 'all' | 'newAmong' }>;
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;

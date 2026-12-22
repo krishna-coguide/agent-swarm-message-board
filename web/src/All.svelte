@@ -15,9 +15,10 @@
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
   import type { Common } from './window/common.svelte';
+  import AllNew from './writing/AllNew.svelte';
 
   type Props = {
-    page: Extract<Page, { type: 'all' }>;
+    page: Extract<Page, { type: 'all' | 'newAmong' }>;
     together: LiveTogether;
     common: Common;
     /** The swarm she was in last on this page. */
@@ -39,7 +40,10 @@
   let isAnswered = $state(false);
   let asked = $state.raw<Remembered | null>(null);
   $effect.pre(() => {
-    if (isAnswered || asked) return;
+    if (page.type !== 'all' || isAnswered || asked) return;
+    // The door would come in place of what she is writing. It asks when she is here the next time.
+    void boards;
+    if (document.activeElement?.matches('input, textarea')) return;
     const isIn = ({ swarm, name }: Remembered) =>
       boards.some((board) => board.swarm === swarm && board.me === name);
     asked = marked.find((who) => isIn(who) && isMarked(who, 'unsaved')) ?? null;
@@ -49,6 +53,8 @@
     asked = null;
   }
   $effect(() => {
+    // Each page asks anew: another tab may have signed somebody else in.
+    void page.type;
     if (!asked) together.standAt(null);
   });
 
@@ -60,6 +66,8 @@
     const nobody = { offlineSince: null, waitsForTab: false };
     return who ? silentBoard({ swarm: who.swarm, ...nobody }, who.name) : null;
   });
+  /** As the browser remembers it: while the page loads `at` is whoever is let in first. */
+  const me = $derived(remembered.find(({ swarm }) => swarm === last)?.name ?? at?.me ?? '');
   const boardOf = (swarm: string) => boards.find((board) => board.swarm === swarm);
   const known = $derived(
     remembered.map(({ swarm: name }) => ({
@@ -94,6 +102,16 @@
     return isOut;
   }
 
+  const isWriting = $derived(page.type === 'newAmong');
+  let stood = untrack(() => isWriting);
+  // As in Swarm: what she pressed is gone with the page before.
+  $effect(() => {
+    if (isWriting === stood) return;
+    stood = isWriting;
+    if (document.activeElement === document.body)
+      document.querySelector('h1')?.focus({ preventScroll: true });
+  });
+
   // She stays as long as there is one left, also if another tab signs out.
   let left = '';
   $effect(() => {
@@ -115,7 +133,9 @@
     {boards}
     {at}
     isCommon
-    view={FEED}
+    view={isWriting ? null : FEED}
+    cameBy={isWriting ? FEED : null}
+    isBare={isWriting}
     {go}
     onenter={enter}
     swarms={known}
@@ -123,7 +143,14 @@
     renewing={null}
   >
     {#snippet children(room)}
-      <AllWindow {together} {common} {at} {room} open={page.open} file={page.file} />
+      {#if page.type === 'newAmong'}
+        <!-- Each time anew, also from the finished post. -->
+        {#key page}
+          <AllNew {together} {me} {room} open={page.open} sent={page.sent} />
+        {/key}
+      {:else}
+        <AllWindow {together} {common} {at} {room} open={page.open} file={page.file} />
+      {/if}
     {/snippet}
   </Frame>
   <Leaving {together} isTooOld={together.isTooOld} />

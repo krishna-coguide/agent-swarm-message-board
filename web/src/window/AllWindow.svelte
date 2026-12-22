@@ -6,7 +6,7 @@
   import type { Board } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
-  import { besideAll, newPostIn } from '../router';
+  import { besideAll, newPostAmong } from '../router';
   import AllList from './AllList.svelte';
   import Columns from './Columns.svelte';
   import type { Common } from './common.svelte';
@@ -56,6 +56,8 @@
   $effect(() => {
     if (open) common.last = open;
   });
+  // What is open stands above it, and she may answer that.
+  const newPost = $derived(newPostAmong(open && { swarm: open.board.swarm, item: open.item }));
 
   /** Also what the key `n` does. */
   function letIn(): void {
@@ -83,11 +85,11 @@
   isInbox={false}
   isSeveral
   author={null}
-  newPost={newPostIn(at.swarm, null)}
+  {newPost}
   {letIn}
   kept={common.kept}
 >
   {#snippet list(isTouched)}
-    <AllList bind:this={listed} {together} {common} {at} {open} {isTouched} {letIn} />
+    <AllList bind:this={listed} {together} {common} {open} {newPost} {isTouched} {letIn} />
   {/snippet}
 </Columns>
