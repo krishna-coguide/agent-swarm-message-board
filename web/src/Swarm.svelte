@@ -1,0 +1,323 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from 'svelte';
+  import { LiveCount } from './board/count.svelte';
+  import type { LiveSession } from './board/session.svelte';
+  import { stakeIn } from './board/stake';
+  import First from './first/First.svelte';
+  import { flyInto } from './first/flight';
+  import Invite from './first/Invite.svelte';
+  import Somebody from './somebody/Somebody.svelte';
+  import type { Morning } from './first/morning.svelte';
+  import type { Seat } from './first/seat';
+  import type { Finding } from './frame/Find.svelte';
+  import Frame from './frame/Frame.svelte';
+  import { followWidth } from './frame/width';
+  import { isTyping } from './parts/keys';
+  import Offline from './parts/Offline.svelte';
+  import { forget, swarms } from './remembered';
+  import {
+    addressOf,
+    type Go,
+    goTo,
+    newPostIn,
+    type Page,
+    pageAt,
+    signInAt,
+    topicIn,
+    type View,
+  } from './router';
+  import { signOutOf, type SigningOut } from './signOut';
+  import { silentBoard } from './silent';
+  import AllTopics from './topics/AllTopics.svelte';
+  import Below from './topics/Below.svelte';
+  import { Topics } from './topics/made.svelte';
+  import { Choice, keyOf } from './window/choice.svelte';
+  import EmptyTopic from './window/EmptyTopic.svelte';
+  import NeverCalled from './window/NeverCalled.svelte';
+  import Nobody from './window/Nobody.svelte';
+  import Window from './window/Window.svelte';
+  import NewPost from './writing/NewPost.svelte';
+
+  // A quick answer comes first, so that nothing flickers.
+  const QUICK_MS = 250;
+
+  type Props = {
+    page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
+    session: LiveSession;
+    morning: Morning | null;
+    /** Where she sat at the door, while the room grows out of that seat. */
+    seat: Seat | null;
+    /** The room has grown, and the door under it can go. */
+    uncover: () => void;
+  };
+  let { page, session, morning, seat, uncover }: Props = $props();
+
+  // One swarm for as long as this stands. Another address makes another one.
+  const { swarm } = untrack(() => session);
+  // Without a name it will be the door that comes.
+  const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
+  const { board, refusal } = $derived(session);
+  let isSlow = $state(false);
+  const shown = $derived(
+    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
+  );
+
+  const view = $derived(page.type === 'window' ? page.view : null);
+  const choice = $derived(shown && untrack(() => new Choice(shown)));
+  const topics = $derived(shown && untrack(() => new Topics(shown)));
+  /** A name in the address that nobody has. */
+  const nobody = $derived.by(() => {
+    if (view?.source.type !== 'author' || view.words) return null;
+    return shown?.list(view.source, '').rows === 'gone' ? view.source.name : null;
+  });
+  // An address that names something shows it, also on the first morning.
+  const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
+  const isRoom = $derived(isFeed && morning?.stands === true);
+  /** Nobody has ever called her by name or answered her. */
+  const isNeverCalled = $derived(
+    view?.source.type === 'inbox' &&
+      !view.words &&
+      view.item === null &&
+      shown?.list(view.source, '').rows?.length === 0,
+  );
+  /** Not state: only the next address looks at it. */
+  let entered: string | null = null;
+  let stoodAt: typeof view = null;
+  /** The open topic, if nobody had posted there when she came. It stays while she writes and until
+   * she goes on, or the first post, also her own, would take the page away under her hand. */
+  const emptyTopic = $derived.by(() => {
+    const source = view?.item === null && !view.words ? view.source : null;
+    const name = source?.type === 'topic' ? source.name : null;
+    const list = name && shown?.list({ type: 'topic', name }, '');
+    const isEmpty = list && list.rows?.length === 0 && list.waiting === 0;
+    // Pressing the topic again shows what has come.
+    if (name !== entered || (view !== stoodAt && !isEmpty)) entered = null;
+    if (isEmpty) entered = name;
+    stoodAt = view;
+    return entered;
+  });
+  let before: View | null | undefined;
+  /** Beside a new post the list she came from, or the one the address leads to. */
+  const cameBy = $derived.by((): View | null => {
+    if (page.type !== 'new') {
+      before = view?.words ? null : view;
+      return null;
+    }
+    const { topic } = page;
+    const source: View['source'] = topic ? { type: 'topic', name: topic } : { type: 'swarm' };
+    return before === undefined ? { source, words: '', item: null } : before;
+  });
+  /** In place of the window, without its list and its sheet. */
+  const isBeginning = $derived(isNeverCalled || emptyTopic !== null);
+  /** Whether it will be the room or the window. A slow server is waited for in the window. */
+  const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
+
+  /** Nobody is let in yet. */
+  const isStill = $derived(!board);
+  const width = followWidth();
+  /** On the page of all topics the field "Search" finds one of them. */
+  const finding = $derived.by((): Finding | undefined => {
+    if (page.type !== 'topics' || !topics) return undefined;
+    const { typing } = topics;
+    return {
+      words: typing.words,
+      hear: (words) => typing.hear(words),
+      press: (event) => typing.press(event),
+      below,
+    };
+  });
+
+  const remembered = $derived.by(() => {
+    // Whoever is let in is remembered.
+    void board;
+    return swarms();
+  });
+  let counts = $state.raw<Record<string, LiveCount>>({});
+  $effect(() => {
+    const others = board ? remembered.filter((other) => other.swarm !== swarm) : [];
+    const made = untrack(() => others.map((other) => [other.swarm, new LiveCount(other)] as const));
+    counts = Object.fromEntries(made);
+    return () => made.forEach(([, count]) => count.close());
+  });
+  const known = $derived(
+    remembered.map(({ swarm: name }) => ({ name, news: counts[name]?.news ?? 0 })),
+  );
+
+  const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
+   * it was. */
+  function enter(address: URL): void {
+    const next = pageAt(address);
+    if (choice && next.type === 'window' && next.swarm === swarm) choice.pressed = keyOf(next.view);
+  }
+  const openInFeed = (item: number | null) =>
+    go({ source: { type: 'swarm' }, words: '', item }, 'push');
+  const openNewPost = (about: number | null, topic: string | null = null) =>
+    goTo(newPostIn(swarm, about, topic), 'push');
+
+  /** The room has said what it had to say. */
+  let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
+  // Asked for while the last sentence of the room is read. Without them the window would be empty when
+  // everybody lands, and without the field of the post what she types would be single keys.
+  const last = $derived(morning?.end?.item ?? null);
+  const thread = $derived(last === null || !shown ? null : shown.thread(last));
+  const isWindowReady = $derived(Boolean(thread?.post && choice?.leads));
+  $effect(() => {
+    if (isWindowReady && leaving && leaving.post === last) untrack(leave);
+  });
+
+  /** The room becomes the window, with the post open that ended it. On the phone it is the list. */
+  function leave(): void {
+    if (!leaving) return;
+    const { post, isPhone } = leaving;
+    leaving = null;
+    void flyInto(async () => {
+      if (!isPhone && 'navigation' in window) {
+        go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
+        await navigation.transition?.finished;
+      }
+      if (morning) morning.isSeen = false;
+      await tick();
+    });
+  }
+
+  // Beside the window the window does it, which knows what is open.
+  function press(event: KeyboardEvent): void {
+    if ((page.type === 'window' && !isBeginning) || isStill) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && isBeginning && !event.defaultPrevented) {
+      if (document.querySelector(':popover-open')) return;
+      if (isTyping(event)) (event.target as HTMLElement).blur();
+      else openInFeed(null);
+      return;
+    }
+    if (event.key !== 'c' || isTyping(event)) return;
+    event.preventDefault();
+    if (page.type === 'new') openNewPost(page.about, page.topic);
+    else openNewPost(null, topicIn(view));
+  }
+
+  const signOut = $derived<SigningOut>({
+    swarms: [swarm],
+    isSeveral: remembered.length > 1,
+    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
+    out,
+  });
+
+  async function out(): Promise<boolean> {
+    // Another tab may have signed in another name by the time of the answer.
+    const name = shown?.me ?? '';
+    const isOut = await signOutOf(swarm);
+    if (isOut) {
+      // First, or something could be written down once more after it was forgotten.
+      session.close();
+      forget({ swarm, name });
+      goTo(signInAt(swarm), 'replace');
+    }
+    return isOut;
+  }
+
+  onMount(() => {
+    const timer = setTimeout(() => (isSlow = true), QUICK_MS);
+    return () => clearTimeout(timer);
+  });
+</script>
+
+{#snippet invite()}<Invite {swarm} />{/snippet}
+{#snippet below()}
+  {#if topics}<Below typing={topics.typing} isPhone={width() === 'phone'} />{/if}
+{/snippet}
+
+<svelte:window onkeydown={press} />
+
+{#if shown}
+  {#key shown}
+    <div inert={isStill}>
+      <Frame
+        board={shown}
+        {view}
+        {cameBy}
+        {go}
+        onenter={enter}
+        swarms={known}
+        {signOut}
+        isBehind={isStill}
+        {finding}
+        isBare={isRoom || isBeginning || page.type === 'new'}
+        isComing={seat !== null}
+        invite={isRoom ? invite : undefined}
+        onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
+      >
+        {#snippet children(room)}
+          {#if page.type === 'new' && isStill}
+            <!-- No field before there is a board: nobody would keep what she types. -->
+            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
+          {:else if page.type === 'new'}
+            <!-- Each time anew, also from the finished post. -->
+            {#key page}
+              <NewPost
+                board={shown}
+                about={page.about}
+                topic={page.topic}
+                width={room.width}
+                onclose={() => openInFeed(page.about)}
+                onopen={openInFeed}
+                onsit={(name, topics) => room.moving.sit(name, topics)}
+              />
+            {/key}
+          {:else if page.type === 'topics' && topics}
+            <AllTopics board={shown} {room} {topics} />
+          {:else if isRoom && morning}
+            <First
+              board={shown}
+              {morning}
+              isPhone={room.width === 'phone'}
+              covered={room.covered}
+              from={seat}
+              {uncover}
+              leave={(post) => (leaving = { post, isPhone: room.width === 'phone' })}
+              onsit={(name, topics) => room.moving.sit(name, topics)}
+            />
+          {:else if nobody !== null && choice}
+            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
+          {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
+            {#key view.source.name}
+              <Somebody board={shown} {choice} name={view.source.name} {room} />
+            {/key}
+          {:else if isNeverCalled}
+            <NeverCalled board={shown} />
+          {:else if emptyTopic}
+            {#key emptyTopic}
+              <EmptyTopic
+                board={shown}
+                name={emptyTopic}
+                width={room.width}
+                onopen={openInFeed}
+                onsit={(name, topics) => room.moving.sit(name, topics)}
+              />
+            {/key}
+          {:else if view && choice && !isUndecided}
+            <Window
+              board={shown}
+              {choice}
+              {view}
+              {go}
+              {room}
+              file={page.type === 'window' ? page.file : undefined}
+            />
+          {/if}
+        {/snippet}
+      </Frame>
+    </div>
+  {/key}
+{/if}
+
+<style>
+  /* Where the other pages have it: in the line of their name. */
+  .waiting {
+    display: flex;
+    align-items: center;
+    height: 60px;
+    padding: 0 24px;
+  }
+</style>

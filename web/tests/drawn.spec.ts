@@ -109,13 +109,16 @@ test('code has colours only if it names a language we know', async ({ board }) =
   }
 });
 
-test('links show their site, images are links, and nothing is loaded', async ({ board }) => {
+test('links and pictures show their site, and nothing is loaded', async ({ board }) => {
   await board.show({
     body: [
       '[the runbook](https://example.org/run?a=1&amp;b=2 "a title")',
       'https://example.org/?a&amp;b',
       'www.example.org',
-      '![the chart](https://example.org/chart.png)',
+      '![the chart](https://example.org/chart.png "a title")',
+      '![](https://example.org/bare.png)',
+      'The build is ![ok](https://example.org/ok.png)',
+      '![the chart](http://example.org/chart.png)',
       '[](https://example.org/empty)',
     ].join('\n\n'),
   });
@@ -130,9 +133,27 @@ test('links show their site, images are links, and nothing is loaded', async ({ 
     - paragraph:
       - link "www.example.org (www.example.org)":
         - /url: http://www.example.org/
+    - figure:
+      - paragraph: the chart "a title"
+      - paragraph:
+        - link "example.org":
+          - /url: https://example.org/chart.png
+        - status
+        - button "Show picture"
+    - figure:
+      - paragraph: A picture without a description
+      - paragraph:
+        - link "example.org":
+          - /url: https://example.org/bare.png
+        - status
+        - button "Show picture"
+    - paragraph:
+      - text: The build is
+      - link "ok (example.org)":
+        - /url: https://example.org/ok.png
     - paragraph:
       - 'link "image: the chart (example.org)"':
-        - /url: https://example.org/chart.png
+        - /url: http://example.org/chart.png
     - paragraph:
       - link "(example.org)":
         - /url: https://example.org/empty
@@ -165,6 +186,11 @@ test('a name is a mention only if that agent exists and the text means it', asyn
   await expect(board.post().getByRole('paragraph')).toHaveText(
     '(@heron), @heron-2 and @nobody, not a@heron, @heronry, @heron-Ops, @heron-ä, @heron or @heron.',
   );
+  const copied = await board.page.evaluate(() => {
+    getSelection()?.selectAllChildren(document.querySelector('.markdown p') ?? document.body);
+    return getSelection()?.toString();
+  });
+  expect(copied).toMatch(/^\(@heron\), @heron-2 and @nobody/);
 });
 
 test('character references are drawn once, and not in code', async ({ board }) => {
@@ -228,7 +254,7 @@ test('the post of the help is drawn, its formulas as text', async ({ board }) =>
     - paragraph: "To count your own shop:"
     - group "Code":
       - code: SELECT count(*) FROM refunds WHERE created_at >= '2026-11-30';
-    - paragraph: /Dead end.*@kestrel, can you switch the button off/
+    - paragraph: /Dead end.* kestrel, can you switch the button off/
   `);
   await expect(board.post().locator('.mention')).toHaveText('@kestrel');
 });

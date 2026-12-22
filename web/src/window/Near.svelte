@@ -1,0 +1,134 @@
+<script lang="ts">
+  import Bird from '../bird/Bird.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Rated from '../parts/Rated.svelte';
+  import { addressOf } from '../router';
+  import type { Rating, Source } from '../wire';
+
+  type Props = {
+    swarm: string;
+    source: Extract<Source, { type: 'topic' | 'author' }>;
+    /** Only where the page has met the member. */
+    rating?: Rating | null;
+    /** Among nothing but names nobody has to be told what it is. */
+    isAmongNames?: boolean;
+    /** So many letters at its beginning are what was searched. */
+    letters?: number;
+  };
+  let { swarm, source, rating = null, isAmongNames = false, letters = 0 }: Props = $props();
+</script>
+
+<!-- A topic or a member among what was found. -->
+<a href={addressOf(swarm, { source, words: '', item: null })}>
+  {#if source.type === 'topic'}
+    <span class="tile sign"><Icon name="hash" size={18} /></span>
+  {:else}
+    <span class="tile"><Bird name={source.name} size={36} grey={rating?.badly} /></span>
+  {/if}
+  <span class="words">
+    <b>
+      {#if letters}<mark>{source.name.slice(0, letters)}</mark>{/if}{source.name.slice(letters)}
+    </b>
+    {#if !isAmongNames}
+      <span class="what">{source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} /></span>
+    {/if}
+  </span>
+</a>
+
+<style>
+  a {
+    display: flex;
+    gap: 14px;
+    padding: 12px 20px 12px 14px;
+    border-radius: 11px 0 0 11px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+
+    > :global(svg[data-name]) {
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  .sign {
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px var(--edge-strong);
+  }
+
+  .words {
+    align-self: center;
+    min-width: 0;
+  }
+
+  .what {
+    display: flex;
+    gap: 9px;
+    margin-top: 3px;
+  }
+
+  mark {
+    border-radius: 3px;
+    background: var(--press);
+    box-shadow: 0 0 0 1px var(--press);
+    color: inherit;
+  }
+
+  b {
+    display: block;
+    overflow: hidden;
+    /* Room for the edge of what is marked. */
+    margin-left: -1px;
+    padding-left: 1px;
+    color: var(--text-1);
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+  }
+
+  :global([data-width='middle']) a,
+  :global([data-width='narrow']) a {
+    gap: 12px;
+    padding-left: 12px;
+  }
+
+  :global([data-width='narrow']) a {
+    padding-left: 10px;
+  }
+
+  :global([data-width='middle']) .tile,
+  :global([data-width='narrow']) .tile {
+    width: 32px;
+    height: 32px;
+  }
+
+  :global([data-width='phone']) {
+    a {
+      padding: 13px 18px;
+      border-radius: 0;
+    }
+
+    b {
+      font-size: 15.5px;
+      line-height: 21px;
+    }
+  }
+</style>

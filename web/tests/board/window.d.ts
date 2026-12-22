@@ -1,0 +1,15 @@
+import type { Board, DraftFile } from '../../src/board/board';
+import type { Uplink, Uploads } from '../../src/board/uploads.svelte';
+
+declare global {
+  interface Window {
+    uplink: Uplink;
+    uploads: Uploads;
+    /** What it keeps. */
+    draft: { body: string; files: readonly DraftFile[] };
+    /** A text that came back with a draft, or a new one without files. */
+    openUploads(files: DraftFile[]): void;
+    /** What another tab has. */
+    openBoard(): Board;
+  }
+}

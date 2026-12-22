@@ -1,0 +1,313 @@
+import { SvelteSet } from 'svelte/reactivity';
+import { keyOf } from '../remembered';
+import type { Source } from '../wire';
+import type { DraftFile, Sent } from './board';
+import {
+  type Check,
+  isCount,
+  isFileKind,
+  isNames,
+  isRefusal,
+  isString,
+  listOf,
+  object,
+  oneOf,
+  orNull,
+  word,
+  wordOf,
+} from './checks';
+import type { Letter } from './delivery';
+import type { Mark } from './named';
+import type { Remark } from './place';
+
+/** What is being written, as it stands in the fields. */
+export type Text = {
+  title: string;
+  body: string;
+  topics: string[];
+  /** Those of the topics that the person wants although nobody has used them. */
+  new_topics: string[];
+  files: readonly DraftFile[];
+  to: number | null;
+  about: number | null;
+  /** In ms. */
+  changedAt: number;
+};
+
+// An older page may have kept a text without a field of today. It gets the value from here, because
+// a text that counts as nothing is overwritten by the next letter. What has no honest empty value
+// is left out.
+export const NOTHING: Text = {
+  title: '',
+  body: '',
+  topics: [],
+  new_topics: [],
+  files: [],
+  to: null,
+  about: null,
+  changedAt: 0,
+};
+const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'at'> = { on: null, after: 0, refusal: null };
+const POST: Omit<Extract<Sent['call'], { type: 'post' }>, 'type' | 'title' | 'body'> = {
+  topics: [],
+  new_topics: [],
+  files: [],
+};
+const COMMENT: Omit<Extract<Sent['call'], { type: 'comment' }>, 'type' | 'to' | 'body'> = {
+  files: [],
+};
+
+/** Numbers rise, except after a power cut or from a backup. Then the time is later. */
+export const isNewer = (row: Mark, mark: Mark) =>
+  row.item > mark.item || row.posted_at > mark.posted_at;
+
+const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
+
+const MARKS_MAX = 2_000;
+
+const isMark = object<Mark>({ item: isCount, posted_at: isCount });
+const isRemark = wordOf<Remark>({
+  photo_may_tell: true,
+  film_may_tell: true,
+  film_lost: true,
+  stands_still: true,
+  only_saved: true,
+  too_large: true,
+});
+const isFiles = listOf(
+  object<DraftFile>({
+    file: isString,
+    name: isString,
+    size: isCount,
+    kind: orNull(isFileKind),
+    remarks: listOf(isRemark),
+  }),
+);
+const isText = object<Text>({
+  title: isString,
+  body: isString,
+  topics: isNames,
+  new_topics: isNames,
+  files: isFiles,
+  to: orNull(isCount),
+  about: orNull(isCount),
+  changedAt: isCount,
+});
+const isLetter = object<Letter>({
+  id: isString,
+  call: oneOf<'type', Sent['call']>('type', {
+    post: object({
+      type: word('post'),
+      title: isString,
+      body: isString,
+      topics: isNames,
+      new_topics: isNames,
+      files: isFiles,
+    }),
+    comment: object({ type: word('comment'), to: isCount, body: isString, files: isFiles }),
+  }),
+  on: orNull(isMark),
+  by: isString,
+  at: isCount,
+  after: isCount,
+  refusal: orNull(isRefusal),
+});
+const isMarks = listOf(isMark);
+
+/** What this browser keeps for one name in one swarm. Another version of this page may have
+ * written it, so whatever does not fit counts as nothing. */
+export class Kept {
+  private marks = new Map<number, number>();
+  private oldestMark = 0;
+  private isClosed = false;
+  /** The keys of the texts that this browser has no room for. */
+  private readonly unkept = new SvelteSet<string>();
+
+  constructor(
+    private readonly swarm: string,
+    private readonly name: string,
+  ) {
+    this.readMarks();
+  }
+
+  /** Nothing is written any more: whoever has signed out leaves nothing behind. */
+  close(): void {
+    this.isClosed = true;
+  }
+
+  /** Reactive. A text would be lost with the page. */
+  get hasUnkept(): boolean {
+    return this.unkept.size > 0;
+  }
+
+  /** Also one that this page cannot read. */
+  get hasTexts(): boolean {
+    const starts = [this.key('draft/'), this.key('sent/')];
+    return Object.keys(localStorage).some((key) => starts.some((start) => key.startsWith(start)));
+  }
+
+  /** The oldest first. */
+  letters(): Letter[] {
+    const start = this.key('sent/');
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .map((key) => read(key, isLetter, wholeLetter))
+      .filter((letter) => letter !== null)
+      .sort((a, b) => a.at - b.at);
+  }
+
+  /** Before the text goes out, or a crash in between would lose it. */
+  keepLetter(letter: Letter): void {
+    this.keepText(this.key(`sent/${letter.id}`), letter);
+  }
+
+  dropLetter({ id }: Letter): void {
+    this.dropText(this.key(`sent/${id}`));
+  }
+
+  draft(on: Mark | null): Text | null {
+    return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+  }
+
+  keepDraft(on: Mark | null, text: Text | null): void {
+    if (text) this.keepText(this.draftKey(on), text);
+    else this.dropText(this.draftKey(on));
+  }
+
+  /** A text the server refused is a draft again, before what stands there by now. */
+  takeBack(letter: Letter, now: Text | null): Text {
+    const { call, on } = letter;
+    const isPost = call.type === 'post';
+    const title = isPost ? call.title : '';
+    const rest = now && [now.title === title ? '' : now.title, now.body];
+    const text: Text = {
+      title,
+      body: [call.body, ...(rest ?? [])].filter((part) => part !== '').join('\n\n'),
+      // All of them, also more than a post may have: which one goes the person decides.
+      topics: isPost ? joined(call.topics, now?.topics) : [],
+      new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
+      files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
+      to: isPost || call.to === on?.item ? null : call.to,
+      about: now?.about ?? null,
+      changedAt: Date.now(),
+    };
+    // In this order: a crash in between leaves the text twice, the other way round nowhere.
+    this.keepDraft(on, text);
+    this.dropLetter(letter);
+    // There may be room for it only now.
+    if (this.hasUnkept) this.keepDraft(on, text);
+    return text;
+  }
+
+  isRead({ item, posted_at }: Mark): boolean {
+    const isOlderThanAll = this.marks.size >= MARKS_MAX && item < this.oldestMark;
+    return isOlderThanAll || this.marks.get(item) === posted_at;
+  }
+
+  /** Reads, adds and writes in one step, because other tabs do the same. */
+  markRead({ item, posted_at }: Mark): void {
+    this.readMarks();
+    this.marks.set(item, posted_at);
+    const newest = [...this.marks]
+      .sort(([a], [b]) => b - a)
+      .slice(0, MARKS_MAX)
+      .map(([item, posted_at]) => ({ item, posted_at }));
+    this.write(this.key('read'), newest);
+    this.readMarks();
+  }
+
+  /** The newest row when the list was last opened, for the inbox the reader's own last word when
+   * this browser began with it. Null if it never was. */
+  lastOpened(source: Source): Mark | null {
+    return read(this.openedKey(source), isMark);
+  }
+
+  keepOpened(source: Source, newest: Mark): void {
+    this.write(this.openedKey(source), markOf(newest));
+  }
+
+  /** Also when another tab has written some. */
+  readMarks(): void {
+    const marks = read(this.key('read'), isMarks) ?? [];
+    this.marks = new Map(marks.map(({ item, posted_at }) => [item, posted_at]));
+    this.oldestMark = marks.at(-1)?.item ?? 0;
+  }
+
+  private keepText(key: string, text: Text | Letter): void {
+    if (this.write(key, text)) this.unkept.delete(key);
+    else this.unkept.add(key);
+  }
+
+  private dropText(key: string): void {
+    localStorage.removeItem(key);
+    this.unkept.delete(key);
+  }
+
+  /** False if the browser's room is full. */
+  private write(key: string, value: unknown): boolean {
+    if (this.isClosed) return true;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private key(what: string): string {
+    return keyOf(this.swarm, this.name, what);
+  }
+
+  /** With its time, because after a power cut another post can have the number. */
+  private draftKey(on: Mark | null): string {
+    return this.key(on ? `draft/${on.item}/${on.posted_at}` : 'draft/new');
+  }
+
+  private openedKey(source: Source): string {
+    return this.key(`opened/${source.type}/${'name' in source ? source.name : ''}`);
+  }
+}
+
+const isNotIn =
+  (files: readonly DraftFile[]) =>
+  ({ file, name }: DraftFile): boolean =>
+    files.every((other) => other.file !== file || other.name !== name);
+
+const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...other])];
+
+type Fields = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
+
+function wholeFiles(text: Fields): Fields {
+  const { files } = text;
+  if (!Array.isArray(files)) return text;
+  // Another page may know other kinds and remarks, and for one of them no text is given up.
+  const whole = (file: Fields) => ({
+    ...file,
+    kind: isFileKind(file.kind) ? file.kind : null,
+    remarks: Array.isArray(file.remarks) ? file.remarks.filter(isRemark) : [],
+  });
+  return { ...text, files: files.map(whole) };
+}
+
+function wholeLetter(letter: Fields): Fields {
+  const { call } = letter;
+  if (!isObject(call)) return letter;
+  const whole = { ...(call.type === 'post' ? POST : COMMENT), ...call };
+  return { ...LETTER, ...letter, call: wholeFiles(whole) };
+}
+
+function read<T>(
+  key: string,
+  check: Check<T>,
+  whole: (value: Fields) => Fields = (value) => value,
+): T | null {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const value = isObject(kept) && !Array.isArray(kept) ? whole(kept) : kept;
+    return check(value) ? value : null;
+  } catch {
+    return null;
+  }
+}

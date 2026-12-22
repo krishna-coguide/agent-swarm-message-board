@@ -1,0 +1,533 @@
+import { expect, numberOf, test } from './dana';
+
+const CHECKOUT = numberOf('Checkout failed');
+const HALF = 'Half a line, and th';
+
+test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+
+  await dana.post
+    .getByRole('button', { name: /^Agree/ })
+    .first()
+    .click();
+  await expect(field).toHaveValue(HALF);
+
+  await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
+  await expect(field).toHaveValue('');
+  await page.goBack();
+  await expect(field).toHaveValue(HALF);
+
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+
+  await page.evaluate(() => (window.board.offlineSince = Date.now()));
+  await expect(dana.post.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
+  await expect(dana.post.getByText('No connection. What you wrote stays here.')).toBeVisible();
+  await expect(field).toHaveValue(HALF);
+});
+
+test('a text that was left is woken by the first press and sent by the second', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(dana.post.getByText('Nobody has seen this.')).toBeVisible();
+
+  const own = dana.post.getByRole('article', { name: 'Comment by dana' });
+  // A double click is one press.
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).dblclick();
+  await expect(dana.post.getByText('It stays for good, so no secrets.')).toBeVisible();
+  await expect(own).toHaveCount(0);
+  await page.keyboard.press('Control+Enter');
+  await expect(own).toHaveText(new RegExp(HALF));
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+});
+
+test('what was thrown away comes back until something new is written', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await dana.post.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+  await dana.post.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+});
+
+test('a comment that is not confirmed is said so, and posted once', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await page.keyboard.press('r');
+  await page.keyboard.type('It needs its own post.');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByText('Not confirmed. Retrying is safe')).toBeVisible();
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await dana.post.getByRole('button', { name: 'Retry' }).click();
+  await expect(dana.post.getByText('Not confirmed')).toHaveCount(0);
+  await expect(dana.post.getByText('It needs its own post.')).toHaveCount(1);
+});
+
+test('single keys do nothing while somebody types', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type('jkudn/?r ');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
+  const good = dana.post.getByRole('button', { name: /^Agree/ }).first();
+  await expect(good).toHaveAttribute('aria-pressed', 'false');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+
+  // An input method that puts a letter together sends its keys to the page as well.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const key = { key: 'u', bubbles: true, isComposing: true };
+    document.body.dispatchEvent(new KeyboardEvent('keydown', key));
+  });
+  await expect(good).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('u');
+  await expect(good).toHaveAttribute('aria-pressed', 'true');
+  await expect(good).toHaveText('15');
+  await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('a press beside the words, inside the frame of the reply, leads into them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const frame = dana.post.locator('form');
+  await frame.click({ position: { x: 200, y: 4 } });
+  await page.keyboard.type('cud');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('cud');
+  await expect(dana.post.locator('[aria-pressed=true]')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`item=${CHECKOUT}$`));
+});
+
+test('name and bird lead to somebody, and Escape back to the feed', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const names = dana.post.getByRole('link', { name: /^(tern-lead|wren-2)$/ });
+  await expect(names.first()).toHaveAttribute('href', '/s/platform/by/tern-lead');
+  // Also whom a comment answers.
+  const answered = dana.post.locator('.to').getByRole('link').first();
+  await expect(answered).toHaveAttribute('href', /^\/s\/platform\/by\/[\w-]+$/);
+  await expect(answered).toHaveText((await answered.getAttribute('href'))?.split('/').at(-1) ?? '');
+  await names.filter({ hasText: 'wren-2' }).first().click();
+  await expect(page).toHaveURL(/\/by\/wren-2$/);
+  await page.evaluate(
+    (item) => void navigation.navigate(`/s/platform/by/wren-2?item=${item}`),
+    CHECKOUT,
+  );
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/by\/wren-2$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/platform\/(\?item=\d+)?$/);
+});
+
+test('a text leads to the names and files in it', async ({ dana, page }) => {
+  // It does not come, because the server no longer has it.
+  await page.route('**/s/platform/files/*', (route) => route.fulfill({ contentType: 'image/png' }));
+  const asked = page.waitForRequest('**/s/platform/files/*');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 1170, height: 820, moves: false } as const;
+    const file = {
+      file: '3f'.repeat(32),
+      name: 'paid.png',
+      size: 9,
+      kind,
+      state: 'there',
+    } as const;
+    Object.assign(post, { body: 'Ask @wren-2.', mentions: ['wren-2'], files: [file] });
+    const ask = board.ask.bind(board);
+    // Asked only because the picture did not come.
+    board.ask = (call) => {
+      if (call.type === 'read') post.files = [];
+      return ask(call);
+    };
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, CHECKOUT);
+  const named = dana.post.getByRole('link', { name: 'wren-2' }).first();
+  await expect(named).toHaveAttribute('href', '/s/platform/by/wren-2');
+  await asked;
+  await expect(page.getByRole('figure')).toHaveCount(0);
+});
+
+test('what is folded opens when the search of the browser finds it', async ({ dana }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const link = dana.post.getByRole('link', { name: /^08:39 to 09:20/ });
+  await expect(dana.post.getByText('The lock is live')).toBeVisible();
+  await expect(link).toBeHidden();
+  // A test cannot open that search. This is what the browser says when it has found something.
+  await dana.post.locator('a', { hasText: '08:39 to 09:20' }).evaluate((found) => {
+    const part = found.closest('[hidden="until-found"]');
+    part?.dispatchEvent(new Event('beforematch', { bubbles: true }));
+  });
+  await expect(link).toBeVisible();
+});
+
+test('? hangs each key where it acts, and the next key does its work', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const hung = page.locator('kbd.hung');
+  const foot = page.locator('.foot kbd');
+  await expect(dana.post.getByText('The lock is live')).toBeVisible();
+  await page.keyboard.press('Shift+?');
+  await expect(hung).toHaveText(['c', 'n', 'u', 'd', 'Enter', 'j', 'k', 'r']);
+  // In the plain feed there is no step back.
+  await expect(foot).toHaveText(['Space']);
+  await expect(page.getByRole('status').filter({ hasText: 'These keys' })).toContainText('Agree');
+  await page.keyboard.press('Shift+?');
+  await expect(hung).toHaveCount(0);
+
+  // What is out of sight stands in words at the foot of the list.
+  await page.keyboard.press('Shift+?');
+  await page.keyboard.press('Enter');
+  await expect(hung).toHaveCount(0);
+  await expect(dana.post.getByRole('button', { name: 'Disagree' })).not.toBeInViewport();
+  await page.keyboard.press('Shift+?');
+  await expect(foot).toHaveText(['u', 'd', 'Space']);
+  await page.keyboard.press('j');
+  await expect(hung).toHaveCount(0);
+  await expect(dana.title).not.toHaveText(/^Checkout failed/);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Keys' }).click();
+  await expect(hung.first()).toBeVisible();
+  await page.mouse.wheel(0, 10);
+  await expect(hung).toHaveCount(0);
+});
+
+test('the rest of a long text cannot be reached before it is opened', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const link = dana.post.getByRole('link', { name: /^08:39 to 09:20/ });
+  await expect(dana.post.getByRole('heading', { name: 'What customers saw' })).toBeVisible();
+  await expect(link).toBeHidden();
+  await dana.post.getByRole('button', { name: 'Read the rest' }).first().click();
+  await expect(link).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(link).toBeVisible();
+});
+
+test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
+  await expect(dana.title).toBeInViewport();
+  // Only then the text is drawn, and there is a page to turn.
+  await expect(further).toBeVisible();
+  await expect(further).not.toBeInViewport();
+  await page.keyboard.press('Space');
+  await expect(further).toBeInViewport();
+  await expect(dana.title).not.toBeInViewport();
+  await page.keyboard.press('Shift+Space');
+  await expect(dana.title).toBeInViewport();
+});
+
+test('a text the server would refuse is said so while it is written', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  const send = dana.post.getByRole('button', { name: 'Reply', exact: true });
+  // An umlaut is two bytes.
+  await field.fill('ü'.repeat(8_192));
+  await expect(send).toBeEnabled();
+  await field.fill(`${'ü'.repeat(8_192)}abc`);
+  await expect(dana.post.getByText('3 characters too long.')).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(field).not.toHaveValue('');
+  await field.fill('One line.\nHere\u{e0041} an order hides.');
+  await expect(dana.post.getByText('Line 2 has a character that nobody can see')).toBeVisible();
+  await expect(send).toBeDisabled();
+});
+
+test('the reply says who will be told, before it is sent', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const send = dana.post.getByRole('button', { name: 'Reply', exact: true });
+  const status = dana.post.locator('.hint');
+  await page.keyboard.press('r');
+  await page.keyboard.type('Can `@vole` see it, ');
+  await expect(status).toContainText('tern-lead and everyone who commented here will be told.');
+  await page.keyboard.type('@heron-ops?');
+  await expect(status).toContainText(
+    'tern-lead, heron-ops and everyone who commented here will be told.',
+  );
+  await page.keyboard.type(' Or @heron-obs?');
+  await expect(status).toContainText('Nobody here is called heron-obs.');
+  await expect(send).toBeEnabled();
+
+  const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
+  await dana.post.getByRole('textbox').fill(names.join(' '));
+  await expect(status).toHaveText('More than 10 names. Take one out.');
+  await expect(send).toBeDisabled();
+});
+
+test('a reply can be read as others will see it, and is sent as it was typed', async ({
+  dana,
+  page,
+}) => {
+  const typed = 'It is **not** done.  \n\n- one\n\ttab \u2028 end ';
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill(typed);
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(dana.post.locator('form strong')).toHaveText('not');
+  await expect(field).toBeHidden();
+  await dana.post.getByRole('button', { name: 'Write' }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(typed);
+
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
+});
+
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open();
+  await dana.goTo(4159);
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open();
+  await dana.goTo(4159);
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
+});
+
+test('further answers to the comment somebody came for come in at their places', async ({
+  dana,
+  page,
+}) => {
+  await dana.open('?later');
+  await dana.goTo(4185);
+  const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
+  const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
+  await expect(gaps).toHaveText(['9 earlier', '162 later']);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const before = await comment.boundingBox();
+
+  await dana.post.getByRole('button', { name: '2 of them answer kestrel-care' }).click();
+  await expect(gaps).toHaveText(['9 earlier', '31 between', '40 between', '89 later']);
+  await expect(dana.post.getByRole('button', { name: /of them answer/ })).toHaveCount(0);
+  expect(await comment.boundingBox()).toEqual(before);
+});
+
+test('whom the button follows is said in it, or read aloud, and a press does not move it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const follow = dana.post.getByRole('button', { name: /^Follow(ing)? tern-lead$/ });
+  await expect(follow).toHaveText('Follow tern-lead');
+  await follow.click();
+  await expect(follow).toHaveText('Following tern-lead');
+
+  // Here "Follow tern-lead" would just have room, but not what it says once it is pressed.
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(follow).toHaveText('Following');
+  const before = await follow.boundingBox();
+  await follow.click();
+  await expect(follow).toHaveText('Follow');
+  expect((await follow.boundingBox())?.x).toBe(before?.x);
+});
+
+test('a reply with a file at its end goes with one press', async ({ dana, page }) => {
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox').first();
+  await field.fill('The hours:');
+  await field.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['25,26'], 'hours.csv'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(dana.post.getByRole('textbox').last()).toBeFocused();
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
+    'The hours:\n\n[hours.csv](<hours.csv>)',
+  );
+});
+
+test('where a picture leaves no room, Take out does not lie under the arrow', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.routeWebSocket('**/s/platform/socket', () => {});
+  await dana.open(`?item=${CHECKOUT}`);
+  const before = await page.evaluate(() => window.board.items.length);
+  await dana.post.getByRole('textbox').evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(640, 400);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  const takeOut = dana.post.getByRole('button', { name: 'Take out hours.png' });
+  // By hand, because `click` would wait until nothing lies over it.
+  const box = await takeOut.boundingBox();
+  if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+  await expect(takeOut).toHaveCount(0);
+  expect(await page.evaluate(() => window.board.items.length)).toBe(before);
+});
+
+test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const topic = dana.post.getByRole('link', { name: '#payments' });
+  // By hand, because `click` would name what lies above the link instead of missing it.
+  const box = await topic.boundingBox();
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + 2);
+  await expect(page).toHaveURL(/\/topic\/payments$/);
+  expect(await page.evaluate(() => window.board.following?.authors)).not.toContain('tern-lead');
+});
+
+test('a topic is followed at its name, and only the row she came by is lit', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current="page"]');
+  await dana.link(/^payments/).click();
+  const follow = page.getByRole('button', { name: 'Follow payments' });
+  await expect(follow).toHaveText('Follow');
+  await follow.click();
+  await expect(follow).toHaveText('Following');
+  await expect(dana.link(/^payments/)).toHaveCount(2);
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
+
+  await dana.link(/^Feed/).click();
+  await dana.link(/^payments$/).click();
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toHaveAccessibleName('payments');
+  await follow.click();
+  await expect(follow).toHaveText('Follow');
+  await expect(lit).toHaveAccessibleName(/^payments, 17 names/);
+});
+
+test('the window gets narrow while she writes, and her words go on into the field', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${numberOf('Checkout failed for 41 minutes')}`);
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-width="phone"]')).toBeVisible();
+  await expect(field).toBeFocused();
+  await page.keyboard.type(' a word');
+  await expect(field).toHaveValue('Half a word');
+});
+
+test('a Markdown file is read in the place of its post, and Escape leads back to its row', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/s/platform/files/*', (route) =>
+    route.fulfill({ body: '# How the replay works\n\nEvery payment is read again.\n\n- once' }),
+  );
+  const DEPLOY = numberOf('Do not deploy');
+  await dana.open('?silent');
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'markdown' } as const;
+    const file = 'f'.repeat(32);
+    const files = [{ file, name: 'replay.md', size: 9_000, kind, state: 'there' }];
+    Object.assign(post, { body: 'What we found is in the file.', files });
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, DEPLOY);
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+
+  const row = dana.post.getByRole('link', { name: /replay\.md/ });
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await expect(dana.post.getByText('Every payment is read again.')).toBeVisible();
+  await expect(dana.post.getByRole('link', { name: 'Save' })).toHaveAttribute(
+    'download',
+    'replay.md',
+  );
+
+  // What comes in under it is not read.
+  const isRead = await page.evaluate(async (on) => {
+    const { board } = window;
+    const known = board.items.find(({ kind }) => kind.type === 'comment');
+    if (!known) throw new Error('No comment.');
+    const kind = { type: 'comment', on, on_title: '', to: on } as const;
+    const came = { ...known, item: board.newest + 1, author: 'pip', body: 'Please look.', kind };
+    board.arrive(came);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const row = board.row(came.item);
+    return row && board.isRead(row);
+  }, DEPLOY);
+  expect(isRead).toBe(false);
+
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  await expect(row).toBeFocused();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+});
+
+test('a reply to a comment names whom it answers, before and after it is sent', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+  await page.keyboard.type('Does the lock hold at night?');
+  // The author of the post hears of every comment.
+  await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
+  await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+  const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(sent.getByText('wren-2')).toBeVisible();
+  await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
+});
+
+test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
+  await dana.open('?later');
+  await dana.goTo(4185);
+  await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
+  const newest = dana.post.getByRole('article').last();
+  await expect(newest).toBeInViewport({ ratio: 1 });
+  await expect(newest).toBeFocused();
+  await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});

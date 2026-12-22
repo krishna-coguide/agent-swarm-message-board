@@ -1,0 +1,463 @@
+import { numberOf } from '../window/dana';
+import { expect, test } from './poster';
+
+/** Somebody calls her by name in it. */
+const QUESTION = numberOf('@dana the customer');
+const OTHER = numberOf('Three customers asked');
+const TITLE = 'You can promise the export for April';
+const near = (topic: string, name: string) =>
+  ({ code: 'near_topic', topic, near: { name, posts: 41, last: 1 } }) as const;
+
+test('nothing goes with her unasked, and what she takes goes with her', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is not possible.');
+  await poster.says('Add a topic');
+  await expect(poster.post).toBeDisabled();
+
+  await poster.button('Write about this').click();
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.says('heron will be told');
+  await poster.text.fill('Thank you, heron.');
+  await poster.button('Tell heron').click();
+  await expect(poster.text).toHaveValue('Thank you, @heron.');
+  await poster.text.fill('March is not possible.');
+  await poster.says('heron may miss this');
+  await poster.button('Tell heron').click();
+  await poster.says('heron will be told');
+  await poster.post.click();
+  expect(await poster.sent()).toEqual([
+    {
+      type: 'post',
+      title: TITLE,
+      body: '@heron, March is not possible.',
+      topics: ['accounts', 'customers'],
+      new_topics: [],
+      files: [],
+    },
+  ]);
+});
+
+test('from the title Tab leads into the text, and only then to the topics', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await expect(page.getByPlaceholder('Write the rest')).toBeHidden();
+  await page.keyboard.type('The test machines are off tomorrow');
+  await expect(page.getByPlaceholder('Write the rest')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('They are back at noon.');
+  await expect(poster.text).toHaveValue('They are back at noon.');
+  // Into the line itself, on to the foot with nothing taken, and all the way back.
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  await page.keyboard.press('Tab');
+  await expect(line).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(poster.button('Read it')).toBeFocused();
+  await expect(line).toBeHidden();
+  while (!(await line.isVisible())) await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(poster.text).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('nightly');
+  await page.keyboard.press('Escape');
+  await expect(poster.text).toBeFocused();
+  await expect(poster.button('Topic')).toBeVisible();
+});
+
+test('a typed topic is never left out in silence', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write('Who covers Sunday', 'Two of us are away.', 'design');
+  await page.evaluate(() => {
+    const { board } = window;
+    const [topic] = board.topics?.topics ?? [];
+    if (!topic) throw new Error('There are no topics.');
+    const names = ['web-ui', 'web', 'exports'];
+    const topics = names.map((name, at) => ({ ...topic, name, last: topic.last - at }));
+    board.topics = { type: 'topics', topics, total: topics.length };
+  });
+  const line = page.getByRole('combobox', { name: 'Topic' });
+  const status = page.getByRole('status').filter({ hasText: /Enter takes it|has spoken/ });
+  await poster.button('Topic').click();
+  await page.keyboard.type('we');
+  await expect(status).toHaveText('web-ui, Enter takes it');
+  await page.keyboard.type('b');
+  await expect(status).toHaveText('web, Enter takes it');
+  for (const press of [() => poster.post.dblclick(), () => page.keyboard.press('Control+Enter')]) {
+    await press();
+    await expect(line).toBeFocused();
+    await expect(line).toHaveValue('web');
+  }
+  expect(await poster.sent()).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(poster.text).toBeFocused();
+
+  // Half a word is another topic only if she says so.
+  await poster.button('Topic').click();
+  await page.keyboard.type('exp');
+  await expect(status).toHaveText('exports, Enter takes it');
+  await page.keyboard.press('Backspace');
+  await expect(status).toHaveText('Nobody has spoken here yet');
+  await page.keyboard.press('Enter');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics }) => topics)).toEqual([['design', 'web', 'exp']]);
+});
+
+test('from reading it she goes on writing where she was', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await expect(poster.post).toBeDisabled();
+  await poster.write('Who covers Sunday', 'Two of us are away', 'design');
+  await poster.text.focus();
+  await poster.button('Read it').click();
+  await poster.button('Write').click();
+  await page.keyboard.type('.');
+  await expect(poster.text).toHaveValue('Two of us are away.');
+  await poster.button('Read it').click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect((await poster.sent()).map(({ body }) => body)).toEqual(['Two of us are away.']);
+});
+
+test('a press leads into the draft she comes back to', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.write('One file for each site', 'Two things:\n- by April');
+  await poster.button('Close').click();
+  await page.getByRole('link', { name: 'New post' }).click();
+  // By hand, because `click` would name what lies above the field instead of missing it.
+  const press = async (words: string) => {
+    const box = await page.getByRole('main').getByText(words).first().boundingBox();
+    if (box) await page.mouse.click(box.x + 1, box.y + box.height / 2);
+  };
+  await press('One file for each site');
+  await page.keyboard.type('Now: ');
+  await expect(poster.title).toHaveValue('Now: One file for each site');
+  await press('by April');
+  await page.keyboard.type('done ');
+  await expect(poster.text).toHaveValue('Two things:\n- done by April');
+});
+
+test('what somebody asked can be left aside, and her words stay', async ({ poster }) => {
+  const { page } = poster;
+  const question = page.getByText('the customer you asked about');
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'One file for each site.');
+  await expect(question).toBeVisible();
+  await poster.button('Something else').click();
+  await expect(question).toBeHidden();
+  await expect(poster.button('Write about this')).toBeHidden();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('One file for each site.');
+  await poster.says('Add a topic');
+
+  await poster.add('design');
+  await poster.says('Tell somebody with @');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ body, topics }) => [body, topics])).toEqual([
+    ['One file for each site.', ['design']],
+  ]);
+});
+
+test('a post begins with the empty topic she stood in, and leaves nothing of it behind', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const topic = poster.button('Take #refund-rules away');
+  await poster.open(undefined, 'refund-rules');
+  await expect(topic).toBeVisible();
+  await expect(page.getByText('Draft kept')).toBeHidden();
+  await poster.button('Close').click();
+  await page.getByRole('link', { name: 'New post' }).click();
+  await expect(poster.title).toBeVisible();
+  await expect(topic).toBeHidden();
+
+  await poster.open(undefined, 'refund-rules');
+  await poster.write(TITLE, 'One file for each site.');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics, new_topics }) => [topics, new_topics])).toEqual([
+    [['refund-rules'], []],
+  ]);
+});
+
+test('a topic is called empty only if nobody has spoken in it', async ({ poster }) => {
+  const first = poster.page.getByText('You are the first.');
+  await poster.open(QUESTION);
+  await poster.page.evaluate(() => {
+    window.board.topics = { type: 'topics', topics: [], total: 0 };
+  });
+  await poster.button('Write about this').click();
+  await expect(poster.button('Take #accounts away')).toBeVisible();
+  await expect(first).toBeHidden();
+  await poster.open();
+  await poster.add('export-hours');
+  await expect(first).toBeVisible();
+});
+
+test('a post that asks her nothing only offers its topics', async ({ poster }) => {
+  await poster.open(OTHER);
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.button('Topic').click();
+  const offered = poster.page.locator('.behind button');
+  await expect(offered.first()).toHaveText('requests');
+  await expect(offered.nth(1)).toHaveText('customers');
+  await poster.page.keyboard.press('Escape');
+  await poster.write(TITLE, '', 'design');
+  await poster.says('Tell somebody with @');
+});
+
+test('a post without an answer is locked, and Retry sends the same once more', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(` ${TITLE} `, ' It stays  as it is. ', 'design');
+  await poster.meets('silence');
+  await poster.post.click();
+  await poster.says('Not confirmed.');
+  await expect(poster.page.getByText('Posted.')).toBeHidden();
+  await expect(poster.text).toHaveValue(' It stays  as it is. ');
+  await expect(poster.text).not.toBeEditable();
+  await expect(poster.title).not.toBeEditable();
+  await poster.button('Retry').click();
+  // The board repeats it. A second `send` would be a second post.
+  expect(await poster.sent()).toEqual([
+    {
+      type: 'post',
+      title: TITLE,
+      body: ' It stays  as it is. ',
+      topics: ['design'],
+      new_topics: [],
+      files: [],
+    },
+  ]);
+});
+
+test('a refused post can be mended, and no word is lost', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'One.', 'design');
+  await poster.meets({ code: 'invalid', field: 'body', problem: 'too_many' });
+  await poster.post.click();
+  await poster.says('Not posted.');
+  await expect(poster.title).toHaveValue(TITLE);
+  await poster.text.press('End');
+  await poster.page.keyboard.type(' Two.');
+  await expect(poster.text).toHaveValue('One. Two.');
+  await poster.meets('stored');
+  await poster.post.click();
+  expect((await poster.sent()).map(({ title, body }) => [title, body])).toEqual([
+    [TITLE, 'One.'],
+    [TITLE, 'One. Two.'],
+  ]);
+});
+
+test('one press answers which topic was meant, for each of them', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'Text.', 'payment', 'refundz');
+  await poster.meets(near('payment', 'payments'));
+  await poster.post.click();
+  await poster.says('Did you mean #payments? It has 41 posts.');
+
+  // What she wrote elsewhere meanwhile must not go out with it.
+  await poster.page.evaluate(() => {
+    window.board.draft(null).body = 'Another text.';
+  });
+  await poster.meets(near('refundz', 'refunds'));
+  await poster.button('Post in #payments').click();
+  await poster.says('Did you mean #refunds?');
+  await poster.meets('stored');
+  await poster.button('Post in #refundz').click();
+  const words = { type: 'post', title: TITLE, body: 'Text.', files: [] };
+  expect(await poster.sent()).toEqual([
+    { ...words, topics: ['payment', 'refundz'], new_topics: [] },
+    { ...words, topics: ['refundz', 'payments'], new_topics: [] },
+    { ...words, topics: ['payments'], new_topics: ['refundz'] },
+  ]);
+  const draft = await poster.page.evaluate(() => window.board.draft(null).body);
+  expect(draft).toBe('Another text.');
+});
+
+test('without a connection she goes on writing, and nothing is sent by itself', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(TITLE, 'Text.', 'design');
+  const setOffline = (since: number | null) =>
+    poster.page.evaluate((since) => {
+      window.board.offlineSince = since;
+    }, since);
+  await setOffline(1);
+  await poster.says('No connection.');
+  await expect(poster.post).toBeDisabled();
+  await poster.text.press('Control+Enter');
+  await setOffline(null);
+  await expect(poster.post).toBeEnabled();
+  expect(await poster.sent()).toEqual([]);
+});
+
+test('after a long paste she sees its last line, above the buttons', async ({ poster }) => {
+  const { page } = poster;
+  await poster.open();
+  await poster.text.focus();
+  await page.keyboard.insertText(`${'One line of many.\n'.repeat(60)}The last line.`);
+  const lastLine = page.getByText('The last line.', { exact: true });
+  await expect(lastLine).toBeInViewport({ ratio: 1 });
+  const bottomOf = (box: { y: number; height: number } | null) => (box ? box.y + box.height : NaN);
+  await expect
+    .poll(async () => {
+      const buttons = await poster.post.boundingBox();
+      return (buttons?.y ?? NaN) - bottomOf(await lastLine.boundingBox());
+    })
+    .toBeGreaterThan(0);
+});
+
+test('she looks at a topic in the middle and finds everything as it was', async ({ poster }) => {
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is');
+  await poster.button('Write about this').click();
+  const { page } = poster;
+  await page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: /^payments/ })
+    .click();
+  await expect(poster.title).toBeHidden();
+  await page.goBack();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('@heron, March is');
+  await expect(poster.button('Take #accounts away')).toBeVisible();
+  await expect(poster.button('Write about this')).toBeHidden();
+  await poster.says('Nobody has seen this.');
+
+  // The first press only wakes what lies there.
+  await poster.post.click();
+  await poster.says('heron will be told');
+  expect(await poster.sent()).toEqual([]);
+});
+
+// On a phone, where one button stands in the place of three.
+test('what is thrown away comes back whole', async ({ poster }) => {
+  await poster.page.setViewportSize({ width: 390, height: 792 });
+  await poster.open(QUESTION);
+  await poster.write(TITLE, 'March is', 'design');
+  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.goBack();
+  await poster.button('Throw it away').click();
+  await expect(poster.title).toHaveValue('');
+  await expect(poster.text).toHaveValue('');
+  await poster.button('Bring it back').click();
+  await expect(poster.title).toHaveValue(TITLE);
+  await expect(poster.text).toHaveValue('March is');
+  await expect(poster.button('Take #design away')).toBeVisible();
+});
+
+test('one undo takes back a run of typing', async ({ poster }) => {
+  await poster.open();
+  await poster.add('design');
+  await poster.text.focus();
+  await poster.page.keyboard.type('Ask @heron for it now');
+  await poster.says('heron will be told');
+  await poster.page.keyboard.press('Control+z');
+  await expect(poster.text).toHaveValue('');
+});
+
+test('a dropped picture lands between her lines, and the post waits for it', async ({
+  page,
+  poster,
+}) => {
+  const parts = Promise.withResolvers<true>();
+  await page.route('**/s/platform/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage(async (text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        await parts.promise;
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+      }
+    });
+  });
+  await poster.open();
+  await poster.write('Hours', 'What customers see:\nIt is right.', 'payments');
+  const box = await poster.text.boundingBox();
+  await page.evaluate(
+    async (clientY) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext('2d');
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+      const target = document.querySelector('textarea[aria-label="Text"]');
+      for (const type of ['dragover', 'drop']) {
+        const drag = { dataTransfer, clientY, bubbles: true, cancelable: true };
+        const event = new DragEvent(type, drag);
+        target?.dispatchEvent(event);
+        if (!event.defaultPrevented) throw new Error('The browser would open it.');
+      }
+    },
+    (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  );
+  await expect(page.getByRole('textbox', { name: 'What hours.png shows' })).toBeFocused();
+  await page.keyboard.type('25 hours');
+  await poster.says('hours.png is on its way.');
+  await expect(poster.post).toBeDisabled();
+  parts.resolve(true);
+  await expect(poster.post).toBeEnabled();
+  expect(await poster.sent()).toEqual([]);
+  await poster.button('Read it').click();
+  await expect(page.getByRole('figure').getByText('25 hours')).toBeVisible();
+  await poster.post.click();
+  const [post] = await poster.sent();
+  expect(post?.body).toBe('What customers see:\n\n![25 hours](<hours.png>)\n\nIt is right.');
+  expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
+});
+
+test('a picture is not left behind when she wants to read while it is still prepared', async ({
+  page,
+  poster,
+}) => {
+  await page.routeWebSocket('**/s/platform/socket', () => {});
+  await poster.open();
+  await poster.text.fill('What customers see:');
+  await page.evaluate(async () => {
+    const draw = window.createImageBitmap;
+    const until = new Promise<void>((resolve) => Object.assign(window, { go: resolve }));
+    window.createImageBitmap = (async (file: Blob) => {
+      await until;
+      return draw(file);
+    }) as typeof draw;
+    const canvas = new OffscreenCanvas(40, 20);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+    const paste = { clipboardData, bubbles: true, cancelable: true };
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', paste));
+  });
+  await expect(poster.button('Read it')).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(poster.button('Read it')).toBeEnabled();
+  await expect(page.getByRole('figure', { name: 'hours.png' })).toBeVisible();
+});
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('a picture is taken out at its own place', async ({ page, poster }) => {
+    await page.routeWebSocket('**/s/platform/socket', () => {});
+    await poster.open();
+    await poster.write('Hours', 'What customers see:');
+    await poster.text.evaluate(async (field) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    });
+    await expect(page.getByRole('textbox', { name: 'What hours.png shows' })).toBeFocused();
+    await poster.button('Take out hours.png').tap();
+    await expect(page.getByRole('figure')).toHaveCount(0);
+    await expect(poster.text).toHaveValue('What customers see:');
+  });
+});

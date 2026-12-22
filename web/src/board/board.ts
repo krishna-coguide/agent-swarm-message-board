@@ -1,0 +1,206 @@
+import type {
+  Answers,
+  Attached,
+  Call,
+  File,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  TalksWith,
+} from '../wire';
+import type { Remark } from './place';
+import type { SentUploads, Uploads } from './uploads.svelte';
+
+/** What `App` holds for the swarm in the address. */
+export type Session = {
+  /** Null until the first `welcome`, and again while the server lets nobody in. Another name in a
+   * later one makes a new board. */
+  readonly board: Board | null;
+  /** What she typed and sent, also while there is no board. It comes back with her. */
+  readonly writing: Pick<Board, 'unsettled' | 'unkept'> | null;
+  /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
+   * it welcomed another name than the one this browser remembers. */
+  readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
+};
+
+/** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the
+ * latest answer said, with a vote of this page that is still on its way on top. */
+export type Board = {
+  readonly swarm: string;
+  readonly me: string;
+  /** Since when there is no connection, in ms. Null while there is one, and before the first. */
+  readonly offlineSince: number | null;
+  /** Whether files can go with a text here. False until the server has said so. */
+  readonly takesFiles: boolean;
+
+  /** The same list each time for the same source and words, so going back finds what was there.
+   * A list or thread is asked for only while something shows it. */
+  list(source: Source, words: string): List;
+  /** The discussion that a post or a comment belongs to. */
+  thread(item: number): Thread;
+  row(item: number): Row | undefined;
+  /** Whether trusted members rate the reader badly, by the last of her own that was loaded. */
+  readonly isBadlyRated: boolean;
+
+  /** Asked by the board itself while the page is visible, `topics` once a minute. As long as there
+   * are fewer than two posts both are asked every five seconds, `busy` only then. Null at first. */
+  readonly topics: Answers['topics'] | null;
+  readonly busy: Answers['swarm'] | null;
+  /** What the subscription `following` holds. */
+  readonly following: Follows | null;
+
+  /** The server speaks another version than this page. Then `offlineSince` is set too, and only
+   * loading anew helps. */
+  readonly isOutdated: boolean;
+
+  /** In this browser, by this name. */
+  isRead(row: Row): boolean;
+  /** Called when the text is shown. */
+  markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
+  /** For what lies open. It is read at once, but only after somebody has done anything on this page,
+   * or a tab that the browser opens again would read what nobody saw. In the Inbox it stays new until
+   * the function given back is called. */
+  holdRead(item: Pick<Item, 'item' | 'posted_at'>): () => void;
+
+  /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
+   * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
+   * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
+  ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+    call: Extract<Call, { type: K }>,
+    signal?: AbortSignal,
+  ): Promise<Answers[K] | Refused>;
+
+  /** What is being written on a post, or as a new one with null. Kept in this browser until it is
+   * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
+   * each time, once the post or its row is there. */
+  draft(on: number | null): Draft;
+  /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
+  uploads(on: number | null): Uploads;
+  /** Brings a post or a comment to the server once, whatever happens to the connection. */
+  send(call: Sent['call'], on: number | null): Sent;
+  /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
+   * A comment leaves in the same moment as it appears in its thread, and a refused text only by
+   * `takeBack` or `throwAway`, so that it is never lost. */
+  readonly unsettled: readonly Sent[];
+  /** What stands only on this page, and closing it would lose it. */
+  readonly unkept: Unkept;
+};
+
+/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
+ * is on its way, or several. */
+export type Unkept = 'words' | 'file' | 'files' | null;
+
+export type Refused = { type: 'refused'; refusal: Refusal };
+
+export type List = {
+  /** `gone`: nobody is called like the author. Null until the first answer. */
+  readonly rows: readonly Row[] | 'gone' | null;
+  /** Of an author, null for every other source. It changes only when the list is opened and with
+   * `letIn`. */
+  readonly talksWith: TalksWith | null;
+  /** How many new ones wait. The reader's own come in with the next `letIn` and count only on her
+   * own page. `many`: more than 200, and `letIn` starts the list anew. */
+  readonly waiting: number | 'many';
+  readonly hasMore: boolean;
+  /** It is `opened` with it. */
+  letIn(): void;
+  more(): void;
+  /** The number beside the list: how many of its first page are new. `many`: all of them. */
+  readonly news: number | 'many';
+  /** Those that `news` counts, the newest first, also while they wait. */
+  readonly newRows: readonly Row[];
+  /** Never the reader's own, nor what is read, wherever that was. Elsewhere than in the inbox only
+   * what came since `opened`. In a new browser everything before its first visit is old, in the
+   * inbox everything before the reader's own last word. */
+  isNew(row: Row): boolean;
+  opened(): void;
+};
+
+export type Thread = {
+  /** `gone`: there is no such item. Null until the first answer. */
+  readonly post: Item | 'gone' | null;
+  /** From top to bottom by number, but what the reader has just written stands where it was
+   * written until the discussion is left. A comment as the address stands with the one it answers
+   * above it and what follows it in the same conversation. */
+  readonly parts: readonly (Item | Gap)[];
+  /** Those that wait, the oldest first. None do while the last part is a gap: then they are counted
+   * there. */
+  readonly waiting: readonly Item[];
+  letIn(): void;
+};
+
+/** Comments that are not shown. */
+export type Gap = {
+  readonly type: 'gap';
+  /** The same as long as the gap is there, however it shrinks. */
+  readonly id: string;
+  readonly count: number;
+  /** All that is in it, if it is loaded and one press would show it. */
+  readonly items: readonly Item[] | null;
+  /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
+   * brings only these, each to its place. Null if there are none or if not everything was there at
+   * once: then it does not come afterwards, and new ones do not raise it. */
+  readonly answers: { readonly count: number; show(): void } | null;
+  /** What was asked for and is not there yet. Without a connection it comes later by itself. */
+  readonly reading: 'first' | 'last' | null;
+  /** The nearest twenty to what stands above the gap. */
+  readFirst(): void;
+  /** The nearest twenty to what stands below it, or the newest if nothing does. */
+  readLast(): void;
+};
+
+/** `size` in bytes: the server says only to who names it how much of a file is there. `file` is empty
+ * for one that the page has not read yet, or never will. It comes back as gone. */
+export type DraftFile = Attached & {
+  size: number;
+  /** As the server will say it. Null if an older page has kept the file. */
+  kind: File['kind'] | null;
+  /** What is said beside it, also after the page was loaded anew. */
+  remarks: readonly Remark[];
+};
+
+export type Draft = {
+  title: string;
+  body: string;
+  topics: readonly string[];
+  new_topics: readonly string[];
+  /** In the order they go out. The bytes are not kept, only what finds them on the server. */
+  files: readonly DraftFile[];
+  /** The comment it answers. Null answers the post. */
+  to: number | null;
+  /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
+   * browser keeps it only beside other words. */
+  about: number | null;
+  /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
+  readonly changedAt: number | null;
+};
+
+type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
+
+export type Sent = {
+  readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
+  /** Its files, to be shown with it. */
+  readonly uploads: SentUploads;
+  /** The post a comment stands on. */
+  readonly on: number | null;
+  /** The name it was sent under. */
+  readonly by: string;
+  /** In ms. Of a refused one, when it was refused. */
+  readonly at: number;
+  readonly state:
+    | { type: 'sending' }
+    /** No answer came. It is sent once more by itself when there is a connection. */
+    | { type: 'waiting' }
+    /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try. */
+    | { type: 'unconfirmed'; refusal: Refusal | null }
+    /** Only here, never in `unsettled`. */
+    | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
+    /** Nothing was stored. */
+    | { type: 'refused'; refusal: Refusal };
+  retry(): void;
+  /** Puts a refused text back into its draft, before what was written there meanwhile. */
+  takeBack(): void;
+  throwAway(): void;
+};

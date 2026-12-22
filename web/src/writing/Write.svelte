@@ -1,0 +1,839 @@
+<script lang="ts">
+  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
+  import type { Board, Draft } from '../board/board';
+  import { LIMITS } from '../board/contract';
+  import { stoppedAt } from '../parts/age';
+  import { getNow } from '../parts/clock.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
+  import type { Item } from '../wire';
+  import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
+  import { reasonOf } from '../parts/refusal';
+  import Asked from './Asked.svelte';
+  import Text from './Text.svelte';
+  import { filesProblem } from './filesProblem';
+  import { canPost, footOf } from './foot';
+  import Foot from './Foot.svelte';
+  import { likelyNames } from './likely';
+  import { findUnheard } from './marks';
+  import { isPost, type PostSent } from './sent';
+  import Title from './Title.svelte';
+  import { followTold, Names } from './told.svelte';
+  import Topics from './Topics.svelte';
+
+  type Props = {
+    board: Board;
+    /** What was open, a post or a comment. Nothing of it goes with her unasked. */
+    about: number | null;
+    /** The topic she stood in. */
+    topic: string | null;
+    isPhone: boolean;
+    /** The outline of the page on a phone. */
+    outline: string;
+    /** Null if there is nothing to close: it stands in the empty topic itself. */
+    onclose: (() => void) | null;
+    /** Whom it will tell, and who had asked. */
+    onsent: (sent: PostSent, asker: string | null) => void;
+  };
+  let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
+
+  const now = getNow();
+  const draft = $derived(board.draft(null));
+
+  let title = $state<Title>();
+  let field = $state<Text>();
+  let topicRow = $state<Topics>();
+  let reading = $state(false);
+  let isNoteBehind = $state(true);
+
+  /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
+  const sent = $derived(board.unsettled.find(isPost));
+  /** The empty topic in which this stands. */
+  const here = $derived(onclose === null ? topic : null);
+  /** The post begins with it. It becomes part of the draft with the first change: she may leave
+   * without a word, and the next post is about something else. */
+  let carried = $state.raw(untrack(() => (sent ? null : topicToCarry())));
+  const text = $derived(
+    sent?.call ??
+      (carried === null
+        ? draft
+        : {
+            title: draft.title,
+            body: draft.body,
+            topics: [...new Set([...draft.topics, carried])],
+            new_topics: draft.new_topics,
+          }),
+  );
+  /** To a draft from elsewhere only the topic is added under whose name it stands now. */
+  function topicToCarry(): string | null {
+    const chosen = [...draft.topics, ...draft.new_topics];
+    if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
+      return null;
+    return draft.title || draft.body ? here : topic;
+  }
+
+  const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
+  const chosen = $derived([...text.topics, ...text.new_topics]);
+
+  // As in Reply.svelte: it lies there pale, and the first press only wakes it.
+  let left = $state.raw(
+    untrack(() =>
+      !sent && draft.changedAt && (draft.title || draft.body)
+        ? stoppedAt(draft.changedAt / 1000, now())
+        : null,
+    ),
+  );
+  type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
+  const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
+  let thrownAway = $state.raw<Words | null>(null);
+  /** What the post on its way was written about. A refused one gets it back. */
+  let sentAbout = $state.raw<number | null>(null);
+
+  const aboutNow = $derived(sent ? sentAbout : draft.about);
+  const open = $derived(itemOf(aboutNow ?? about));
+  let scrolled = $state(0);
+  /** The height of the words of whoever has asked. */
+  let asking = $state(0);
+  /** They keep their colour as long as they are in the window. */
+  const fade = $derived(Math.min(1, Math.max(0, (asking + 10 - scrolled) / 20)));
+
+  /** She writes about something else than what was open. */
+  let isElse = $state(false);
+  /** Whom she answers: who has called her by name and has no answer yet, or whom she has chosen. */
+  const asked = $derived(open && (aboutNow !== null || (!isElse && isWaiting(open))) ? open : null);
+
+  /** The items of a discussion that are there. */
+  function itemsBeside(number: number): Item[] {
+    const { post, parts } = board.thread(number);
+    const comments = parts.filter((part) => 'author' in part);
+    return post && post !== 'gone' ? [post, ...comments] : comments;
+  }
+
+  function itemOf(number: number | null): Item | null {
+    return number === null
+      ? null
+      : (itemsBeside(number).find(({ item }) => item === number) ?? null);
+  }
+
+  function isWaiting({ item, author, mentions }: Item): boolean {
+    const isAnswered = itemsBeside(item).some(
+      ({ author, kind }) => author === board.me && kind.type === 'comment' && kind.to === item,
+    );
+    return author !== board.me && mentions.includes(board.me) && !isAnswered;
+  }
+
+  const names = new Names((call, signal) => board.ask(call, signal));
+  const who = followTold(names, () => ({
+    title: text.title,
+    named: field?.named() ?? [],
+    unfinished: field?.unfinished() ?? null,
+  }));
+  const people = () => {
+    const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
+    return likelyNames(board, [open?.author], spoke);
+  };
+
+  const topicProblem = $derived(
+    chosen.length > LIMITS.post_max_topics
+      ? `More than ${LIMITS.post_max_topics} topics. Take one away.`
+      : null,
+  );
+  const uploads = $derived(sent?.uploads ?? board.uploads(null));
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
+  );
+  /** Somebody has put one in all the same. */
+  let isFileRefused = $state(false);
+
+  /** What stands at the thumb on a phone, where the page has no room for it. */
+  const offer = $derived.by(() => {
+    if (!isPhone || isLocked) return null;
+    const name = field?.offered();
+    if (name) return { bird: name, words: name, take: () => field?.takeOffer() };
+    const isAtRest = left === null && thrownAway === null;
+    if (asked && aboutNow === null && isAtRest)
+      return { bird: null, words: 'Write about this', take };
+    return null;
+  });
+  const reason = $derived.by(() => {
+    const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
+    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
+  });
+  const foot = $derived(
+    footOf({
+      sent: sent?.state ?? null,
+      isLeft: left !== null,
+      isThrownAway: thrownAway !== null,
+      isOffline: board.offlineSince !== null && !isComing,
+      problem:
+        titleProblem(text.title, 'The title is ') ??
+        bodyProblem(text.body) ??
+        namesProblem(who.named.length) ??
+        topicProblem ??
+        filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+      isFileRefused,
+      topics: chosen.length,
+      told: who.told,
+      nobody: who.nobody,
+      above: aboutNow !== null && open && open.author !== board.me ? open.author : null,
+    }),
+  );
+
+  /** The words in which she is called. A title says it only if her name stands there. */
+  const question = $derived.by(() => {
+    if (!asked) return '';
+    const { kind, body, item } = asked;
+    const isInTitle = kind.type === 'post' && kind.title.includes(`@${board.me}`);
+    return isInTitle ? kind.title : (board.row(item)?.listed.opening ?? body);
+  });
+
+  /** Nobody has said anything in her topics. */
+  const isFirst = $derived.by(() => {
+    const all = board.topics;
+    if (!all || all.total > all.topics.length) return false;
+    // The list can be a minute old, and what stands above is newer.
+    const used = [...all.topics.map(({ name }) => name), ...(open?.topics ?? [])];
+    return chosen.length > 0 && chosen.every((name) => !used.includes(name));
+  });
+
+  /** Everything she changes goes through here. A refused text becomes the draft again. */
+  function change(changed: Partial<Words>): void {
+    const { body } = changed;
+    if (carried !== null) changed = { topics: [...text.topics], ...changed };
+    carried = null;
+    left = null;
+    thrownAway = null;
+    isFileRefused = false;
+    if (sent) {
+      const { length } = sent.call.body;
+      takeBack(sent);
+      // What was written in the draft meanwhile stands below it now.
+      if (body !== undefined) changed = { ...changed, body: body + draft.body.slice(length) };
+    }
+    Object.assign(draft, changed);
+  }
+
+  function takeBack(refused: PostSent): void {
+    const { about } = draft;
+    refused.takeBack();
+    draft.about = sentAbout ?? about;
+  }
+
+  function addFiles(chosen: File[], at?: number): void {
+    // One that was refused is a draft again.
+    flushSync(() => change({}));
+    if (board.takesFiles) void field?.enclose(chosen, at);
+    else isFileRefused = true;
+  }
+
+  function add(name: string): void {
+    change({ topics: [...text.topics, name] });
+  }
+
+  function remove(name: string): void {
+    const others = (list: readonly string[]) => list.filter((other) => other !== name);
+    change({ topics: others(text.topics), new_topics: others(text.new_topics) });
+  }
+
+  function take(): void {
+    if (!asked) return;
+    const { item, author } = asked;
+    change({ about: item, topics: [...new Set([...text.topics, ...asked.topics])] });
+    if (!who.named.includes(author)) void tell(author);
+    if (text.title === '') title?.focus();
+  }
+
+  function leaveIt(): void {
+    isElse = true;
+    title?.focus();
+  }
+
+  onMount(() => {
+    // A phone would put its keyboard over a place that she has only opened.
+    if (isPhone && !onclose) return;
+    if (text.title === '') title?.focus();
+    else field?.focus();
+  });
+
+  function wake(): void {
+    left = null;
+    field?.focus();
+  }
+
+  async function read(): Promise<void> {
+    left = null;
+    if (reading) await write();
+    else reading = true;
+  }
+
+  /** The field is there again only after the text that was read has gone. */
+  async function write(): Promise<void> {
+    reading = false;
+    await tick();
+    field?.focus();
+  }
+
+  /** Where the name stands in the text already, only the `@` is missing. */
+  async function tell(name: string): Promise<void> {
+    if (reading) await write();
+    const place = findUnheard(text.body, [name]);
+    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
+    else field?.insert(0, `@${name}, `);
+  }
+
+  function send(): void {
+    if (left !== null) wake();
+    // It cannot be added afterwards, so she says first whether it is one.
+    else if (topicRow?.leadsBack()) return;
+    else if (canPost(foot)) {
+      if (draft.title.trim() === '') title?.focus();
+      else sendDraft();
+    }
+  }
+
+  const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
+    key === 'Enter' && (ctrlKey || metaKey);
+
+  function sendOut(call: PostSent['call']): void {
+    const sent = board.send(call, null);
+    if (isPost(sent)) onsent(sent, asked?.author ?? null);
+  }
+
+  function sendDraft(): void {
+    // What is carried goes too, though she has changed nothing.
+    change({});
+    const { title, body, topics, new_topics } = draft;
+    sentAbout = draft.about;
+    reading = false;
+    sendOut({
+      type: 'post',
+      title: title.trim(),
+      body,
+      topics: [...topics],
+      new_topics: [...new_topics],
+      files: board.uploads(null).attached,
+    });
+    Object.assign(draft, NOTHING);
+    board.uploads(null).startAnew();
+  }
+
+  /** The refused text goes out by itself, whatever has been written in the draft meanwhile. It is
+   * dropped last, so that it is never nowhere. */
+  function sendAgain(
+    refused: PostSent,
+    changed: { topics?: string[]; new_topics?: string[] },
+  ): void {
+    sendOut({ ...refused.call, ...changed });
+    refused.throwAway();
+  }
+
+  function retry(): void {
+    if (sent?.state.type === 'refused') sendAgain(sent, {});
+    else sent?.retry();
+  }
+
+  function postIn(name: string, isNew: boolean): void {
+    if (sent?.state.type !== 'refused' || sent.state.refusal.code !== 'near_topic') return;
+    const { topic } = sent.state.refusal;
+    const topics = sent.call.topics.filter((other) => other !== topic && other !== name);
+    const { new_topics } = sent.call;
+    sendAgain(
+      sent,
+      isNew ? { topics, new_topics: [...new_topics, name] } : { topics: [...topics, name] },
+    );
+  }
+
+  async function throwAway(): Promise<void> {
+    const { title: head, body, new_topics, about } = draft;
+    const { topics } = text;
+    change(NOTHING);
+    carried = here;
+    thrownAway = { title: head, body, topics, new_topics, about };
+    await tick();
+    title?.focus();
+  }
+
+  function bringBack(): void {
+    if (thrownAway) change(thrownAway);
+    field?.focus();
+  }
+</script>
+
+{#snippet small()}
+  <span class="me" data-part="me"><Bird name={board.me} size={isPhone ? 32 : 36} /></span>
+{/snippet}
+
+{#snippet large(name: string, grey = false)}
+  <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
+{/snippet}
+
+<!-- While she reads there is no field that hears it. A key that is held down is one press: the first
+  one may only take a topic. -->
+<svelte:window
+  onkeydowncapture={(event) => {
+    if (!isSend(event) || !event.repeat) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }}
+  onkeydown={(event) => {
+    if (reading && isSend(event) && !event.defaultPrevented) send();
+  }}
+/>
+
+<div
+  class={{ write: true, answers: asked }}
+  data-drop
+  data-part="sight"
+  onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
+>
+  {#if asked}
+    <div
+      class="question"
+      data-part="question"
+      style:min-height="{asking + 38}px"
+      style:opacity={isPhone ? null : fade}
+    >
+      {@render large(asked.author, asked.rating?.badly)}
+      <div bind:clientHeight={asking}>
+        <Asked
+          item={asked}
+          {question}
+          me={board.me}
+          offer={aboutNow === null ? { take, leave: leaveIt } : null}
+        />
+      </div>
+    </div>
+  {/if}
+  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
+    <div class="top"></div>
+    {#if !asked}
+      {@render large(board.me)}
+    {:else if !isPhone}
+      {@render small()}
+    {/if}
+    <p class="end" data-part="leaves">
+      {#if sent ? sent.state.type === 'refused' : draft.changedAt !== null}<span>
+          Draft kept
+        </span>{/if}
+      {#if onclose}
+        <button type="button" aria-label="Close" onclick={onclose}>
+          <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
+        </button>
+      {/if}
+    </p>
+    <!-- On a phone it goes on under the step. -->
+    <div
+      class={{ page: true, asked }}
+      style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
+    >
+      <!-- There she goes up with her words. -->
+      {#if asked && isPhone}{@render small()}{/if}
+      <div class="title" data-part="title" {@attach intoWords(() => title?.focus())}>
+        <Title
+          bind:this={title}
+          bind:text={() => text.title, (title) => change({ title })}
+          {isLocked}
+          isFirst={isFirst && chosen.length === 1}
+          isPale={left !== null}
+          onenter={() => field?.focus()}
+          onsend={send}
+        />
+      </div>
+      <div class="text" data-text="large">
+        <Text
+          bind:this={field}
+          bind:text={() => text.body, (body) => change({ body })}
+          {uploads}
+          swarm={board.swarm}
+          onfiles={addFiles}
+          isOffline={board.offlineSince !== null}
+          label="Text"
+          placeholder={text.title.trim() && !isLocked && left === null ? 'Write the rest' : ''}
+          note={left}
+          bind:isNoteBehind
+          {people}
+          find={names.find}
+          known={(name) => names.exists(name) === true}
+          isTooMany={(name) => who.named.indexOf(name) >= LIMITS.item_max_mentions}
+          {reading}
+          {isLocked}
+          isOfferOutside={isPhone}
+          ontouch={() => (left = null)}
+          onsend={send}
+        />
+      </div>
+      <!-- Above the text, but Tab leads from the title into the text first. -->
+      <div class="topics">
+        <Topics
+          bind:this={topicRow}
+          {chosen}
+          {board}
+          isOfferOutside={isPhone}
+          offeredFirst={[...(here ? [here] : []), ...(open?.topics ?? [])]}
+          isFirst={isFirst && onclose !== null}
+          {isLocked}
+          onadd={add}
+          onfiles={board.takesFiles ? addFiles : undefined}
+          onremove={remove}
+          onenter={() => field?.focus()}
+          onsend={send}
+        />
+      </div>
+    </div>
+    <div class="bottom">
+      <Foot
+        {foot}
+        reason={reason ?? null}
+        {offer}
+        topics={isPhone ? topicRow?.offers() : null}
+        swarm={board.swarm}
+        note={isNoteBehind ? null : left}
+        hasText={text.title !== '' || text.body !== ''}
+        hasFiles={uploads.list.length > 0}
+        isOutdated={board.isOutdated}
+        unkept={board.unkept}
+        {reading}
+        canRead={uploads.adding.length === 0}
+        onread={read}
+        ontell={tell}
+        onpost={send}
+        onretry={retry}
+        onpostin={postIn}
+        onthrowaway={throwAway}
+        onbringback={bringBack}
+      />
+    </div>
+  </div>
+</div>
+
+<style>
+  /* It stands in the middle, by its height without any words, and grows downwards. At the lower edge
+     everything above goes up instead: first the room above, then the sheet of the question gets
+     lower, then all of it scrolls. */
+  .write {
+    --bird: 148px;
+    --empty: 254px;
+
+    position: absolute;
+    inset: -8px -8px 8px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden auto;
+    scroll-padding: 66px 0 98px;
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
+
+    &.answers {
+      --empty: 392px;
+    }
+
+    &::before {
+      flex: 0 1000000 calc(50% - 37px - var(--empty) / 2);
+      min-height: 8px;
+      content: '';
+    }
+  }
+
+  .question,
+  .card {
+    --pad: 50px;
+
+    position: relative;
+    display: grid;
+    width: min(690px, 100cqw - var(--bird) - 54px);
+    margin-left: calc(var(--bird) + 14px);
+    background: var(--sheet);
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+
+  .question {
+    flex: 0 1 auto;
+    grid-template-rows: minmax(19px, 34px) auto minmax(19px, 34px);
+    margin-bottom: 12px;
+    padding: 0 var(--pad);
+    border-radius: 28px;
+
+    > div {
+      grid-row: 2;
+      align-self: start;
+    }
+  }
+
+  .card {
+    flex: none;
+
+    > :not(.bottom) {
+      grid-area: 1 / 1;
+      align-self: start;
+    }
+  }
+
+  .word > :global(svg) {
+    width: var(--bird);
+    height: var(--bird);
+  }
+
+  .question .word {
+    position: absolute;
+    top: 6px;
+    left: calc(-14px - var(--bird));
+  }
+
+  .card .word {
+    position: sticky;
+    top: 14px;
+    justify-self: start;
+    height: var(--bird);
+    margin: 6px 0 0 calc(-14px - var(--bird));
+  }
+
+  .me {
+    position: sticky;
+    top: 24px;
+    justify-self: start;
+    margin: 52px 0 0 -48px;
+  }
+
+  /* The ends of the sheet stay in the window, and the words run out under them. Outside their round
+     corners they have the colour of the page. */
+  .top,
+  .bottom {
+    position: sticky;
+    z-index: 1;
+    overflow: clip;
+
+    &::before {
+      position: absolute;
+      z-index: -1;
+      inset: 8px 0 -40px;
+      border-radius: 28px;
+      background: var(--sheet);
+      box-shadow:
+        inset 0 0 0 1px var(--edge),
+        0 0 0 40px var(--ground);
+      content: '';
+    }
+  }
+
+  .top {
+    top: 0;
+    height: 66px;
+    margin-top: -8px;
+    mask-image: linear-gradient(#000 38px, transparent);
+    pointer-events: none;
+  }
+
+  .bottom {
+    bottom: 0;
+    padding: 8px var(--pad) 24px;
+
+    &::before {
+      inset: -40px 0 0;
+    }
+  }
+
+  .end {
+    position: sticky;
+    z-index: 1;
+    top: 22px;
+    display: flex;
+    justify-self: end;
+    align-items: center;
+    gap: 16px;
+    margin: 14px 24px 0 0;
+    color: var(--text-3);
+    font-size: 13px;
+
+    button {
+      color: var(--text-2);
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-width: 0;
+    padding: 54px var(--pad) 18px;
+  }
+
+  .title {
+    font-size: 26px;
+    line-height: 33px;
+  }
+
+  .topics {
+    margin: 8px 0 16px;
+  }
+
+  /* It leaves room for the line at the side of a quote, and for the name behind the last word. */
+  .text {
+    order: 1;
+    min-height: 28px;
+    margin: 0 calc(10px - var(--pad)) 0 -10px;
+    padding: 0 calc(var(--pad) - 10px) 0 10px;
+    overflow-x: clip;
+    font-size: 17px;
+    line-height: 28px;
+  }
+
+  @container writing (width < 836px) {
+    .question,
+    .card {
+      --pad: 32px;
+    }
+  }
+
+  :global([data-size='small']) .write {
+    --bird: 92px;
+  }
+
+  :global([data-size='phone']) {
+    .write {
+      position: static;
+      flex: 1;
+      align-items: stretch;
+      min-height: 0;
+      overflow: visible;
+
+      &::before {
+        display: none;
+      }
+    }
+
+    :is(.question, .card) {
+      position: static;
+      width: auto;
+      margin: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    .card {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .word {
+      position: absolute;
+      top: 8px;
+      left: 12px;
+      margin: 0;
+
+      > :global(svg) {
+        width: 64px;
+        height: 64px;
+      }
+    }
+
+    .question {
+      display: block;
+      flex: none;
+      height: 82px;
+      padding: 12px 52px 0 102px;
+    }
+
+    .top {
+      display: none;
+    }
+
+    .bottom {
+      position: static;
+      padding: 0;
+
+      &::before {
+        display: none;
+      }
+    }
+
+    .end {
+      position: absolute;
+      top: 6px;
+      right: 4px;
+      margin: 0;
+
+      span {
+        display: none;
+      }
+
+      button {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--sheet);
+      }
+    }
+
+    .page {
+      position: relative;
+      flex: 1;
+      align-self: stretch;
+      min-height: 0;
+      padding: 10px 18px 40px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+
+      &.asked {
+        padding-top: 20px;
+
+        /* What scrolls up fades out below the question. */
+        &::before {
+          position: sticky;
+          z-index: 1;
+          top: -20px;
+          height: 28px;
+          margin: -20px -18px -8px;
+          background: linear-gradient(var(--sheet), transparent);
+          pointer-events: none;
+          content: '';
+        }
+      }
+
+      /* Below the step. */
+      &:not(.asked) .title {
+        min-height: 82px;
+      }
+    }
+
+    /* Beside her large bird, or beside the small one. */
+    .title {
+      width: 236px;
+      margin-left: 84px;
+      font-size: 24px;
+      line-height: 30px;
+    }
+
+    .asked .title {
+      width: auto;
+      margin-left: 44px;
+    }
+
+    .me {
+      position: absolute;
+      top: 19px;
+      left: 18px;
+      margin: 0;
+    }
+
+    .topics {
+      margin: 10px 0;
+    }
+
+    .text {
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      line-height: 26px;
+    }
+  }
+</style>

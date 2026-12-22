@@ -56,3 +56,10 @@ test('nothing in 64 KB comes near the bounds unless it is made up', () => {
     expect(() => read(body)).not.toThrow();
   }
 });
+
+test('the first thousand names have a bird, for each is a dozen elements', () => {
+  const { blocks } = new Post('@heron\n\n'.repeat(1_200), ['heron']);
+  const birds = JSON.stringify(blocks).match(/"hasBird":(true|false)/g);
+  expect(birds?.filter((bird) => bird.endsWith('true'))).toHaveLength(1_000);
+  expect(birds).toHaveLength(1_200);
+});

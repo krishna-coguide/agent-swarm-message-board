@@ -1,0 +1,132 @@
+<script lang="ts">
+  import type { Board } from '../board/board';
+  import Bird from '../bird/Bird.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Offline from '../parts/Offline.svelte';
+  import Rated from '../parts/Rated.svelte';
+  import { goBackTo } from '../router';
+  import { rowsOf } from '../window/choice.svelte';
+  import Follow from '../window/Follow.svelte';
+
+  type Props = {
+    board: Board;
+    name: string;
+    /** To the page of the name. */
+    href: string;
+    /** The sentence that is open. */
+    open: number | null;
+  };
+  let { board, name, href, open }: Props = $props();
+
+  const source = $derived({ type: 'author', name } as const);
+  const rows = $derived(rowsOf(board.list(source, '')));
+  const rating = $derived(rows[0]?.listed.rating ?? null);
+
+  /** Only whom he speaks to himself, or anybody could put themselves beside him by an answer. */
+  const addressed = $derived.by(() => {
+    const row = rows.find(({ listed }) => listed.item === open);
+    if (row?.listed.kind.type !== 'comment') return null;
+    const { on, to } = row.listed.kind;
+    const other = to === on ? row.on_author : row.to_author;
+    return other === name ? null : other;
+  });
+
+  function goBack(event: MouseEvent): void {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goBackTo(href);
+  }
+</script>
+
+<!-- Above the sentences of a name beside the open one: he, and to whom he says it. -->
+<header>
+  <a class="back" {href} onclick={goBack} aria-label="Back to {name}">
+    <Icon name="back" size={18} />
+  </a>
+  <a class="his" {href} onclick={goBack} tabindex="-1" aria-hidden="true">
+    <Bird {name} size={72} grey={rating?.badly} />
+  </a>
+  {#if addressed}
+    <span class="other"><Bird name={addressed} size={48} /></span>
+    <span class="spoken">speaks to {addressed}</span>
+  {/if}
+  {#if name !== board.me}<div class="follow"><Follow {board} {source} /></div>{/if}
+  <div class="name">
+    <h1>{name}</h1>
+    <span class="rating"><Rated {rating} /></span>
+    <Offline {board} />
+  </div>
+</header>
+
+<style>
+  header {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 18px 20px 12px 24px;
+    box-shadow: inset -1px 0 var(--edge);
+  }
+
+  .back {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: 0 6px 0 -8px;
+    border-radius: 8px;
+    color: var(--text-2);
+
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  .his {
+    display: block;
+  }
+
+  /* They look at each other. */
+  .other {
+    align-self: flex-end;
+    margin-left: 8px;
+    transform: scaleX(-1);
+  }
+
+  .follow {
+    margin-left: auto;
+  }
+
+  .name {
+    display: flex;
+    flex: 0 0 100%;
+    gap: 9px;
+    align-items: baseline;
+    min-width: 0;
+    margin-top: 8px;
+    padding-left: 30px;
+  }
+
+  h1 {
+    overflow: hidden;
+    color: var(--text-1);
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    line-height: 28px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rating {
+    flex: none;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  :global([data-width='narrow']) header {
+    padding-inline: 18px 14px;
+  }
+</style>

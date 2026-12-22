@@ -1,0 +1,419 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import Bird from '../bird/Bird.svelte';
+  import Age from '../parts/Age.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { saidIn } from '../parts/said';
+  import Rated from '../parts/Rated.svelte';
+  import type { Row } from '../wire';
+  import { firstIn, fromFirstFound, type Piece, piecesOf } from './found';
+  import { whole } from './whole';
+
+  type Props = {
+    row: Row;
+    href: string;
+    me: string;
+    /** What was searched, empty if this is no search. */
+    words: string;
+    /** What the reader began to write on this post. */
+    draft: string;
+    isOpen: boolean;
+    isUnread: boolean;
+    /** Another one each time the list is made anew. */
+    round: number;
+    /** It stands under "For you" or "Most agreed". */
+    isLead: boolean;
+    /** Left out where every row has the same one. */
+    hasTopic: boolean;
+    /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
+    lift?: { topic: string } | 'author' | null;
+    /** All of the text, once it was asked for: its words, and as it was written. */
+    texts: string[] | undefined;
+    /** What was searched stands further down than a row reaches, and the row is on view. Gives back
+     * what is called when it is no longer. */
+    onneed: () => () => void;
+  };
+  let {
+    row,
+    href,
+    me,
+    words,
+    draft,
+    isOpen,
+    isUnread,
+    round,
+    isLead,
+    hasTopic,
+    lift = null,
+    texts,
+    onneed,
+  }: Props = $props();
+
+  const listed = $derived(row.listed);
+  const kind = $derived(listed.kind);
+  const rating = $derived(listed.rating);
+  const balance = $derived(listed.votes.up - listed.votes.down);
+  const side = $derived(balance < 0 ? 'down' : 'up');
+  const said = $derived(saidIn(listed));
+  // The reader's own name stands out.
+  const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
+  const inTitle = $derived(kind.type === 'post' ? piecesOf(kind.title, words) : []);
+  const isInTitle = $derived(!words || inTitle.some(({ isFound }) => isFound));
+  const isFurtherDown = $derived(!isInTitle && firstIn(listed.opening ?? '', words) < 0);
+  const opening = $derived.by(() => {
+    // An address is in none of its words, but the server has found it there.
+    const all = isFurtherDown && texts?.find((text) => firstIn(text, words) >= 0);
+    // The one line of a post has room for a dozen letters in the narrowest list.
+    const before = kind.type === 'post' ? 5 : undefined;
+    return piecesOf(fromFirstFound(all || (listed.opening ?? ''), words, before), words);
+  });
+
+  const needsText: Attachment = (element) => {
+    if (!isFurtherDown) return;
+    let leave: (() => void) | undefined;
+    const watcher = new IntersectionObserver(([entry]) => {
+      leave?.();
+      leave = entry?.isIntersecting ? onneed() : undefined;
+    });
+    watcher.observe(element);
+    return () => {
+      watcher.disconnect();
+      leave?.();
+    };
+  };
+
+  // Read, a title is lighter and can need a line less. Until the list is made anew it keeps the
+  // height it had, or all rows below would jump up.
+  const wasUnread = $derived.by(() => {
+    void round;
+    return untrack(() => isUnread);
+  });
+  const keptTitle = $derived.by(() => {
+    if (!wasUnread || isUnread) return undefined;
+    if (!words) return said;
+    return kind.type === 'post' ? kind.title : opening.map(({ text }) => text).join('');
+  });
+
+  const DRAFT_CHARS = 64;
+  const draftLine = $derived(draft.trim().replaceAll(/\s+/g, ' '));
+  const isDraftCut = $derived(draftLine.length > DRAFT_CHARS);
+  const draftEnd = $derived(
+    isDraftCut ? draftLine.slice(-DRAFT_CHARS).replace(/^\S*\s/, '') : draftLine,
+  );
+</script>
+
+{#snippet marked(pieces: Piece[])}
+  {#each pieces as piece, index (index)}
+    {#if piece.isFound}<mark>{piece.text}</mark>{:else}{piece.text}{/if}
+  {/each}
+{/snippet}
+
+<a
+  class={{
+    row: true,
+    unread: isUnread,
+    lead: isLead,
+    said: kind.type === 'comment',
+    found: words !== '',
+    further: isFurtherDown,
+  }}
+  {href}
+  aria-current={isOpen ? 'true' : undefined}
+  data-item={listed.item}
+  {@attach needsText}
+>
+  <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
+  <span class="words">
+    <span class="title" data-kept={keptTitle}>
+      <span>
+        {#if words}
+          {@render marked(kind.type === 'post' ? inTitle : opening)}
+        {:else}
+          {#each parts as part, index (index)}
+            {#if index % 2}<span class="you">{part}</span>{:else}{part}{/if}
+          {/each}
+        {/if}
+      </span>
+    </span>
+    <span class="facts" {@attach whole}>
+      <b>{listed.author}</b>
+      {#if kind.type === 'comment'}
+        <Icon name="talk" size={15} />
+        <span class="on">{kind.on_title}</span>
+        <span class="count"><Age at={listed.posted_at} /></span>
+      {:else}
+        {#if rating?.badly}
+          <Rated {rating} />
+        {/if}
+        {#if isInTitle}
+          {#if lift === 'author'}<span>you follow</span>{/if}
+          {#if typeof lift === 'object' && lift}
+            <span class="topic" data-whole>you follow {lift.topic}</span>
+          {:else if hasTopic && listed.topics[0]}
+            <span class="topic" data-whole>{listed.topics[0]}</span>
+          {/if}
+          <Age at={listed.posted_at} />
+        {:else}
+          <span class="on">{@render marked(opening)}</span>
+        {/if}
+        {#if balance || row.comments}
+          <span class={{ count: true, mine: listed.votes.mine === side }}>
+            {#if balance}
+              <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
+            {/if}
+          </span>
+          <span class="count">
+            {#if row.comments}
+              <Icon name="talk" size={15} />{row.comments}<span class="spoken">
+                {row.comments === 1 ? 'comment' : 'comments'}
+              </span>
+            {/if}
+          </span>
+        {/if}
+      {/if}
+    </span>
+    {#if draftEnd}
+      <span class="draft">
+        <Bird name={me} size={18} />
+        <span class="spoken">You began to write:</span>
+        {#if isDraftCut}…{/if}
+        <span class="end"><span>{draftEnd}</span></span>
+      </span>
+    {/if}
+  </span>
+</a>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 0 14px;
+    padding: 12px 20px 12px 14px;
+    border-radius: 11px 0 0 11px;
+    color: var(--text-2);
+    text-decoration: none;
+    scroll-margin: 12px;
+  }
+
+  .row:hover {
+    background: var(--hover);
+  }
+
+  .row[aria-current] {
+    background: var(--sheet);
+    box-shadow:
+      inset 1px 0 var(--edge),
+      inset 0 1px var(--edge),
+      inset 0 -1px var(--edge);
+  }
+
+  .row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .words {
+    display: block;
+    min-width: 0;
+  }
+
+  .title {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 14.5px;
+    line-height: 20px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .unread .title {
+    color: var(--text-1);
+    font-weight: 500;
+  }
+
+  .unread.lead .title {
+    font-weight: 600;
+  }
+
+  /* Out of sight, and not read aloud. */
+  .title[data-kept] {
+    display: grid;
+
+    > span,
+    &::after {
+      grid-area: 1 / 1;
+    }
+
+    &::after {
+      font-weight: 500;
+      content: attr(data-kept);
+      visibility: hidden;
+    }
+  }
+
+  .lead .title::after {
+    font-weight: 600;
+  }
+
+  .found.said .title,
+  .row[aria-current] .title {
+    color: var(--text-1);
+  }
+
+  /* As high before the words around what was found are there as with them. */
+  .further.said .title {
+    display: -webkit-box;
+    overflow: hidden;
+    height: 40px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .you {
+    color: var(--you-text);
+  }
+
+  .facts {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .facts:has(:global(.long)) {
+    flex-wrap: wrap;
+  }
+
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  /* It gets only the room that the name leaves. */
+  .on {
+    flex: 1;
+  }
+
+  .on,
+  .topic {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  .count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .count + .count {
+    min-width: 32px;
+    margin-left: 4px;
+  }
+
+  mark {
+    border-radius: 3px;
+    background: var(--press);
+    box-shadow: 0 0 0 1px var(--press);
+    color: var(--text-1);
+  }
+
+  .draft {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 9px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+
+    > :global(svg) {
+      opacity: 0.55;
+    }
+  }
+
+  /* Where there is not enough room the beginning is cut off: the end says where she stopped. */
+  .end {
+    display: flex;
+    flex: 1;
+    justify-content: flex-end;
+    overflow: hidden;
+    margin-left: -4px;
+
+    > span {
+      margin-right: auto;
+    }
+  }
+
+  .mine :global(svg) {
+    fill: currentColor;
+  }
+
+  :global([data-width='middle']) .row,
+  :global([data-width='narrow']) .row {
+    grid-template-columns: 32px 1fr;
+    gap: 0 12px;
+    padding: 12px 14px 12px 12px;
+  }
+
+  :global([data-width='middle']) .bird :global(svg),
+  :global([data-width='narrow']) .bird :global(svg) {
+    width: 32px;
+    height: 32px;
+  }
+
+  :global([data-width='narrow']) {
+    .row {
+      padding: 12px 12px 12px 10px;
+    }
+
+    .facts {
+      gap: 6px;
+    }
+
+    .count + .count {
+      min-width: 30px;
+      margin-left: 2px;
+    }
+
+    .facts:has(:global(.badly)) {
+      flex-wrap: wrap;
+    }
+  }
+
+  :global([data-width='phone']) {
+    .row {
+      padding: 13px 18px;
+      border-radius: 0;
+    }
+
+    .row[aria-current] {
+      background: none;
+      box-shadow: none;
+    }
+
+    .row[aria-current]:not(.unread) .title {
+      color: var(--text-2);
+    }
+
+    .title {
+      font-size: 15.5px;
+      line-height: 21px;
+    }
+
+    .further.said .title {
+      height: 42px;
+    }
+  }
+</style>

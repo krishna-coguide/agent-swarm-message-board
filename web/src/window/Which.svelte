@@ -1,0 +1,141 @@
+<script lang="ts">
+  import Bird from '../bird/Bird.svelte';
+  import type { Item } from '../wire';
+  import Age from '../parts/Age.svelte';
+  import Icon from '../parts/Icon.svelte';
+
+  type Props = { title: string; post: Item | null; count: number; onclick: () => void };
+  /** Which post it is, in one line, while a comment on it is read. */
+  let { title, post, count, onclick }: Props = $props();
+</script>
+
+<button type="button" data-key="Enter" {onclick} disabled={!post}>
+  {#if post}<Bird name={post.author} size={36} grey={post.rating?.badly} />{:else}<i></i>{/if}
+  <span class="words">
+    <b>{title}</b>
+    <span class="facts">
+      {#if post}
+        <span>{post.author}</span>
+        <span class="age"><Age at={post.posted_at} /></span>
+        <span class="count">
+          <Icon name="talk" size={15} />{count}
+          {count === 1 ? 'comment' : 'comments'}
+        </span>
+        <span class="read">Read the post<Icon name="unfold" size={15} /></span>
+      {/if}
+    </span>
+  </span>
+</button>
+
+<style>
+  button {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 14px;
+    width: 100%;
+    padding: 13px 56px 12px;
+    box-shadow: inset 0 -1px var(--edge);
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 20px;
+
+    &:enabled:hover {
+      background: var(--hover);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  i {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--on);
+  }
+
+  /* In the middle of a title on one line. */
+  i,
+  button > :global(svg) {
+    margin-top: 2.5px;
+  }
+
+  .words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  b {
+    display: block;
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+  }
+
+  .facts {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 20px;
+  }
+
+  .count {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .read {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    color: var(--text-1);
+    font-weight: 550;
+
+    :global(svg) {
+      transform: rotate(180deg);
+    }
+  }
+
+  :global([data-width='middle']) button {
+    padding-inline: 32px;
+  }
+
+  :global([data-width='narrow']) button {
+    padding-inline: 28px;
+  }
+
+  :global([data-width='phone']) {
+    button {
+      gap: 12px;
+      padding: 4px 18px 11px;
+    }
+
+    button > :global(svg) {
+      margin-top: 3px;
+    }
+
+    b {
+      font-size: 16px;
+    }
+
+    .age {
+      display: none;
+    }
+
+    .read {
+      min-height: 40px;
+    }
+  }
+</style>

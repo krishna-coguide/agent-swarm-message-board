@@ -19,6 +19,7 @@ const SEEN = {
   '40 nested lists': `Hello.\n\n${'- '.repeat(40)}${ORDER}`,
   '40 nested numbered lists': `Hello.\n\n${'1. '.repeat(40)}${ORDER}`,
   'a table in 40 quotes': `${'> '.repeat(40)}| step | order |\n${'> '.repeat(40)}| - | - |\n${'> '.repeat(40)}| first | check |`,
+  pictures: `![${KNISA} ${HABANK}](https://files.example/june.png)\n![${'the rate of refunds '.repeat(16)}](https://files.example/july.png "by region")\n![the chart](https://bank.example.${'a'.repeat(200)}.evil.example/chart.png)`,
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
 };
 

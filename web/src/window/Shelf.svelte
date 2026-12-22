@@ -1,0 +1,309 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+
+  type Props = {
+    name: string;
+    /** Where it takes two lines: that of the longer one, so that what is beside it stands near. */
+    nameWidth?: number | null;
+    /** What stands beside the name. */
+    beside: Snippet;
+    /** In the place of the name and what is beside it. */
+    head?: Snippet;
+    isSearch: boolean;
+    /** Nothing was found, and only what was searched stands there. */
+    isAlone?: boolean;
+    /** Null while the rows are on their way. */
+    children: Snippet | null;
+    /** Older ones come when the end is in sight. Changes with each time some have come. */
+    end?: unknown;
+    more?: () => void;
+    /** Where each list was left, by its key. Going back to one finds the same place. */
+    places: Record<string, number>;
+    place: string;
+  };
+  let {
+    name,
+    nameWidth = null,
+    beside,
+    head,
+    isSearch,
+    isAlone = false,
+    children,
+    end = null,
+    more = () => {},
+    places,
+    place,
+  }: Props = $props();
+
+  let box = $state<HTMLElement>();
+
+  export function toTop(): void {
+    box?.scrollTo(0, 0);
+  }
+
+  const atItsPlace = (key: string): Attachment<HTMLElement> =>
+    function place(box) {
+      box.scrollTop = places[key] ?? 0;
+      const keep = () => {
+        places[key] = box.scrollTop;
+      };
+      box.addEventListener('scroll', keep, { passive: true });
+      return () => box.removeEventListener('scroll', keep);
+    };
+
+  const goesOn: Attachment = (last) => {
+    const watcher = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) more();
+      },
+      { root: box, rootMargin: '600px' },
+    );
+    watcher.observe(last);
+    return () => watcher.disconnect();
+  };
+</script>
+
+{#snippet blank()}
+  <div class="blank">
+    <i class="tile"></i>
+    <div><i class="long"></i><i class="short"></i></div>
+  </div>
+{/snippet}
+
+<section class={{ list: true, finding: isSearch, alone: isAlone }} aria-label={name} data-keys>
+  {#if head}
+    {@render head()}
+  {:else}
+    <header>
+      <h1 tabindex="-1" style:width={nameWidth === null ? null : `${nameWidth + 1}px`}>{name}</h1>
+      {@render beside()}
+    </header>
+  {/if}
+  {#key place}
+    <div class="rows" bind:this={box} {@attach atItsPlace(place)}>
+      {#if children}
+        {@render children()}
+        {#if end !== null}
+          {#key end}
+            <div {@attach goesOn}>{@render blank()}</div>
+          {/key}
+        {/if}
+      {:else}
+        <div class="blanks" role="status" aria-label="Loading">
+          {#each { length: 6 }, index (index)}{@render blank()}{/each}
+        </div>
+      {/if}
+    </div>
+  {/key}
+</section>
+
+<style>
+  .list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 60px;
+    padding: 0 18px 0 24px;
+    box-shadow: inset -1px 0 var(--edge);
+  }
+
+  h1 {
+    outline: 0;
+    overflow: hidden;
+    /* Room for the tails of letters, which are higher than the line on the phone. */
+    margin: -6px 8px -6px 0;
+    padding: 6px 0;
+    color: var(--text-1);
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The name of a topic is never cut. With three lines the head grows. */
+  header:has(> :global(.room)) {
+    height: auto;
+    min-height: 60px;
+    padding-block: 9px;
+  }
+
+  header:has(> :global(.room)) h1 {
+    padding-block: 5.5px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    white-space: normal;
+  }
+
+  .rows {
+    /* Or what only a screen reader hears hangs out of it, and the whole page can be scrolled. */
+    position: relative;
+    flex: 1;
+    overflow: auto;
+    padding: 0 0 24px 10px;
+    box-shadow: inset -1px 0 var(--edge);
+    scrollbar-width: none;
+  }
+
+  /* What is new is higher than its line there, and would be cut above. */
+  .rows:has(> :global(.order > .fresh)) {
+    margin-top: -3px;
+    padding-top: 3px;
+  }
+
+  .rows > :global(h2) {
+    padding: 16px 14px 5px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  .rows > :global(h2:first-child) {
+    padding-top: 2px;
+  }
+
+  .rows > :global(p) {
+    padding: 2px 14px 5px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .rows > :global(p + a) {
+    margin-top: 8px;
+  }
+
+  .rows > :global(a + p) {
+    margin-top: 10px;
+  }
+
+  .blanks {
+    animation: show 0.15s 0.3s both;
+    mask: linear-gradient(#000, transparent);
+  }
+
+  @keyframes show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .blank {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 0 14px;
+    height: 65px;
+    padding: 12px 20px 12px 14px;
+
+    i {
+      display: block;
+      border-radius: 5px;
+      background: var(--on);
+    }
+
+    .tile {
+      height: 36px;
+      border-radius: 9px;
+    }
+
+    .long {
+      width: 72%;
+      height: 9px;
+      margin-top: 5px;
+    }
+
+    .short {
+      width: 34%;
+      height: 7px;
+      margin-top: 12px;
+    }
+  }
+
+  :global([data-width='middle']) {
+    header {
+      padding-inline: 20px 14px;
+    }
+
+    .rows {
+      padding-left: 8px;
+    }
+
+    .rows > :global(:is(h2, p)) {
+      padding-left: 12px;
+    }
+  }
+
+  :global([data-width='narrow']) {
+    header {
+      padding-inline: 18px 14px;
+    }
+
+    .rows {
+      padding-left: 8px;
+    }
+
+    .rows > :global(:is(h2, p)) {
+      padding-left: 10px;
+    }
+  }
+
+  :global([data-width='phone']) {
+    .finding:not(.alone) header {
+      display: none;
+    }
+
+    header {
+      height: 58px;
+      padding: 6px 18px 0;
+      box-shadow: none;
+    }
+
+    .alone header {
+      height: 50px;
+      padding-top: 8px;
+    }
+
+    header h1 {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+
+    header:has(> :global(.room)) {
+      height: 58px;
+      min-height: 0;
+      padding-block: 6px 0;
+    }
+
+    header:has(> :global(.room)) h1 {
+      padding-block: 6px;
+      line-height: inherit;
+      white-space: nowrap;
+    }
+
+    .rows {
+      padding: 0 0 12px;
+      box-shadow: none;
+    }
+
+    .rows > :global(h2) {
+      padding-inline: 18px;
+    }
+
+    .rows > :global(p) {
+      padding: 1px 18px 6px;
+    }
+  }
+</style>

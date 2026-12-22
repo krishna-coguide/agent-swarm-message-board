@@ -1,0 +1,335 @@
+<script lang="ts">
+  import { getAbortSignal, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import type { Board } from '../board/board';
+  import type { Room } from '../frame/Frame.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import { isTyping } from '../parts/keys';
+  import { addressOf, goTo, newPostIn } from '../router';
+  import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
+  import { type Around, NOBODY, speakingWith } from './company';
+  import Portrait from './Portrait.svelte';
+  import { Heard } from './heard.svelte';
+  import Said from './Said.svelte';
+  import Way from './Way.svelte';
+  import { wayBack } from './way';
+
+  type Props = {
+    board: Board;
+    choice: Choice;
+    /** Another name is another page: made anew with `{#key}`. */
+    name: string;
+    room: Room;
+  };
+  let { board, choice, name, room }: Props = $props();
+
+  const source = $derived({ type: 'author', name } as const);
+  const list = $derived(board.list(source, ''));
+  const rows = $derived(rowsOf(list));
+  const heard = $derived(new Heard(board, getAbortSignal()));
+  const isLoaded = $derived(list.rows !== null);
+  const isSilent = $derived(isLoaded && rows.length === 0);
+  const isPhone = $derived(room.width === 'phone');
+  /** Beside an open post the same list stands in another form, with a place of its own. */
+  const place = $derived(`page of ${name}`);
+
+  const way = untrack(() => wayBack(board.swarm, name));
+
+  let round = $state(0);
+  const isKnown = $derived(isLoaded && room.moving.answer !== null);
+  // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
+  const around = $derived.by(() => {
+    // After more than 200 new ones the list comes a moment later.
+    void [round, list.talksWith];
+    return isKnown ? untrack(gather) : null;
+  });
+
+  /** Another one with each of these: the rows may be from an earlier visit until the first answer. */
+  const opening = $derived([round, list.talksWith]);
+
+  function gather(): Around {
+    return {
+      talksWith: list.talksWith ?? NOBODY,
+      speaking: speakingWith(name, rows, room.moving.answer?.topics ?? []),
+      rating: rows[0]?.listed.rating ?? null,
+    };
+  }
+
+  // On the phone nothing stands open beside it. Who has not come back finds its beginning there: a
+  // step back always leaves one ahead.
+  const isNew = untrack(() => isPhone && 'navigation' in window && !navigation.canGoForward);
+  if (isNew) untrack(() => (choice.places[place] = 0));
+
+  /** The sentence whose two sides are shown. Whoever comes back finds the one she had opened. */
+  let held = $state(isNew ? null : untrack(() => choice.lastOpen));
+  let isNameSeen = $state(true);
+  let page = $state<HTMLElement>();
+  let words = $state<HTMLElement>();
+  /** On the phone all of the page scrolls, else the sentences alone. */
+  const box = $derived(isPhone ? page : words);
+
+  const itemAt = (target: EventTarget | null) =>
+    target instanceof Element
+      ? Number(target.closest<HTMLElement>('[data-item]')?.dataset.item) || null
+      : null;
+  const sentences = () => [...(words?.querySelectorAll<HTMLElement>('[data-item]') ?? [])];
+
+  /** The pointer lets go only of what the keyboard does not hold. */
+  function letGo(): void {
+    held = itemAt(words?.querySelector(':focus-visible') ?? null);
+  }
+
+  /** Runs once all of it stands there. Beside the post she can have gone on to another sentence. */
+  const atItsPlace: Attachment = (element) => {
+    // `box` is not bound yet.
+    const scrolling = isPhone ? element.parentElement : element;
+    if (!scrolling) return;
+    scrolling.scrollTop = untrack(() => choice.places[place]) ?? 0;
+    const lit = untrack(() => sentences().find((one) => itemAt(one) === held));
+    lit?.scrollIntoView({ block: 'nearest' });
+    // The keyboard goes on from there.
+    lit?.querySelector<HTMLElement>('h2 a')?.focus({ preventScroll: true });
+    let from = scrolling.scrollTop;
+    const keep = () => {
+      if (scrolling.scrollTop === from) return;
+      from = scrolling.scrollTop;
+      choice.places[place] = from;
+      if (isPhone) held = null;
+    };
+    scrolling.addEventListener('scroll', keep, { passive: true });
+    return () => scrolling.removeEventListener('scroll', keep);
+  };
+
+  const opened: Attachment = () => untrack(() => list.opened());
+
+  const goesOn: Attachment = (end) => {
+    const watcher = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) list.more();
+      },
+      { root: box, rootMargin: '600px' },
+    );
+    watcher.observe(end);
+    return () => watcher.disconnect();
+  };
+
+  function letIn(): void {
+    const { waiting } = list;
+    list.letIn();
+    if (waiting === 0) return;
+    round += 1;
+    choice.places[place] = 0;
+    box?.scrollTo(0, 0);
+  }
+
+  // As in the window.
+  $effect.pre(() => {
+    if (choice.pressed !== keyOf({ source, words: '', item: null })) return;
+    untrack(letIn);
+    choice.pressed = null;
+  });
+
+  function step(by: 1 | -1): void {
+    const all = sentences();
+    const from = all.findIndex((one) => itemAt(one) === held);
+    const next = all[from < 0 ? 0 : from + by];
+    next?.querySelector<HTMLElement>('h2 a')?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** First it lets go of a sentence, then it leads to where she came from. */
+  function goBack(): void {
+    if (document.querySelector(':popover-open')) return;
+    if (rows.every(({ listed }) => listed.item !== held)) {
+      way.go();
+      return;
+    }
+    words?.querySelector<HTMLElement>(':focus')?.blur();
+    held = null;
+  }
+
+  function press(event: KeyboardEvent): void {
+    if (room.isBehind || event.defaultPrevented || isTyping(event)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const does = actionOf(event);
+    if (!does) return;
+    event.preventDefault();
+    does();
+  }
+
+  function actionOf({ key }: KeyboardEvent): (() => void) | undefined {
+    switch (key) {
+      case 'j':
+      case 'ArrowDown':
+        return () => step(1);
+      case 'k':
+      case 'ArrowUp':
+        return () => step(-1);
+      case 'n':
+        return letIn;
+      case 'c':
+        return () => goTo(newPostIn(board.swarm, null), 'push');
+      case 'Escape':
+        return goBack;
+    }
+  }
+</script>
+
+<svelte:window onkeydown={press} />
+
+<div class={{ somebody: true, silent: isSilent }} bind:this={page}>
+  {#if isPhone}
+    <Way
+      {way}
+      {name}
+      isBadly={rows[0]?.listed.rating?.badly ?? false}
+      isNamed={!isNameSeen}
+      onup={() => page?.scrollTo(0, 0)}
+    />
+  {/if}
+  <div class="wall">
+    <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+  </div>
+  {#if !isSilent}
+    <section
+      class="words"
+      aria-label="What {name} has said"
+      bind:this={words}
+      onpointermove={({ target, pointerType }) => {
+        // Not when the page alone has moved, under the keys.
+        if (pointerType === 'mouse') held = itemAt(target) ?? held;
+      }}
+      onpointerleave={({ pointerType }) => {
+        if (pointerType === 'mouse') letGo();
+      }}
+      onfocusin={({ target }) => (held = itemAt(target) ?? held)}
+      onfocusout={letGo}
+      {@attach isLoaded && opened}
+      {@attach isLoaded && atItsPlace}
+    >
+      {#if list.waiting && board.offlineSince === null}
+        <button type="button" class="fresh" data-key="n" onclick={letIn}>
+          <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
+        </button>
+      {/if}
+      {#each rows as row (row.listed.item)}
+        <Said
+          {board}
+          {heard}
+          {row}
+          {rows}
+          href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
+          isHeld={held === row.listed.item}
+          round={opening}
+        />
+      {/each}
+      {#if list.hasMore}{#key rows.length}<div {@attach goesOn}></div>{/key}{/if}
+    </section>
+  {/if}
+</div>
+
+<style>
+  .somebody {
+    --wall: clamp(300px, 100% - 700px, 480px);
+
+    position: relative;
+    min-height: 0;
+    background: var(--sheet);
+  }
+
+  .wall {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--wall);
+    overflow: hidden;
+    background: var(--list);
+    box-shadow: inset -1px 0 var(--edge);
+  }
+
+  .silent {
+    background: var(--list);
+
+    .wall {
+      box-shadow: none;
+    }
+  }
+
+  .words {
+    --side: calc((100% - var(--wall) - 480px) / 2);
+
+    position: absolute;
+    z-index: 0;
+    inset: 0 0 0 var(--wall);
+    overflow: auto;
+    padding: 22px max(40px, var(--side)) 60px max(calc(var(--wall) * 0.23), var(--side));
+    scrollbar-width: none;
+  }
+
+  /* The list ends softly. */
+  .somebody:not(.silent)::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: var(--wall);
+    height: 40px;
+    background: linear-gradient(to top, var(--sheet), transparent);
+    content: '';
+    pointer-events: none;
+  }
+
+  /* It hangs above the first sentence, so that nothing moves when it comes. */
+  .fresh {
+    position: sticky;
+    z-index: 2;
+    /* Counted from inside the padding. */
+    top: -16px;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    height: 26px;
+    margin: -16px auto -10px;
+    padding: 0 10px 0 7px;
+    border-radius: 13px;
+    background: var(--on);
+    color: var(--text-1);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 550;
+
+    &:hover {
+      background: var(--edge-strong);
+    }
+  }
+
+  :global([data-width='phone']) {
+    .somebody {
+      overflow: hidden auto;
+      scrollbar-width: none;
+
+      &::after {
+        display: none;
+      }
+    }
+
+    .wall {
+      position: static;
+      width: 100%;
+      box-shadow: none;
+    }
+
+    .words {
+      position: relative;
+      inset: auto;
+      overflow: visible;
+      padding: 0 18px 24px;
+    }
+
+    .fresh {
+      top: 56px;
+      height: 34px;
+      margin: 8px auto -42px;
+      padding: 0 14px 0 10px;
+      border-radius: 17px;
+    }
+  }
+</style>
