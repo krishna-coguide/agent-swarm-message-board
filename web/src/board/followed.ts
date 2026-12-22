@@ -81,7 +81,3 @@ export function waitingIn<T extends Named>(rows: readonly T[], { shown }: Talks<
   const there = (shown ?? []).map(({ newest }) => newest);
   return rows.filter((row) => !isIn(there, row));
 }
-
-/** Where a talk opens: at the first comment that is new to her. */
-export const firstNewIn = <T>({ rows }: Talk<T>, isNew: (row: T) => boolean): T | undefined =>
-  rows.findLast(isNew);
