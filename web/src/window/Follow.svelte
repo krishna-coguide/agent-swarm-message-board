@@ -1,26 +1,50 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
-  import type { Source } from '../wire';
+  import type { Follows, Source } from '../wire';
+  import FullNote from './FullNote.svelte';
+  import { type Full, fullOf } from './full';
 
   type Props = {
     board: Board;
-    source: Extract<Source, { name: string }>;
-    /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself. */
+    source: Extract<Source, { name: string }> | { type: 'post'; item: number };
+    /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself.
+     * That of a post is always named, and says beside it what follows from it. */
     look?: 'word' | 'button' | 'named';
+    /** Why the last press did nothing, for a place that has more room to say it. */
+    onfull?: (full: Full | null) => void;
   };
-  let { board, source, look = 'button' }: Props = $props();
+  let { board, source, look = 'button', onfull }: Props = $props();
 
-  const isTopic = $derived(source.type === 'topic');
-  const isFollowed = $derived(
-    board.following?.[isTopic ? 'topics' : 'authors'].includes(source.name) ?? false,
-  );
+  const isPost = $derived(source.type === 'post');
+  const whom = $derived(source.type === 'post' ? 'this post' : source.name);
+  const isNamed = $derived(look === 'named' || isPost);
+  const isFollowed = $derived.by(() => {
+    if (!board.following) return false;
+    const { topics, authors, posts } = board.following;
+    if (source.type === 'post') return posts.includes(source.item);
+    return (source.type === 'topic' ? topics : authors).includes(source.name);
+  });
+  /** Why the last press did nothing. */
+  let full = $state.raw<Full | null>(null);
+  let note = $state<HTMLElement>();
 
   async function press() {
-    const [topics, authors] = isTopic ? [[source.name], []] : [[], [source.name]];
-    const part = { topics, authors, posts: [], everything: false };
+    const part: Follows = {
+      topics: source.type === 'topic' ? [source.name] : [],
+      authors: source.type === 'author' ? [source.name] : [],
+      posts: source.type === 'post' ? [source.item] : [],
+      everything: false,
+    };
+    full = null;
     if (!isFollowed) {
-      await board.ask({ type: 'subscribe', name: 'following', add: part });
+      const answer = await board.ask({ type: 'subscribe', name: 'following', add: part });
+      const isFull = answer.type === 'refused' && answer.refusal.code === 'invalid';
+      if (isFull && board.following) full = fullOf(board.following, board.me);
+      onfull?.(full);
+      await tick();
+      note?.scrollIntoView({ block: 'nearest' });
       return;
     }
     const answer = await board.ask({
@@ -38,20 +62,28 @@
 <button
   type="button"
   class={{ quiet: look === 'word' }}
-  aria-label={look === 'named' ? undefined : `Follow ${source.name}`}
+  aria-label={isNamed ? undefined : `Follow ${whom}`}
   aria-pressed={isFollowed}
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}
 >
   <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
   <span class="act">
-    {isFollowed ? 'Following' : 'Follow'}{look === 'named' ? ` ${source.name}` : ''}
+    {isFollowed ? 'Following' : 'Follow'}{isNamed ? ` ${whom}` : ''}
   </span>
 </button>
 {#if look === 'named'}
   <!-- As wide as it gets. Whoever places it by its width counts on that, or it would move away when
        it is pressed. -->
-  <span class="widest" aria-hidden="true"><Icon name="check" />Following {source.name}</span>
+  <span class="widest" aria-hidden="true"><Icon name="check" />Following {whom}</span>
+{/if}
+{#if isPost}
+  <small role="status" bind:this={note}>
+    {#if isFollowed}
+      New comments come to your Inbox.
+    {:else if full}<FullNote {full} />
+    {/if}
+  </small>
 {/if}
 
 <style>
@@ -137,6 +169,22 @@
       position: absolute;
       inset: -12px -12px 0 -10px;
       content: '';
+    }
+  }
+
+  /* Beside the button on two lines at most. What has two sentences stands below it if either needs
+   * more than one. */
+  small {
+    flex: 1 1 0;
+    min-width: 0;
+    scroll-margin-bottom: 16px;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 18px;
+    text-wrap: balance;
+
+    &:has(:global(.way)) {
+      flex-basis: max-content;
     }
   }
 

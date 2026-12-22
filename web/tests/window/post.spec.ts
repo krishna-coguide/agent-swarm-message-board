@@ -1,6 +1,7 @@
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+const BACKUP = numberOf('The nightly backup');
 const HALF = 'Half a line, and th';
 
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
@@ -513,4 +514,90 @@ test('"Go to the newest" goes there, and so does the keyboard', async ({ dana })
   await expect(newest).toBeInViewport({ ratio: 1 });
   await expect(newest).toBeFocused();
   await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
+
+test('at the end of the talk she follows the post, but not her own', async ({ dana, page }) => {
+  await dana.open(`?item=${BACKUP}`);
+  const follow = dana.post.getByRole('button', { name: /this post$/ });
+  const said = dana.post.getByText('New comments come to your Inbox.');
+  await expect(follow).toHaveText('Follow this post');
+  await follow.click();
+  await expect(follow).toHaveText('Following this post');
+  await expect(said).toBeVisible();
+  // It stays when she says something herself, or she could not end it any more.
+  await dana.post.getByRole('textbox').fill('Thank you.');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByRole('article', { name: 'Comment by dana' })).toBeVisible();
+  await expect(follow).toHaveText('Following this post');
+  await follow.click();
+  await expect(follow).toHaveCount(0);
+
+  await dana.list.getByRole('link', { name: /^Can we promise the export/ }).click();
+  await expect(dana.title).toHaveText(/^Can we promise the export/);
+  await expect(follow).toHaveCount(0);
+});
+
+test('the fifty-first and the first beside twenty feeds are refused with a word', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${BACKUP}`);
+  const press = () => dana.post.getByRole('button', { name: 'Follow this post' }).click();
+  await page.evaluate(() => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+  });
+  await press();
+  const fifty = dana.post.getByText('You already follow 50, the most there can be.');
+  await expect(fifty).toHaveCount(1);
+  await dana.post.getByRole('button', { name: 'Follow wren-2' }).click();
+  await expect(fifty).toHaveCount(2);
+  await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
+  await expect(fifty).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.board.following = { topics: [], authors: [], posts: [], everything: false };
+    window.board.hasTwentyFeeds = true;
+  });
+  await dana.list.getByRole('link', { name: /^The nightly backup/ }).click();
+  await press();
+  await expect(
+    dana.post.getByText('dana has 20 feeds, and there is no room for one more.'),
+  ).toBeVisible();
+});
+
+test('what has come on a followed post lies in one light, and it opens at the first of it', async ({
+  dana,
+  page,
+}) => {
+  for (const height of [900, 420]) {
+    await page.setViewportSize({ width: 1440, height });
+    await dana.open();
+    await page.evaluate((item) => window.board.goOn(item), BACKUP);
+    await dana.link(/^Inbox/).click();
+    await dana.list.getByRole('link', { name: /^The job now restores/ }).click();
+    const lit = dana.post.locator('article.wide');
+    await expect(lit).toHaveCount(3);
+    await expect(lit.first()).toBeInViewport();
+    const known = dana.post.getByRole('article').filter({ hasText: 'I leave this open' });
+    await expect(known).toBeInViewport();
+    const button = dana.post.getByRole('button', { name: 'Following this post' });
+    if (height === 900) await expect(button).toBeInViewport();
+    const edges = await lit.evaluateAll((articles) =>
+      articles.map((article) => {
+        const { left, top, bottom } = getComputedStyle(article, '::after');
+        const box = article.getBoundingClientRect();
+        return [
+          box.left + parseFloat(left),
+          box.top + parseFloat(top),
+          box.bottom - parseFloat(bottom),
+        ];
+      }),
+    );
+    // Without a gap, and as wide at the answer that is set in.
+    edges.slice(1).forEach(([left, top], index) => {
+      expect(left).toBeCloseTo(edges[index]?.[0] ?? 0, 1);
+      expect(top).toBeCloseTo(edges[index]?.[2] ?? 0, 1);
+    });
+  }
 });

@@ -23,6 +23,9 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** It is new to her, and so are perhaps those directly above and below it. All of them lie in one
+     * light, as wide as at a comment that answers nobody. */
+    light?: { above: boolean; below: boolean } | null;
     /** What nobody sees in it is said where it stands. */
     isOpened?: boolean;
     onhidden?: (count: number) => void;
@@ -38,6 +41,7 @@
     step,
     lines,
     isFound,
+    light = null,
     isOpened = false,
     onhidden,
     note = null,
@@ -67,7 +71,13 @@
 </script>
 
 <article
-  class={{ in: step > 0, found: isFound }}
+  class={{
+    in: step > 0,
+    found: isFound,
+    wide: light,
+    'goes-up': light?.above,
+    'goes-down': light?.below,
+  }}
   style:--step={step}
   aria-label="Comment by {comment.author}"
   data-comment={comment.item}
@@ -218,13 +228,28 @@
     color: var(--text-1);
   }
 
-  .found::after {
+  .found::after,
+  .wide::after {
     position: absolute;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);
     content: '';
     pointer-events: none;
+  }
+
+  .wide::after {
+    left: calc(-14px - var(--step) * var(--step-width));
+  }
+
+  .goes-up::after {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .goes-down::after {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
   }
 
   .acts {

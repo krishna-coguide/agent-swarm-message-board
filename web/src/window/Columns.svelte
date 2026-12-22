@@ -72,7 +72,20 @@
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
-  const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
+  /** What has come on a post she follows, as it was when she opened it: read, nothing of it is new. */
+  const news = $derived.by(() => {
+    void key;
+    return untrack(() => open?.board.newsAround(open.item)) ?? [];
+  });
+  /** Then the post stands there with all of it, and not only the comment that the list shows. */
+  const item = $derived.by(() => {
+    if (!open) return null;
+    const kind = news.length ? open.board.row(open.item)?.listed.kind : undefined;
+    return kind?.type === 'comment' ? kind.on : open.item;
+  });
+  const isGone = $derived(
+    open !== null && item !== null && open.board.thread(item).post === 'gone',
+  );
   let isTouched = $state(false);
   $effect(() => {
     isTouched = false;
@@ -235,14 +248,15 @@
       <Nowhere address={lost} />
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
-    {:else if open && key !== null}
+    {:else if open && key !== null && item !== null}
       {#key key}
         <!-- It stays as it is while a file is read in its place. -->
         <div class={{ whole: true, under: opened }} inert={opened !== null}>
           <Post
             bind:this={post}
             board={open.board}
-            item={open.item}
+            {item}
+            {news}
             isWhole={whole.includes(key)}
             {isUnasked}
             isInInbox={isInbox}

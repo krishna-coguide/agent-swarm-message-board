@@ -30,8 +30,7 @@ test('a followed post has one row and counts one, however many speak', async ({ 
   await press(page, 'Follow the post');
   server.store('pip', 1, 'c3');
   server.store('wren-2', 1, 'c4');
-  await expect(number(page)).toHaveText('Inbox: 1');
-  await press(page, '1 new in the inbox');
+  await letIn(page);
   await expect(inbox(page)).toHaveText([/^c4, new, around it 3 4/]);
   await read(page, 0);
   await expect(number(page)).toHaveText('Inbox: 0');

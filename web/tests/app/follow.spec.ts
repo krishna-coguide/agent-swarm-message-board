@@ -20,3 +20,19 @@ test('what is said to her comes before what is said on posts she follows', async
   await expect(rows.nth(0)).toContainText('Nine days.');
   await expect(rows.nth(2)).toContainText('@dana can you look?');
 });
+
+test('the row of a followed post opens the post, with all that is new in one light', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  server.following = [1];
+  server.store('pip', 1, 'It holds.');
+  server.store('wren-2', 1, 'Nine days.');
+  await server.open(page);
+  await page.goto('/s/atlas/inbox');
+  await page.locator('.rows a').click();
+  await expect(page.locator('[data-comment="2"].wide')).toBeVisible();
+  await expect(page.locator('[data-comment="3"].wide')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Following this post' })).toBeVisible();
+});

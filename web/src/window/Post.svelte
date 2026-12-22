@@ -16,6 +16,8 @@
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
+  import type { Full } from './full';
+  import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
@@ -39,6 +41,8 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** Its comments that are new to her, the oldest first, if she comes for those. */
+    news: readonly number[];
     /** The list opened it by itself. It counts as read only once she does something with it. */
     isUnasked: boolean;
     /** Beside the Inbox it still counts as unread as long as it lies open. */
@@ -60,6 +64,7 @@
     board,
     item,
     isWhole,
+    news,
     isUnasked,
     isInInbox,
     besideAuthor,
@@ -404,6 +409,46 @@
     return () => watcher.disconnect();
   };
 
+  /** She has read the talk before, up to here. Where it goes on stands in sight, and the last one
+   * she knows above it. If all of it has room, with the button below, the end of the page does. */
+  const atItsNews: Attachment = (comments) => {
+    const box = comments.parentElement;
+    const [first] = untrack(() => news);
+    if (!box || first === undefined) return;
+    const watcher = new ResizeObserver(() => {
+      if (box.querySelector('.first, .markdown:empty')) return;
+      const top = comments.querySelector<HTMLElement>(`[data-comment="${first}"]`)?.offsetTop;
+      if (top === undefined) return;
+      const end = box.scrollHeight - box.clientHeight;
+      box.scrollTo({ top: Math.min(top - box.clientHeight / 4, end), behavior: 'instant' });
+      watcher.disconnect();
+    });
+    for (const child of box.children) if (child !== room) watcher.observe(child);
+    return () => watcher.disconnect();
+  };
+  // They may lie behind what was not read yet, or wait because she had the post open before.
+  $effect(() => {
+    if (!news.length || comments.some(({ item }) => item === news[0])) return;
+    const last = thread.parts.at(-1);
+    if (last && 'type' in last) last.readLast();
+    else if (thread.waiting.length) thread.letIn();
+  });
+
+  const isLit = (part: Item | Unshown | undefined) =>
+    part !== undefined && !('type' in part) && news.includes(part.item);
+  const lightAt = (index: number) =>
+    isLit(parts[index]) ? { above: isLit(parts[index - 1]), below: isLit(parts[index + 1]) } : null;
+
+  /** Whoever wrote the post or a comment hears of every comment anyway. */
+  const canFollowPost = $derived.by(() => {
+    if (!post || !board.following || isOpenEnded || post.author === board.me) return false;
+    return (
+      board.following.posts.includes(post.item) ||
+      comments.every(({ author }) => author !== board.me)
+    );
+  });
+  let full = $state.raw<Full | null>(null);
+
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
     const fold = (box: HTMLElement) => {
@@ -511,7 +556,9 @@
               <Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody>
             </b>
             {#if isFollowBehind && canFollow}
-              <span class="behind"><Follow {board} source={author} look="word" /></span>
+              <span class="behind">
+                <Follow {board} source={author} look="word" onfull={(why) => (full = why)} />
+              </span>
             {/if}
             {#if !isCovering}
               <span bind:offsetWidth={ratedWidth}><Rated rating={head.rating} /></span>
@@ -535,13 +582,19 @@
               <span class="record"><Rated rating={head.rating} /></span>
             {/if}
           </p>
+          {#if full && isFollowBehind}
+            <p class="full" role="status"><span><FullNote {full} /></span></p>
+          {/if}
         </div>
         {#if canFollow && !isCovering}
           <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
-            <Follow {board} source={author} look="named" />
+            <Follow {board} source={author} look="named" onfull={(why) => (full = why)} />
           </span>
         {/if}
       </div>
+      {#if full && !isFollowBehind}
+        <p class="full below" role="status"><FullNote {full} /></p>
+      {/if}
     {/if}
     {#if post}
       {@render text(post)}
@@ -563,6 +616,7 @@
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
       {@attach atItsPlace}
       {@attach isComment && triesRoom}
+      {@attach atItsNews}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
@@ -587,6 +641,7 @@
               step={steps[index] ?? 0}
               lines={linesAt(steps, index)}
               isFound={part.item === item}
+              light={lightAt(index)}
               {isOpened}
               onhidden={(count) => hiddenIn.set(part.item, count)}
               note={noteOn(part)}
@@ -601,6 +656,11 @@
       {/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
+    {#if canFollowPost}
+      <div class={{ end: true, only: count === 0 && unsettled.length === 0 }}>
+        <Follow {board} source={{ type: 'post', item: post.item }} />
+      </div>
+    {/if}
     <div bind:this={room} hidden={!isHeld}></div>
   {/if}
 </div>
@@ -842,7 +902,7 @@
     }
   }
 
-  .trying > :is(.text, .comments) {
+  .trying > :is(.text, .comments, .end) {
     visibility: hidden;
   }
 
@@ -905,6 +965,40 @@
     );
 
     padding-top: 20px;
+  }
+
+  /* It ends the talk, and is not in the column of its comments: there it would be about whoever spoke
+   * last. */
+  .end {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+    margin-top: 22px;
+    padding: 16px 0 10px;
+    border-top: 1px solid var(--edge-strong);
+  }
+
+  /* The line below the post is right above it. */
+  .only {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .full {
+    color: var(--text-2);
+  }
+
+  /* 8 below the button, which ends 4 above the bird. */
+  .below {
+    width: max-content;
+    max-width: 50%;
+    margin: -14px 0 18px auto;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: right;
   }
 
   .opening {
@@ -987,6 +1081,13 @@
     .hidden {
       flex-basis: 100%;
       margin-left: 0;
+    }
+
+    /* The whole row takes the thumb. */
+    .end > :global(button::after) {
+      position: absolute;
+      inset: 0;
+      content: '';
     }
   }
 </style>
