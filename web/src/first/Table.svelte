@@ -49,15 +49,16 @@
   });
   const answered = $derived(said.findLast(({ author }) => author !== board.me));
   const progress = $derived(sent?.state.type);
-  const near = $derived.by(() => {
-    const refusal = sent?.state.type === 'refused' ? sent.state.refusal : null;
-    return refusal?.code === 'near_topic' ? refusal.near : null;
-  });
+  const refusal = $derived(sent?.state.type === 'refused' ? sent.state.refusal : null);
+  const near = $derived(refusal?.code === 'near_topic' ? refusal.near : null);
+  const isFull = $derived(refusal?.code === 'cannot_store');
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
    * under New post too. */
-  const given = $derived(isPost && !sent && !now && !hasChosen && shown.trim() ? 'hello' : '');
+  const given = $derived(
+    isPost && !sent && !now && !hasChosen && (shown.trim() || others.length) ? 'hello' : '',
+  );
   const topic = $derived(topicOf(sent?.call.type === 'post' ? sent.call : draft) || given);
   const label = $derived.by(() => {
     if (!isPost && addressee) return `Reply to ${addressee}`;
@@ -100,10 +101,12 @@
   /** Her answer waits at the upper edge of its button, and what is said about it has the place below
    * from the start: so nothing in the room moves while she waits. */
   const isHeld = $derived(!isPost && (sent || problem || unheard || isOffline || isOutdated));
-  /** On the phone only a short word has room beside the button. */
+  /** On the phone it does not fit beside what else stands there. */
   const isWordy = $derived(
-    isPhone && !isOutdated && (progress === 'refused' || problem || unheard),
+    isPhone && !isOutdated && (unheard || (isPost && (problem || (refusal && !isFull)))),
   );
+  /** What is said takes the place of the topic. */
+  const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
   /** More than the name of somebody. */
   const hasWords = $derived(line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
   const canSend = $derived(
@@ -284,7 +287,7 @@
             {@attach follow}></textarea>
         </div>
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
-          {#if isPost && shown && !near && !isUnsure}
+          {#if isPost && (shown || others.length) && !isTopicOut}
             <label class={{ topic: true, named: topic, sending: sent }}>
               <Icon name="hash" />
               <!-- The copy makes the field as wide as the name. -->
@@ -299,6 +302,7 @@
                 readonly={sent !== null}
                 value={topic}
                 onkeydown={press}
+                onfocus={({ currentTarget }) => currentTarget.select()}
                 bind:this={topicField}
                 {@attach topicOnly}
               />
@@ -306,13 +310,16 @@
           {/if}
           <p class="status" role="status">
             {#if isOutdated}
-              <Outdated hasUnkept={board.hasUnkept} />
+              <Outdated
+                hasUnkept={board.hasUnkept}
+                kept={isPhone ? 'It is kept here.' : undefined}
+              />
             {:else if near}
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
-            {:else if sent?.state.type === 'refused'}
-              <b>Not posted.</b>
-              {reasonOf(sent.state.refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+            {:else if sent && refusal}
+              {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
+              {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -326,7 +333,7 @@
               <span>{isPhone ? 'It' : 'Go on writing, it'} is kept here.</span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
-            {:else if isPost && !shown}
+            {:else if isPost && !shown && !others.length}
               <span class="hint">
                 <span>A hello is enough.</span> <span>The next one will find it.</span>
               </span>
@@ -357,8 +364,8 @@
             >
               Post in #{near.name}
             </button>
-          {:else if sent?.state.type === 'refused'}
-            {#if canGoAgain(sent.state.refusal)}
+          {:else if refusal}
+            {#if canGoAgain(refusal)}
               <button type="button" class="send ready" onclick={sendAgain}>Retry</button>
             {:else}
               <button type="button" class="send ready" onclick={change}> Change it </button>
@@ -902,8 +909,24 @@
         font-size: 17px;
       }
 
-      &.held .status {
-        margin: 2px 0 0;
+      &.held {
+        .write {
+          column-gap: 8px;
+        }
+
+        .status {
+          margin: 2px 0 0;
+
+          :global(svg) {
+            display: none;
+          }
+        }
+
+        .send,
+        .status > :global(button) {
+          height: 44px;
+          padding: 0 12px;
+        }
       }
 
       &.wordy {
@@ -913,6 +936,13 @@
 
         .foot {
           display: flex;
+          flex-wrap: nowrap;
+          margin-top: 2px;
+        }
+
+        .status {
+          flex: 1;
+          order: 0;
         }
       }
     }

@@ -27,6 +27,7 @@
   import Told from './Told.svelte';
   import Unfold from './Unfold.svelte';
   import Votes, { balanceOf } from '../parts/Votes.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import Which from './Which.svelte';
 
   type Props = {
@@ -363,8 +364,10 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments.
-    for (const child of element.parentElement?.children ?? []) watcher.observe(child);
+    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
+    // height while the browser reports sizes, and the browser would complain of a loop.
+    for (const child of element.parentElement?.children ?? [])
+      if (child !== room) watcher.observe(child);
     return () => {
       watcher.disconnect();
       cancelAnimationFrame(frame);
@@ -413,7 +416,7 @@
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}{title}{/if}
+      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={title} />{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}

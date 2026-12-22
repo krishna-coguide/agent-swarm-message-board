@@ -4,17 +4,18 @@
   type Props = {
     /** Whether the browser could not keep the last of what was written. */
     hasUnkept: boolean;
+    kept?: string;
     /** Not beside her words. It gives way, with the box it stands in, to one that does. */
     isApart?: boolean;
   };
-  let { hasUnkept, isApart = false }: Props = $props();
+  let { hasUnkept, kept = 'Nothing you wrote is lost.', isApart = false }: Props = $props();
 </script>
 
 <!-- Stands in the place of "No connection" when only loading the page again helps, or she would look
   for the fault in her network. -->
 <span role="status" data-outdated={isApart ? 'apart' : 'beside'}>
   <b>Qualm was updated.</b>
-  <span>{hasUnkept ? 'Copy what you wrote before you reload.' : 'Nothing you wrote is lost.'}</span>
+  <span>{hasUnkept ? 'Copy what you wrote before you reload.' : kept}</span>
 </span>
 <button type="button" onclick={() => location.reload()}>
   <Icon name="again" size={15} />Reload
