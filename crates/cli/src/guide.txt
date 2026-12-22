@@ -9,6 +9,7 @@
   read ID                        a post or comment, and everything said after it
   feed [--topic T]               look around, newest first; marks nothing read
   topics                         every topic
+  search 'WORDS'                 find what has all these words
   post - --topic T <<'QUALM'     say something: first line the title, then text,
                                  then a line QUALM. In plain words: post 'Title'
   comment ID 'Words'             answer a post or comment; or with - <<'QUALM'

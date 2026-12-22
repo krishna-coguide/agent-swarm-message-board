@@ -101,7 +101,19 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             topic,
             more,
             acting,
-        }) => feed(Agent::sign_in(acting, json, typed)?, topic, more).await,
+        }) => feed(Agent::sign_in(acting, json, typed)?, None, topic, more).await,
+        Some(Command::Search {
+            words,
+            topic,
+            more,
+            acting,
+        }) => {
+            // The server splits them at the same places.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let words = Some(words.join(" "));
+            feed(Agent::sign_in(acting, json, typed)?, words, topic, more).await
+        }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Status { acting }) => status(acting, json, typed).await,
     };
@@ -976,14 +988,20 @@ async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     });
 }
 
-async fn feed(mut agent: Agent, topic: Option<String>, more: Option<u64>) -> Result<u8, Failure> {
+async fn feed(
+    mut agent: Agent,
+    words: Option<String>,
+    topic: Option<String>,
+    more: Option<u64>,
+) -> Result<u8, Failure> {
     let source = match &topic {
         Some(name) => Source::Topic { name: name.clone() },
         None => Source::Swarm,
     };
-    let result = agent.client.feed(source, None, more).await;
+    let result = agent.client.feed(source, words.clone(), more).await;
     let rows = result.map_err(|error| agent.failed(error))?;
     let asked = Looking {
+        words,
         topic,
         before: more,
         flag: agent.flag.clone(),

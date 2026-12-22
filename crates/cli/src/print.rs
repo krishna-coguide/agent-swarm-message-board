@@ -3,7 +3,7 @@ pub mod look;
 pub mod pull;
 pub mod skip;
 
-use qualm_wire::{Commented, Follows, Kind, Listed, Posted, is_hidden};
+use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Commented, Follows, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
@@ -338,10 +338,22 @@ impl What {
     }
 }
 
+/// To the length of a title. A row of `feed` or `search` brings more.
+fn shortened(opening: String) -> String {
+    if opening.chars().count() <= COMMENT_OPENING_MAX_CHARS {
+        return opening;
+    }
+    let start: String = opening
+        .chars()
+        .take(COMMENT_OPENING_MAX_CHARS - 1)
+        .collect();
+    return format!("{start}…");
+}
+
 impl Line {
     fn new(item: Listed) -> Line {
         let (what, title) = What::new(item.kind);
-        let title = title.or(item.opening).unwrap_or_default();
+        let title = title.or(item.opening.map(shortened)).unwrap_or_default();
         return Line {
             id: item.item,
             at: item.posted_at,

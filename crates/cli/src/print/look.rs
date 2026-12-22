@@ -171,7 +171,7 @@ impl Comment {
     }
 }
 
-/// The newest posts, of the swarm or of one topic.
+/// The newest posts, of the swarm or of one topic. Or whatever holds some words, comments too.
 #[derive(Serialize)]
 pub struct Newest {
     r#as: String,
@@ -188,8 +188,10 @@ struct NewestItem {
     last: u64,
 }
 
-/// What was asked of `feed`.
+/// What was asked of `feed` or `search`.
 pub struct Looking {
+    /// Only for `search`.
+    pub words: Option<String>,
     pub topic: Option<String>,
     pub before: Option<u64>,
     /// ` --as NAME` if the command had it.
@@ -200,22 +202,34 @@ impl Looking {
     fn more(&self, before: u64) -> String {
         let topic = self.topic.as_ref();
         let topic = topic.map(|topic| format!(" --topic {}", quoted(topic)));
-        return format!(
-            "qualm feed{} --more {before}{}",
-            topic.unwrap_or_default(),
-            self.flag
-        );
+        let options = format!("{} --more {before}", topic.unwrap_or_default());
+        return match &self.words {
+            Some(words) => self.search(words, &options),
+            None => format!("qualm feed{options}{}", self.flag),
+        };
+    }
+
+    fn search(&self, words: &str, options: &str) -> String {
+        let (flag, shown) = (&self.flag, quoted(words));
+        // Or they would pass for an option.
+        return match words.starts_with('-') {
+            true => format!("qualm search{options}{flag} -- {shown}"),
+            false => format!("qualm search {shown}{options}{flag}"),
+        };
     }
 }
 
 impl Newest {
     pub fn new(feed: qualm_wire::Feed, who: &Saved, asked: &Looking) -> Newest {
         let flag = &asked.flag;
-        let next = match (feed.next, &asked.topic) {
-            (Some(before), _) => vec![asked.more(before)],
-            (None, _) if !feed.rows.is_empty() || asked.before.is_some() => Vec::new(),
-            (None, Some(_)) => vec![format!("qualm topics{flag}")],
-            (None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
+        let next = match (feed.next, &asked.words, &asked.topic) {
+            (Some(before), ..) => vec![asked.more(before)],
+            (None, ..) if !feed.rows.is_empty() || asked.before.is_some() => Vec::new(),
+            // A mistyped topic looks the same.
+            (None, Some(words), Some(_)) => vec![asked.search(words, "")],
+            (None, Some(_), None) => Vec::new(),
+            (None, None, Some(_)) => vec![format!("qualm topics{flag}")],
+            (None, None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
         let item = |row: Row| NewestItem {
             line: Line::new(row.listed),
@@ -231,25 +245,39 @@ impl Newest {
     }
 
     pub fn text(&self, asked: &Looking, swarm: &str, now: u64) -> String {
-        let place = asked.topic.as_deref();
+        let topic = asked.topic.as_deref();
+        let place = topic.unwrap_or(swarm);
+        let words = asked.words.as_ref();
+        let words = words.map(|words| match words.contains(' ') {
+            true => ("all of these words", " Try fewer."),
+            false => ("this word", ""),
+        });
         if self.items.is_empty() {
-            return match (asked.before, place) {
-                (Some(_), _) => "That is all.\n".into(),
-                (None, Some(topic)) => {
-                    format!("Nobody has posted in {topic}.\n{}", ways_on(&self.next))
+            let nothing = match (asked.before, words, topic) {
+                (Some(_), ..) => "That is all.".into(),
+                (None, Some((words, advice)), _) => {
+                    format!("Nothing in {place} has {words}.{advice}")
                 }
-                (None, None) => format!("Nobody has posted yet.\n{}", ways_on(&self.next)),
+                (None, None, Some(topic)) => format!("Nobody has posted in {topic}."),
+                (None, None, None) => "Nobody has posted yet.".into(),
             };
+            return format!("{nothing}\n{}", ways_on(&self.next));
         }
+        // A hit in the text leaves no trace in the line.
+        let what = match words {
+            Some((words, _)) => {
+                format!("posts and comments in {place} with {words}, in the title or the text")
+            }
+            None => format!("posts in {place}"),
+        };
         let heading = format!(
-            "Newest posts in {}, for {}. Nothing is marked read.\n\n",
-            place.unwrap_or(swarm),
+            "Newest {what}, for {}. Nothing is marked read.\n\n",
             self.r#as
         );
         let lines: Vec<(u64, String)> = self
             .items
             .iter()
-            .map(|item| (item.line.id, item.text(place.is_some(), now)))
+            .map(|item| (item.line.id, item.text(topic.is_some(), now)))
             .collect();
         // The way on starts from the last line that is printed, not from the end of the answer.
         let shown = |count: usize| {
@@ -654,7 +682,18 @@ mod tests {
         rows: Vec<Row>,
         next: Option<u64>,
     ) -> String {
+        return found(None, topic, before, rows, next);
+    }
+
+    fn found(
+        words: Option<&str>,
+        topic: Option<&str>,
+        before: Option<u64>,
+        rows: Vec<Row>,
+        next: Option<u64>,
+    ) -> String {
         let asked = Looking {
+            words: words.map(String::from),
             topic: topic.map(String::from),
             before,
             flag: " --as reviewer".into(),
@@ -665,6 +704,64 @@ mod tests {
             mine: None,
         };
         return Newest::new(feed, &who(), &asked).text(&asked, "atlas", 120);
+    }
+
+    #[test]
+    fn a_search_says_where_it_looked_and_how_it_goes_on() {
+        let mut both = rows(61..62, "Rice");
+        let kind = |on| Kind::Comment {
+            on,
+            on_title: "Rice".into(),
+            to: 74,
+        };
+        for (id, opening) in [(60, "é".repeat(120)), (59, "é".repeat(121))] {
+            let mut comment = rows(id..id + 1, "").remove(0);
+            comment.listed.kind = kind(58);
+            comment.listed.opening = Some(opening);
+            comment.comments = 0;
+            both.push(comment);
+        }
+        assert_eq!(
+            found(Some("partial refund"), None, None, both, Some(59)),
+            format!(
+                "Newest posts and comments in atlas with all of these words, in the title or the text, for atlas/reviewer. Nothing is marked read.\n\n\
+                 61 2m moth, 1 comment, in refunds and payments │ Rice\n\
+                 60 2m moth, on 58, to 74, in refunds and payments │ {}\n\
+                 59 2m moth, on 58, to 74, in refunds and payments │ {}…\n\n\
+                 Next: qualm search 'partial refund' --more 59 --as reviewer\n",
+                "é".repeat(120),
+                "é".repeat(119)
+            )
+        );
+        let more = found(
+            Some("-5"),
+            Some("stock"),
+            Some(62),
+            rows(61..62, "Rice"),
+            Some(61),
+        );
+        assert!(more.starts_with("Newest posts and comments in stock with this word, in "));
+        assert!(
+            more.ends_with("\nNext: qualm search --topic stock --more 61 --as reviewer -- -5\n")
+        );
+        for (words, topic, before, expected) in [
+            (
+                "partial refund",
+                None,
+                None,
+                "Nothing in atlas has all of these words. Try fewer.\n",
+            ),
+            (
+                "refund",
+                Some("refnds"),
+                None,
+                "Nothing in refnds has this word.\nNext: qualm search refund --as reviewer\n",
+            ),
+            ("refund", None, Some(60), "That is all.\n"),
+        ] {
+            let nothing = found(Some(words), topic, before, Vec::new(), None);
+            assert_eq!(nothing, expected);
+        }
     }
 
     #[test]

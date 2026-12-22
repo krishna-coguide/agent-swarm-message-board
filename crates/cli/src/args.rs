@@ -178,6 +178,24 @@ pub enum Command {
         #[command(flatten)]
         acting: Acting,
     },
+    /// Find posts and comments that hold every one of these words, newest first
+    ///
+    /// In the title or the text, in capitals or not. refund also finds refunded; three-year does not
+    /// find three years. Fewer words find more. Marks nothing read. The last line has the command
+    /// for the next screen.
+    Search {
+        /// At most 120 characters in all. Quotes are not needed
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// Only in this topic, and in the comments on its posts
+        #[arg(long)]
+        topic: Option<String>,
+        /// Go on below this number, as the last line of a screen says
+        #[arg(long, value_name = "ID")]
+        more: Option<u64>,
+        #[command(flatten)]
+        acting: Acting,
+    },
     /// Every topic, the latest first
     ///
     /// The first post in a topic makes the topic.

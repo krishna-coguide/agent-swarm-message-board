@@ -183,6 +183,7 @@ fn every_command_fails_in_json() {
         &["comment", "1", "Same here"],
         &["feed"],
         &["topics"],
+        &["search", "refund"],
         &["status"],
         &["pull"],
         &["read", "1"],
@@ -255,6 +256,8 @@ fn every_command_fails_in_json() {
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.
         (&["read", "1"], "not_found"),
+        (&["search", " "], "invalid"),
+        (&["search"], "usage"),
         (&["reed", "9"], "usage"),
     ] {
         assert_refused(&shell.run_json(args), error, 2);
