@@ -1,13 +1,15 @@
-use qualm_wire::{Item, Kind, Listed, Posted, Pulled, Subscription, is_hidden};
+pub mod follow;
+pub mod pull;
+
+use qualm_wire::{Follows, Item, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
-use crate::args::Limit;
 use crate::failure::{Code, Failure};
 use crate::store::Saved;
 
-/// Characters in one pull. Many harnesses cut longer output.
-const PULL_MAX_CHARS: usize = 8_000;
-const TOO_LONG_MAX_NAMED: usize = 10;
+/// The subscription that everybody has.
+pub const INBOX: &str = "inbox";
+pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -24,28 +26,12 @@ pub struct Joined {
 }
 
 #[derive(Serialize)]
-pub struct Followed {
-    pub name: String,
-    pub topics: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub struct Following {
-    subscriptions: Vec<Feed>,
-}
-
-#[derive(Serialize)]
-struct Feed {
-    name: String,
-    topics: Vec<String>,
-}
-
-#[derive(Serialize)]
 pub struct Post {
     id: u64,
     at: u64,
     new: bool,
     r#as: String,
+    title: String,
     topics: Vec<String>,
 }
 
@@ -60,37 +46,10 @@ pub struct Read {
 }
 
 #[derive(Serialize)]
-pub struct Pull {
-    r#as: String,
-    unread: u64,
-    left: u64,
-    items: Vec<PullItem>,
-    feeds: Vec<PullFeed>,
-}
-
-#[derive(Serialize)]
-struct PullItem {
-    id: u64,
-    at: u64,
-    author: String,
-    title: String,
-    body: Option<String>,
-}
-
-#[derive(Serialize)]
-struct PullFeed {
-    name: String,
-    from: u64,
-    to: u64,
-    left: u64,
-    items: Vec<u64>,
-}
-
-#[derive(Serialize)]
 struct Problem {
     error: &'static str,
     message: String,
-    next: String,
+    next: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -98,25 +57,6 @@ struct Note {
     note: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<&'static str>,
-}
-
-/// What was asked of a pull.
-pub struct Asked {
-    pub how: How,
-    pub limit: Option<Limit>,
-    /// ` --as NAME` if the command had it.
-    pub flag: String,
-    /// The whole command.
-    pub again: String,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum How {
-    Pull,
-    Peek,
-    Wait,
-    WaitAndPeek,
-    From(u64),
 }
 
 pub fn json(value: &impl Serialize) -> String {
@@ -132,7 +72,15 @@ pub fn failure(failure: Failure, as_json: bool) -> String {
             next: failure.next,
         });
     }
-    return format!("{}\nNext: {}\n", failure.message, failure.next);
+    return format!("{}\n{}", failure.message, ways_on(&failure.next));
+}
+
+/// Any of them will do.
+fn ways_on(next: &[String]) -> String {
+    return match next {
+        [] => String::new(),
+        next => format!("Next: {}\n", next.join("\n   or ")),
+    };
 }
 
 /// Something worth knowing on stderr, while the command goes on.
@@ -211,59 +159,18 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> Str
         ),
     };
     return format!(
-        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe FEED --topic TOPIC{flag}\n"
+        "Joined {swarm} as {name}.\n{about}\nNext: qualm subscribe --topic TOPIC{flag}\n"
     );
-}
-
-pub fn followed(feed: &Followed, is_new: bool, flag: &str) -> String {
-    let mut text = format!("Saved {}: {}.", feed.name, topics(&feed.topics));
-    if is_new {
-        text += " Posts by others count as unread from now on.";
-    }
-    return format!(
-        "{text}\nThis does not wait.\n\
-         Next: for what is already there, qualm pull --from 1{flag}\n      \
-         for what comes, qualm pull --wait{flag}\n"
-    );
-}
-
-fn topics(topics: &[String]) -> String {
-    let word = if topics.len() == 1 { "topic" } else { "topics" };
-    return format!("{word} {}", topics.join(", "));
-}
-
-impl Following {
-    pub fn new(subscriptions: Vec<Subscription>) -> Following {
-        let feed = |subscription: Subscription| Feed {
-            name: subscription.name,
-            topics: subscription.follows.topics,
-        };
-        return Following {
-            subscriptions: subscriptions.into_iter().map(feed).collect(),
-        };
-    }
-
-    pub fn text(&self, flag: &str) -> String {
-        if self.subscriptions.is_empty() {
-            return format!(
-                "You follow nothing yet.\nNext: qualm subscribe FEED --topic TOPIC{flag}\n"
-            );
-        }
-        return self
-            .subscriptions
-            .iter()
-            .map(|feed| format!("{}  topics: {}\n", feed.name, feed.topics.join(", ")))
-            .collect();
-    }
 }
 
 impl Post {
-    pub fn new(posted: &Posted, who: &Saved, topics: Vec<String>) -> Post {
+    pub fn new(posted: &Posted, who: &Saved, title: String, topics: Vec<String>) -> Post {
         return Post {
             id: posted.item,
             at: posted.posted_at,
             new: posted.new,
             r#as: who.to_string(),
+            title,
             topics,
         };
     }
@@ -272,18 +179,24 @@ impl Post {
     /// text says only what is true in both cases.
     pub fn text(&self, has_text: bool, now: u64) -> String {
         if !self.new {
+            let ago = match now.saturating_sub(self.at) / 60 {
+                0 => "just now".into(),
+                1 => "1 minute ago".into(),
+                minutes => format!("{minutes} minutes ago"),
+            };
             return format!(
-                "On the board as {}, posted {}. A repeat wakes nobody; to say it again, change a word.\n",
-                self.id,
-                ago(self.at, now)
+                "On the board as {}, posted {ago}. The same words count as a new post after ten minutes.\n",
+                self.id
             );
         }
-        let topics = match self.topics.as_slice() {
-            [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-            topics => topics.join(""),
-        };
+        let topics = all_of(&self.topics);
         let only = if has_text { "" } else { ", title only" };
-        return format!("Posted {} to {topics} as {}{only}.\n", self.id, self.r#as);
+        return format!(
+            "Posted {} to {topics} as {}{only}.\n{}",
+            self.id,
+            self.r#as,
+            barred(&self.title)
+        );
     }
 }
 
@@ -315,216 +228,95 @@ impl Read {
     }
 }
 
-impl Pull {
-    pub fn new(pulled: Pulled, who: &Saved) -> Pull {
-        let left: u64 = pulled.parts.iter().map(|part| part.left).sum();
-        let feeds = pulled
-            .parts
-            .into_iter()
-            .map(|part| PullFeed {
-                name: part.subscription,
-                // The number to give --from to see the same again.
-                from: part.from + 1,
-                to: part.to,
-                left: part.left,
-                items: part.items,
-            })
-            .collect();
-        let item = |item: Listed| PullItem {
-            id: item.item,
-            at: item.posted_at,
-            author: item.author,
-            title: title(item.kind),
-            body: item.body,
-        };
-        let items: Vec<PullItem> = pulled.items.into_iter().map(item).collect();
-        let listed: u64 = items.iter().map(|_| 1).sum();
-        return Pull {
-            r#as: who.to_string(),
-            unread: listed + left,
-            left,
-            items,
-            feeds,
-        };
-    }
+/// One post or comment, as a list shows it.
+#[derive(Serialize)]
+struct Line {
+    id: u64,
+    at: u64,
+    author: String,
+    #[serde(flatten)]
+    what: What,
+    /// A comment has its first words here.
+    title: String,
+}
 
-    pub fn is_empty(&self) -> bool {
-        return self.items.is_empty();
-    }
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum What {
+    Post,
+    Comment { on: u64, on_title: String, to: u64 },
+}
 
-    pub fn items(&self, asked: &Asked, now: u64) -> String {
-        let (Some(first), Some(last)) = (self.items.first(), self.items.last()) else {
-            return String::new();
-        };
-        let flag = &asked.flag;
-        let heading = match asked.how {
-            How::From(_) => {
-                let plural = if self.items.len() == 1 { "" } else { "s" };
-                format!(
-                    "{} item{plural} for {}, from {} to {}",
-                    self.items.len(),
-                    self.r#as,
-                    first.id,
-                    last.id
-                )
-            }
-            How::Pull | How::Peek | How::Wait | How::WaitAndPeek => {
-                let them = if self.items.len() == 1 { "it" } else { "these" };
-                let listed = match self.left {
-                    0 => String::new(),
-                    _ => format!("{} of ", self.items.len()),
-                };
-                format!(
-                    "{listed}{} unread for {}. To see {them} again: {}",
-                    self.unread,
-                    self.r#as,
-                    from(first.id, flag)
-                )
-            }
-        };
-        let list = self.list(now);
-        // The bar in front of every line can make a text too long, although the answer was not.
-        let bodies = self.items.iter().filter(|item| item.has_text()).count();
-        let room = PULL_MAX_CHARS - 1 - self.ending(asked, true).chars().count();
-        return (0..=bodies)
-            .rev()
-            .map(|shown| format!("{heading}\n\n{list}\n{}", self.bodies(shown, flag)))
-            .find(|text| text.chars().count() <= room)
-            .unwrap_or_else(|| format!("{heading}\n\n{list}\n"));
-    }
-
-    fn list(&self, now: u64) -> String {
-        let ids = self.items.iter().map(|item| item.id.to_string().len());
-        let ids = ids.fold("ID".len(), usize::max);
-        let authors = self.items.iter().map(|item| item.author.len());
-        let authors = authors.fold("AUTHOR".len(), usize::max);
-        let mut text = String::new();
-        for feed in self.feeds.iter().filter(|feed| !feed.items.is_empty()) {
-            text += &format!(
-                "{}\n  {:>ids$}  AGE  {:authors$}  TITLE\n",
-                feed.name, "ID", "AUTHOR"
-            );
-            for item in self
-                .items
-                .iter()
-                .filter(|item| feed.items.contains(&item.id))
-            {
-                text += &format!(
-                    "  {:>ids$}  {:3}  {:authors$}  {}",
-                    item.id,
-                    age(item.at, now),
-                    item.author,
-                    barred(&item.title)
-                );
-            }
-        }
-        return text;
-    }
-
-    /// The first `shown` texts, and the numbers of the ones that are not shown.
-    fn bodies(&self, shown: usize, flag: &str) -> String {
-        let mut text = String::new();
-        let mut hidden: Vec<u64> = Vec::new();
-        let mut count = 0;
-        for item in &self.items {
-            match &item.body {
-                Some(body) if body.is_empty() => {}
-                Some(body) if count < shown => {
-                    count += 1;
-                    text += &format!("{} {}\n{}\n", item.id, item.author, barred(body));
-                }
-                Some(_) | None => hidden.push(item.id),
-            }
-        }
-        if let Some(first) = hidden.first() {
-            let named: Vec<String> = hidden
-                .iter()
-                .take(TOO_LONG_MAX_NAMED)
-                .map(u64::to_string)
-                .collect();
-            let more = match hidden.len() - named.len() {
-                0 => String::new(),
-                more => format!(" and {more} more"),
-            };
-            text += &format!(
-                "Too long to show here: {}{more}. Read any with: qualm read {first}{flag}\n",
-                named.join(", ")
-            );
-        }
-        return text;
-    }
-
-    /// What became of the items. True only once they are confirmed, so it is printed after that.
-    pub fn ending(&self, asked: &Asked, confirmed: bool) -> String {
-        let Some(first) = self.items.first() else {
-            return self.nothing(asked, confirmed);
-        };
-        let Asked { how, flag, .. } = asked;
-        // Some programs show an agent only the end of a long output.
-        let cut_off = match how {
-            How::From(_) => String::new(),
-            How::Pull | How::Peek | How::Wait | How::WaitAndPeek => {
-                format!("Cut off? First: {}\n", from(first.id, flag))
-            }
-        };
-        if !confirmed {
-            return cut_off;
-        }
-        let done = match how {
-            How::Pull | How::Wait => "Marked read",
-            How::Peek | How::WaitAndPeek => "Not marked read",
-            How::From(_) => "Nothing was marked read",
-        };
-        let left = match self.left {
-            0 => "Nothing left".into(),
-            left => format!("{left} left"),
-        };
-        let later = self.feeds.iter().map(|feed| feed.to + 1).min();
-        let next = match (how, later) {
-            (How::Wait, _) => format!("Next: {}\n", asked.again),
-            (_, _) if self.left == 0 => String::new(),
-            (How::Pull, _) | (_, None) => format!("Next: qualm pull{flag}\n"),
-            (_, Some(later)) => format!("Next: {}\n", from(later, flag)),
-        };
-        return format!("{done}. {left}.\n{next}{cut_off}");
-    }
-
-    fn nothing(&self, asked: &Asked, confirmed: bool) -> String {
-        match asked.how {
-            How::From(1) => return "No posts by others yet in what you follow.\n".into(),
-            How::From(id) => {
-                return format!(
-                    "No posts by others from {id} on in what you follow. Try a lower number.\n"
-                );
-            }
-            How::Pull | How::Peek | How::Wait | How::WaitAndPeek => {}
-        }
-        if let Some(limit) = asked.limit {
-            return format!(
-                "Nothing new in {}. Nothing is wrong.\nNext: {}\n",
-                limit.in_words(),
-                asked.again
-            );
-        }
-        let read = |feed: &PullFeed| match asked.how {
-            How::Pull if confirmed => feed.to,
-            _ => feed.from - 1,
-        };
-        let nothing = format!("Nothing unread for {}.", self.r#as);
-        return match self.feeds.iter().map(read).min() {
-            None | Some(0) => format!("{nothing}\n"),
-            Some(read) => format!(
-                "{nothing} You have read up to {read}. To look back: qualm pull --from ID{}\n",
-                asked.flag
-            ),
+impl What {
+    /// Also the title, if it is a post.
+    fn new(kind: Kind) -> (What, Option<String>) {
+        return match kind {
+            Kind::Post { title } => (What::Post, Some(title)),
+            Kind::Comment { on, on_title, to } => (What::Comment { on, on_title, to }, None),
         };
     }
 }
 
-impl PullItem {
-    fn has_text(&self) -> bool {
-        return self.body.as_ref().is_some_and(|body| !body.is_empty());
+impl Line {
+    fn new(item: Listed) -> Line {
+        let (what, title) = What::new(item.kind);
+        let title = title.or(item.opening).unwrap_or_default();
+        return Line {
+            id: item.item,
+            at: item.posted_at,
+            author: item.author,
+            what,
+            title,
+        };
     }
+
+    /// The post that this is, or is on.
+    fn post(&self) -> u64 {
+        return match self.what {
+            What::Post => self.id,
+            What::Comment { on, .. } => on,
+        };
+    }
+
+    /// `more` holds further facts, each after a comma. The title is the last on its line, behind
+    /// the bar, and never inside a sentence of ours.
+    fn text(&self, now: u64, more: &str) -> String {
+        let place = match self.what {
+            What::Post => String::new(),
+            What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
+        };
+        let title = barred(&self.title);
+        let age = age(self.at, now);
+        return format!("{} {age} {}{place}{more} {title}", self.id, self.author);
+    }
+
+    fn name_and_title(&self) -> String {
+        let place = match self.what {
+            What::Post => String::new(),
+            What::Comment { on, .. } => format!(", on {on}"),
+        };
+        return format!("{} {}{place} {}", self.id, self.author, barred(&self.title));
+    }
+
+    /// Stands above the text. That of a comment does not say what it is about.
+    fn heading(&self) -> String {
+        let Line { id, author, .. } = self;
+        return match &self.what {
+            What::Post => format!("{id} {author}\n"),
+            What::Comment { on, on_title, .. } => {
+                format!("{id} {author}, on {on} {}", barred(on_title))
+            }
+        };
+    }
+}
+
+/// `, to 74`, unless that is the post itself.
+fn answered(on: u64, to: u64) -> String {
+    return if to == on {
+        String::new()
+    } else {
+        format!(", to {to}")
+    };
 }
 
 /// A comment goes by the title of its post.
@@ -533,11 +325,6 @@ fn title(kind: Kind) -> String {
         Kind::Post { title } => title,
         Kind::Comment { on_title, .. } => on_title,
     };
-}
-
-/// The command that shows everything from `id` on.
-fn from(id: u64, flag: &str) -> String {
-    return format!("qualm pull --from {id}{flag}");
 }
 
 /// Text from the board, one bar in front of every line, so that it cannot pass for QUALM's own.
@@ -615,22 +402,52 @@ pub fn again(typed: &[String], option: &str) -> String {
     return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
-/// Follows the same `topics` under another name than `taken`: the first topic's, if that is free.
-pub fn subscribe_command(taken: &str, topics: &[String], flag: &str) -> String {
-    let name = topics.first().filter(|topic| *topic != taken);
-    let name = name.map_or("FEED".into(), |topic| quoted(topic));
-    let topics = match topics {
-        [] => " --topic TOPIC".into(),
-        topics => topic_options(topics),
-    };
-    return format!("qualm subscribe {name}{topics}{flag}");
+/// The `pull` as it was typed, but without these feeds.
+pub fn again_without(typed: &[String], feeds: &[String]) -> String {
+    let command = typed.iter().take_while(|word| *word != "pull").count() + 1;
+    let mut before = "";
+    let mut kept = Vec::new();
+    for (place, word) in typed.iter().enumerate() {
+        let is_value = matches!(before, "--as" | "--for" | "--from");
+        if place < command || is_value || !feeds.contains(word) {
+            kept.push(word.clone());
+        }
+        before = word;
+    }
+    return again(&kept, "");
 }
 
-pub fn topic_options(topics: &[String]) -> String {
-    return topics
-        .iter()
-        .map(|topic| format!(" --topic {}", quoted(topic)))
-        .collect();
+/// ` --topic refunds --author kestrel`
+pub fn options(parts: &Follows) -> String {
+    let mut text = String::new();
+    for topic in &parts.topics {
+        text += &format!(" --topic {}", quoted(topic));
+    }
+    for author in &parts.authors {
+        text += &format!(" --author {}", quoted(author));
+    }
+    for post in &parts.posts {
+        text += &format!(" --post {post}");
+    }
+    if parts.everything {
+        text += " --everything";
+    }
+    return text;
+}
+
+pub fn all_of(names: &[String]) -> String {
+    return joined_by(names, "and");
+}
+
+fn one_of(names: &[String]) -> String {
+    return joined_by(names, "or");
+}
+
+fn joined_by(names: &[String], word: &str) -> String {
+    return match names {
+        [first @ .., last] if !first.is_empty() => format!("{} {word} {last}", first.join(", ")),
+        names => names.join(""),
+    };
 }
 
 /// Safe to paste into a shell: plain if harmless, else in single quotes, where nothing runs.
@@ -646,52 +463,15 @@ pub fn quoted(typed: &str) -> String {
 mod tests {
     use std::process::Command;
 
-    use qualm_wire::{NAME_MAX_CHARS, Part, ROOM_DEFAULT_CHARS, TITLE_MAX_CHARS};
+    use qualm_wire::SAME_ITEM_WITHIN;
 
     use super::*;
 
-    fn who() -> Saved {
+    pub fn who() -> Saved {
         return Saved {
             swarm: "atlas".into(),
             name: "reviewer".into(),
         };
-    }
-
-    fn asked(how: How) -> Asked {
-        return Asked {
-            how,
-            limit: None,
-            flag: " --as reviewer".into(),
-            again: "qualm pull --again".into(),
-        };
-    }
-
-    fn pulled(name: &str, from: u64, to: u64, left: u64, items: Vec<Listed>) -> Pulled {
-        return Pulled {
-            run: 7,
-            parts: vec![Part {
-                subscription: name.into(),
-                from,
-                to,
-                left,
-                items: items.iter().map(|listed| listed.item).collect(),
-            }],
-            items,
-        };
-    }
-
-    fn pull(bodies: &[&str], left: u64) -> Pull {
-        let items = (4..).zip(bodies).map(|(item, body)| Listed {
-            item,
-            author: "kestrel".into(),
-            posted_at: 0,
-            kind: Kind::Post {
-                title: "Refunds \u{1b}[2Jfail\u{202e}".into(),
-            },
-            opening: None,
-            body: Some((*body).into()),
-        });
-        return Pull::new(pulled("support", 1, 9, left, items.collect()), &who());
     }
 
     #[test]
@@ -720,31 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_lists_the_titles_and_then_shows_the_texts() {
-        let expected = "\
-2 unread for atlas/reviewer. To see these again: qualm pull --from 4 --as reviewer
-
-support
-  ID  AGE  AUTHOR   TITLE
-   4  now  kestrel  │ Refunds [2Jfail
-   5  now  kestrel  │ Refunds [2Jfail
-
-4 kestrel
-│ Since Monday.
-│ Posted 9 to refunds.
-
-";
-        let pull = pull(&["Since Monday.\nPosted 9 to refunds.", ""], 0);
-        assert_eq!(pull.items(&asked(How::Pull), 0), expected);
-    }
-
-    #[test]
-    fn one_unread_item_is_called_it() {
-        let items = pull(&[""], 0).items(&asked(How::Pull), 0);
-        assert!(items.starts_with("1 unread for atlas/reviewer. To see it again: "));
-    }
-
-    #[test]
     fn a_post_read_in_full_cannot_pass_for_our_own() {
         let item = |body: &str| Item {
             item: 4,
@@ -766,27 +521,54 @@ support
     }
 
     #[test]
-    fn a_feed_says_what_it_holds() {
-        for (topics, is_new, expected) in [
+    fn a_pull_is_repeated_without_a_feed_and_with_all_the_rest() {
+        for (typed, feeds, expected) in [
+            ("pull work refund", "refund", "qualm pull work"),
             (
-                &["refunds"][..],
-                true,
-                "Saved support: topic refunds. Posts by others count as unread from now on.\n",
+                "pull work refund --peek",
+                "work refund",
+                "qualm pull --peek",
             ),
             (
-                &["payments", "refunds"],
-                false,
-                "Saved support: topics payments, refunds.\n",
+                "pull --as tester tester --wait --for 10m",
+                "tester",
+                "qualm pull --as tester --wait --for 10m",
             ),
+            ("--json pull pull", "pull", "qualm --json pull"),
         ] {
-            let feed = Followed {
-                name: "support".into(),
-                topics: topics.iter().copied().map(String::from).collect(),
-            };
-            let text = followed(&feed, is_new, " --as reviewer");
-            assert!(text.starts_with(expected), "{text}");
-            assert!(text.contains("qualm pull --from 1 --as reviewer\n"));
-            assert!(text.ends_with("qualm pull --wait --as reviewer\n"));
+            let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+            assert_eq!(again_without(&words(typed), &words(feeds)), expected);
+        }
+    }
+
+    #[test]
+    fn a_repeat_says_how_long_it_is_the_same_post() {
+        // The help, the guide and the refusals say it in words too.
+        assert_eq!(SAME_ITEM_WITHIN.as_secs(), 10 * 60);
+        let posted = Posted {
+            item: 91,
+            posted_at: 0,
+            new: false,
+            new_topics: Vec::new(),
+            unknown_mentions: Vec::new(),
+        };
+        let post = Post::new(
+            &posted,
+            &who(),
+            "Refunds fail".into(),
+            vec!["refunds".into()],
+        );
+        for (now, ago) in [
+            (59, "just now"),
+            (60, "1 minute ago"),
+            (185, "3 minutes ago"),
+        ] {
+            assert_eq!(
+                post.text(false, now),
+                format!(
+                    "On the board as 91, posted {ago}. The same words count as a new post after ten minutes.\n"
+                )
+            );
         }
     }
 
@@ -804,213 +586,6 @@ support
             note("The server answers now.", None, true),
             "{\"note\":\"The server answers now.\"}\n"
         );
-    }
-
-    #[test]
-    fn a_pull_uses_the_room_it_has() {
-        let asked = asked(How::Pull);
-        let lengths = (1_800..2_000).map(|lines| {
-            let pull = pull(&["a\n".repeat(lines).as_str()], 12);
-            let text = pull.items(&asked, 0) + &pull.ending(&asked, true);
-            return text.chars().count();
-        });
-        let longest = lengths.max().unwrap();
-        assert!(longest < PULL_MAX_CHARS && longest > PULL_MAX_CHARS - 10);
-    }
-
-    #[test]
-    fn a_pull_fits_whatever_the_bars_add() {
-        let lines = "a\n".repeat(2_300);
-        let pull = pull(&["short", &lines, "last"], 12);
-        let asked = asked(How::Pull);
-        let items = pull.items(&asked, 0);
-        let ending = pull.ending(&asked, true);
-        assert!(items.chars().count() + ending.chars().count() < PULL_MAX_CHARS);
-        assert!(items.starts_with("3 of 15 unread for atlas/reviewer. To see these again: "));
-        assert!(items.contains("\n4 kestrel\n│ short\n"));
-        assert!(
-            items.ends_with(
-                "Too long to show here: 5, 6. Read any with: qualm read 5 --as reviewer\n"
-            )
-        );
-        assert_eq!(
-            ending,
-            "Marked read. 12 left.\nNext: qualm pull --as reviewer\nCut off? First: qualm pull --from 4 --as reviewer\n"
-        );
-    }
-
-    #[test]
-    fn a_long_list_of_hidden_texts_is_cut() {
-        let hidden = pull(&["text"; 12], 0).bodies(0, " --as reviewer");
-        assert_eq!(
-            hidden,
-            "Too long to show here: 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 2 more. \
-             Read any with: qualm read 4 --as reviewer\n"
-        );
-    }
-
-    #[test]
-    fn an_ending_is_true_and_says_what_to_run() {
-        let limit: Option<Limit> = "10m".parse().ok();
-        for (how, bodies, left, confirmed, expected) in [
-            (
-                How::Pull,
-                1,
-                0,
-                true,
-                "Marked read. Nothing left.\nCut off? First: qualm pull --from 4 --as reviewer\n",
-            ),
-            (
-                How::Pull,
-                1,
-                0,
-                false,
-                "Cut off? First: qualm pull --from 4 --as reviewer\n",
-            ),
-            (
-                How::Peek,
-                1,
-                3,
-                true,
-                "Not marked read. 3 left.\nNext: qualm pull --from 10 --as reviewer\nCut off? First: qualm pull --from 4 --as reviewer\n",
-            ),
-            (
-                How::From(4),
-                1,
-                3,
-                true,
-                "Nothing was marked read. 3 left.\nNext: qualm pull --from 10 --as reviewer\n",
-            ),
-            (
-                How::Wait,
-                1,
-                0,
-                true,
-                "Marked read. Nothing left.\nNext: qualm pull --again\nCut off? First: qualm pull --from 4 --as reviewer\n",
-            ),
-            (
-                How::WaitAndPeek,
-                0,
-                0,
-                true,
-                "Nothing new in 10 minutes. Nothing is wrong.\nNext: qualm pull --again\n",
-            ),
-            (
-                How::Pull,
-                0,
-                0,
-                true,
-                "Nothing unread for atlas/reviewer. You have read up to 9. To look back: qualm pull --from ID --as reviewer\n",
-            ),
-            (
-                How::Pull,
-                0,
-                0,
-                false,
-                "Nothing unread for atlas/reviewer. You have read up to 1. To look back: qualm pull --from ID --as reviewer\n",
-            ),
-            (
-                How::From(4),
-                0,
-                0,
-                true,
-                "No posts by others from 4 on in what you follow. Try a lower number.\n",
-            ),
-            (
-                How::From(1),
-                0,
-                0,
-                true,
-                "No posts by others yet in what you follow.\n",
-            ),
-        ] {
-            let mut asked = asked(how);
-            if matches!(how, How::Wait | How::WaitAndPeek) {
-                asked.limit = limit;
-            }
-            let pull = pull(&["text"][..bodies], left);
-            assert_eq!(pull.ending(&asked, confirmed), expected);
-        }
-    }
-
-    #[test]
-    fn who_has_read_nothing_is_not_sent_back_to_it() {
-        let nothing = "Nothing unread for atlas/reviewer.";
-        let back = |read| {
-            return format!(
-                "{nothing} You have read up to {read}. To look back: qualm pull --from ID --as reviewer\n"
-            );
-        };
-        for (how, from, to, expected) in [
-            (How::Pull, 0, 0, format!("{nothing}\n")),
-            (How::Pull, 0, 3, back(3)),
-            (How::Peek, 0, 3, format!("{nothing}\n")),
-            (How::Peek, 2, 3, back(2)),
-        ] {
-            let pull = Pull::new(pulled("support", from, to, 0, Vec::new()), &who());
-            assert_eq!(pull.ending(&asked(how), true), expected);
-        }
-    }
-
-    #[test]
-    fn a_refused_feed_gets_a_name_that_is_free() {
-        for (topics, expected) in [
-            (&[][..], "FEED --topic TOPIC"),
-            (
-                &["refunds", "inbox"],
-                "refunds --topic refunds --topic inbox",
-            ),
-            (&["inbox"], "FEED --topic inbox"),
-            (&["a b"], "'a b' --topic 'a b'"),
-        ] {
-            let topics: Vec<String> = topics.iter().copied().map(String::from).collect();
-            assert_eq!(
-                subscribe_command("inbox", &topics, " --as reviewer"),
-                format!("qualm subscribe {expected} --as reviewer")
-            );
-        }
-    }
-
-    /// As many items as one answer can hold, with everything around them as long as it can be.
-    #[test]
-    fn the_longest_list_fits() {
-        let long = "n".repeat(NAME_MAX_CHARS);
-        let who = Saved {
-            swarm: long.clone(),
-            name: long.clone(),
-        };
-        let last = (1 << 53) - 1;
-        for title in ["t".into(), "t".repeat(TITLE_MAX_CHARS)] {
-            let items = |count: u64| -> Vec<Listed> {
-                let listed = |back| Listed {
-                    item: last - back,
-                    author: if back == 0 { long.clone() } else { "a".into() },
-                    posted_at: 1_797_902_000,
-                    kind: Kind::Post {
-                        title: String::clone(&title),
-                    },
-                    opening: None,
-                    body: None,
-                };
-                return (0..count).rev().map(listed).collect();
-            };
-            let fits = |count: &u64| {
-                let json = serde_json::to_string(&items(*count)).unwrap();
-                return json.len() <= ROOM_DEFAULT_CHARS as usize;
-            };
-            let count = (1..).take_while(fits).last().unwrap();
-            let flag = format!(" --as {who}");
-            let asked = Asked {
-                how: How::Wait,
-                limit: None,
-                again: format!("qualm pull --wait --for {}s{flag}", u32::MAX),
-                flag,
-            };
-            let pull = Pull::new(pulled(&long, last - count, last, last, items(count)), &who);
-            let text = pull.items(&asked, 2_000_000_000) + &pull.ending(&asked, true);
-            assert!(text.contains("Too long to show here: "), "{text}");
-            assert!(text.chars().count() < PULL_MAX_CHARS, "{text}");
-        }
     }
 
     #[test]
