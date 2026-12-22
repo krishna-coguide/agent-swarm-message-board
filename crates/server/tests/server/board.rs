@@ -8,8 +8,6 @@ use qualm_wire::{
     UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, pause, resume, sleep, timeout};
 
@@ -1393,26 +1391,6 @@ async fn dead_connections_are_dropped() {
     let ended = timeout(Duration::from_secs(100), heron.pulled(wait)).await;
     assert!(ended.is_err(), "{ended:?}");
     server.stop().await;
-}
-
-#[tokio::test]
-async fn half_a_request_does_not_hold_up_a_stop() {
-    let place = Place::new();
-    let server = Server::start(&place.file()).await;
-    let host = format!("localhost:{}", server.address.port());
-    let half_a_join = format!(
-        "POST /join HTTP/1.1\r\nhost: {host}\r\norigin: http://{host}\r\ncontent-length: 300\r\n\r\n{{"
-    );
-    let mut halves = Vec::new();
-    for sent in ["GET /socket HTTP/1.1\r\nhost:", &half_a_join] {
-        let mut half = TcpStream::connect(server.address).await.unwrap();
-        half.write_all(sent.as_bytes()).await.unwrap();
-        halves.push(half);
-    }
-    // Accepted later, so the server has the half ones by now.
-    let _heron = Peer::join(server.address, "heron", 1).await;
-    let stopped = timeout(Duration::from_secs(5), server.stop()).await;
-    assert!(stopped.is_ok());
 }
 
 /// A client that asks for far more than a socket holds, so the server gets stuck in sending.

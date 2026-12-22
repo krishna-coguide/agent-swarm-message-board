@@ -10,6 +10,7 @@ mod following;
 mod process;
 mod reading;
 mod reload;
+mod strangers;
 mod update;
 mod voting;
 mod watching;

@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Extension;
 use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
@@ -21,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use turso::Database;
 
+use crate::accept::Place;
 use crate::board::OnPage;
 use crate::calls::{answer, row};
 use crate::rooms::{Room, Rooms};
@@ -64,13 +66,14 @@ pub struct Browser {
 }
 
 /// A new socket. Only one at a swarm's own address has a `Browser`.
-pub type Opened = (WebSocket, Option<Browser>);
+pub type Opened = (WebSocket, Option<Browser>, Arc<Place>);
 
 pub async fn upgrade(
     State(sockets): State<mpsc::Sender<Opened>>,
+    Extension(place): Extension<Arc<Place>>,
     request: WebSocketUpgrade,
 ) -> Response {
-    return hand_over(request, sockets, None);
+    return hand_over(request, sockets, None, place);
 }
 
 /// Opens the socket and gives it to `dispatch`.
@@ -78,6 +81,7 @@ pub fn hand_over(
     request: WebSocketUpgrade,
     sockets: mpsc::Sender<Opened>,
     browser: Option<Browser>,
+    place: Arc<Place>,
 ) -> Response {
     return request
         .read_buffer_size(SOCKET_BUFFER)
@@ -86,7 +90,7 @@ pub fn hand_over(
         .max_message_size(CLIENT_MESSAGE_MAX_BYTES)
         .max_frame_size(CLIENT_MESSAGE_MAX_BYTES)
         .on_upgrade(async move |socket| {
-            if sockets.send((socket, browser)).await.is_err() {
+            if sockets.send((socket, browser, place)).await.is_err() {
                 info!("a connection came while the server was stopping");
             }
         });
@@ -102,14 +106,14 @@ pub async fn dispatch(
     loop {
         select! {
             () = stop.cancelled() => break,
-            Some((socket, browser)) = sockets.recv() => {
+            Some((socket, browser, place)) = sockets.recv() => {
                 let line = Line {
                     socket,
                     beat: interval_at(Instant::now() + BEAT_EVERY, BEAT_EVERY),
                     heard: Instant::now(),
                     stop: stop.clone(),
                 };
-                connections.spawn(serve(line, browser, context.clone()));
+                connections.spawn(serve(line, browser, place, context.clone()));
             }
             Some(ended) = connections.join_next() => report(ended),
         }
@@ -198,13 +202,22 @@ impl Line {
     }
 }
 
-async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Option<()> {
-    let text = timeout(OPENING_MAX, line.receive()).await.ok()??;
+async fn serve(
+    mut line: Line,
+    browser: Option<Browser>,
+    place: Arc<Place>,
+    context: Context,
+) -> Option<()> {
+    let text = select! {
+        () = place.lost() => return None,
+        text = timeout(OPENING_MAX, line.receive()) => text.ok()??,
+    };
     let member = match open(&context, browser, &text).await {
         Ok(member) => member,
         Err(Fault::Refused(refusal)) => return line.refuse(None, refusal).await,
         Err(Fault::Unanswered | Fault::Unknown) => return None,
     };
+    drop(place);
     let ended = talk(&mut line, &context, &member).await;
     if !member.room.closed.is_cancelled() {
         return ended;
