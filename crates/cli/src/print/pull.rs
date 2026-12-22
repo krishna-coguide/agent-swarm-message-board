@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::take;
 
-use qualm_wire::{INBOX, Listed, LookedBack, Part, ROOM_MIN_CHARS};
+use qualm_wire::{COMMENT_OPENING_MAX_CHARS, INBOX, Listed, LookedBack, Part, ROOM_MIN_CHARS};
 use serde::Serialize;
 
 use super::paint::Paint;
@@ -432,6 +432,14 @@ impl Pull {
 impl PullItem {
     fn new(mut item: Listed) -> PullItem {
         let (body, topics) = (take(&mut item.body), take(&mut item.topics));
+        // The server has cut a long one without a sign, and a space at its end is gone. If the text
+        // did not come, a whole one of this length looks the same.
+        if let Some(opening) = &mut item.opening
+            && opening.chars().count() >= COMMENT_OPENING_MAX_CHARS - 1
+            && body.as_ref() != Some(opening)
+        {
+            opening.push('…');
+        }
         return PullItem {
             line: Line::new(item),
             body,
@@ -1018,6 +1026,25 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             });
             let longest = lengths.max().unwrap();
             assert!(longest < OUTPUT_MAX_CHARS && longest > OUTPUT_MAX_CHARS - 10);
+        }
+    }
+
+    #[test]
+    fn an_opening_that_was_cut_shows_it() {
+        let words = |count| "w".repeat(count);
+        for (count, body, expected) in [
+            (118, None, words(118)),
+            (119, None, words(119) + "…"),
+            (120, None, words(119) + "…"),
+            (120, Some(words(200)), words(119) + "…"),
+            (120, Some(words(120)), words(120)),
+        ] {
+            let item = PullItem::new(Listed {
+                opening: Some(words(count)),
+                body,
+                ..comment(95, 58, None)
+            });
+            assert_eq!(item.line.title, expected);
         }
     }
 
