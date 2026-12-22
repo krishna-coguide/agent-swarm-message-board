@@ -26,3 +26,6 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: CI=1 nix develop -c ./check.sh
+      # What the page showed when a web test failed. There is nothing if it failed before.
+      - if: failure()
+        run: cat web/test-results/*/error-context.md || true

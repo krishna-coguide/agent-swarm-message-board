@@ -29,6 +29,8 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
+    /** The last title stands on the table, and the window comes when it has been read. */
+    onending?: () => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
     /** Leads to New post, with what is begun there. */
@@ -42,6 +44,7 @@
     from = null,
     uncover,
     leave,
+    onending,
     onsit,
     onnewpost,
   }: Props = $props();
@@ -49,8 +52,9 @@
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
   // That has room for one line of what was said, and one of hers.
-  const SAID_HEIGHT = $derived(isPhone ? 85 : 149);
-  const LINE_HEIGHT = $derived(isPhone ? 72 : 55);
+  // On the phone her first line is larger than an answer, and the table as high.
+  const LINE_HEIGHT = $derived(isPhone && morning.on === null ? 72 : 56);
+  const SAID_HEIGHT = $derived(isPhone ? 157 - LINE_HEIGHT : 148);
 
   let room = $state<HTMLElement>();
   let width = $state(0);
@@ -111,29 +115,35 @@
     return `${post}&file=${file}`;
   });
 
-  /** What everybody looks at, where it will lie. */
+  /** What everybody looks at, where it will lie, and what only she sees so far. */
   let thing = $state.raw<Thing | null>(null);
-  const lie: Attachment<HTMLElement> = (box) => {
-    const look = () => {
-      const it = box.querySelector<HTMLElement>('.print, .row') ?? box;
-      let [left, top] = [0, 0];
-      for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
-        left += at.offsetLeft;
-        top += at.offsetTop;
-        at = at.offsetParent;
+  let hers = $state.raw<Thing | null>(null);
+  const placing =
+    (set: (thing: Thing | null) => void): Attachment<HTMLElement> =>
+    (box) => {
+      const look = () => {
+        const all = [...box.querySelectorAll<HTMLElement>('.print, .picture, .row')];
+        const it = all.find(({ offsetWidth }) => offsetWidth > 0) ?? box;
+        let [left, top] = [0, 0];
+        for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
+          left += at.offsetLeft;
+          top += at.offsetTop;
+          at = at.offsetParent;
+        }
+        set({ left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 });
+      };
+      const watch = new ResizeObserver(look);
+      // It moves with the table, which grows, and with the sentence.
+      for (const part of [box, box.closest('form'), box.closest('.table')]) {
+        if (part) watch.observe(part);
       }
-      thing = { left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 };
+      return () => {
+        watch.disconnect();
+        set(null);
+      };
     };
-    const watch = new ResizeObserver(look);
-    // It moves with the table, which grows, and with the sentence.
-    for (const part of [box, box.closest('form'), box.closest('.table')]) {
-      if (part) watch.observe(part);
-    }
-    return () => {
-      watch.disconnect();
-      thing = null;
-    };
-  };
+  const lie = placing((it) => (thing = it));
+  const lieHers = placing((it) => (hers = it));
 
   function arrive(delay: number, duration: number): void {
     void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
@@ -150,25 +160,6 @@
   function hurry(event: KeyboardEvent | PointerEvent): void {
     if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
-
-  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
-  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
-  // meanwhile keeps the room.
-  const READ_MS = 1300;
-  const isEnding = $derived(morning.end !== null);
-  let isRead = $state(false);
-  $effect(() => {
-    if (!isEnding) return;
-    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
-    return () => {
-      clearTimeout(timer);
-      isRead = false;
-    };
-  });
-  $effect(() => {
-    const { end } = morning;
-    if (isRead && end) leave?.(end.item);
-  });
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.
   const PATIENCE_MS = 120_000;
@@ -198,24 +189,38 @@
     counted = morning.said.length;
   });
 
-  // A sentence stands long enough to be read, from when it is there. And the one she answers stays
-  // as long as something stands in her line.
+  // Every sentence stands long enough to be read, from when it is there, and then the next one comes.
+  // The one she answers stays as long as something stands in her line.
   const APPEAR_MS = 450;
   const READ_LINE_MS = 3000;
-  const latest = $derived(morning.said.at(-1));
+  const latest = $derived(morning.news ?? morning.said.at(-1));
   // By its number: the board makes it anew with each answer, and its time goes on.
   const latestItem = $derived(latest?.item);
   let since = 0;
   $effect(() => {
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
+  function lasts(): number {
+    const isShort = latest && isOneLine(wordsOf(latest), { width, isPhone });
+    return isShort ? READ_LINE_MS : 2 * READ_LINE_MS;
+  }
   $effect(() => {
-    const isStill = morning.line || morning.isHeld || morning.end;
-    if (!morning.waiting.length || isStill || !latest) return;
-    const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
-    const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
+    const isNext = morning.end ? morning.isEndWaiting : morning.waiting.length > 0;
+    if (!isNext || morning.line || morning.isHeld || !latest) return;
+    const timer = setTimeout(() => morning.hear(), since + lasts() - performance.now());
     return () => clearTimeout(timer);
   });
+
+  // The title that ends the room is the last one, and the post that opens. Whoever begins to write
+  // meanwhile keeps the room, and once the line is empty again it has its whole time.
+  const ending = $derived(morning.isEndWaiting ? undefined : morning.end?.item);
+  $effect(() => {
+    if (ending === undefined) return;
+    untrack(() => onending?.());
+    const timer = setTimeout(() => leave?.(ending), APPEAR_MS + untrack(lasts));
+    return () => clearTimeout(timer);
+  });
+
   // A picture that is open large would go with its sentence.
   $effect(() =>
     followOver(() => (morning.isHeld = room?.querySelector('dialog[open]') instanceof Element)),
@@ -257,6 +262,7 @@
         names={morning.birds}
         {space}
         {thing}
+        {hers}
         speakers={morning.speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
@@ -273,6 +279,7 @@
       {side}
       {isGiving}
       {lie}
+      {lieHers}
       {onnewpost}
       bind:above
       bind:below

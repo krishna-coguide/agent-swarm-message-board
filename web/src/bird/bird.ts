@@ -135,8 +135,9 @@ const LIFTED: Partial<Record<Crest, number>> = { plume: 25 };
 const RAISED: Partial<Record<Crest, number>> = { spike: 48, 'two plumes': 40, plume: 60 };
 
 /** How a crest is turned from the way it is drawn. */
-export function turnOf(crest: Crest, isRaised = false): string | undefined {
-  const degrees = (isRaised && RAISED[crest]) || LIFTED[crest];
+export function turnOf(crest: Crest, raised = 0): string | undefined {
+  const lying = LIFTED[crest] ?? 0;
+  const degrees = lying + ((RAISED[crest] ?? lying) - lying) * raised;
   return degrees ? `rotate(${degrees} 18 20.5)` : undefined;
 }
 
@@ -145,6 +146,20 @@ const STANCE = [
   { name: 'long neck', x: 3.4, y: 0.8, scale: 0.84 },
   { name: 'close', x: -2.6, y: -2.2, scale: 1.13 },
 ] as const;
+
+/** As far as `--full` says the colour itself, the rest its own grey, and of that as much as `--clear`
+ * says, the rest `--haze`: what the filters `saturate`, `grayscale`, `contrast` and `brightness` do.
+ * But for its first filter a browser without a graphics card has shaders compiled, which takes 2 s. */
+export function muted(colour: string): string {
+  const grey = greyOf(colour);
+  const own = `color-mix(in srgb, ${colour} var(--full), rgb(${grey} ${grey} ${grey}))`;
+  return `color-mix(in srgb, ${own} var(--clear), var(--haze))`;
+}
+
+function greyOf(colour: string): number {
+  const [red, green, blue] = channels(colour);
+  return red * 0.213 + green * 0.715 + blue * 0.072;
+}
 
 export const HEAD =
   'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V90 H27 V41 C25.5 36 25.5 32 26.5 28 A11 11 0 0 0 29 20.5Z';

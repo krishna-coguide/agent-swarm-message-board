@@ -27,6 +27,8 @@
     /** It is new to her, and so are perhaps those directly above and below it. All of them lie in one
      * light, as wide as at a comment that answers nobody. */
     light?: { above: boolean; below: boolean } | null;
+    /** Until its text is drawn. */
+    opening?: string | null;
     /** What nobody sees in it is said where it stands. */
     isOpened?: boolean;
     onhidden?: (count: number) => void;
@@ -43,6 +45,7 @@
     lines,
     isFound,
     light = null,
+    opening = '',
     isOpened = false,
     onhidden,
     note = null,
@@ -136,6 +139,7 @@
       mentions={comment.mentions}
       swarm={board.swarm}
       files={comment.files}
+      {opening}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}

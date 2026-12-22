@@ -3,8 +3,9 @@ import type { Answer, Question } from './worker';
 
 // Counted bounds decide whether a post is drawn, so that it is the same on every machine. This is
 // only a net below them: it frees the posts behind one that nobody foresaw, or whose colours take
-// too long.
-const NET_MS = 6_000;
+// too long. It counts seconds one by one, because a page that has slept has not waited: a single
+// timer would be over at once when a phone wakes up.
+const NET_SECONDS = 6;
 
 /** Said to the window when the worker's file is not there, and not for want of a connection. */
 export const FILE_GONE = 'filegone';
@@ -37,9 +38,9 @@ function ask(question: Question): Promise<Block[] | undefined> {
   return new Promise((resolve) => {
     const asked = worker ?? startReader();
     let blocks: Block[] | undefined;
-    let net: ReturnType<typeof setTimeout> | undefined;
+    let net: ReturnType<typeof setInterval> | undefined;
     const giveUp = () => {
-      clearTimeout(net);
+      clearInterval(net);
       asked.terminate();
       worker = undefined;
       if (isReady) return resolve(blocks);
@@ -49,7 +50,11 @@ function ask(question: Question): Promise<Block[] | undefined> {
       resolve(asWritten(question));
     };
     const hangNet = () => {
-      net = setTimeout(giveUp, NET_MS);
+      let seconds = 0;
+      net = setInterval(() => {
+        seconds += 1;
+        if (seconds === NET_SECONDS) giveUp();
+      }, 1_000);
     };
     asked.onerror = giveUp;
     asked.onmessage = ({ data }: MessageEvent<Answer>) => {
@@ -58,7 +63,7 @@ function ask(question: Question): Promise<Block[] | undefined> {
         isReady = true;
         hangNet();
       } else if (data === 'done') {
-        clearTimeout(net);
+        clearInterval(net);
         resolve(blocks);
         blocks = undefined;
       } else {

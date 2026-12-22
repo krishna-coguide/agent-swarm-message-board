@@ -13,6 +13,8 @@
     swarm: string;
     /** Of the room beside the sentence. Null if it lies below. */
     beside: number | null;
+    /** Hers lies beside it. */
+    isShared: boolean;
     /** What the sentence above it needs besides its first line. */
     taken?: number;
     /** The birds make room for it. */
@@ -30,6 +32,7 @@
     laid,
     swarm,
     beside,
+    isShared,
     taken = 0,
     isGiving,
     isPhone,
@@ -106,7 +109,13 @@
       {next.file.name}
     </a>
   {:else if next && lying.others.every((one) => kindOf(one) === 'picture')}
-    <button type="button" onclick={() => open(next.file.name)}>{lying.others.length} more</button>
+    <button
+      type="button"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => open(next.file.name)}
+    >
+      {lying.others.length} more
+    </button>
   {:else if next}
     <a href={rest}>{lying.others.length} more</a>
   {/if}
@@ -118,7 +127,7 @@
     'lies',
     pair,
     first ? kindOf(first) : 'text',
-    { beside: beside !== null, tight: beside !== null && !isRoomy, only: isOnly },
+    { beside: beside !== null, tight: beside !== null && !isRoomy, only: isOnly, shared: isShared },
   ]}
   style:width={beside && `${beside}px`}
   style:--picture-width="{wide}px"
@@ -129,7 +138,7 @@
 >
   {#if first}
     <Files shown={all}>
-      {#snippet arranged(one, open)}
+      {#snippet arranged(open, one)}
         {#each lying.shown as it, at (it.file.name)}
           {const isLast = $derived(at === lying.shown.length - 1)}
           <div class="one" {@attach at === 0 && kindOf(it) !== 'gone' && lie}>
@@ -348,6 +357,25 @@
         font-size: 15px;
         line-height: 22px;
       }
+    }
+  }
+
+  /* Its upper edge stays, whatever it is, and hers begins there too. */
+  .lies.beside.shared:is(.picture, .document) {
+    margin-top: 36px;
+
+    :global(.row) {
+      height: 40px;
+      font-size: 14px;
+    }
+
+    /* A press on the picture does it too. */
+    :global(.quiet) {
+      display: none;
+    }
+
+    :global(.quiet + :is(a, button)) {
+      margin-left: 0;
     }
   }
 

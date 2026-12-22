@@ -72,7 +72,7 @@ test('a comment that is not confirmed is said so, and posted once', async ({ dan
   await page.keyboard.press('r');
   await page.keyboard.type('It needs its own post.');
   await page.keyboard.press('Control+Enter');
-  await expect(dana.post.getByText('Not confirmed. Retrying is safe')).toBeVisible();
+  await expect(dana.post.getByText('Not confirmed. Retrying is safe.')).toBeVisible();
   await expect(dana.post.getByRole('textbox')).toHaveValue('');
 
   await page.evaluate(() => (window.board.fate = 'stored'));
@@ -418,11 +418,30 @@ test('a reply can be read as others will see it, and is sent as it was typed', a
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(typed);
 });
 
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open();
+  await dana.goTo(4159);
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open();
+  await dana.goTo(4159);
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
+});
+
 test('further answers to the comment somebody came for come in at their places', async ({
   dana,
   page,
 }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   const comment = page.getByRole('article').filter({ hasText: 'those are the 74 who wrote' });
   const gaps = dana.post.getByRole('button', { name: /^\d+ (earlier|between|later)$/ });
   await expect(gaps).toHaveText(['9 earlier', '162 later']);
@@ -479,6 +498,53 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
     'The hours:\n\n[hours.csv](<hours.csv>)',
   );
+});
+
+test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({
+  dana,
+  page,
+}) => {
+  const answers: (() => void)[] = [];
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        // It has nothing of it any more.
+        answers.push(() => say({ type: 'answer', id, answer: { type: 'has', has: 0 } }));
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((on) => {
+    const draft = window.board.draft(on);
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    draft.files = [{ name: 'lost.png', file: 'a'.repeat(64), size: 2048, kind, remarks: [] }];
+    draft.body = 'Here:\n\n![](<lost.png>)';
+  }, CHECKOUT);
+  const words = dana.post.getByRole('textbox', { name: 'What lost.png shows' });
+  const question = dana.post.getByText('What does it show?');
+  const again = dana.post.getByRole('button', { name: 'Add it again' });
+  await words.focus();
+  await expect(question).toBeVisible();
+  await expect.poll(() => answers.length).toBeGreaterThan(0);
+  for (const answer of answers) answer();
+  await expect(again).toBeVisible();
+
+  await page.keyboard.type('u');
+  await expect(words).toHaveValue('u');
+  await page.keyboard.press('Backspace');
+  await expect(words).toBeFocused();
+  await dana.post.getByRole('textbox').first().focus();
+  await expect(words).not.toBeInViewport();
 });
 
 test('where a picture leaves no room, Take out does not lie under the arrow', async ({
@@ -619,12 +685,58 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
   await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   const sent = dana.post.getByRole('article', { name: /not posted yet/ });
-  await expect(sent.getByText('wren-2')).toBeVisible();
+  await expect(sent.locator('.whom')).toHaveText('wren-2');
+  await expect(sent.locator('.whom')).toBeVisible();
   await expect(sent.getByRole('button', { name: 'Retry' })).toBeInViewport({ ratio: 1 });
 });
 
+test('whatever became of her answer, she can always get at it', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = { code: 'not_found' }));
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+  await page.keyboard.type('Does the lock hold at night?');
+  await page.keyboard.press('Control+Enter');
+  const sent = dana.post.getByRole('article', { name: /not posted yet/ });
+  const buttons = sent.locator('header').getByRole('button');
+  await expect(sent).toContainText('Not posted. What it replies to is no longer there.');
+  for (const code of ['not_found', 'over_limit'] as const) {
+    await page.evaluate((code) => {
+      const refusal =
+        code === 'not_found' ? { code } : { code, limit: 'items' as const, seconds: 9 };
+      Object.assign(window.board.unsettled[0] ?? {}, { state: { type: 'refused', refusal } });
+    }, code);
+    for (const width of [1440, 820, 761, 390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await sent.scrollIntoViewIfNeeded();
+      const places = () =>
+        sent.locator('header').evaluate((head) => {
+          const { right } = head.getBoundingClientRect();
+          const [name, ...pressed] = head.querySelectorAll('b, button');
+          const middle = (one: Element | undefined) => {
+            const { top, bottom } = one?.getBoundingClientRect() ?? new DOMRect();
+            return Math.round((top + bottom) / 2);
+          };
+          return {
+            // The last one's edge hangs out by 7, so that its word ends with the line.
+            areInside: pressed.every((one) => one.getBoundingClientRect().right <= right + 7.5),
+            areBeside: pressed.every((one) => Math.abs(middle(one) - middle(name)) <= 1),
+          };
+        });
+      await expect.poll(places).toEqual({ areInside: true, areBeside: true });
+      await expect(buttons).toHaveCount(2);
+    }
+  }
+  // What had no room beside the buttons comes back with it.
+  await expect(sent.locator('.whom')).toBeHidden();
+  await page.evaluate(() => {
+    Object.assign(window.board.unsettled[0] ?? {}, { state: { type: 'sending' } });
+  });
+  await expect(sent.locator('.whom')).toBeVisible();
+});
+
 test('"Go to the newest" goes there, and so does the keyboard', async ({ dana }) => {
-  await dana.open('?later&item=4185');
+  await dana.open('?later');
+  await dana.goTo(4185);
   await dana.post.getByRole('button', { name: 'Go to the newest' }).click();
   const newest = dana.post.getByRole('article').last();
   await expect(newest).toBeInViewport({ ratio: 1 });

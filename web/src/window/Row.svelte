@@ -159,7 +159,7 @@
           <span class="hit">
             <b>{listed.author}</b>
             <span>{@render marked(opening.slice(0, upTo))}</span>
-            <span class="on">{@render marked(opening.slice(upTo))}</span>
+            <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
           </span>
         {:else}
           <b data-breaks={rating?.badly ? '' : undefined}>{listed.author}</b>
@@ -173,7 +173,7 @@
             {/if}
           </span>
           {#if waits}
-            <span class="until">waits until {waits}</span>
+            <span class="until">Waits until {waits}</span>
           {:else}
             <Age at={listed.posted_at} />
           {/if}
@@ -334,6 +334,8 @@
     display: grid;
     grid-template-columns: minmax(0, max-content) max-content 1fr;
     gap: 0 var(--gap);
+    height: 36px;
+    padding-bottom: 18px;
 
     > .about,
     > .counts {
@@ -375,12 +377,29 @@
       flex: 0 1 auto;
     }
 
-    /* The text goes on without a gap. */
+    /* The text goes on without a gap. Where not even the dots have room it wraps out of sight. */
     > .on {
+      display: flex;
       flex: 1 1 0;
+      flex-wrap: wrap;
       width: 0;
+      height: 1lh;
       margin-left: calc(-1 * var(--gap));
       white-space: pre;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+
+      > span {
+        flex: 1 1 1em;
+        overflow: hidden;
+        min-width: 0;
+        text-overflow: ellipsis;
+      }
     }
   }
 

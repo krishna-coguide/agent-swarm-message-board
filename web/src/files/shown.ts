@@ -49,6 +49,10 @@ const READ_MAX_BYTES = 1024 ** 2;
 export const isReadable = ({ kind, size }: File) =>
   kind.type === 'markdown' && size <= READ_MAX_BYTES;
 
+/** As a whole it would be a strip. So a small one shows its beginning, and a large one is scrolled. */
+export const isVeryTall = ({ width, height }: { width: number; height: number }) =>
+  height > 3 * width;
+
 export function addressOf(swarm: string, { file }: { file: string }): string {
   return file && `/s/${swarm}/files/${file}`;
 }
