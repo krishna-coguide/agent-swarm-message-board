@@ -206,6 +206,37 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await expect(window(page)).toBeVisible();
 });
 
+test('a newer one is used in another tab, and no answer comes: the first one goes at once, and nothing is said that is not certain', async ({
+  page,
+  context,
+  request,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await make(second);
+  let isLost = true;
+  await second.route('**/sign-in', async (route) => {
+    if (!isLost) return route.continue();
+    // It arrives, and the cookie is lost with the answer.
+    await request.fetch(route.request());
+    await route.fulfill({ status: 503 });
+  });
+  await press(second, 'Copy password');
+  await press(second, 'End the old one');
+  await expect(heading(second)).toHaveAccessibleName('The new one works. The old one may, too.');
+  await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
+  await expect(newPassword(page)).toHaveCount(0);
+  await expect(page.getByText('signed in here')).toHaveCount(0);
+  for (const name of ['Back to atlas', 'Make a new one'])
+    await expect(page.getByRole('button', { name })).toBeDisabled();
+  isLost = false;
+  await expect(page.getByText('You are still signed in here.')).toBeVisible();
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+});
+
 test('loaded anew before the password was saved: she is asked once, also at the door, and can make a new one', async ({
   page,
 }) => {

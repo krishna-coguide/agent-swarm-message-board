@@ -49,8 +49,8 @@ type Stage =
   /** No answer. The new one works, and the old one may have ended. */
   | { stage: 'cut' }
   | { stage: 'ended' }
-  /** Another one was made after it. */
-  | { stage: 'replaced' }
+  /** Another one was made after it. `isIn`: the server has let her in again since. */
+  | { stage: 'replaced'; isIn: boolean }
   /** She may have lost the only copy: the page was loaded anew before she had saved it. */
   | { stage: 'unsaved' };
 
@@ -258,7 +258,10 @@ export class Visit {
           beside = 'only you fit in';
           says = SAYS.thereYouAre(name);
         }
-        if (step.stage === 'replaced') says = SAYS.dontKeep(name);
+        if (step.stage === 'replaced') {
+          says = SAYS.dontKeep(name);
+          if (!step.isIn) beside = '';
+        }
         break;
       case 'closed':
         says = SAYS.flown();
@@ -423,12 +426,8 @@ export class Visit {
 
   async makeNew(): Promise<void> {
     const { step, name } = this;
-    if (
-      step.at !== 'renewed' ||
-      !['replaced', 'unsaved'].includes(step.stage) ||
-      this.making === 'waiting'
-    )
-      return;
+    if (step.at !== 'renewed' || this.making === 'waiting') return;
+    if (step.stage !== 'unsaved' && !(step.stage === 'replaced' && step.isIn)) return;
     this.making = 'waiting';
     const made = await this.inside.make();
     if (this.#gone) return;
@@ -518,9 +517,13 @@ export class Visit {
     }
   }
 
-  /** The new one is worth nothing any more. Whether she is still in, only the cookie says. */
+  /** The new one is worth nothing any more. Whether she is still in, only the cookie says, and that can
+   * take minutes: while another tab waits for its answer, this line waits for that tab. */
   async #replaced(swarm: string): Promise<void> {
     const { name } = this;
+    const replaced = { at: 'renewed', swarm, stage: 'replaced' } as const;
+    // At once, or its page would stand there with an empty field.
+    this.step = { ...replaced, isIn: false };
     this.credential = this.#unconfirmed = '';
     this.saved = this.askedToSave = false;
     this.#renewsIn = null;
@@ -530,7 +533,7 @@ export class Visit {
     const refusal = await this.inside.open();
     if (this.#gone) return;
     if (refusal === null) {
-      this.step = { at: 'renewed', swarm, stage: 'replaced' };
+      this.step = { ...replaced, isIn: true };
       return;
     }
     this.step = { at: 'form', trouble: null };
@@ -555,6 +558,7 @@ export class Visit {
   goBack(): void {
     const { step, name } = this;
     if (step.at !== 'renewed' || this.isEnding || this.#leaving) return;
+    if (step.stage === 'replaced' && !step.isIn) return;
     // She says that it is saved, and is not asked again.
     if (step.stage === 'unsaved') mark({ swarm: step.swarm, name }, 'unsaved', false);
     this.#leave(step.swarm);
