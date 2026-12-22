@@ -7,6 +7,8 @@
   import { addressOf } from '../router';
   import type { SigningOut } from '../signOut';
   import type { Source } from '../wire';
+  import type { Renewing } from '../door/renewal';
+  import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
   import Ways, { letInto } from './Ways.svelte';
@@ -15,8 +17,9 @@
     board: Board;
     swarms: Swarm[];
     signOut: SigningOut;
+    renewing: Renewing;
   };
-  let { board, swarms, signOut }: Props = $props();
+  let { board, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
@@ -100,6 +103,15 @@
         </label>
       {/each}
     </fieldset>
+    {#if signOut.swarms.length === 1}
+      <NewPassword
+        me={board.me}
+        swarm={board.swarm}
+        isSeveral={signOut.isSeveral}
+        {renewing}
+        sign={18}
+      />
+    {/if}
     <SignOut me={board.me} {signOut} sign={18} />
   </div>
   <div class="credit"><Credit /></div>

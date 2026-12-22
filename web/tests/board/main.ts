@@ -10,6 +10,7 @@ const connection = new Connection(`ws://${location.host}/s/atlas/socket`, {
     return message.type !== 'answer';
   },
   lost: () => said.push('lost'),
+  sentAway: () => said.push('sent away'),
   shutOut: (refusal) => said.push(typeof refusal === 'string' ? refusal : refusal.code),
 });
 Object.assign(window, { said, connection });
@@ -18,7 +19,7 @@ connection.open();
 // The files of one text. It opens no line before one goes up.
 window.uplink = new Uplink('files', 'dana');
 window.openUploads = (files) => {
-  window.draft = { body: '', files };
+  window.draft = { body: '', files, look: () => false };
   window.uploads = new Uploads(window.uplink, window.draft);
   window.uploads.keep(files.map(({ name }) => name));
 };

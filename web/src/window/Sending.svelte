@@ -1,11 +1,14 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
+  import { clockOf } from '../parts/age';
   import Branch from './Branch.svelte';
+  import { whole, widthOf } from './whole';
 
   type Props = {
     board: Board;
@@ -23,64 +26,104 @@
 
   setUnsentOwner(() => sent.uploads);
 
-  const GAP_PX = 8;
+  const isLate = $derived(
+    sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
+  );
+
+  // One line, if there is room for her whole name, what became of it and what can be done. Otherwise
+  // what became of it stands below the name. What can be done stays beside the name, or comes last if
+  // it has no room there either. Whom she answers gives way to a word or two, but a whole sentence
+  // can as well stand alone.
+  const GAPS_PX = 8 + 4 + 8;
+  const ARROW_PX = 8 + 14 + 6;
   let width = $state(0);
-  let whoWidth = $state(0);
-  let lostWidth = $state(0);
+  let nameWidth = $state(0);
+  let answersWidth = $state(0);
+  let stateWidth = $state(0);
   let waysWidth = $state(0);
-  // What became of it has a line of its own if not all has room in one. What can be done stays beside
-  // the name, or comes after that line.
-  const isLong = $derived(whoWidth + GAP_PX + lostWidth + GAP_PX + waysWidth > width);
-  const isBelow = $derived(whoWidth + GAP_PX + waysWidth > width);
+  const isSentence = $derived(
+    sent.state.type === 'unconfirmed' || (sent.state.type === 'refused' && !isLate),
+  );
+  const besides = $derived(nameWidth + waysWidth + GAPS_PX);
+  const isLong = $derived(besides + (isSentence ? answersWidth : 0) + stateWidth > width);
+  const isBelow = $derived(besides > width);
+
+  const measuring: Attachment<HTMLElement> = (who) => {
+    void answers;
+    const measure = () => {
+      const [name, whom] = who.querySelectorAll<HTMLElement>('b, .whom');
+      nameWidth = name ? widthOf(name) : 0;
+      if (!whom) return void (answersWidth = 0);
+      const { hidden } = whom;
+      whom.hidden = false;
+      answersWidth = ARROW_PX + widthOf(whom);
+      whom.hidden = hidden;
+    };
+    measure();
+    // The row can stand there before its typeface, as after loading anew.
+    void document.fonts.ready.then(measure);
+  };
+  const fitting: Attachment = (head) => {
+    void [isLong, isBelow];
+    return whole(head);
+  };
 </script>
 
-<article style:--step={step} aria-label="Your comment, not posted yet">
+<article
+  class={{ quiet: isLate || sent.state.type === 'queued' }}
+  style:--step={step}
+  aria-label="Your comment, not posted yet"
+>
   <Branch {step} {lines} />
   <Bird name={sent.by} size={32} />
   <div class="said">
-    <header
-      class={{
-        long: isLong || (sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit'),
-        below: isBelow,
-      }}
-      bind:clientWidth={width}
-    >
-      <span class="who" bind:offsetWidth={whoWidth}>
+    <header class={{ long: isLong, below: isBelow }} bind:clientWidth={width} {@attach fitting}>
+      <span class="who" {@attach measuring}>
         <b>{sent.by}</b>
-        {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
-      </span>
-      {#if sent.state.type === 'sending'}
-        <span class="late">Replying</span>
-      {:else if sent.state.type === 'waiting'}
-        <span class="waiting">Not confirmed yet</span>
-      {:else if sent.state.type === 'refused'}
-        {const { refusal } = $derived(sent.state)}
-        <span class="lost">
-          <span bind:offsetWidth={lostWidth}>
-            Not posted. {reasonOf(refusal, board.swarm, sent)}
+        {#if answers}
+          <span class="to">
+            <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
+            <span class="whom" data-whole>{answers}</span>
+            <span class="spoken">{answers}</span>
           </span>
-        </span>
-        <span class="ways" bind:offsetWidth={waysWidth}>
-          {#if refusal.code === 'over_limit'}
-            <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-              Retry
-            </button>
+        {/if}
+      </span>
+      <span class="state {sent.state.type}">
+        <span bind:offsetWidth={stateWidth}>
+          {#if sent.state.type === 'sending'}
+            Replying
+          {:else if sent.state.type === 'waiting'}
+            Not confirmed yet
+          {:else if sent.state.type === 'queued'}
+            Waits until {clockOf(sent.state.until)}
+          {:else if isLate}
+            Not posted yet
+          {:else if sent.state.type === 'refused'}
+            Not posted. {reasonOf(sent.state.refusal, board.swarm, sent)}
+          {:else if sent.by !== board.me}
+            Not confirmed as {sent.by}
+          {:else}
+            Not confirmed. Retrying is safe.
           {/if}
+        </span>
+      </span>
+      <span class="ways" bind:offsetWidth={waysWidth}>
+        {#if isLate}
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Post
+          </button>
+        {/if}
+        {#if isLate || sent.state.type === 'queued'}
+          <button type="button" class="back" onclick={ontakeback}>Take back</button>
+        {:else if sent.state.type === 'refused'}
           <button type="button" onclick={ontakeback}>Change it</button>
           <button type="button" onclick={onthrowaway}>Throw it away</button>
-        </span>
-      {:else if sent.by !== board.me}
-        <span class="lost">Not confirmed as {sent.by}</span>
-      {:else}
-        <span class="lost">
-          <span bind:offsetWidth={lostWidth}>Not confirmed. Retrying is safe</span>
-        </span>
-        <span class="ways" bind:offsetWidth={waysWidth}>
+        {:else if sent.state.type === 'unconfirmed' && sent.by === board.me}
           <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
             Retry
           </button>
-        </span>
-      {/if}
+        {/if}
+      </span>
     </header>
     <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
   </div>
@@ -124,35 +167,52 @@
     white-space: nowrap;
   }
 
+  /* As in Comment.svelte: whom she answers gives way first, then the arrow. Her name is cut only if it
+   * is longer than the whole line. */
   b {
+    overflow: hidden;
     color: var(--text-1);
     font-size: 14px;
     font-weight: 600;
+    text-overflow: ellipsis;
   }
 
   .to {
     display: flex;
+    flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
+    min-width: 0;
     color: var(--text-2);
-  }
 
-  /* Said only if it takes a while. */
-  .late {
-    animation: 0s 0.5s both show;
-  }
-
-  @keyframes show {
-    from {
-      opacity: 0;
+    &:has(> .arrow:global([hidden])) {
+      display: contents;
     }
   }
 
-  .waiting {
-    color: var(--text-2);
+  .arrow,
+  .whom {
+    overflow: hidden;
+    min-width: 0;
   }
 
-  .lost {
+  .whom:not([hidden]) + .spoken {
+    display: none;
+  }
+
+  .who {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .state,
+  .ways {
+    flex: none;
+  }
+
+  .state {
     color: var(--text-1);
     font-weight: 500;
 
@@ -162,21 +222,42 @@
     }
   }
 
-  .who,
-  .ways {
-    display: flex;
-    flex: none;
-    gap: 8px;
-    align-items: center;
+  /* A sentence of its own, not one about whom she answers. */
+  .who:has(.to) + .state {
+    margin-left: 4px;
+  }
+
+  .waiting {
+    color: var(--text-2);
+    font-weight: 400;
+  }
+
+  /* Said only if it takes a while. */
+  .sending {
+    color: var(--text-3);
+    font-weight: 400;
+    animation: 0s 0.5s both show;
+  }
+
+  @keyframes show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .quiet {
+    --text-body: var(--text-3);
   }
 
   .ways {
+    display: flex;
+    gap: 8px;
     margin-left: auto;
   }
 
   button {
     height: 26px;
-    margin-right: -7px;
+    margin: -3px -7px -3px 0;
     padding: 0 7px;
     border-radius: 7px;
     color: var(--text-1);
@@ -192,28 +273,53 @@
     }
   }
 
-  /* On the phone and in a narrow window always. */
-  .long,
-  :global(:is([data-width='phone'], [data-width='narrow'])) header {
+  .quiet button {
+    opacity: 0.9;
+
+    &:not(:last-child) {
+      margin-right: -6px;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+
+  .back {
+    color: var(--text-2);
+    font-weight: 400;
+  }
+
+  /* It is there for a moment, and for that no line comes and goes. */
+  .long .sending {
+    position: absolute;
+    visibility: hidden;
+  }
+
+  .long:not(:has(.sending)) {
     flex-wrap: wrap;
     height: auto;
-    min-height: 20px;
     row-gap: 0;
 
-    .lost {
-      order: 1;
-      width: 100%;
-      line-height: 20px;
-      white-space: normal;
+    .who {
+      flex: 1 1 0;
+      height: 20px;
     }
 
-    &.below .ways {
-      flex-wrap: wrap;
-      order: 2;
-      /* The words stand at the edges of the text, not the ground behind them. */
-      max-width: calc(100% + 7px);
-      margin-left: -7px;
+    .state {
+      order: 1;
+      width: 100%;
+      margin-left: 0;
+      line-height: 18px;
+      text-wrap: balance;
+      white-space: normal;
     }
+  }
+
+  .below .ways:has(button) {
+    order: 2;
+    /* The words stand at the edges of the text, not the ground behind them. */
+    margin: 3px 0 3px -7px;
   }
 
   :global([data-width='phone']) {
@@ -224,6 +330,19 @@
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;
+    }
+
+    button {
+      position: relative;
+      height: 34px;
+      margin-block: -7px;
+    }
+
+    /* To a thumb each is 44. */
+    button::after {
+      position: absolute;
+      inset: -5px 0;
+      content: '';
     }
   }
 </style>

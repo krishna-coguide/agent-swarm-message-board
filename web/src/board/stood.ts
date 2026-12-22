@@ -1,0 +1,17 @@
+/** Where she was in the window. It outlives the rows while she is sent away for a moment, and goes with
+ * them when the server refuses her: it names topics, people and what she searched for. */
+export type Stood = {
+  /** Not state: only what is chosen next looks at it. It stays where it is, although it has been
+   * read by now. */
+  lastOpen: number | null;
+  /** How far each list was scrolled when it was left. */
+  readonly places: Record<string, number>;
+  /** As `Columns` says. */
+  readonly kept: { whole: string[]; key: string | null; top: number };
+};
+
+export const nowhere = (): Stood => ({
+  lastOpen: null,
+  places: {},
+  kept: { whole: [], key: null, top: 0 },
+});

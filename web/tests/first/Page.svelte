@@ -4,6 +4,7 @@
   import { flyInto } from '../../src/first/flight';
   import { Morning } from '../../src/first/morning.svelte';
   import Frame from '../../src/frame/Frame.svelte';
+  import type { Moving } from '../../src/frame/moving.svelte';
   import Invite from '../../src/first/Invite.svelte';
   import type { Seat } from '../../src/first/seat';
   import type { View } from '../../src/router';
@@ -20,6 +21,8 @@
   const morning = $derived(new Morning(board));
   const choice = $derived(new Choice(board));
   let view = $state.raw<View>({ source: { type: 'swarm' }, words: '', item: null });
+  // As in the application the window does not come before it knows what stands first in its list.
+  $effect(() => void choice.leads);
   const isRoom = $derived(morning.stands === true && view.item === null);
 
   // The server knows a topic from its first post on.
@@ -46,9 +49,10 @@
     view = next;
   }
 
-  function leave(post: number): void {
-    void flyInto(async () => {
+  function leave(post: number, moving: Moving): void {
+    void flyInto(post, async () => {
       morning.isSeen = false;
+      moving.showPrepared();
       // On the phone the room becomes the list.
       if (innerWidth > 760) view = { ...view, item: post };
       await tick();
@@ -62,6 +66,7 @@
   {view}
   {go}
   swarms={[{ name: 'platform', news: 0 }]}
+  renewing={{ ask: async () => 'no answer', drop: () => {} }}
   signOut={{
     swarms: ['platform'],
     isSeveral: false,
@@ -81,7 +86,8 @@
         covered={room.covered}
         from={seat}
         uncover={() => (seat = null)}
-        {leave}
+        leave={(post) => leave(post, room.moving)}
+        onending={() => void room.moving.prepare()}
         onsit={(name, topics) => room.moving.sit(name, topics)}
       />
     {:else if morning.stands === false || view.item !== null}

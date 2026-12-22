@@ -2,12 +2,15 @@ import type { Attachment } from 'svelte/attachments';
 
 const partsIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-whole]')];
 
-/** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
-function isCut(part: Element): boolean {
+/** Of all its words, also where they are cut. */
+export function widthOf(element: Element): number {
   const text = new Range();
-  text.selectNodeContents(part);
-  return text.getBoundingClientRect().width - part.getBoundingClientRect().width > 0.02;
+  text.selectNodeContents(element);
+  return text.getBoundingClientRect().width;
 }
+
+/** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
+const isCut = (part: Element) => widthOf(part) - part.getBoundingClientRect().width > 0.02;
 
 function hideCut(parts: HTMLElement[]): void {
   // With padding, what is cut can still be narrower than the part.

@@ -1,6 +1,6 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { Server } from './server';
+import { changePassword, Server } from './server';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page }, use) => {
@@ -155,6 +155,27 @@ test('no longer let in: nothing the server sent is left, and her words come back
   await expect(page.getByRole('status')).toHaveText('dana online');
   await expect(comments(page)).toHaveText(['Since noon', 'Fixed']);
   await expect(page.getByLabel('Reply')).toHaveValue('Half a line');
+});
+
+test('another page of hers changes the password: here nothing is left meanwhile, and all comes back by itself', async ({
+  page,
+  server,
+}) => {
+  const change = await changePassword(page, 'atlas');
+  server.onCall = (call) => {
+    if (call.type !== 'comment') return true;
+    server.turnOut({ code: 'bad_credential' });
+    return false;
+  };
+  await write(page, 'Same here');
+  await expect(page.getByRole('status')).toHaveText('nobody offline');
+  await expect(page.getByText(/Refunds fail|Since noon/)).toHaveCount(0);
+  server.onCall = () => true;
+  server.refusal = null;
+  await change.end();
+  await expect(comments(page)).toHaveText(['Since noon', 'Same here']);
+  await expect(onTheirWay(page)).toHaveCount(0);
+  expect(server.items).toHaveLength(3);
 });
 
 test('words that no browser kept wait for their author while another name is signed in', async ({
@@ -346,11 +367,39 @@ test('a file the server could not delete is asked for again with each connection
   expect(asked()).toEqual([post.item, post.item]);
 });
 
+for (const isSame of [true, false])
+  test(`the line breaks while she reads that a file could not be deleted, and then ${isSame ? 'it is asked for again' : 'another post has the number: nothing is asked for'}`, async ({
+    page,
+    server,
+  }) => {
+    const [post] = server.items as [Item];
+    const asked = () => server.calls.filter(({ type }) => type === 'take_back').length;
+    const marks = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/taking/')));
+    server.files.add('abc');
+    server.deletesNothing = true;
+    let isReading = false;
+    server.onCall = ({ type }) => {
+      isReading = type === 'read' && asked() === 1;
+      return isReading ? new Promise(() => {}) : true;
+    };
+    await page.evaluate((on) => void window.session.board?.takings.take(on, 'abc'), post);
+    await expect.poll(() => isReading).toBe(true);
+
+    server.onCall = () => true;
+    server.deletesNothing = false;
+    if (!isSame) server.items[0] = { ...post, posted_at: post.posted_at + 9 };
+    await server.cut();
+    await expect.poll(marks).toEqual([]);
+    expect(asked()).toBe(isSame ? 2 : 1);
+  });
+
 test('of a file she takes back and then sends once more nothing says that it is gone', async ({
   page,
   server,
 }) => {
   const [post] = server.items as [Item];
+  server.files.add('abc');
   const taking = () => page.evaluate((on) => window.session.board?.takings.of(on, 'abc'), post);
   await page.evaluate((on) => window.session.board?.takings.take(on, 'abc'), post);
   expect(await taking()).toBe('gone');

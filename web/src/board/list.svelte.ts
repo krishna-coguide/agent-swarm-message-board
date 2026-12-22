@@ -6,7 +6,9 @@ import type { Held } from './held.svelte';
 import { isNewer } from './kept';
 import { type AskPage, ListKeeper, type Rows } from './list';
 import type { Mark, Named } from './named';
+import { besides, waitingIn } from './followed';
 import { keyOf, type Live, type Shared } from './shared';
+import { LiveTalks } from './talks.svelte';
 
 /** Rows in one answer. */
 const PAGE = LIMITS.feed_max_rows;
@@ -21,6 +23,8 @@ class LiveRows implements Rows<Held> {
 export class LiveList implements List, Live {
   private readonly held = new LiveRows();
   private readonly keeper: ListKeeper<Held>;
+  /** Only the Inbox has them. */
+  private readonly talks: LiveTalks | null;
   /** The newest row when the list was last opened, for the inbox her own last word when this browser
    * began. Null until the first page is there. */
   private mark = $state.raw<Mark | null>(null);
@@ -32,10 +36,20 @@ export class LiveList implements List, Live {
   private isComingAnew = false;
   private readonly shownRows = $derived.by(() => {
     const { shown } = this.held;
-    return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
+    if (!Array.isArray(shown)) return shown;
+    // Together, or the later ones would push down what she is about to press.
+    if (this.talks && !this.talks.shown) return null;
+    const talks = besides(shown, this.hasMore, this.talks?.shown ?? []);
+    return inOrder([...shown, ...talks]).flatMap(({ asRow }) => asRow ?? []);
+  });
+  /** What others have said last on each post she follows, unless the list has it anyway. */
+  private readonly said = $derived.by(() => {
+    const { shown, waiting } = this.held;
+    if (!this.talks || !Array.isArray(shown)) return [];
+    return besides([...shown, ...waiting], this.hasMore, this.talks.latest);
   });
   private readonly newest = $derived(
-    newestOf(this.held)
+    inOrder([...newestOf(this.held), ...this.said])
       .slice(0, PAGE)
       .filter((row) => this.isNewer(row)),
   );
@@ -61,7 +75,17 @@ export class LiveList implements List, Live {
     private readonly shared: Shared,
   ) {
     this.mark = words ? null : shared.kept.lastOpened(source);
-    this.keeper = new ListKeeper(this.held, (before) => this.ask(before), shared.isOurs);
+    this.keeper = new ListKeeper(
+      this.held,
+      (before) => this.ask(before),
+      shared.isOurs,
+      () => !this.talks?.shown?.length,
+    );
+    const isOld = (row: Held) => !this.mark || !isNewer(row, this.mark);
+    this.talks =
+      source.type === 'inbox' && !words
+        ? new LiveTalks(shared, isOld, () => this.unused.signal)
+        : null;
   }
 
   get rows(): readonly Row[] | 'gone' | null {
@@ -74,7 +98,9 @@ export class LiveList implements List, Live {
     const { many, waiting } = this.held;
     // On her own page everything is hers, and nothing else would say that something is missing.
     const isTold = ({ author }: Held) => this.source.type === 'author' || author !== this.shared.me;
-    return many ? 'many' : waiting.filter(isTold).length;
+    if (many) return 'many';
+    const said = this.said.filter((row) => this.isNewer(row));
+    return waiting.filter(isTold).length + (this.talks ? waitingIn(said, this.talks).length : 0);
   }
 
   get hasMore(): boolean {
@@ -103,11 +129,18 @@ export class LiveList implements List, Live {
       this.isComingAnew = this.source.type !== 'inbox';
     } else this.talksWith = this.lastTalksWith;
     this.keeper.letIn();
+    this.talks?.letIn();
     this.opened();
   }
 
   more(): void {
     this.keeper.more();
+  }
+
+  /** A post of this page is stored. Calls back when its row is there, or nobody looks. */
+  wrote(post: Mark, then: () => void): void {
+    this.keeper.wrote(post, then);
+    this.unused.signal.addEventListener('abort', then);
   }
 
   opened(): void {
@@ -132,6 +165,26 @@ export class LiveList implements List, Live {
 
   knock(row: Row, isForInbox: boolean): void {
     if (isAbout(this.source, row, isForInbox)) this.keeper.knock();
+    const { kind } = row.listed;
+    const isOnFollowed = kind.type === 'comment' && this.shared.followed()?.includes(kind.on);
+    if (isOnFollowed && this.mark) this.talks?.ask();
+  }
+
+  isOnlyFollowed({ listed: { item } }: Row): boolean {
+    const { shown } = this.held;
+    return Array.isArray(shown) && shown.every((row) => row.item !== item);
+  }
+
+  /** The comments that are new to her in the talk that this one belongs to, the oldest first. Null if
+   * she does not follow its post. */
+  newsAround(item: number): readonly number[] | null {
+    const { shown, latest } = this.talks ?? { shown: null, latest: [] };
+    const talk = [...latest, ...(shown ?? [])].find(({ rows }) =>
+      rows.some((row) => row.item === item),
+    );
+    if (!talk) return null;
+    const news = talk.rows.filter((row) => this.isNewer(row)).map((row) => row.item);
+    return news.reverse();
   }
 
   private isNewer(row: Named): boolean {
@@ -190,6 +243,8 @@ export class LiveList implements List, Live {
         this.isComingAnew = false;
       }
       this.hearTalksWith(answer.talks_with);
+      // Only now it is known what is new.
+      this.talks?.ask();
     }
     return { rows, next: answer.next };
   }
@@ -212,8 +267,10 @@ export class LiveList implements List, Live {
 }
 
 function newestOf({ shown, waiting }: Rows<Held>): Held[] {
-  return [...waiting, ...(Array.isArray(shown) ? shown : [])].sort((a, b) => b.item - a.item);
+  return inOrder([...waiting, ...(Array.isArray(shown) ? shown : [])]);
 }
+
+const inOrder = (rows: Held[]) => rows.sort((a, b) => b.item - a.item);
 
 function isAbout(source: Source, { listed }: Row, isForInbox: boolean): boolean {
   switch (source.type) {

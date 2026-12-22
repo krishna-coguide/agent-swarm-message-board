@@ -50,6 +50,7 @@
     {go}
     {swarms}
     {signOut}
+    renewing={{ ask: async () => 'no answer', drop: () => {} }}
     onnewpost={isMorning ? () => {} : undefined}
     invite={isMorning ? invite : undefined}
   >
