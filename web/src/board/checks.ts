@@ -208,13 +208,11 @@ export const answerChecks: { [K in keyof Replies]: Check<Replies[K]> } = {
     type: word('feed'),
     rows: listOf(isRow),
     next: orNull(isCount),
-    mine: orNull(isVote),
   }),
   ranked: object({
     type: word('ranked'),
     rows: listOf(object({ row: isRow, rank: isInteger })),
     next: orNull(isPlace),
-    mine: orNull(isVote),
   }),
   vote: object({ type: word('voted'), ...votes }),
   topics: object({ type: word('topics'), topics: listOf(isTopic), total: isCount }),
