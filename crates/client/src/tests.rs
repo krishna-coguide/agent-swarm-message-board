@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
     BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, Part, ROOM_MAX_CHARS, Row,
-    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription, Votes,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscription,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
@@ -205,6 +205,7 @@ async fn post(client: &mut Client) -> Result<Posted, Error> {
             "Since Monday.".into(),
             topics,
             Vec::new(),
+            Vec::new(),
         )
         .await;
 }
@@ -230,6 +231,13 @@ async fn join(peer: &Peer) -> Result<String, Error> {
     let key = Key::from_random([2; 32]);
     let credential = Credential::from_random([1; 32]);
     return Client::join(&peer.address(), key, "reviewer".into(), credential).await;
+}
+
+fn place(item: u64) -> Place {
+    return Place {
+        rank: 20_700_123,
+        item,
+    };
 }
 
 /// Every call, in the order in which `every_call` makes them, and an answer to each.
@@ -276,7 +284,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 body: "Since Monday.".into(),
                 topics: vec!["refunds".into()],
                 new_topics: vec!["gift-cards".into()],
-                files: Vec::new(),
+                files: vec![till_receipt()],
             },
             Answer::Posted(posted(12)),
         ),
@@ -284,7 +292,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Call::Comment {
                 to: 52,
                 body: "Gift cards too.".into(),
-                files: Vec::new(),
+                files: vec![till_receipt()],
             },
             Answer::Commented(Commented {
                 item: 57,
@@ -370,6 +378,33 @@ fn exchanges() -> Vec<(Call, Answer)> {
             }),
         ),
         (
+            Call::Ranked {
+                source: Source::Swarm,
+                after: Some(place(52)),
+            },
+            Answer::Ranked(Ranked {
+                rows: Vec::new(),
+                next: Some(place(48)),
+            }),
+        ),
+        (
+            Call::Vote {
+                item: 52,
+                vote: Vote::Down,
+            },
+            Answer::Voted(Votes {
+                up: 2,
+                down: 1,
+                mine: Vote::Down,
+            }),
+        ),
+        (
+            Call::Names { start: "he".into() },
+            Answer::Names {
+                names: vec!["heron".into()],
+            },
+        ),
+        (
             Call::Topics,
             Answer::Topics(Topics {
                 topics: Vec::new(),
@@ -384,6 +419,13 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Answer::TakenBack { also_in: vec![31] },
         ),
     ];
+}
+
+fn till_receipt() -> Attached {
+    return Attached {
+        file: "3f".repeat(32),
+        name: "till-receipt.png".into(),
+    };
 }
 
 async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
@@ -405,11 +447,12 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
                 "Since Monday.".into(),
                 topics,
                 new_topics,
+                vec![till_receipt()],
             )
             .await
             .map(Answer::Posted),
         client
-            .comment(52, "Gift cards too.".into())
+            .comment(52, "Gift cards too.".into(), vec![till_receipt()])
             .await
             .map(Answer::Commented),
         client
@@ -433,6 +476,15 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.look_back(&inbox, 20).await.map(Answer::LookedBack),
         client.read(52, Some(128_000)).await.map(Answer::Read),
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
+        client
+            .ranked(Source::Swarm, Some(place(52)))
+            .await
+            .map(Answer::Ranked),
+        client.vote(52, Vote::Down).await.map(Answer::Voted),
+        client
+            .names("he".into())
+            .await
+            .map(|names| Answer::Names { names }),
         client.topics().await.map(Answer::Topics),
         client
             .take_back(52, "3f".repeat(32))
@@ -543,6 +595,48 @@ async fn a_lost_post_is_settled_by_a_refusal_of_the_post() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lost_post_is_not_settled_by_a_credential_that_ended() {
+    let peer = Peer::new().await;
+    let mut client = peer.client();
+    let ended = Refusal::BadCredential;
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.hear().await;
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Unconfirmed(Some(ended))));
+
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_credential_says_whose_it_is() {
+    let peer = Peer::new().await;
+    let address = peer.address();
+    let credential = || Credential::from_random([1; 32]);
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        // The answer is lost, and nothing can be stored.
+        peer.accept().await.hear().await;
+        peer.welcome().await;
+    });
+    let identity = Identity {
+        swarm: "atlas".into(),
+        name: "reviewer".into(),
+    };
+    assert_eq!(who, Ok(identity));
+
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let refusal = Refusal::BadCredential;
+        line.say(ServerMessage::Refused { id: None, refusal }).await;
+    });
+    assert_eq!(who, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
 async fn without_an_answer_a_call_ends_after_30_s() {
     let peer = Peer::new().await;
     let mut client = peer.client();
@@ -566,8 +660,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Thirteen calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 13);
+    let calls = exchanges().len() as u64;
+    assert_eq!(start.elapsed().as_secs(), 30 * calls);
 }
 
 #[tokio::test(start_paused = true)]
@@ -708,6 +802,46 @@ async fn a_wait_goes_on_past_something_that_is_not_qualm() {
     assert_eq!(links, expected.as_flattened());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_wait_outlasts_too_many_connections_and_a_call_does_not() {
+    let limit = Limit::Connections;
+    let too_many = || Refusal::OverLimit { limit, seconds: 45 };
+    let peer = Peer::new().await;
+    let refuse = async || {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let (id, refusal) = (None, too_many());
+        line.say(ServerMessage::Refused { id, refusal }).await;
+    };
+    let mut client = peer.client();
+    let mut links = Vec::new();
+    let reading = Reading::default();
+    let waiting = client.wait(&reading, None, None, |link| links.push(link));
+    let answers = async {
+        for _ in 0..2 {
+            refuse().await;
+            // Not before that.
+            assert!(
+                timeout(Duration::from_secs(45), peer.0.accept())
+                    .await
+                    .is_err()
+            );
+        }
+        let mut line = peer.welcome().await;
+        line.answer(at(40)).await;
+        line.answer(pulled(40, &[52])).await;
+    };
+    let both = async { join!(waiting, answers) };
+    let both = timeout(Duration::from_secs(600), both).await;
+    let (result, ()) = both.expect("the wait has given up");
+    assert_eq!(result, Ok(pull_of(40, &[52])));
+    assert_eq!(links, [Link::Busy(limit), Link::Back]);
+
+    let mut client = peer.client();
+    let (result, ()) = join!(pull(&mut client), refuse());
+    assert_eq!(result, Err(Error::Refused(too_many())));
+}
+
 #[tokio::test]
 async fn an_unknown_certificate_ends_a_wait() {
     let server = Address::parse(&with_an_unknown_certificate()).unwrap();
@@ -834,7 +968,7 @@ async fn times_away(lasting: Duration) -> Vec<Duration> {
     let mut lost_at = Instant::now();
     let mut away = Vec::new();
     let link = |link| match link {
-        Link::Lost(_) => lost_at = Instant::now(),
+        Link::Lost(_) | Link::Busy(_) => lost_at = Instant::now(),
         Link::Back => away.push(lost_at.elapsed()),
     };
     let reading = Reading::default();
@@ -1130,7 +1264,13 @@ async fn a_post_or_a_join_outside_the_limits_never_leaves() {
     let mut client = peer.client();
     let body = "b".repeat(BODY_MAX_BYTES + 1);
     let result = client
-        .post("Long".into(), body, vec!["refunds".into()], Vec::new())
+        .post(
+            "Long".into(),
+            body,
+            vec!["refunds".into()],
+            Vec::new(),
+            Vec::new(),
+        )
         .await;
     let refusal = Refusal::Invalid {
         field: qualm_wire::Field::Body,

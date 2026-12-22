@@ -1,7 +1,7 @@
 use qualm_wire::{INBOX, Part, Subscriptions};
 use serde::Serialize;
 
-use super::{ONLY_INBOX, all_of, ways_on};
+use super::{ONLY_INBOX, all_of, ways_in, ways_on};
 use crate::store::Saved;
 
 /// What was marked read without being shown.
@@ -46,7 +46,7 @@ impl Skipped {
         let lowest = skipped.iter().map(|feed| feed.from).min();
         let next = match lowest {
             Some(from) => vec![format!("qualm pull{named} --from {from}{flag}")],
-            None if follows_nothing => vec![format!("qualm topics{flag}")],
+            None if follows_nothing => ways_in(flag),
             None => Vec::new(),
         };
         let inbox = all.subscriptions.iter().find(|feed| feed.name == INBOX);
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_skip_says_what_it_took_and_what_stays() {
-        let topics = "You follow no topics, only your inbox.\nNext: qualm topics --as reviewer\n";
+        let topics = "You follow no topics, only your inbox.\nNext: to see what is said here, qualm feed --as reviewer\n   or to choose what to follow, qualm topics --as reviewer\n";
         // The position and what is unread, in the inbox and in the feeds.
         for (inbox, feeds, only, back, expected) in [
             (

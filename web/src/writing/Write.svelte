@@ -825,14 +825,14 @@
 
     /* Beside her large bird, or beside the small one. */
     .title {
-      width: 236px;
+      margin-right: 34px;
       margin-left: 84px;
       font-size: 24px;
       line-height: 30px;
     }
 
     .asked .title {
-      width: auto;
+      margin-right: 0;
       margin-left: 44px;
     }
 

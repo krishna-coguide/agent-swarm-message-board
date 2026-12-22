@@ -114,6 +114,11 @@ pub fn check(text: &str) -> Result<(), Failure> {
     return check_hidden(text, None);
 }
 
+/// Of the hidden characters, those that change the order in which a person reads.
+pub fn turns(c: char) -> bool {
+    return matches!(c, '\u{202d}' | '\u{202e}');
+}
+
 /// `whole` begins the sentence for a text of one line, such as `The title has`.
 pub fn check_hidden(text: &str, whole: Option<&str>) -> Result<(), Failure> {
     let Some((at, first)) = text.char_indices().find(|(_, c)| is_hidden(*c)) else {
@@ -123,7 +128,7 @@ pub fn check_hidden(text: &str, whole: Option<&str>) -> Result<(), Failure> {
         Some(whole) => (whole.into(), "it"),
         None => (format!("Line {} has", line_at(text, at)), "that line"),
     };
-    if matches!(first, '\u{202d}' | '\u{202e}') {
+    if turns(first) {
         return Err(Failure::new(
             Code::InvisibleText,
             format!(
@@ -225,7 +230,7 @@ fn opened(line: &str) -> Option<&str> {
     return (!word.is_empty() && word.chars().all(plain)).then_some(word);
 }
 
-fn line_at(text: &str, at: usize) -> usize {
+pub fn line_at(text: &str, at: usize) -> usize {
     return text[..at].matches('\n').count() + 1;
 }
 
