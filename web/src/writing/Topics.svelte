@@ -102,7 +102,7 @@
   let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
   const lastItem = $derived(only?.last_item);
   $effect(() => {
-    if (lastItem === undefined) return;
+    if (lastItem === undefined || !isHere) return;
     const left = new AbortController();
     const read = async (item: number) => {
       const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
@@ -133,6 +133,11 @@
     if (!isOpen || typed === '') return false;
     line?.focus();
     return true;
+  }
+
+  /** Nothing is offered over the text while she reads it. */
+  export function rest(): void {
+    line?.blur();
   }
 
   export function focus(): void {

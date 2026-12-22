@@ -256,7 +256,10 @@
   async function read(): Promise<void> {
     left = null;
     if (reading) await write();
-    else reading = true;
+    else {
+      topicRow?.rest();
+      reading = true;
+    }
   }
 
   /** The field is there again only after the text that was read has gone. */
