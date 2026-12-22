@@ -95,6 +95,12 @@ export class Morning {
     return isHeard && this.#endsOnAnother ? this.end : null;
   });
 
+  /** What that post is about, if it is something else than the one on the table. */
+  readonly topic = $derived.by((): string | null => {
+    const [post] = this.said;
+    return this.news?.topics.find((topic) => !post?.topics.includes(topic)) ?? null;
+  });
+
   /** It is there, and its title is not on the table yet. */
   readonly isEndWaiting = $derived.by(() => this.#endsOnAnother && this.news === null);
 
