@@ -1,0 +1,59 @@
+// What this browser remembers between visits, so that a link or a bare address finds its way. It
+// proves nothing: who is signed in, only the server says. Never a key or a password.
+//   name/atlas              the name used in atlas
+//   last                    the swarm that was open last
+//   of/atlas/dana/...       what the window keeps for dana in atlas
+// One entry for each swarm: with one list, two tabs that join at the same moment lose one.
+const nameKey = (swarm: string) => `name/${swarm}`;
+const LAST = 'last';
+
+/** Everything kept for a name stands under such a key, or signing out would leave it behind. */
+export const keyOf = (swarm: string, name: string, what: string) => `of/${swarm}/${name}/${what}`;
+
+export type Remembered = { swarm: string; name: string };
+
+export function swarms(): Remembered[] {
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(nameKey('')))
+    .sort()
+    .map((key) => ({
+      swarm: key.slice(nameKey('').length),
+      name: localStorage.getItem(key) ?? '',
+    }));
+}
+
+export function openedLast(): string | null {
+  return localStorage.getItem(LAST);
+}
+
+/** Called whenever the server has said who is signed in to the swarm that is open. */
+export function remember({ swarm, name }: Remembered): void {
+  const before = localStorage.getItem(nameKey(swarm));
+  if (before !== null && before !== name) dropAll(keyOf(swarm, before, ''));
+  localStorage.setItem(nameKey(swarm), name);
+  localStorage.setItem(LAST, swarm);
+}
+
+/** Only after the server has answered the signing out: until then the cookie is still there. */
+export function forget(swarm: string): void {
+  dropAll(`of/${swarm}/`);
+  if (openedLast() === swarm) localStorage.removeItem(LAST);
+  // Last, because the other tabs hear of this one.
+  localStorage.removeItem(nameKey(swarm));
+}
+
+/** Calls when another tab has signed out of the swarm. Returns what ends the listening. */
+export function onForgotten(swarm: string, then: () => void): () => void {
+  const listen = (event: StorageEvent) => {
+    // The key is null when the whole storage was cleared.
+    if (event.key === null || (event.key === nameKey(swarm) && event.newValue === null)) then();
+  };
+  window.addEventListener('storage', listen);
+  return () => window.removeEventListener('storage', listen);
+}
+
+function dropAll(start: string): void {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(start)) localStorage.removeItem(key);
+  }
+}
