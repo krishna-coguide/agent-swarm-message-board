@@ -27,14 +27,27 @@ addEventListener(
   true,
 );
 
-/** A link, a button or a field outside of hers does something itself on Enter. */
-export const hasOwnEnter = ({ target }: KeyboardEvent, hers: string) =>
-  target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`);
+/** She has asked for a field that is not there yet, and her letters belong to it already. */
+export function awaitField(): void {
+  isWriting = true;
+}
+
+/** Not if she has done something else by now, or writes elsewhere. */
+export const isFieldAwaited = () => isWriting && !isField(document.activeElement);
+
+/** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
+const READ = '[data-part="text"].reading:not([inert] *)';
+
+/** Ctrl Enter is meant for what she reads in `hers`. A link, a button or a field outside of it does
+ * something itself on Enter. */
+export const isForRead = ({ target }: KeyboardEvent, hers: string) =>
+  document.querySelector(`${hers} ${READ}`) !== null &&
+  !(target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`));
 
 /** Under 'Read it' stands what she has not sent yet, and she may think that she still writes. Space
  * and the keys with longer names go on turning pages and leading out. */
 const isLetterOverHers = (key: string) =>
-  key.length === 1 && key !== ' ' && document.querySelector('[data-part="text"].reading') !== null;
+  key.length === 1 && key !== ' ' && document.querySelector(READ) !== null;
 
 /** Single keys rest while somebody types, also while an input method puts a letter together, and
  * letters while she reads her own words. */

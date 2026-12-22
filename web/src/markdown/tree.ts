@@ -1,10 +1,13 @@
 // What a post can be drawn as. A post cannot do what these types cannot say.
 
-export type Text = { kind: 'text'; text: string };
+// `drawn` stands on the page instead, if something in the text would turn the reading.
+export type Written = { text: string; drawn?: string };
+
+export type Text = { kind: 'text' } & Written;
 
 export type Phrase =
   | Text
-  | { kind: 'code'; text: string }
+  | ({ kind: 'code' } & Written)
   // In a link it cannot lead to somebody.
   | { kind: 'mention'; name: string; hasBird: boolean; isInLink: boolean }
   | { kind: 'break' };
@@ -14,16 +17,25 @@ export interface Styled<Child> {
   children: Child[];
 }
 
+// Parts of a paragraph, or of the words of a link, in which something can turn. `isBlock`: one of
+// several, each laid out by itself.
+export interface Turning<Child> {
+  kind: 'turning';
+  isBlock: boolean;
+  children: Child[];
+}
+
 // What nobody sees in the words, the title and the address of a link, a picture or a file. It is taken
 // out of them, because it could part a link from its site.
 type Hiding = { hidden?: string | undefined };
 
 // A link inside a link is not valid, so the text of a link has a type without links.
-export type LinkText = Phrase | Styled<LinkText>;
+export type LinkText = Phrase | Styled<LinkText> | Turning<LinkText>;
 
 export type Inline =
   | Phrase
   | Styled<Inline>
+  | Turning<Inline>
   | ({
       kind: 'link';
       address: string;
@@ -33,7 +45,7 @@ export type Inline =
       children: LinkText[];
     } & Hiding)
   // A whole block as it was written, because a browser could not lay out what it says in time.
-  | { kind: 'unbroken'; text: string }
+  | ({ kind: 'unbroken' } & Written)
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
   // its name. `isOnly`: it stands nowhere else before, nor anywhere by itself.
   | ({
@@ -77,9 +89,8 @@ export type Block =
   | Code
   | { kind: 'rule' };
 
-export type Code = {
+export type Code = Written & {
   kind: 'code';
-  text: string;
   coloured?: CodePart[];
   /** The lines for programs with which a file can begin. */
   isFront?: boolean;

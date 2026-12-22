@@ -43,6 +43,18 @@
     unicode-bidi: isolate !important;
   }
 
+  /* Each line in the direction of its own first letter, or 40 ms is torn apart in Hebrew. All of it
+     begins at the left, as its bullets and numbers. Both rules hold only where something can turn:
+     see MAX_IN_LINE. */
+  .markdown :global(.turning) {
+    unicode-bidi: plaintext !important;
+  }
+
+  /* Their letters say nothing about the direction of the sentence they stand in. */
+  .markdown :global(.turning :is(code, .mention)) {
+    unicode-bidi: isolate !important;
+  }
+
   /* Where a line can end nearly everywhere WebKit needs 4 seconds for the prettiest ends of 62,000
      signs, however many paragraphs they are in. Opened, whole addresses and titles are among them. */
   .markdown :global(.loose),

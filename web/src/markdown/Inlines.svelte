@@ -19,13 +19,15 @@
   {#if inline.kind === 'text' && around.isOpened}
     <Opened text={inline.text} />
   {:else if inline.kind === 'text'}
-    {inline.text}
+    {inline.drawn ?? inline.text}
   {:else if inline.kind === 'unbroken'}
-    <span class="unbroken"><Text text={inline.text} /></span>
+    <span class="unbroken">
+      <Text text={inline.text} drawn={inline.drawn} />
+    </span>
   {:else if inline.kind === 'code' && around.isOpened}
     <code><Opened text={inline.text} isExact /></code>
   {:else if inline.kind === 'code'}
-    <code>{inline.text}</code>
+    <code>{inline.drawn ?? inline.text}</code>
   {:else if inline.kind === 'mention'}
     <Mention mention={inline} />
   {:else if inline.kind === 'break'}
@@ -37,6 +39,7 @@
       class={{ beside: around.isOpened && !inline.hidden }}
       href={inline.address}
       title={inline.address}
+      target={inline.address.startsWith(`${location.origin}/`) ? undefined : '_blank'}
       rel="noopener noreferrer"
     >
       {#if inline.isLong && !around.isOpened}
@@ -54,6 +57,10 @@
     <FileWord word={inline} />{#if around.isOpened && inline.hidden}
       <Opened text={inline.hidden} isExact />
     {/if}
+  {:else if inline.kind === 'turning'}
+    <span class={{ turning: true, block: inline.isBlock }}>
+      <Inlines inlines={inline.children} />
+    </span>
   {:else}
     <svelte:element this={inline.kind}><Inlines inlines={inline.children} /></svelte:element>
   {/if}
@@ -62,6 +69,12 @@
 <style>
   .unbroken {
     white-space: pre-wrap;
+  }
+
+  .block {
+    display: block;
+    /* Or its first letter would choose the edge as well. */
+    text-align: left;
   }
 
   /* Its address. `:has(+ mark)` would be asked anew of all links with every one that is drawn. */

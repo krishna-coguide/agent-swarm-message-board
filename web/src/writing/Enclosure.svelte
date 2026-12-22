@@ -1,9 +1,18 @@
+<script module lang="ts">
+  const isOnTheWay = (state: UploadState) => state === 'waiting' || state === 'sending';
+  const isKept = (state: UploadState) => isOnTheWay(state) || state === 'there';
+
+  /** A picture from her own machine is seen in any case. */
+  export const isDrawn = ({ source, hash }: Pick<Upload, 'source' | 'hash'>, state: UploadState) =>
+    source !== null || (hash !== null && isKept(state));
+</script>
+
 <script lang="ts">
   import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
-  import { addressOf, endingOf, isVeryTall, sizeOf } from '../files/shown';
+  import { addressOf, isVeryTall, partsOf, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
   import { remarkOn } from './remarks';
@@ -36,8 +45,8 @@
     again,
   }: Props = $props();
 
-  const isOnItsWay = $derived(status === 'waiting' || status === 'sending');
-  const isIn = $derived(isOnItsWay || status === 'there');
+  const isOnItsWay = $derived(isOnTheWay(status));
+  const isIn = $derived(isKept(status));
   const isPicture = $derived(file.words !== null);
   const size = $derived.by(() => {
     if (isOnItsWay) return sentOf(upload.sent, upload.size);
@@ -46,8 +55,7 @@
       return `${(Math.ceil((upload.size / 1024 ** 2) * 10) / 10).toFixed(1)} MB`;
     return sizeOf(upload.size);
   });
-  /** What it is is said by its ending, so a long name is cut off before it. */
-  const ending = $derived(endingOf(file.name));
+  const [stem, ending] = $derived(partsOf(file.name));
   let drawn = $state.raw<{ width: number; height: number } | null>(null);
   /** Mostly known before it is drawn. */
   const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
@@ -91,8 +99,8 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
-    <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={stem + ending}>
+    <span>{stem}</span>{ending}
   </span>
 {/snippet}
 
@@ -123,7 +131,7 @@
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
-    {#if upload.source || (upload.hash && isIn)}
+    {#if isDrawn(upload, status)}
       <div
         class={{ picture: true, begins: shape && isVeryTall(shape) }}
         style:--wide={shape?.width}

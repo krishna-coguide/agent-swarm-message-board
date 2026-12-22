@@ -1,3 +1,4 @@
+import { unturned } from '../markdown/hidden';
 import { wordsIn } from '../parts/fileLine';
 import type { File, Item, Listed } from '../wire';
 
@@ -20,8 +21,9 @@ const LINK = /^ {0,3}\[[^\]]+\]:/;
 const NO_WORDS = /^(?: {4}|\t|```|~~~|[>|]|[-+*] |\d+[.)] )/;
 
 export function laidIn(item: Item | Listed): Laid {
-  if (item.kind.type === 'post') return { sentence: item.kind.title, text: '', files: [] };
-  if (!('mentions' in item)) return { sentence: item.body ?? '', text: '', files: [] };
+  if (item.kind.type === 'post')
+    return { sentence: unturned(item.kind.title), text: '', files: [] };
+  if (!('mentions' in item)) return { sentence: unturned(item.body ?? ''), text: '', files: [] };
   const { body, files } = item;
   const texts: string[] = [];
   const laid: Laid['files'] = [];

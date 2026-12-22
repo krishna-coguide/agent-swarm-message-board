@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { countIn, countInTree, kindsIn } from '../src/markdown/hidden';
+import { countIn, countInTree, kindsIn, unturned } from '../src/markdown/hidden';
 import { Post } from '../src/markdown/post';
 
 const SPACE = '\u200b';
@@ -24,6 +24,9 @@ test('what belongs where it stands is not counted, everything else is', () => {
     ['a joiner in English', 'pay\u200dment', 1],
     ['a blank letter', 'dana\u3164', 1],
     ['a mark of direction in English', 'user\u200ename', 1],
+    ['a mark that Unicode calls Arabic', 'Pay \u2067 \u061c100 - 1\u2069 \u061c euros', 4],
+    ['a mark after a Hebrew vowel', '\u05d0\u05ea\u05b8\u200f!', 0],
+    ['a mark after an Arabic vowel and a full stop', '\u0643\u064f.\u200f', 0],
     ['control characters', 'pay\u0001\u007fment', 2],
     ['a tab and a line end', 'pay\tment\r\n', 0],
   ] as const) {
@@ -33,6 +36,22 @@ test('what belongs where it stands is not counted, everything else is', () => {
     '2 zero-width spaces',
     '1 joiner or separator',
   ]);
+});
+
+test('what turns the reading is drawn only where writing needs it', () => {
+  const HELLO = '\u05e9\u05dc\u05d5\u05dd';
+  for (const [text, drawn] of [
+    ['Pay \u2067100 - 1\u2069 euros', 'Pay 100 - 1 euros'],
+    ['Pay \u202b100 - 1\u202c euros', 'Pay 100 - 1 euros'],
+    ['Pay \u200f100 - 1 euros', 'Pay 100 - 1 euros'],
+    // By its script this mark is Arabic, but it is no letter.
+    ['Pay \u061c\u2067100 - 1\u2069 euros', 'Pay 100 - 1 euros'],
+    [`\u200fPay 100 to A, not ${HELLO} B.`, `Pay 100 to A, not ${HELLO} B.`],
+    [`${HELLO}!\u200f`, `${HELLO}!\u200f`],
+    [`${HELLO}, \u2066a - 1\u2069.`, `${HELLO}, \u2066a - 1\u2069.`],
+  ] as const) {
+    expect(unturned(text)).toBe(drawn);
+  }
 });
 
 test('a post is counted wherever it can hide something', () => {

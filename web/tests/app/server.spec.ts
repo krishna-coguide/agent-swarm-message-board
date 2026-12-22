@@ -92,6 +92,25 @@ test('whoever opens the address she was given stands at the door of that swarm, 
   await expect(invited.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
 });
 
+test('the bare address opens her swarm, and the door once she has signed out', async ({ page }) => {
+  await server.joined(page, 'dana');
+  await page.goto(`${server.origin}/s/atlas/inbox`);
+  await page.goto(server.origin);
+  await expect(page).toHaveURL(`${server.origin}/s/atlas/`);
+  await expect(page).toHaveTitle('Qualm');
+  await page.goBack();
+  await expect(page).toHaveURL(`${server.origin}/s/atlas/inbox`);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText('You need your password to return as dana.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/enter\?back$/);
+  await page.goto(server.origin);
+  await expect(page).toHaveURL(`${server.origin}/enter`);
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+});
+
 test('a file goes up from the page, and out of the post it comes back as it was', async ({
   page,
 }) => {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { Post } from '../src/markdown/post';
+import type { Inline } from '../src/markdown/tree';
 
 // Reading needs no page, so none is opened.
 const read = (body: string) => new Post(body, []).blocks;
@@ -23,6 +24,47 @@ const HONEST = {
 
 test('honest posts are read whole', () => {
   for (const [name, body] of Object.entries(HONEST)) expect(isUnbroken(body), name).toBe(false);
+});
+
+test('only what can turn has a place of its own, and in one there is not too much', () => {
+  const places = (body: string) => {
+    const [block] = new Post(body, [], ['a.pdf']).blocks;
+    const parts = block && 'children' in block ? (block.children as Inline[]) : [];
+    return parts.flatMap((part) => (part.kind === 'turning' ? [part.children.length] : []));
+  };
+  const code = '`a` '.repeat(1_000);
+  // The sign behind the heart turns nothing.
+  expect(places(`Fine \u2764\ufe0f ${code}`)).toEqual([]);
+  expect(places('&#1488; `a`')).toEqual([2]);
+  expect(places('[a](https://example.com "\u05d0") `a`')).toHaveLength(1);
+  // 300 in each of three, and the rest.
+  expect(places(`\u05d0 ${code}`)).toHaveLength(4);
+  expect(places(`\u05d0 **${code}**`)).toHaveLength(4);
+  // So are the words of a link or a file, wherever the letter stands. A file's count outside as well.
+  for (const [box, count] of [
+    ['https://example.com', 4],
+    ['a.pdf', 4 + 2],
+  ] as const) {
+    const parts = JSON.stringify(new Post(`\u05d0 [${code}](${box})`, [], ['a.pdf']).blocks);
+    expect(parts.match(/"isBlock":true/g), box).toHaveLength(count);
+  }
+  // No word is torn: the letter goes along with the code that it stands at.
+  const [paragraph] = read(`${'`a` '.repeat(300)}and \u05dc\`b\``);
+  expect(paragraph).toMatchObject({
+    children: [{}, { children: [{ text: '\u05dc' }, { text: 'b' }] }],
+  });
+  // The words of a file stand in the line once it has gone. Four of each: two places and two others.
+  expect(places(`See ${'[\u05d0 `a`](a.pdf) '.repeat(150)}`)).toHaveLength(2);
+});
+
+test('a mark has its partner in the same line, or is not drawn', () => {
+  const pair = (text: string) => `\u2067${text}\u2069`;
+  const drawn = (body: string) => JSON.stringify(read(body)).match(/(?<="drawn":")[^"]*/g);
+  expect(drawn(`\u05d0 ${pair('a\nb **c**')}`)).toBe(null);
+  expect(drawn(`\u05d0 ${pair('a<br>b')}`)).toEqual(['\u05d0 a', 'b']);
+  // The end of what is taken out ends nothing else.
+  expect(drawn('\u05d0 \u202ba \u202eb\u202c c\u202c')).toEqual(['\u05d0 \u202ba b c\u202c']);
+  expect(drawn(`\`\`\`\n${pair('\u05d0\n\u05d1')}\n\`\`\``)).toEqual(['\u05d0\\n\u05d1']);
 });
 
 test('letters in two directions without a space are not read, and the rest of the post is', () => {

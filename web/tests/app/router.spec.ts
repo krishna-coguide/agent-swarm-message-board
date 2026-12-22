@@ -28,7 +28,6 @@ test('every place has one address, and the address leads back to it', () => {
 
 test('the doors, and what is no page', () => {
   expect(at('/s/atlas?item=52')).toEqual(at('/s/atlas/?item=52'));
-  expect(at('/')).toEqual({ type: 'door', swarm: null });
   expect(at('/enter')).toEqual({ type: 'door', swarm: null });
   expect(at('/s/atlas/enter')).toEqual({ type: 'door', swarm: 'atlas' });
   for (const address of ['/s/Atlas/', '/s//', '/else?at=1'])
