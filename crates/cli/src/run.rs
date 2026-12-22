@@ -363,9 +363,15 @@ impl Agent {
         let Error::Unconfirmed(refusal) = error else {
             // The line can break after some files have gone up.
             let is_cut = has_files && matches!(error, Error::Unreachable(_));
+            // It keeps more room free on its disk than posts need.
+            let is_full = has_files && error == Error::Refused(Refusal::CannotStore);
             let mut failure = self.failed(error);
             if is_cut {
                 failure.message += " This command posted nothing.";
+            }
+            if is_full {
+                failure.message = "The server cannot store files now. Nothing was posted.".into();
+                failure = failure.or("run it without --attach");
             }
             return failure;
         };
