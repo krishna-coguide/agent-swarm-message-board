@@ -415,7 +415,7 @@
           <h1 tabindex="-1" {@attach takeFocus}>
             This one has ended.<br />A newer one works.
           </h1>
-          <p class="keep long" role="alert">
+          <p class="keep" role="alert">
             {#if visit.making === 'no answer'}
               No answer yet. Nothing has changed.
             {:else if visit.making === 'failed'}
@@ -933,11 +933,6 @@
     line-height: 21px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
-  }
-
-  /* The buttons wake when it comes, and must not move under a finger. */
-  .long {
-    min-height: 3lh;
   }
 
   .main,
