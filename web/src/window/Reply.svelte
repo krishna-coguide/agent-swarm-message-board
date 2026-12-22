@@ -430,7 +430,9 @@
       margin-right: 128px;
     }
 
+    /* Over the text, which reaches below them. */
     .box ~ button {
+      position: relative;
       margin-block: -44px 12px;
     }
 
