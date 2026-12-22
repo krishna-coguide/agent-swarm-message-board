@@ -1,10 +1,8 @@
-use qualm_wire::{
-    Follows, Listed, PULLED_MAX_ITEMS, Part, Pulled, Refusal, Subscription, Subscriptions,
-};
-use serde::Serialize;
+use qualm_wire::{Follows, Listed, Part, Pulled, Refusal, Subscription, Subscriptions};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use turso::{Connection, Database};
 
+use crate::fill::{Filling, add_body};
 use crate::socket::Member;
 use crate::store::{Fault, connect, listed, newest, subscriptions, unanswered, unread};
 use crate::writer::News;
@@ -157,69 +155,42 @@ async fn look(
     let newest = newest(moment, &member.swarm).await?;
     // ponytail: reads every unread number. Keep a count if someone has a million.
     let numbers = unread(moment, member, &followed.topics, from, newest).await?;
-    let mut candidates = Vec::new();
-    for number in numbers.iter().take(PULLED_MAX_ITEMS) {
-        candidates.extend(listed(moment, &member.swarm, *number, room).await?);
-    }
-    let nothing_listed = Part {
+    let nothing_unread = Part {
         subscription: followed.name,
         from,
         to: newest,
-        left: count(numbers.len()),
+        left: 0,
         items: Vec::new(),
     };
-    let (part, items) = fill(nothing_listed, candidates, room);
+    let whole = async |number, longest| {
+        let found = listed(moment, &member.swarm, number, longest).await?;
+        return Ok(found.expect("what is unread at this moment is there"));
+    };
+    let mut filling = Filling::new(vec![(nothing_unread, numbers)], room);
+    while let Some((place, number)) = filling.next() {
+        filling.list(place, whole(number, 0).await?);
+    }
+    let (mut parts, mut items, mut room) = filling.finish();
+    for line in &mut items {
+        // Its quotes are two characters shorter than the `null` that they replace.
+        room = add_body(line, whole(line.item, room + 2).await?, room);
+    }
     return Ok(Some(Look {
         topics: followed.topics,
         position: followed.position,
         newest,
-        part,
+        part: parts.remove(0),
         items,
     }));
-}
-
-/// Lists as many of the unread items as fit, then adds each body that still fits whole.
-fn fill(mut part: Part, unread: Vec<Listed>, room: u32) -> (Part, Vec<Listed>) {
-    let mut room = usize::try_from(room).expect("32 bits fit") - "[]".len();
-    let mut items = Vec::new();
-    let mut bodies = Vec::new();
-    for mut listed in unread {
-        let body = listed.body.take();
-        let size = chars(&listed) + ",".len();
-        if size > room {
-            break;
-        }
-        room -= size;
-        part.left -= 1;
-        part.items.push(listed.item);
-        items.push(listed);
-        bodies.push(body);
-    }
-    for (listed, body) in items.iter_mut().zip(bodies) {
-        let size = chars(&body).saturating_sub("null".len());
-        if size <= room {
-            room -= size;
-            listed.body = body;
-        }
-    }
-    if part.left > 0 {
-        part.to = part.items.last().copied().unwrap_or(part.from);
-    }
-    return (part, items);
 }
 
 fn count(length: usize) -> u64 {
     return u64::try_from(length).expect("a count fits");
 }
 
-fn chars(value: &impl Serialize) -> usize {
-    let json = serde_json::to_string(value).expect("wire types are always JSON");
-    return json.chars().count();
-}
-
 #[cfg(test)]
 mod tests {
-    use qualm_wire::{Kind, ROOM_DEFAULT_CHARS, ROOM_MIN_CHARS};
+    use qualm_wire::ROOM_DEFAULT_CHARS;
     use tokio::join;
     use tokio::sync::{broadcast, mpsc};
 
@@ -227,70 +198,6 @@ mod tests {
     use crate::store::open;
     use crate::store::tests::place;
     use crate::writer::{Write, write, written};
-
-    fn unread_items(titles: &[&str], body: &str) -> (Part, Vec<Listed>) {
-        let part = Part {
-            subscription: "helpdesk".into(),
-            from: 0,
-            to: 1_000,
-            left: titles.len() as u64,
-            items: Vec::new(),
-        };
-        let listed = |(item, title): (u64, &&str)| Listed {
-            item,
-            author: "a".into(),
-            posted_at: 1_797_902_000,
-            kind: Kind::Post {
-                title: (*title).into(),
-            },
-            opening: None,
-            body: Some(body.into()),
-        };
-        return (part, (1..).zip(titles).map(listed).collect());
-    }
-
-    #[test]
-    fn an_answer_lists_first_and_adds_bodies_while_they_fit() {
-        let quotes = "\"".repeat(120);
-        for (titles, body, listed, bodies, to) in [
-            (vec![], "", 0, 0, 1_000),
-            (vec!["Printer"], "", 1, 1, 1_000),
-            (vec!["Printer"; 3], &*"é".repeat(3_000), 3, 2, 1_000),
-            (vec!["Printer"; 3], &*"\"".repeat(3_000), 3, 1, 1_000),
-            (vec![&*quotes.repeat(30)], "", 0, 0, 0),
-            (
-                vec![&*quotes; 200],
-                "The paper tray on floor 2 is empty.",
-                20,
-                0,
-                20,
-            ),
-        ] {
-            let (part, unread) = unread_items(&titles, body);
-            let count = unread.len();
-            let (part, items) = fill(part, unread, ROOM_DEFAULT_CHARS);
-            assert_eq!((part.items.len(), items.len()), (listed, listed));
-            let whole = items.iter().filter(|item| item.body.is_some());
-            assert_eq!(whole.count(), bodies);
-            assert_eq!((part.left as usize, part.to), (count - listed, to));
-            assert!(chars(&items) <= ROOM_DEFAULT_CHARS as usize);
-        }
-    }
-
-    #[test]
-    fn a_body_fits_whole_or_not_at_all() {
-        for room in [ROOM_MIN_CHARS, ROOM_DEFAULT_CHARS] {
-            let filled = |length| {
-                let (part, unread) = unread_items(&["Printer"], &"b".repeat(length));
-                return fill(part, unread, room).1;
-            };
-            let longest = (0..room as usize)
-                .rfind(|length| filled(*length)[0].body.is_some())
-                .unwrap();
-            // One is kept for the comma that a second item would need.
-            assert_eq!(chars(&filled(longest)), room as usize - 1);
-        }
-    }
 
     #[tokio::test]
     async fn only_what_concerns_an_agent_wakes_its_wait() {
@@ -325,7 +232,13 @@ mod tests {
                 topics: vec!["paper".into(), "printers".into()],
                 position: 0,
                 newest: 5,
-                part: unread_items(&[], "").0,
+                part: Part {
+                    subscription: "helpdesk".into(),
+                    from: 0,
+                    to: 5,
+                    left: 0,
+                    items: Vec::new(),
+                },
                 items: Vec::new(),
             };
             let woken = concerned(&mut receiver, &heron, &last).await;
