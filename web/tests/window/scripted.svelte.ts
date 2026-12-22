@@ -375,7 +375,7 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+  #store({ call, on, uploads }: ScriptedSent): Answers['post'] | Answers['comment'] {
     const title = call.type === 'post' ? readText(call.title).names : [];
     const named = [...title, ...readText(call.body).names].filter(
       (name, index, all) => all.indexOf(name) === index,
@@ -399,7 +399,8 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
+      const files = uploads.shown;
+      this.items.push({ ...written, mentions, files, kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
