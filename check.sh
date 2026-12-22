@@ -7,6 +7,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+if git grep -L 'SPDX-License-Identifier: ' -- '*.rs' '*.ts' '*.js' '*.svelte' '*.css' '*.nix' '*.sh' '*.yml'; then
+  echo 'these files do not name their license in their first lines' >&2
+  exit 1
+fi
+
 crates() {
   if git submodule status | grep '^[-+U]'; then
     echo 'libs/ is not at the pinned commits: git submodule update --init --depth 1' >&2
