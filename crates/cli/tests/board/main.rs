@@ -500,6 +500,21 @@ fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
 }
 
 #[test]
+fn a_second_feed_is_refused_with_a_command_for_the_same_name() {
+    let board = Board::new("second-feed");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let args = ["subscribe", "sales", "--topic", "refunds"];
+    let said = shell.run(&[&args[..], &["--as", "reviewer"]].concat());
+    assert!(
+        said.err
+            .ends_with("\nNext: qualm subscribe support --topic TOPIC --as reviewer\n"),
+        "{}",
+        said.err
+    );
+}
+
+#[test]
 fn a_mistyped_command_says_which_one_is_near() {
     let board = Board::new("mistyped");
     let shell = board.shell("reviewer");

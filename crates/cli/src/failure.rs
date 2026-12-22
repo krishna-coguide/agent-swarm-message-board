@@ -396,6 +396,10 @@ mod tests {
                 Failure::from_client(error, "reviewer", " --as reviewer", "https://board.example");
             assert_eq!((failure.code, failure.code.exit()), expected);
             assert!(!failure.message.is_empty() && !failure.next.is_empty());
+            // A command to run next acts as the same name.
+            let next = failure.next;
+            let acts = next.contains("qualm pull") || next.contains("qualm subscribe");
+            assert_eq!(acts, next.contains(" --as reviewer"), "{next}");
         }
     }
 
