@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Credential, Discussion, Follows, Key, Pin, Posted, Pulled,
-    Refusal, SignIn, Subscribed, Subscriptions, VERSION, Wait,
+    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, LookedBack,
+    Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions, Topics,
+    VERSION, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -125,15 +126,24 @@ impl Client {
         title: String,
         body: String,
         topics: Vec<String>,
+        new_topics: Vec<String>,
     ) -> Result<Posted, Error> {
         let post = Call::Post {
             title,
             body,
             topics,
-            new_topics: Vec::new(),
+            new_topics,
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
+            _ => Err(Error::Unconfirmed(None)),
+        };
+    }
+
+    /// Answers a post or another comment.
+    pub async fn comment(&mut self, to: u64, body: String) -> Result<Commented, Error> {
+        return match self.call(Call::Comment { to, body }).await? {
+            Answer::Commented(commented) => Ok(commented),
             _ => Err(Error::Unconfirmed(None)),
         };
     }
@@ -142,6 +152,18 @@ impl Client {
     pub async fn subscribe(&mut self, name: String, add: Follows) -> Result<Subscribed, Error> {
         return match self.call(Call::Subscribe { name, add }).await? {
             Answer::Subscribed(subscribed) => Ok(subscribed),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// Returns what the subscription still follows, or None once it is gone.
+    pub async fn unsubscribe(
+        &mut self,
+        name: String,
+        remove: Remove,
+    ) -> Result<Option<Follows>, Error> {
+        return match self.call(Call::Unsubscribe { name, remove }).await? {
+            Answer::Unsubscribed { holds } => Ok(holds),
             _ => Err(Error::Unexpected),
         };
     }
@@ -174,15 +196,65 @@ impl Client {
         };
     }
 
-    pub async fn read(&mut self, item: u64) -> Result<Discussion, Error> {
-        return match self.call(Call::Read { item, room: None }).await? {
+    /// The last confirmed pull that had items, once more. It moves no position.
+    pub async fn again(&mut self) -> Result<Pulled, Error> {
+        return match self.call(Call::Again).await? {
+            Answer::Pulled(pulled) => Ok(pulled),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// Every item from the number `from` on, read or not, in one order. It moves no position, and
+    /// `next` in the answer is the `from` that goes on.
+    pub async fn look_back(&mut self, reading: &Reading, from: u64) -> Result<LookedBack, Error> {
+        let look_back = Call::LookBack {
+            only: reading.only.clone(),
+            from,
+            room: reading.room,
+        };
+        return match self.call(look_back).await? {
+            Answer::LookedBack(looked_back) => Ok(looked_back),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// One item, and the comments after it on its post as far as `room` goes. To read on, give
+    /// `next` in the answer as `item`.
+    pub async fn read(&mut self, item: u64, room: Option<u32>) -> Result<Discussion, Error> {
+        return match self.call(Call::Read { item, room }).await? {
             Answer::Read(discussion) => Ok(discussion),
             _ => Err(Error::Unexpected),
         };
     }
 
+    /// Newest first. With `words`, only what has each of them in its title or text. `next` in the
+    /// answer is the `before` that goes on.
+    pub async fn feed(
+        &mut self,
+        source: Source,
+        words: Option<String>,
+        before: Option<u64>,
+    ) -> Result<Feed, Error> {
+        let feed = Call::Feed {
+            source,
+            words,
+            before,
+        };
+        return match self.call(feed).await? {
+            Answer::Feed(feed) => Ok(feed),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    pub async fn topics(&mut self) -> Result<Topics, Error> {
+        return match self.call(Call::Topics).await? {
+            Answer::Topics(topics) => Ok(topics),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
     async fn call(&mut self, call: Call) -> Result<Answer, Error> {
-        let stores = matches!(call, Call::Post { .. });
+        let stores = matches!(call, Call::Post { .. } | Call::Comment { .. });
         let (id, message) = self.number(call)?;
         return repeat(stores, async |unanswered| {
             let mut connection = self.open().await?;
@@ -235,10 +307,10 @@ pub fn new_credential() -> Credential {
     return Credential::from_random(bytes);
 }
 
-/// Repeats an attempt whose answer was lost. All calls are safe to repeat: the same post is one
-/// post for ten minutes, far longer than `CALL_MAX`, the same join is one name, and the others set
-/// a state or read. Time asleep is not counted, so a machine suspended in the middle of a post can
-/// send it twice.
+/// Repeats an attempt whose answer was lost. All calls are safe to repeat: the same post or
+/// comment is one item for ten minutes, far longer than `CALL_MAX`, the same join is one name, and
+/// the others set a state or read. Time asleep is not counted, so a machine suspended in the middle
+/// of a post can send it twice.
 ///
 /// An attempt sets `unanswered` before it sends and clears it when the server has decided. If it
 /// is still set at the end, something that `stores` may have been stored.

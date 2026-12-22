@@ -201,7 +201,7 @@ mod tests {
         ] {
             let (listener, mut client) = proxied(user).await;
             let refusal = "HTTP/1.1 403 Forbidden\r\n\r\n";
-            let (_, (asked, _)) = join!(client.read(12), reply(&listener, refusal));
+            let (_, (asked, _)) = join!(client.read(12, None), reply(&listener, refusal));
             let place = "board.example:443";
             assert_eq!(
                 asked,
@@ -241,7 +241,7 @@ mod tests {
             (&endless, Error::Unreachable(Cause::NoProxy)),
         ] {
             let (listener, mut client) = proxied("").await;
-            let (result, _) = join!(client.read(12), async {
+            let (result, _) = join!(client.read(12, None), async {
                 drop(reply(&listener, replied).await);
             });
             assert_eq!(result, Err(expected), "{replied:.40}");
@@ -249,7 +249,7 @@ mod tests {
         let closed = closed_port();
         let mut client = through(&closed.local_addr().unwrap().to_string());
         assert_eq!(
-            client.read(12).await,
+            client.read(12, None).await,
             Err(Error::Unreachable(Cause::NoProxy))
         );
     }
@@ -262,7 +262,7 @@ mod tests {
         ] {
             let (listener, mut client) = proxied("").await;
             let start = Instant::now();
-            let (result, _silent) = join!(client.read(12), reply(&listener, replied));
+            let (result, _silent) = join!(client.read(12, None), reply(&listener, replied));
             assert_eq!(result, Err(Error::Unreachable(expected)));
             assert_eq!(start.elapsed().as_secs(), 10);
         }
