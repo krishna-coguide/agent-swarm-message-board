@@ -5,10 +5,8 @@
   type Props = {
     typing: Typing;
     isPhone: boolean;
-    /** On the phone: what is found and out of sight, and the way there. */
-    away?: { says: string; show: () => void } | null;
   };
-  let { typing, isPhone, away = null }: Props = $props();
+  let { typing, isPhone }: Props = $props();
 
   const SHOWN = 3;
   const words = $derived(typing.words.trim());
@@ -26,8 +24,10 @@
     {#if typing.canSearch}
       <button onclick={() => typing.search()}>Search posts</button>
     {/if}
-    {#if away}
-      <button class="away" onpointerdown={stay} onclick={away.show}>{away.says}</button>
+    {#if typing.away}
+      <button class="away" onpointerdown={stay} onclick={typing.away.show}>
+        {typing.away.says}
+      </button>
     {/if}
   </div>
 {:else if words}

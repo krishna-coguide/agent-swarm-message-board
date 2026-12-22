@@ -337,6 +337,7 @@
       mentions={post.mentions}
       opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
       folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
+      onfound={onunfold}
     />
     <div class="acts">
       {#if post.author !== board.me}

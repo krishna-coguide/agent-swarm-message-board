@@ -23,7 +23,7 @@ export type Said = {
   isFresh: boolean;
 };
 
-export type Page = Pick<Plan, 'type' | 'news' | 'count'> & {
+export type Page = Pick<Plan, 'type' | 'news'> & {
   answer: Answers['topics'];
   talking: Said[];
   /** Where something was said last. */
@@ -60,6 +60,11 @@ export class Topics {
       this.#board.list(INBOX, '').rows !== null,
   );
 
+  /** The items that the lists of the side call new at this moment. */
+  readonly #news = $derived.by(() =>
+    (this.#lists ?? []).flatMap(({ newRows }) => newRows.map(({ listed }) => listed.item)),
+  );
+
   /** What the page is still to be made from, as soon as enough is known. */
   readonly toMake = $derived.by(() => {
     const answer = this.#answer;
@@ -88,6 +93,19 @@ export class Topics {
       open: (name) => go({ type: 'topic', name }, ''),
       search: (words) => go(SWARM, words),
     });
+  }
+
+  /** How many of them are still new, by the same lists as the numbers in the side. */
+  newIn(rows: Row[]): number {
+    return rows.filter(({ listed }) => this.#news.includes(listed.item)).length;
+  }
+
+  /** More are new in the topic, or without one in all she follows, than anybody has counted. */
+  isMany(topic?: string): boolean {
+    const names = this.#board.following?.topics ?? [];
+    const lists = this.#lists ?? [];
+    const asked = topic === undefined ? lists : lists.filter((_, at) => names[at] === topic);
+    return asked.some(({ news }) => news === 'many');
   }
 
   /** Whether it is the first time today. */
@@ -121,9 +139,7 @@ export class Topics {
   async make(answer: Answers['topics'], signal: AbortSignal): Promise<void> {
     const following = { topics: this.#board.following?.topics ?? [], lists: this.#lists ?? [] };
     const followsNothing = following.lists.length === 0;
-    const { type, news, count, ...plan } = planOf(answer.topics, following, (row) =>
-      this.#calls(row),
-    );
+    const { type, news, ...plan } = planOf(answer.topics, following, (row) => this.#calls(row));
     const standing = news.flatMap(({ shown }) => shown.map(({ listed }) => listed.item));
     // In a swarm so new that no list follows, the name stands there without a post too.
     const speaks = ({ row }: Said) => row !== null || type === 'few';
@@ -137,7 +153,7 @@ export class Topics {
       if (isMixed) last = last.toSorted((a, b) => this.#rankOf(a) - this.#rankOf(b));
       this.place = 0;
       this.page = {
-        ...{ answer, type, news, count, followsNothing },
+        ...{ answer, type, news, followsNothing },
         talking: talking.filter(speaks),
         last: last.filter(speaks),
       };

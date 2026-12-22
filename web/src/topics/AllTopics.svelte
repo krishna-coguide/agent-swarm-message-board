@@ -67,8 +67,11 @@
     return isAboutHers || !last.some(({ isFresh }) => isFresh);
   });
   const sentence = $derived.by(() => {
-    if (page?.news.length) return `${amount(page.count)} new for you`;
-    return isCalm ? 'Nothing new since you were here' : 'New since you were here';
+    const count = topics.newIn((page?.news ?? []).flatMap(({ rows }) => rows));
+    if (count) return `${topics.isMany() ? '50+' : count} new for you`;
+    return isCalm || page?.news.length
+      ? 'Nothing new since you were here'
+      : 'New since you were here';
   });
   const hours = $derived(silentHours(page?.answer.topics ?? [], now()) ?? 0);
 
@@ -77,7 +80,6 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
-  const amount = (count: number | 'many') => (count === 'many' ? '50+' : count);
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
   const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
@@ -211,14 +213,17 @@
           </div>
         </div>
       {/if}
-      {#each page.news as { topic, count, shown, rest }, index (topic)}
+      {#each page.news as { topic, rows, shown }, index (topic)}
+        {const count = $derived(topics.newIn(rows))}
+        {const more = $derived(count - topics.newIn(shown))}
+        {const isMany = $derived(topics.isMany(topic))}
         <Piece name={topic} href={hrefOf(topic)} {typing} look="news" at={index}>
-          {#snippet left()}{amount(count)} new{/snippet}
+          {#snippet left()}{#if count}{isMany ? '50+' : count} new{/if}{/snippet}
           {#each shown as row (row.listed.item)}
             <Title {board} {row} {topic} hasHome />
           {/each}
-          {#if rest}
-            <div class="rest">{rest === 'many' ? `More in ${topic}` : `${rest} more`}</div>
+          {#if more}
+            <div class="rest">{isMany ? `More in ${topic}` : `${more} more`}</div>
           {/if}
         </Piece>
       {/each}

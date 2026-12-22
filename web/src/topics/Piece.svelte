@@ -189,8 +189,12 @@
     color: var(--text-2);
   }
 
-  article,
-  article :global(*) {
+  /* Only what has a colour of its own: what inherits one follows by itself, and would come after it
+   * in WebKit. */
+  .left,
+  h2,
+  .voices,
+  article :global(:is(p, .by, .you, .beginning, .rest, svg)) {
     transition:
       color 0.15s,
       filter 0.15s;

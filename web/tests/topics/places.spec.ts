@@ -90,22 +90,27 @@ test('what is new for her counts and stands once, and no topic stands twice', ()
   };
   const nightly = topic('nightly', 1, 90);
   const plan = planOf([...SILENT, nightly], following, (row) => row === calls);
+  const other = post(19, 'moss', ['releases']);
   expect(plan.news).toEqual([
-    { topic: 'accounts', count: 1, shown: [calls], rest: 0 },
-    { topic: 'customers', count: 3, shown: [comment, both], rest: 1 },
-    { topic: 'releases', count: 1, shown: [post(19, 'moss', ['releases'])], rest: 0 },
+    { topic: 'accounts', rows: [calls], shown: [calls] },
+    { topic: 'customers', rows: [untrusted, both, comment], shown: [comment, both] },
+    { topic: 'releases', rows: [other], shown: [other] },
   ]);
-  expect(plan.count).toBe(5);
   expect(names(plan.last)).toEqual(['payments', 'hiring', 'builds', 'api']);
   expect(names(plan.talking)).toEqual(['nightly']);
 });
 
-test('more than the first page is new: nobody says a number', () => {
+test('a topic of which nobody knows how much is new stands before the others', () => {
   const rows = Array.from({ length: 50 }, (_, index) => post(index + 1, 'moss', ['customers']));
-  const following = { topics: ['customers'], lists: [{ newRows: rows, news: 'many' as const }] };
-  const { count, news } = planOf(SILENT, following, never);
-  expect(count).toBe('many');
-  expect(news).toMatchObject([{ topic: 'customers', count: 'many', rest: 'many' }]);
+  const following = {
+    topics: ['releases', 'customers'],
+    lists: [
+      listOf(...Array.from({ length: 49 }, (_, index) => post(index + 60, 'moss', ['releases']))),
+      { newRows: rows, news: 'many' as const },
+    ],
+  };
+  const { news } = planOf(SILENT, following, never);
+  expect(news.map(({ topic }) => topic)).toEqual(['customers', 'releases']);
 });
 
 test('up to six topics all stand on the page', () => {
