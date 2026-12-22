@@ -4,7 +4,7 @@
   import { Motion } from './motion.svelte';
   import Picture from './Picture.svelte';
   import Row from './Row.svelte';
-  import { getOwner, inPieces, type Shown, sizeOf } from './shown';
+  import { getOwner, inPieces, isReadable, type Shown, sizeOf } from './shown';
 
   /** Files that stand directly after one another. */
   let { shown }: { shown: Shown[] } = $props();
@@ -50,7 +50,13 @@
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
-    <Row address={it.address} name={it.file.name} size={it.file.size} />
+    <Row
+      address={it.address}
+      name={it.file.name}
+      size={it.file.size}
+      isTooLarge={it.file.kind.type === 'too_large'}
+      opens={isReadable(it.file) ? owner?.pageOf?.(it.file) : undefined}
+    />
   {/if}
 {/snippet}
 

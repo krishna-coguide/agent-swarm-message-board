@@ -1,3 +1,4 @@
+import './storage';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { showLook } from './look/look';

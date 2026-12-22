@@ -238,7 +238,8 @@ export class Visit {
   }
 
   typeSecret(secret: string): void {
-    this.secret = secret;
+    // Pasted with a space behind it, which nobody sees under the dots.
+    this.secret = secret.trim();
     this.#touch();
   }
 
