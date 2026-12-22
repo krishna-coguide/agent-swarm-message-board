@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Together } from './board/board';
+import type { Stake } from './board/stake';
 import { partsOf } from './files/shown';
 
 const PATIENCE_MS = 10_000;
@@ -23,6 +24,15 @@ const NUMBERS = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'
 export function allOf(count: number): string {
   return count === 2 ? 'both' : `all ${NUMBERS[count - 3] ?? count}`;
 }
+
+const CLEARED: Record<Stake, string | null> = {
+  nothing: null,
+  begun: 'Signing out clears what you have not posted.',
+  unconfirmed: 'Signing out clears words that may not have arrived.',
+};
+
+/** What goes with it. Null if nothing would be lost. */
+export const clearedBy = (stake: Stake): string | null => CLEARED[stake];
 
 const NAME_CHARS = 24;
 

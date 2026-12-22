@@ -137,6 +137,12 @@ export class FoundInAll {
     const silent = this.#together.isTooOld ? this.#unanswered : this.missing;
     return this.#words() !== '' && silent.length === this.#all.length;
   });
+  /** One of them is only out of reach, and is searched once it is back. */
+  readonly isDropped = $derived.by(() =>
+    this.#together.silent.some(
+      ({ swarm, silence }) => silence.type === 'unreached' && this.missing.includes(swarm),
+    ),
+  );
   get isTooOld(): boolean {
     return this.#together.isTooOld;
   }

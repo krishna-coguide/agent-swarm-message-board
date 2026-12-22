@@ -779,6 +779,40 @@ test('the longest name of a swarm never takes three lines, and nothing moves whe
   }
 });
 
+test('another tab signs moss in where a swarm closes: signing out of all clears what she has begun there, and nothing of his', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
+  store(support, 'Promises', 1);
+  await page.goto('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  await reply(page).fill('Of dana');
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await other.evaluate(() => {
+    localStorage.setItem('name/support', 'moss');
+    const text = { title: 'Of moss', body: '', topics: [], new_topics: [], changedAt: 1 };
+    localStorage.setItem('of/support/moss/draft/new', JSON.stringify(text));
+    const owner = { swarm: 'support', name: 'moss' };
+    localStorage.setItem('anywhere/his', JSON.stringify({ owner, place: null, text }));
+  });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(title(page)).toHaveCount(0);
+  await lists(page).getByRole('button', { name: 'Settings' }).click();
+  await press(page, 'Sign out of both');
+  await press(page, 'Sign out');
+  await expect(page).toHaveURL(/enter\?back/);
+  const kept = await page.evaluate(() => Object.keys(localStorage));
+  expect(kept.filter((key) => /draft|anywhere/.test(key)).sort()).toEqual([
+    'anywhere/his',
+    'of/support/moss/draft/new',
+  ]);
+});
+
 test('without room the reply leaves out the swarm, whole, and still says it to who listens', async ({
   page,
   swarms: { support },

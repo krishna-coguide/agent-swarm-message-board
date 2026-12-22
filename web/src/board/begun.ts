@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ANYWHERE, type Remembered, swarms } from '../remembered';
+import { ANYWHERE, isSame, type Remembered, swarms } from '../remembered';
 import { type Check, isNames, isObject, isString, object, orNull } from './checks';
 import { isText, parse, type Text, wholeText } from './kept';
 
@@ -34,15 +34,15 @@ export const begunIn = (kept: string | null): Begun | null =>
     text: isObject(text) ? wholeText(text) : text,
   }));
 
-/** Hers, the latest first. */
-export function begun(): Found[] {
+/** Of these, the latest first. */
+export function begun(names: readonly Remembered[]): Found[] {
   return Object.keys(localStorage)
     .filter((key) => key.startsWith(ANYWHERE))
     .flatMap((key) => {
       const found = begunIn(localStorage.getItem(key));
       return found ? [{ ...found, id: key.slice(ANYWHERE.length) }] : [];
     })
-    .filter(({ owner }) => isIn(owner))
+    .filter(({ owner }) => names.some((who) => isSame(who, owner)))
     .map(placed)
     .sort((a, b) => b.text.changedAt - a.text.changedAt);
 }

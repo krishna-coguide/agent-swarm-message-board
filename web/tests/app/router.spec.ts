@@ -80,6 +80,7 @@ test('with several swarms the feed is a page of all of them, and says of what is
   const stays: [string, object][] = [
     ['/', { words: '', open: null }],
     ['/?item=52', { words: '', open: null }],
+    [besideAll('', 'support'), { words: '', open: null, kept: 'support' }],
     [besideAll('', 'support', 52), { words: '', open: { swarm: 'support', item: 52 } }],
     ['/?in=support&item=52&file=2', { words: '', open: { swarm: 'support', item: 52 }, file: 2 }],
     [besideAll('50% off'), { words: '50% off', open: null }],
@@ -87,11 +88,11 @@ test('with several swarms the feed is a page of all of them, and says of what is
   ];
   for (const [address, page] of stays) {
     expect(into(address), address).toBe(null);
-    expect(at(address), address).toEqual({ type: 'all', ...page });
+    expect(at(address), address).toEqual({ type: 'all', kept: null, ...page });
   }
-  expect(into('/?in=support')).toBe('/s/support/');
   // That one is not hers, and its door says so.
   expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
+  expect(into('/?in=office')).toBe('/s/office/');
   expect(into('/?words=late&in=support')).toBe('/s/support/?words=late');
   expect(into('/inbox')).toBe('/s/atlas/inbox');
 });
