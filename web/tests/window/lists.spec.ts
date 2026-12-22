@@ -909,6 +909,43 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('at a topic the fifty-first is refused below the name, and it stays while she scrolls', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate(async () => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+    await navigation.navigate('/s/platform/topic/customers').finished;
+  });
+  await dana.list.getByRole('button', { name: 'Follow customers' }).click();
+  const fifty = dana.list.getByText('You already follow 50, the most there can be.');
+  // On the phone the line of the name is lower than its letters.
+  for (const { width, below } of [
+    { width: 1440, below: 2 },
+    { width: 820, below: 2 },
+    { width: 390, below: 7 },
+  ]) {
+    await page.setViewportSize({ width, height: 420 });
+    const air = () =>
+      fifty.evaluate((note) => {
+        const name = document.querySelector('.list h1') ?? note;
+        const line = name.getBoundingClientRect().bottom;
+        const under = parseFloat(getComputedStyle(name).paddingBottom);
+        const rows = document.querySelector('.rows')?.getBoundingClientRect().top ?? 0;
+        const { top, bottom } = note.getBoundingClientRect();
+        return [top - line + under, rows - bottom].map(Math.round);
+      });
+    await expect.poll(air).toEqual([below, 14]);
+  }
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await dana.list.locator('.rows').evaluate((rows) => rows.scrollTo(0, 200));
+  await expect(fifty).toBeInViewport();
+  await dana.link(/^Feed/).click();
+  await expect(fifty).toHaveCount(0);
+});
+
 test('a row keeps its height when it is read', async ({ dana, page }) => {
   const item = numberOf('Refunds take nine days');
   await dana.open('?silent');

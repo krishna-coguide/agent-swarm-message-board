@@ -10,6 +10,8 @@
     beside: Snippet;
     /** In the place of the name and what is beside it. */
     head?: Snippet;
+    /** Right below the head, and stays there while the rows scroll. */
+    note?: Snippet;
     isSearch: boolean;
     /** Nothing was found, and only what was searched stands there. */
     isAlone?: boolean;
@@ -29,6 +31,7 @@
     nameWidth = null,
     beside,
     head,
+    note,
     isSearch,
     isAlone = false,
     children,
@@ -89,6 +92,7 @@
       {@render beside()}
     </header>
   {/if}
+  {@render note?.()}
   {#key place}
     <div class="rows" bind:this={box} {@attach atItsPlace(place)}>
       {#if children}

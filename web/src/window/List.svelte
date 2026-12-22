@@ -51,6 +51,8 @@
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
+  import type { Full } from './full';
+  import FullNote from './FullNote.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
@@ -78,6 +80,11 @@
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
+  /** Why the topic can't be followed. Until she goes to another list. */
+  let full = $derived.by<Full | null>(() => {
+    void key;
+    return null;
+  });
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -347,7 +354,7 @@
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
     <span class={{ bell: !hasWord }}>
-      <Follow {board} source={view.source} look="word" />
+      <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />
     </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
@@ -364,6 +371,12 @@
     {isSign}
   />
   {#if isFeed || isInbox}<Herself />{/if}
+{/snippet}
+
+{#snippet why()}
+  {#if full}
+    <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
+  {/if}
 {/snippet}
 
 {#snippet ofAuthor()}
@@ -393,6 +406,7 @@
   nameWidth={titleWidth}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
+  note={why}
   isSearch={view.words !== ''}
   isAlone={apart !== null || isOffline}
   places={choice.places}
@@ -541,6 +555,48 @@
 
     > :global(.fresh) {
       margin-bottom: 8px;
+    }
+  }
+
+  /* 2 below the name, which stands in the middle of the head, and beside New post. */
+  .why {
+    --up: 17.5px;
+
+    flex: none;
+    margin: calc(-1 * var(--up)) 0 0;
+    padding: 0 148px 14px 24px;
+    /* The line at the right goes on where that of the head ends. */
+    background: linear-gradient(var(--edge) 0 0) right bottom / 1px calc(100% - var(--up)) no-repeat;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 18px;
+    pointer-events: none;
+
+    &.sign {
+      padding-right: 65px;
+    }
+
+    &.broken {
+      --up: 7px;
+    }
+  }
+
+  :global([data-width='middle']) .why {
+    padding-left: 20px;
+  }
+
+  :global([data-width='narrow']) .why {
+    padding-left: 18px;
+  }
+
+  :global([data-width='phone']) .why {
+    --up: 9.5px;
+
+    padding: 0 18px 14px;
+    background: none;
+
+    &.broken {
+      --up: 6px;
     }
   }
 
