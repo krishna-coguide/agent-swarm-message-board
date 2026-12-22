@@ -11,6 +11,7 @@
   import Comment from './Comment.svelte';
   import Follow from './Follow.svelte';
   import Gap from './Gap.svelte';
+  import { hold } from './hold';
   import Icon from '../parts/Icon.svelte';
   import Waiting from './Waiting.svelte';
   import Rated from '../parts/Rated.svelte';
@@ -67,6 +68,7 @@
     return known?.type === 'comment' && known.to === known.on;
   });
   let isPostShown = $state(false);
+  const isHeld = $derived(isComment && !isPostShown && !isWhole);
   const isLine = $derived(isComment && !answersPost && !isPostShown);
 
   const now = getNow();
@@ -77,6 +79,7 @@
   const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
 
   let scroll = $state<HTMLElement>();
+  let room = $state<HTMLElement>();
   let reply = $state<Reply>();
   let votes = $state<Votes>();
 
@@ -150,7 +153,7 @@
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
-    scroll?.scrollTo({ top: scroll.scrollHeight });
+    if (scroll) scroll.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
   }
 
   /** A comment counts as read once it has stood on the screen. */
@@ -185,7 +188,7 @@
 {#if isLine}
   <Which {title} {post} {count} onclick={showPost} />
 {/if}
-<div class={{ scroll: true, under: isLine }} bind:this={scroll}>
+<div class={{ scroll: true, under: isLine, held: isHeld }} bind:this={scroll}>
   {#if thread.post === 'gone'}
     <p class="gone">There is no such post.</p>
   {:else if title && !isLine}
@@ -227,7 +230,7 @@
     {/if}
   {/if}
   {#if post}
-    <div class="comments">
+    <div class="comments" {@attach (comments) => room && hold(comments, room, item, () => isHeld)}>
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
           {#if index === parts.length - 1}{@render sending()}{/if}
@@ -251,6 +254,7 @@
       {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
+    <div bind:this={room} hidden={!isHeld}></div>
   {/if}
 </div>
 {#if post}
@@ -307,6 +311,11 @@
     .scroll {
       scroll-behavior: smooth;
     }
+  }
+
+  /* The page does it itself. Both together would move it twice. */
+  .held {
+    overflow-anchor: none;
   }
 
   /* The post is a line above it. */
