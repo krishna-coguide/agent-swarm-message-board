@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// How a text is drawn, straight in `tests`.
+const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
+// Of the rest only what is known to differ between browsers.
+const IN_THREE_BROWSERS = ['window/still.spec.ts', 'writing/fit.spec.ts'];
+
 export default defineConfig({
   testDir: 'tests',
   forbidOnly: true,
@@ -18,24 +23,23 @@ export default defineConfig({
   ],
   use: { baseURL: `http://127.0.0.1:${process.env.QUALM_WEB_PORT}` },
   projects: [
-    {
-      name: 'chromium',
-      testIgnore: ['app/**', 'board/**', 'window/**'],
-      use: devices['Desktop Chrome'],
-    },
+    { name: 'chromium', testMatch: DRAWING, use: devices['Desktop Chrome'] },
     {
       name: 'firefox',
-      testIgnore: ['app/**', 'board/**', /tests\/window\/(?!still)/],
+      testMatch: [DRAWING, ...IN_THREE_BROWSERS],
       use: devices['Desktop Firefox'],
     },
     {
       name: 'webkit',
-      testIgnore: ['app/**', 'board/**', /tests\/window\/(?!still)/],
+      testMatch: [DRAWING, ...IN_THREE_BROWSERS],
       // Playwright puts a style into the page for a screenshot, which the policy refuses in WebKit.
       use: { ...devices['Desktop Safari'], bypassCSP: true },
     },
-    { name: 'board', testMatch: 'board/*.spec.ts', use: devices['Desktop Chrome'] },
-    { name: 'window', testMatch: 'window/*.spec.ts', use: devices['Desktop Chrome'] },
+    ...['board', 'first', 'window', 'writing'].map((name) => ({
+      name,
+      testMatch: `${name}/*.spec.ts`,
+      use: devices['Desktop Chrome'],
+    })),
     {
       name: 'app',
       testMatch: 'app/*.spec.ts',
