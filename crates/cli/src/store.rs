@@ -20,6 +20,7 @@ const FILE_KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const IGNORE_ALL: &[u8] = b"*\n";
 
 /// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
+#[derive(Clone)]
 pub struct Store {
     dir: PathBuf,
 }
@@ -56,6 +57,9 @@ impl Swarm {
 #[derive(Serialize, Deserialize)]
 struct Agent {
     credential: Credential,
+    /// A new one that the server may know already, and may already know alone. Only
+    /// `credential --replace` uses it, because its first use ends the other one.
+    next: Option<Credential>,
 }
 
 /// A join that has no answer yet. Its credential may already be the name's own.
@@ -237,6 +241,84 @@ impl Store {
         return Ok(agent.map(|agent| agent.credential));
     }
 
+    pub fn next_credential(&self, saved: &Saved) -> Result<Option<Credential>, Failure> {
+        let agent: Option<Agent> = self.read(&agent_path(saved))?;
+        return Ok(agent.and_then(|agent| agent.next));
+    }
+
+    /// What to say when the server refuses `used`, which was saved here: whether another shell is
+    /// replacing it, or has done so since it was read.
+    pub fn replaced(&self, saved: &Saved, used: &Credential, flag: &str) -> Option<Failure> {
+        // In this order, because the other shell may finish between the two.
+        if matches!(self.next_credential(saved), Ok(Some(_))) {
+            return Some(Failure::being_replaced(&saved.to_string(), flag));
+        }
+        let now = self.credential(saved).ok().flatten()?;
+        return (now.0 != used.0).then(|| {
+            return Failure::new(
+                Code::BadCredential,
+                format!("The secret of {saved} was changed while this ran."),
+                "run the same command again",
+            );
+        });
+    }
+
+    /// Returns the credential of a saved name and the one that is to replace it, saved before it
+    /// is used. An unfinished replacement gets the same one again, or the name could be lost.
+    pub fn start_replacing(&self, saved: &Saved) -> Result<(Credential, Credential), Failure> {
+        let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
+        let _guard = self.lock().map_err(cannot_save)?;
+        let path = agent_path(saved);
+        let agent: Option<Agent> = self.read(&path)?;
+        let Agent { credential, next } = agent.ok_or_else(|| self.unreadable(&path))?;
+        if let Some(next) = next {
+            return Ok((credential, next));
+        }
+        let next = new_credential();
+        let agent = Agent {
+            credential: Credential(credential.0.clone()),
+            next: Some(Credential(next.0.clone())),
+        };
+        self.save(&path, &agent).map_err(cannot_save)?;
+        return Ok((credential, next));
+    }
+
+    /// Leaves one of the two that `start_replacing` gave. Does nothing if another shell was faster.
+    pub fn finish_replacing(
+        &self,
+        saved: &Saved,
+        (old, new): (&Credential, &Credential),
+        is_replaced: bool,
+    ) -> Result<(), Failure> {
+        let not_saved = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!(
+                    "The secret of {saved} is being changed, but it could not be saved here: {error}."
+                ),
+                format!(
+                    "make room or allow writing in {}, then run the same command again",
+                    self.dir.display()
+                ),
+            );
+        };
+        let _guard = self.lock().map_err(not_saved)?;
+        let path = agent_path(saved);
+        let agent: Option<Agent> = self.read(&path)?;
+        let is_same = agent.is_some_and(|agent| {
+            return agent.credential.0 == old.0 && agent.next.is_some_and(|next| next.0 == new.0);
+        });
+        if !is_same {
+            return Ok(());
+        }
+        let left = if is_replaced { new } else { old };
+        let agent = Agent {
+            credential: Credential(left.0.clone()),
+            next: None,
+        };
+        return self.save(&path, &agent).map_err(not_saved);
+    }
+
     /// Returns the credential to join with, saved before it is used. An unfinished join gets the
     /// same one again: a second one would lock the agent out if the first did arrive.
     pub fn start_join(&self, server: &str, key: &Key, name: &str) -> Result<Credential, Failure> {
@@ -309,10 +391,11 @@ impl Store {
             ));
         }
         self.save(&path, swarm).map_err(not_saved)?;
-        // Only `replace` writes over a saved name.
+        // Only `replace` and `finish_replacing` write over a saved name.
         if self.credential(saved)?.is_none() {
             let agent = Agent {
                 credential: Credential(credential.0.clone()),
+                next: None,
             };
             self.save(&agent_path(saved), &agent).map_err(not_saved)?;
         }
@@ -356,9 +439,11 @@ impl Store {
             key: key.or(known.and_then(|known| known.key)),
         };
         self.save(&path, &swarm).map_err(not_saved)?;
-        return self
-            .save(&agent_path(saved), &Agent { credential })
-            .map_err(not_saved);
+        let agent = Agent {
+            credential,
+            next: None,
+        };
+        return self.save(&agent_path(saved), &agent).map_err(not_saved);
     }
 
     /// Only for a name that turned out to be taken by someone else.

@@ -1059,44 +1059,21 @@ async fn a_pull_names_only_what_is_there() {
     server.stop().await;
 }
 
-/// Each of them is refused as a whole, and none is half done.
+/// Only that connection: another one of the same agent goes on.
 #[tokio::test]
-async fn what_the_server_cannot_do_yet_ends_the_connection() {
+async fn a_call_outside_the_limits_ends_the_connection() {
     let place = Place::new();
     let server = Server::start(&place.file()).await;
     let mut heron = Peer::join(server.address, "heron", 1).await;
-    heron.call(follow(&["printers"])).await.unwrap();
-    let examples: Value =
-        serde_json::from_str(include_str!("../../../wire/examples.json")).unwrap();
-    let examples = examples["client"].as_array().unwrap().iter();
-    let mut calls: Vec<Call> = examples
-        .filter_map(|example| {
-            let call = &example["call"];
-            let is_not_yet = call["type"].as_str()? == "swap";
-            return is_not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
-        })
-        .collect();
-    assert_eq!(calls.len(), 1);
+    let mut shell = Peer::join(server.address, "heron", 1).await;
     // Only a broken program asks for so little room.
-    calls.push(Call::Read {
+    let call = Call::Read {
         item: 1,
         room: Some(1),
-    });
-    for call in calls {
-        let shown = format!("{call:?}");
-        let mut shell = Peer::join(server.address, "heron", 1).await;
-        let id = shell.ask(call).await;
-        let answer = shell.answer(id).await;
-        assert_eq!(answer, Some(Err(Refusal::Malformed)), "{shown}");
-        assert_eq!(shell.receive().await, None, "{shown}");
-    }
-    match heron.call(Call::Subscriptions).await {
-        Ok(Answer::Subscriptions(all)) => {
-            assert_eq!(all.subscriptions.len(), 2);
-            assert_eq!(all.subscriptions[1].follows, topics(&["printers"]));
-        }
-        other => panic!("{other:?}"),
-    }
+    };
+    assert_eq!(shell.call(call).await, Err(Refusal::Malformed));
+    assert_eq!(shell.receive().await, None);
+    assert!(heron.call(Call::Topics).await.is_ok());
     server.stop().await;
 }
 

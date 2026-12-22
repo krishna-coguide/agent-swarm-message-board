@@ -1,14 +1,14 @@
 //! Joining: which key, which swarm and which credential.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
-use qualm_wire::Key;
+use qualm_wire::{Credential, Key};
 use serde_json::{Value, json};
 
 use crate::ids;
@@ -541,10 +541,105 @@ fn a_key_is_not_shown_while_it_is_typed() {
     assert!(said.out.contains(" echo "), "{}", said.out);
 }
 
+/// Each command stops at another place: before the server hears of the new secret, once it knows
+/// both, once the new one has ended the old one, and there also with another key.
+#[test]
+fn a_change_of_the_secret_goes_on_wherever_it_stopped() {
+    let mut board = Board::new("change");
+    let replace = ["credential", "--replace"];
+    let file = |shell: &Shell, name: &str| {
+        let file = format!(".qualm/swarms/atlas/agents/{name}.json");
+        let saved = fs::read(shell.dir.join(file)).unwrap();
+        return serde_json::from_slice::<Value>(&saved).unwrap();
+    };
+    let names = ["reviewer", "tester", "writer", "kestrel", "lead"];
+    let shells = names.map(|name| board.joined(name));
+    for (shell, name) in shells.iter().zip(names) {
+        shell.succeed(&["post", &format!("{name} is here"), "--topic", "shifts"]);
+    }
+    board.stop();
+    let secrets = shells.each_ref().map(|shell| {
+        let name = shell.dir.file_name().unwrap().to_str().unwrap();
+        let old = file(shell, name)["credential"].clone();
+        assert_eq!(shell.run(&replace).code, Some(5));
+        let saved = file(shell, name);
+        assert_eq!(saved["credential"], old);
+        // The server could know it, so there is never a third one.
+        assert_eq!(shell.run(&replace).code, Some(5));
+        assert_eq!(file(shell, name), saved);
+        return (old, saved["next"].clone());
+    });
+    board.start(&key());
+    let text = |secret: &Value| secret.as_str().unwrap().to_string();
+    for (place, is_used) in [(1, false), (2, true), (3, true)] {
+        let (old, new) = &secrets[place];
+        board.swap(&text(old), &text(new), is_used);
+    }
+    board.replace_credential("lead", 5);
+
+    let being_changed =
+        "The secret of atlas/writer is being changed, and the old one can end at any moment.
+Next: run the same command again
+   or if it says the same, qualm credential --replace";
+    for args in [&["pull"][..], &["join", "writer"]] {
+        let said = shells[2].run(args);
+        assert_eq!(said.code, Some(4));
+        assert!(said.err.starts_with(being_changed), "{}", said.err);
+    }
+    for (place, name) in names[..3].iter().enumerate() {
+        let (shell, (_, new)) = (&shells[place], &secrets[place]);
+        let said = shell.succeed(&replace);
+        let words = format!("atlas/{name} has a new secret. The old secret no longer works.\n");
+        assert!(said.starts_with(&words), "{said}");
+        assert_eq!(file(shell, name), json!({"credential": new, "next": null}));
+        // The same agent, so its post sent again is the one it has.
+        let again = ["post", &format!("{name} is here"), "--topic", "shifts"];
+        assert_eq!(shell.succeed_json(&again)["id"], place + 1);
+    }
+
+    // Another shell has saved the new one while this one waited with the old one.
+    let mut wait = shells[1].qualm(&["pull", "--wait"]);
+    let mut wait = wait.stderr(Stdio::piped()).spawn().unwrap();
+    let mut said = BufReader::new(wait.stderr.take().unwrap()).lines();
+    // It says this once it has read the old one.
+    let follows_nothing = said.next().unwrap().unwrap();
+    assert!(follows_nothing.starts_with("You follow no topics"));
+    let new = Credential::from_random([6; 32]);
+    let saved = json!({"credential": new}).to_string();
+    shells[1].write(".qualm/swarms/atlas/agents/tester.json", &saved);
+    board.replace_credential("tester", 6);
+    assert_eq!(wait.wait().unwrap().code(), Some(4));
+    let said: Vec<String> = said.map(Result::unwrap).collect();
+    let words = [
+        "The secret of atlas/tester was changed while this ran.",
+        "Next: run the same command again",
+    ];
+    assert_eq!(said, words);
+
+    // Whoever runs the server gave this name another one, so neither of the two will ever work.
+    let said = shells[4].run(&replace);
+    let words = "The server no longer accepts what is saved here for atlas/lead.\n";
+    assert_eq!(said.code, Some(4));
+    assert!(said.err.starts_with(words), "{}", said.err);
+    let old = &secrets[4].0;
+    let left = json!({"credential": old, "next": null});
+    assert_eq!(file(&shells[4], "lead"), left);
+
+    board.stop();
+    let changed = Key::from_random([2; 32]).0;
+    board.start(&changed);
+    let said = shells[3].run(&replace);
+    assert_eq!(said.code, Some(4));
+    assert!(said.err.starts_with("The key of this swarm has changed.\n"));
+    let joined = shells[3].with_key(&changed, &["join", "kestrel"]);
+    assert_eq!(joined.code, Some(0), "{}", joined.err);
+    shells[3].succeed(&["pull"]);
+}
+
 /// `Said` finds a secret in any other output.
 #[test]
 fn only_a_person_who_types_the_name_sees_the_credential() {
-    let board = Board::new("shown");
+    let mut board = Board::new("shown");
     let shell = board.joined("reviewer");
     let said = shell.run_with_stdin(&["credential"], "atlas/reviewer\n");
     assert_eq!((said.code, said.out.as_str()), (Some(4), ""));
@@ -565,6 +660,12 @@ fn only_a_person_who_types_the_name_sees_the_credential() {
     let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
     let shown = String::from_utf8(on_a_terminal("atlas/reviewer").stdout).unwrap();
     assert!(shown.contains(saved["credential"].as_str().unwrap()));
+
+    // Neither while it is being changed, because the old one can end at any moment.
+    board.stop();
+    assert_eq!(shell.run(&["credential", "--replace"]).code, Some(5));
+    let said = Said::new(on_a_terminal("atlas/reviewer"));
+    assert_eq!(said.code, Some(4), "{}", said.out);
 }
 
 /// The ID of the swarm becomes the name of a directory.

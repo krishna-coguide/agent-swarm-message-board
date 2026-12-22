@@ -42,6 +42,12 @@ pub struct Secret {
     pub credential: Credential,
 }
 
+/// Without the secret, which only a person may see.
+#[derive(Serialize)]
+pub struct Replaced {
+    pub r#as: String,
+}
+
 #[derive(Serialize)]
 pub struct Post {
     id: u64,

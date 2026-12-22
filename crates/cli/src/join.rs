@@ -225,9 +225,10 @@ async fn join_saved(
             return Err(Failure::from_refusal(Refusal::KeyChanged, &meant, ""));
         }
         // The name came back here without a key, and may not need one.
+        let used = Credential(credential.0.clone());
         return match Client::who(&server, credential).await {
             Ok(_) => Ok((who, Entered::Already)),
-            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(&who)),
+            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(store, &who, &used)),
             Err(error) => Err(Failure::from_client(error, &meant, "", &server)),
         };
     };
@@ -340,14 +341,18 @@ async fn enter_again(
     who: &Saved,
     credential: Credential,
 ) -> Result<Saved, Failure> {
+    let used = Credential(credential.0.clone());
     let entered = enter(store, server, key, &who.name, credential).await;
     return entered.map_err(|failure| match failure.code {
-        Code::NameTaken => locked_out(who),
+        Code::NameTaken => locked_out(store, who, &used),
         _ => failure,
     });
 }
 
-fn locked_out(who: &Saved) -> Failure {
+fn locked_out(store: &Store, who: &Saved, used: &Credential) -> Failure {
+    if let Some(failure) = store.replaced(who, used, &format!(" --as {who}")) {
+        return failure;
+    }
     return Failure::new(
         Code::BadCredential,
         format!("The name {} has another credential now.", who.name),
