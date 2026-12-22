@@ -91,6 +91,8 @@
   .fixed {
     table-layout: fixed;
     width: 100%;
+    /* Its columns do not grow, so a long word would lie over the cells beside it. */
+    overflow-wrap: anywhere !important;
   }
 
   code {

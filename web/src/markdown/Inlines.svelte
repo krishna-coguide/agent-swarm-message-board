@@ -64,8 +64,8 @@
      not hold against 125 of those, nor where a line wraps. */
   a,
   .site {
-    display: inline-block;
-    max-width: 100%;
+    display: inline-block !important;
+    max-width: 100% !important;
   }
 
   /* Else a bullet or number stands beside the last line of a long link. */
@@ -74,7 +74,7 @@
   }
 
   .text {
-    unicode-bidi: isolate;
+    unicode-bidi: isolate !important;
   }
 
   a:has(+ mark) {

@@ -108,17 +108,18 @@
   }
 
   /* The first levels look as the browser draws them. If more moved in, a deep one would have no
-     room left on a phone, and the post would cut it off. */
+     room left on a phone, and the post would cut it off: an agent would read what nobody sees.
+     What is `important` in this folder keeps every letter in sight, and the look must not undo it. */
   .flat {
-    padding-inline-start: 0;
+    padding-inline-start: 0 !important;
     list-style-position: inside;
   }
 
   /* Still seen as a quote: the line at its side stands in the margin of the level before. */
   blockquote.flat {
-    margin-inline: -0.5rem 0;
+    margin-inline: -0.5rem 0 !important;
     border-inline-start: 2px solid;
-    padding-inline-start: calc(0.5rem - 2px);
+    padding-inline-start: calc(0.5rem - 2px) !important;
   }
 
   ol {
@@ -141,8 +142,8 @@
   }
 
   .flat > li > .number {
-    float: none;
-    margin: 0;
+    float: none !important;
+    margin: 0 !important;
   }
 
   /* Else a flat bullet or number has a line of its own. The p is drawn by another Blocks. */
