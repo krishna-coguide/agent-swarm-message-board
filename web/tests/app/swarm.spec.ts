@@ -378,31 +378,26 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await expect(room.getByText('It is red.')).toBeVisible();
 });
 
-test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+test('a document lies on the table, opens in its place, and Back leads to the table', async ({
+  page,
+}) => {
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
+  const file = { file: 'a'.repeat(64), name: 'plan.md', size: 2048 };
+  const comment = server.store('heron', 1, 'I wrote it down.\n\n[plan.md](plan.md)');
+  comment.files = [{ ...file, kind: { type: 'markdown' }, state: 'there' }];
   await server.open(page);
-  await page.clock.install();
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ body: '# The plan\n\nOne port each.' }),
+  );
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
-  const line = room.getByRole('textbox', { name: 'Reply to heron' });
-  await line.fill('Where');
-  server.store('heron', 1, '[night.log](<night.log>)').files = [
-    {
-      file: 'a'.repeat(64),
-      name: 'night.log',
-      size: 2048,
-      kind: { type: 'other' },
-      state: 'there',
-    },
-  ];
-  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
-  await page.clock.fastForward(10_000);
-  await expect(line).toHaveValue('Where');
-  await line.fill('');
-  await page.clock.fastForward(2000);
-  await expect(title(page)).toHaveText('Good morning');
-  await expect(page.getByText('night.log')).toBeVisible();
+  await room.getByRole('link', { name: 'plan.md, 2 KB' }).click();
+  await expect(page.getByRole('heading', { name: 'The plan' })).toBeVisible();
+  await expect(page.getByText('One port each.')).toBeVisible();
+  await page.goBack();
+  await expect(room.getByText('I wrote it down.')).toBeVisible();
+  await expect(room.getByRole('link', { name: 'plan.md, 2 KB' })).toBeVisible();
 });
 
 test('a picture lies on the table, and nobody takes it away while she looks at it', async ({

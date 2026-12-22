@@ -5,6 +5,8 @@ type Room = {
   isPhone: boolean;
   /** On the phone the sentence before stands above it, and it is not as large as the first one. */
   isAnswer?: boolean;
+  /** How long a line can be, if something lies beside it. */
+  line?: number | undefined;
 };
 type Letters = { size: number; line: number; track: number };
 
@@ -43,8 +45,11 @@ export function lettersFor(words: string, room: Room): Letters {
 export const isOneLine = (words: string, room: Room) =>
   !words.includes('\n') && widthOf(words, lettersFor(words, room)) <= lineIn(room);
 
-const lineIn = ({ width, isPhone }: Room) =>
-  isPhone ? width - 40 : Math.min(width, TABLE_PX) - 64;
+const lineIn = ({ width, isPhone, line }: Room) =>
+  line ?? (isPhone ? width - 40 : Math.min(width, TABLE_PX) - 64);
+
+/** From three on, what the table leaves free at its sides. */
+export const edgeOf = (width: number) => (width < 800 ? 32 : 40);
 
 function widthOf(words: string, { size, track }: Letters): number {
   const pen = new OffscreenCanvas(0, 0).getContext('2d');
