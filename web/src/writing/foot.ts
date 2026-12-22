@@ -10,8 +10,8 @@ export type Foot =
   /** `topic` was to be a new one and looks like `near`. */
   | { says: 'near'; topic: string; near: NearTopic }
   | { says: 'refused'; refusal: Refusal }
-  /** The words of a draft lie there from an earlier time. */
-  | { says: 'left'; hasTopic: boolean }
+  /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
+  | { says: 'left'; missing: string | null }
   | { says: 'thrown away' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
@@ -62,7 +62,8 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal };
     }
   }
-  if (facts.isLeft) return { says: 'left', hasTopic: facts.topics > 0 };
+  if (facts.isLeft)
+    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : 'Add a topic') };
   if (facts.isThrownAway) return { says: 'thrown away' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };

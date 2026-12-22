@@ -158,6 +158,7 @@ export class Upload {
     else {
       [this.size, this.hash, this.source] = [from.size, from.file || null, source];
       [this.kind, this.first, this.remarks] = [from.kind, from.remarks, from.remarks];
+      this.stage = stageOf(this.size);
     }
   }
 
@@ -171,8 +172,7 @@ export class Upload {
     this.size = source.size;
     this.sent = 0;
     this.hash = null;
-    if (this.size === 0) this.stage = 'empty';
-    else this.stage = this.size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+    this.stage = stageOf(this.size);
   }
 
   get isWrong(): boolean {
@@ -387,6 +387,11 @@ const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[
   list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
     hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
   );
+
+function stageOf(size: number): Upload['stage'] {
+  if (size === 0) return 'empty';
+  return size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+}
 
 function stateOf(upload: Upload, at: number): UploadState {
   if (upload.isWrong) return upload.stage as UploadState;

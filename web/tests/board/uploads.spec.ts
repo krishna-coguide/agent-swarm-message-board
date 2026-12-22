@@ -200,11 +200,11 @@ test('the page is closed while the first file goes up: each comes back, as one t
   await server.page.reload();
   server.onPart = () => true;
   await server.page.evaluate((kept) => window.openUploads(kept), kept);
-  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt gone, nothing.txt gone');
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt gone, nothing.txt empty');
   await server.page.evaluate(() => {
     window.uploads.again('two.txt', new File(['here it is'], 'two.txt'));
   });
-  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt there, nothing.txt gone');
+  await expect.poll(() => server.states()).toBe('one.txt gone, two.txt there, nothing.txt empty');
 });
 
 test('a line cut and pasted back finds its file, and a new one gets another name', async ({
