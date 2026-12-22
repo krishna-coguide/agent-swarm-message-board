@@ -113,6 +113,27 @@ test('a comment that is not confirmed is said so, and posted once', async ({ dan
   await expect(dana.post.getByText('It needs its own post.')).toHaveCount(1);
 });
 
+for (const name of ['Throw it away', 'Retry'])
+  test(`after "${name}" by keyboard her next letters are words, and do not vote`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open(`?item=${CHECKOUT}`);
+    await page.evaluate((isRetry) => {
+      window.board.fate = isRetry ? 'silence' : { code: 'not_found' };
+    }, name === 'Retry');
+    await page.keyboard.press('r');
+    await page.keyboard.type('It needs its own post.');
+    await page.keyboard.press('Control+Enter');
+    await page.keyboard.type(HALF);
+    await page.evaluate(() => (window.board.fate = 'stored'));
+    const button = dana.post.getByRole('button', { name });
+    await button.press('Enter');
+    await expect(button).toHaveCount(0);
+    await page.keyboard.type('u');
+    await expect(dana.post.getByRole('textbox')).toHaveValue(`${HALF}u`);
+  });
+
 test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('r');

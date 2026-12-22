@@ -447,6 +447,20 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await expect(poster.button('Bring it back')).toBeHidden();
 });
 
+test('with a topic taken away she goes on in the text, by mouse and by keyboard', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design', 'accounts');
+  await poster.text.focus();
+  await poster.button('Take #design away').click();
+  await poster.page.keyboard.type(' is');
+  await poster.button('Take #accounts away').press('Enter');
+  await expect(poster.button('Take #accounts away')).toBeHidden();
+  await poster.page.keyboard.type(' fine');
+  await expect(poster.text).toHaveValue('March is fine');
+});
+
 test('one undo takes back a run of typing', async ({ poster }) => {
   await poster.open();
   await poster.add('design');
