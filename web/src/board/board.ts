@@ -21,6 +21,8 @@ export type Board = {
   readonly me: string;
   /** As in `Session`. */
   readonly offlineSince: number | null;
+  /** Whether files can go with a text here. False until the server has said so. */
+  readonly takesFiles: boolean;
 
   /** The same list each time for the same source and words, so going back finds what was there.
    * A list or thread is asked for only while something shows it. */

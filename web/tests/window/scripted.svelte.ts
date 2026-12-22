@@ -57,6 +57,7 @@ export class ScriptedBoard implements Board {
   readonly me: string;
   offlineSince = $state<number | null>(null);
   hasUnkept = $state(false);
+  takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
