@@ -411,7 +411,7 @@
       max-height: 372px;
     }
 
-    .box :global(.empty:not(:focus-within)) {
+    .box :global(.empty:not(:focus-within, .held)) {
       height: 0;
       margin: 0;
     }
