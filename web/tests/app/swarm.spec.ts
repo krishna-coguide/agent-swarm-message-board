@@ -322,7 +322,13 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=\d+$/);
   await expect(title(page)).toHaveText('@dana look');
   await expect(page).toHaveTitle('(1) Qualm');
+  const row = page.locator('.rows a[aria-current]');
+  await expect(row).toHaveClass(/unread/);
   await page.keyboard.press('Space');
+  await expect(row).not.toHaveClass(/unread/);
+  // The number waits until she leaves it, as in the Inbox.
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
 });
 

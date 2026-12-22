@@ -79,6 +79,7 @@ export class ScriptedBoard implements Board {
   #waiting: SvelteSet<number>;
   #opened = $state<Data['opened']>({});
   #read: SvelteSet<number>;
+  readonly #open = new SvelteSet<number>();
   #sent = $state<ScriptedSent[]>([]);
   readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
@@ -185,7 +186,10 @@ export class ScriptedBoard implements Board {
     // Where it was opened for the first time everything before is old.
     const openedAt = () => this.#opened[keyOf(source)] ?? this.newest;
     const isNews = ({ item, author }: Pick<Item, 'item' | 'author'>) =>
-      author !== this.me && !this.#read.has(item) && (source.type === 'inbox' || item > openedAt());
+      author !== this.me &&
+      (source.type === 'inbox'
+        ? this.#open.has(item) || !this.#read.has(item)
+        : !this.#read.has(item) && item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
     };
@@ -237,7 +241,10 @@ export class ScriptedBoard implements Board {
   }
 
   holdRead({ item }: Pick<Item, 'item'>): () => void {
-    return () => this.#read.add(item);
+    if (this.#read.has(item)) return () => {};
+    this.#read.add(item);
+    this.#open.add(item);
+    return () => this.#open.delete(item);
   }
 
   isRead({ listed }: Row): boolean {

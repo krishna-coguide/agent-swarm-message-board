@@ -59,9 +59,9 @@ export type Board = {
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
   markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
-  /** For what lies open beside the Inbox. It is kept as read at once, but only after somebody has
-   * done anything on this page, or a tab that the browser opens again would read what nobody saw. It
-   * shows as read when the function given back is called. */
+  /** For what lies open. It is read at once, but only after somebody has done anything on this page,
+   * or a tab that the browser opens again would read what nobody saw. In the Inbox it stays new until
+   * the function given back is called. */
   holdRead(item: Pick<Item, 'item' | 'posted_at'>): () => void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was

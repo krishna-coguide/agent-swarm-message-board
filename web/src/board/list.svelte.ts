@@ -6,7 +6,7 @@ import type { Held } from './held.svelte';
 import { isNewer } from './kept';
 import { type AskPage, ListKeeper, type Rows } from './list';
 import type { Mark, Named } from './named';
-import type { Live, Shared } from './shared';
+import { keyOf, type Live, type Shared } from './shared';
 
 /** Rows in one answer. */
 const PAGE = LIMITS.feed_max_rows;
@@ -136,7 +136,8 @@ export class LiveList implements List, Live {
 
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
-    return !this.shared.isRead(row);
+    const isOpen = this.source.type === 'inbox' && this.shared.held.has(keyOf(row));
+    return isOpen || !this.shared.isRead(row);
   }
 
   private hearTalksWith(heard: TalksWith | null): void {
