@@ -298,3 +298,26 @@ test('after signing out nothing of a text on its way comes back', async ({ page,
   await page.clock.runFor(6 * 60_000);
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
+
+test('a browser without any room lets her in all the same, and signs no other tab out', async ({
+  page,
+  server,
+}) => {
+  const nameIn = () => page.evaluate(() => localStorage.getItem('name/atlas'));
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('dana online');
+  await expect(comments(page)).toHaveText(['Since noon']);
+  expect(await nameIn()).toBe('dana');
+
+  // As the door does for another name.
+  await page.evaluate(() => localStorage.removeItem('name/atlas'));
+  server.name = 'moss';
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('moss online');
+  expect(await nameIn()).toBe(null);
+});
