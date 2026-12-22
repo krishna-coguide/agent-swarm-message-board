@@ -360,7 +360,7 @@
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
-            text={texts.of(row.listed.item)}
+            texts={texts.of(row.listed.item)}
             onneed={() => texts.want(row.listed.item)}
           />
         {/if}
