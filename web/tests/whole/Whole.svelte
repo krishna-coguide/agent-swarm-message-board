@@ -14,6 +14,7 @@
   const list = $derived(board?.list({ type: 'swarm' }, ''));
   // Asked for and read in one step, as a window may do.
   const rows = $derived(board?.list({ type: 'topic', name: 'release' }, '').rows);
+  const heron = $derived(board?.list({ type: 'author', name: 'heron' }, ''));
   const inbox = $derived(board?.list({ type: 'inbox' }, ''));
   const thread = $derived(board?.thread(POST));
   const draft = $derived(thread?.post && board?.draft(POST));
@@ -38,6 +39,7 @@
 {#if board && list && thread}
   <p>In the topic: {rows?.length}</p>
   <p>Inbox: {inbox?.news}</p>
+  <p>Of heron: {heron?.rows?.length}, her side: {heron?.mine}</p>
   <p>{board.hasUnkept ? 'Something stands only here' : 'All is kept'}</p>
   <button onclick={() => list.letIn()}>{list.waiting} new</button>
   <ul aria-label="Posts">

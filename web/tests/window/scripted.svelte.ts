@@ -165,6 +165,9 @@ export class ScriptedBoard implements Board {
       this.#opened[keyOf(source)] = this.newest;
     };
     const list: List = {
+      get mine() {
+        return isAnswered() && source.type === 'author' ? 'none' : null;
+      },
       get rows() {
         return isAnswered()
           ? all()

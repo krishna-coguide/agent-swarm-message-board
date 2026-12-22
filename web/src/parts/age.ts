@@ -2,13 +2,22 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** How long ago it was, both in Unix seconds. A clock that runs behind the server's says "now". */
+/** `19 Aug`, with the year if it is another one. */
+export function dayOf(at: number, now: number): string {
+  const [then, today] = [new Date(at * 1000), new Date(now * 1000)];
+  const year = then.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year });
+}
+
+/** How long ago it was, both in Unix seconds, and after 30 days the day. A clock that runs behind
+ * the server's says "now". */
 export function ageOf(at: number, now: number): string {
   const seconds = now - at;
   if (seconds < MINUTE) return 'now';
   if (seconds < HOUR) return `${Math.floor(seconds / MINUTE)} min`;
   if (seconds < DAY) return `${Math.floor(seconds / HOUR)} h`;
-  return `${Math.floor(seconds / DAY)} d`;
+  const days = Math.floor(seconds / DAY);
+  return days <= 30 ? `${days} d` : dayOf(at, now);
 }
 
 /** The time of the day, with the day if it was not today. */

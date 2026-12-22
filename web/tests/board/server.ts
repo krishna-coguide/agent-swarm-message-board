@@ -119,7 +119,7 @@ export class Server {
           type: 'feed',
           rows: rows.reverse().map((item) => this.row(item)),
           next: null,
-          mine: null,
+          mine: call.source.type === 'author' ? 'up' : null,
         };
       }
       case 'read': {

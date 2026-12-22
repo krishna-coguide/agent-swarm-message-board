@@ -11,7 +11,6 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Width } from '../frame/width';
   import Posted from './Posted.svelte';
@@ -27,8 +26,10 @@
     onclose: () => void;
     /** Shows a post or a comment in the window. */
     onopen: (item: number) => void;
+    /** Somebody has spoken in these topics, and sits down there in the side. */
+    onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, width, onclose, onopen }: Props = $props();
+  let { board, about, width, onclose, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -38,6 +39,10 @@
   /** Whom it was to tell when it was sent. */
   let lastTold = $state.raw<string[]>([]);
   const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
+
+  $effect(() => {
+    if (posted !== null && last) untrack(() => onsit(board.me, last?.call.topics ?? []));
+  });
 
   function follow(sent: PostSent, told: string[]): void {
     last = sent;
@@ -65,24 +70,6 @@
       : { width: 118, height: 112, round: 24, inner: 24 };
   });
   const outline = $derived(sheetPath(areaWidth, areaHeight, size === 'phone' ? 24 : 12, step));
-
-  /** How much of the page lies under the keyboard of a phone. */
-  let covered = $state(0);
-  const followKeyboard: Attachment<HTMLElement> = (page) => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const measure = () => {
-      const { bottom } = page.getBoundingClientRect();
-      // Whoever looks closer sees less of the page as well.
-      covered = view.scale > 1 ? 0 : Math.max(0, bottom - view.offsetTop - view.height);
-    };
-    view.addEventListener('resize', measure);
-    view.addEventListener('scroll', measure);
-    return () => {
-      view.removeEventListener('resize', measure);
-      view.removeEventListener('scroll', measure);
-    };
-  };
 </script>
 
 <section
@@ -90,10 +77,8 @@
   data-size={size}
   style:--text-left="{textLeft}px"
   style:--column="{column}px"
-  style:padding-bottom="{covered}px"
   bind:clientWidth={areaWidth}
   bind:clientHeight={areaHeight}
-  {@attach followKeyboard}
 >
   {#if areaWidth > 0 && (posted !== null || size === 'phone')}
     <svg width={areaWidth} height={areaHeight} aria-hidden="true"><path d={outline} /></svg>
@@ -124,6 +109,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container: writing / inline-size;
     isolation: isolate;
   }
 
