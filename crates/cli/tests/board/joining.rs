@@ -323,6 +323,33 @@ fn a_private_authority_is_trusted_once_it_is_named() {
 }
 
 #[test]
+fn a_machine_without_root_certificates_is_told_so_and_does_not_wait() {
+    let board = Board::new("no-certificates");
+    let shell = board.shell("reviewer");
+    let run = |args: &[&str], certificates| {
+        let mut command = shell.qualm(args);
+        command.env_remove("SSL_CERT_DIR");
+        let output = command.env("SSL_CERT_FILE", certificates).output();
+        return Said::new(output.unwrap());
+    };
+    let lines = (0..4).map(|_| Line::Encrypted(board.address)).collect();
+    let url = format!("https://{}", relay(lines));
+    let said = run(&["join", "reviewer", "--server", &url], AUTHORITY);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+
+    for args in [&["pull"][..], &["pull", "--wait", "--for", "5s"]] {
+        let said = run(args, "/dev/null");
+        assert_eq!(said.code, Some(4));
+        assert_eq!(
+            said.err,
+            "No root certificates were found on this machine, so it cannot check any https server.\n\
+             Next: install the package ca-certificates, then run the same command again\n   \
+             or if SSL_CERT_FILE or SSL_CERT_DIR is set, check that it points to certificates\n"
+        );
+    }
+}
+
+#[test]
 fn a_proxy_is_used_for_https_and_its_password_is_not_shown() {
     let board = Board::new("proxy");
     let shell = board.shell("reviewer");
