@@ -1,0 +1,50 @@
+import type { Attachment } from 'svelte/attachments';
+
+// What lies over a page has an entry of its own in the history, so that Back takes it away and not
+// the page under it. The names of all that lies there stand in the entry.
+const laid = (): string[] => (history.state as { over?: string[] } | null)?.over ?? [];
+
+export const liesOver = (name: string): boolean => laid().includes(name);
+
+export function layOver(name: string): void {
+  if (!liesOver(name)) history.pushState({ over: [...laid(), name] }, '');
+}
+
+/** Calls with every step in the history, and with every new address. Gives back what ends it. */
+export function followOver(then: () => void): () => void {
+  const [target, type] =
+    'navigation' in window ? [navigation, 'currententrychange'] : [window, 'popstate'];
+  target.addEventListener(type, then);
+  return () => target.removeEventListener(type, then);
+}
+
+/** Lays something over the page that `close` takes away. Gives back what is called once it is gone,
+ * whoever has closed it. */
+export function lay(close: () => void): () => void {
+  // Loaded anew, the page finds old entries, and must not take them for its own.
+  const name = String(Math.random());
+  layOver(name);
+  const end = followOver(() => {
+    if (!liesOver(name)) close();
+  });
+  return () => {
+    end();
+    if (liesOver(name)) history.back();
+  };
+}
+
+export const popoverOver: Attachment<HTMLElement> = (element) => {
+  let gone: (() => void) | null = null;
+  const hear = ({ newState }: ToggleEvent) => {
+    if (newState === 'open') gone ??= lay(() => element.hidePopover());
+    else {
+      gone?.();
+      gone = null;
+    }
+  };
+  element.addEventListener('toggle', hear);
+  return () => {
+    element.removeEventListener('toggle', hear);
+    gone?.();
+  };
+};

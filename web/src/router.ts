@@ -142,6 +142,9 @@ export function followLinks(show: (url: URL) => void): () => void {
   const follow = (event: NavigateEvent) => {
     if (!event.canIntercept || event.downloadRequest !== null || event.formData) return;
     if (event.navigationType === 'reload') return;
+    // Something was laid over the page or taken away, and the page stays as it is.
+    const { sameDocument, url } = event.destination;
+    if (sameDocument && url === location.href) return;
     event.intercept({
       focusReset: 'manual',
       scroll: 'manual',

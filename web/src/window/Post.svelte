@@ -180,15 +180,15 @@
   const held: (() => void)[] = [];
   let unread: Item[] = [];
   function read(seen: Item): void {
-    if (isInInbox) held.push(board.holdRead(seen));
-    else if (isUsed) board.markRead(seen);
+    if (isInInbox || isUsed) held.push(board.holdRead(seen));
     else unread.push(seen);
   }
   $effect(() => {
-    if (isUsed) for (const seen of unread.splice(0)) board.markRead(seen);
+    if (isUsed) for (const seen of unread.splice(0)) held.push(board.holdRead(seen));
   });
   $effect(() => {
-    if (!isInInbox) return;
+    // Another list is left too, with the same post open.
+    void isInInbox;
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {

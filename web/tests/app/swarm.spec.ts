@@ -328,7 +328,13 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=\d+$/);
   await expect(title(page)).toHaveText('@dana look');
   await expect(page).toHaveTitle('(1) Qualm');
+  const row = page.locator('.rows a[aria-current]');
+  await expect(row).toHaveClass(/unread/);
   await page.keyboard.press('Space');
+  await expect(row).not.toHaveClass(/unread/);
+  // The number waits until she leaves it, as in the Inbox.
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
 });
 
@@ -359,11 +365,14 @@ test('a press in the side lets in what waits there, and Back does not', async ({
   const lists = page.getByRole('navigation', { name: 'Lists' });
   const pill = page.getByRole('button', { name: '1 new' });
   await expect(rows.getByText('Night 20')).toBeVisible();
+  // What she writes elsewhere is not new to her, and comes in with the rest.
+  server.store('dana', null, 'From her phone');
   server.store('heron', null, 'The first');
   await expect(pill).toBeVisible();
   // Also where she is already.
   await lists.getByRole('link', { name: 'Feed' }).click();
   await expect(rows.getByText('The first')).toBeVisible();
+  await expect(rows.getByText('From her phone')).toBeVisible();
   await expect(pill).toHaveCount(0);
 
   await lists.getByRole('link', { name: 'Inbox' }).click();
@@ -567,6 +576,33 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to the feed' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
+test('a draft from elsewhere goes to the topic under whose name it stands', async ({
+  page,
+  server,
+}) => {
+  const chosen = page.getByRole('button', { name: /^Take #/ });
+  const begin = async (words: string, at: string, then: string) => {
+    await page.goto(`/s/atlas/topic/${at}`);
+    await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+    await page.keyboard.type(words);
+    await page.evaluate((to) => navigation.navigate(to).finished, `/s/atlas/topic/${then}`);
+    await expect(chosen).toHaveText([`#${at}`, `#${then}`]);
+  };
+  await begin('Who is there on Friday', 'rota', 'design');
+  // The first press only wakes it. Nothing in it is changed.
+  const post = page.getByRole('button', { name: /^Post/ });
+  await post.click();
+  await post.click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+  expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
+
+  await begin('Two tills are shut', 'tills', 'shops');
+  await page.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(chosen).toHaveText(['#shops']);
+  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(chosen).toHaveText(['#tills', '#shops']);
 });
 
 test('what waits in the feed still counts after she has only come back to it', async ({

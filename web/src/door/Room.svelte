@@ -120,6 +120,9 @@
     });
   });
 
+  /** How far down Qualm's sentence begins. */
+  export const topOfSpeech = () => (hall ? hall.speech.y - 1 : 0);
+
   let seatBox = $state<HTMLElement>();
   export function seatInView(): Seat | null {
     if (!seatBox) return null;
@@ -206,6 +209,7 @@
       style:width="{hall.width}px"
       style:height="{hall.height}px"
       style:transform="scale({hall.zoom})"
+      style:--drop="{hall.drop}px"
     >
       <div aria-hidden="true">
         <svg class="edge" width={hall.width} height={hall.height}>
@@ -704,8 +708,9 @@
     stroke-linecap: round;
   }
 
+  /* The two heights are those of `narrowHall`. */
   .narrow {
-    height: 396px;
+    height: clamp(334px, 100svh - 406px, 396px);
     border-radius: 0;
   }
 
@@ -734,7 +739,7 @@
   .narrow .hall {
     position: absolute;
     inset: 0;
-    transform: translateY(88px);
+    transform: translateY(var(--drop));
     transition: transform 0.42s var(--soon);
     will-change: transform;
   }

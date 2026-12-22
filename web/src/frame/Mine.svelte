@@ -14,10 +14,8 @@
     board: Board;
     swarms: Swarm[];
     signOut: SigningOut;
-    /** Something was chosen, and this gives way to it. */
-    onleave: () => void;
   };
-  let { board, swarms, signOut, onleave }: Props = $props();
+  let { board, swarms, signOut }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
@@ -48,7 +46,6 @@
     {href}
     aria-label={count ? `${name}, ${count} new` : name}
     aria-current={isHere ? 'true' : undefined}
-    onclick={onleave}
   >
     {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
     <span class="name">{name}</span>
@@ -60,7 +57,6 @@
   <a
     class="her"
     href={hrefOf(board.swarm, { type: 'author', name: board.me })}
-    onclick={onleave}
     {@attach (link) => link.focus()}
   >
     <Bird name={board.me} size={92} grey={board.isBadlyRated} />
