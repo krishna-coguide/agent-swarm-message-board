@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { getAround } from './around';
+  import Opened from './Opened.svelte';
+
   // A browser lays out what stands in one block at once, and for some writing its time grows with
   // the square of the length. So long text stands in boxes of at most 1,000 characters: whole
   // lines if they fit, else what is left of a line, else up to a space, else up to the end of a
@@ -8,11 +11,15 @@
     /\n+|(?<![^\n])[^]{0,999}[^\n](?=\n|$)|[^\n]{1,1000}(?=\n|$)|[^\n]{1,999}[^\S\n]|[^\n]{1,1000}(?<!\u200d)(?![\p{M}\u200d])|[^\n]{1,1000}/gu;
 
   let { text }: { text: string } = $props();
+
+  const around = getAround();
 </script>
 
 {#each text.matchAll(BOXES) as { 0: box, index } (index)}
   {#if box.startsWith('\n')}
     {box}
+  {:else if around.isOpened}
+    <span class={{ 'without-space': !/\s/.test(box) }}><Opened text={box} isExact /></span>
   {:else}
     <span class={{ 'without-space': !/\s/.test(box) }}>{box}</span>
   {/if}

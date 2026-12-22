@@ -14,6 +14,10 @@
     opening?: string;
     /** Shows a long text only as far as its second section, or its second block. */
     folded?: 'section' | 'block' | null;
+    /** What nobody sees is said where it stands, and each link shows its whole address. */
+    isOpened?: boolean;
+    /** How many characters nobody sees, as soon as it is read. */
+    onhidden?: (count: number) => void;
     /** The browser's own search has found something in what is folded. */
     onfound?: () => void;
   };
@@ -24,6 +28,8 @@
     files = [],
     opening = '',
     folded = null,
+    isOpened = false,
+    onhidden,
     onfound,
   }: Props = $props();
 
@@ -60,7 +66,7 @@
 
 <div {@attach folded && fold(FOLDED[folded])}>
   <Prose>
-    <Markdown {body} {mentions} {swarm} {files}>
+    <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden}>
       {#snippet waiting()}{#if opening}<p class="first">{opening}</p>{/if}{/snippet}
     </Markdown>
   </Prose>
