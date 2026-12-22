@@ -226,6 +226,28 @@ test.describe('on an ordinary screen', () => {
   });
 });
 
+test('brackets stand in the middle of what is in them', async ({ board, page }) => {
+  const ways = [
+    '(x)',
+    '\\left(x\\right)',
+    '\\left(\\bar x\\right)',
+    '\\bigl(x\\bigr)',
+    '\\Big(x\\Big)',
+  ];
+  await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
+  await expect(page.locator('math')).toHaveCount(ways.length);
+  await page.evaluate(() => document.fonts.ready);
+  const [plain, ...others] = await page.locator('math').evaluateAll((all) =>
+    all.map((math) => {
+      const { top, height } = math.querySelector('mo')?.getBoundingClientRect() ?? new DOMRect();
+      return { middle: top + height / 2, height };
+    }),
+  );
+  for (const { middle } of others) expect(Math.abs(middle - (plain?.middle ?? 0))).toBeLessThan(2);
+  // Round something low they are no larger, however they were written.
+  for (const { height } of others.slice(0, 2)) expect(height).toBeCloseTo(plain?.height ?? 0, 0);
+});
+
 test('what does not follow is struck through', async ({ board, page }) => {
   const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
   await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));

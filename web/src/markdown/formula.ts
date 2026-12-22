@@ -148,6 +148,10 @@ const STYLES: Record<SignStyle, RegExp> = {
 };
 // Our font has no such sign, and in the one behind it WebKit finds no large form and draws nothing.
 const NEVER_LARGE = /[\u2a07\u2a08\u2a0a\u2a0b\u2a0d-\u2a10\u2a12-\u2aff]/;
+const LARGE = /[\u220f-\u2211\u222b-\u2233\u22c0-\u22c3\u2a00-\u2a1f]/;
+const LOW = /^m(?:ath|row|style|i|n|o|text|space|sub|sup|subsup|over)$/;
+// Where a minus stands, and the middle of a bracket.
+const AXIS_EM = 0.25;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
@@ -239,20 +243,23 @@ class Signs {
     // read "follows".
     if (type === 'mo' && wordsOf(drawn).includes(STROKE)) settings.stretchy = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
-    return [
-      {
-        element: elementOf(type, drawn.length),
-        settings,
-        styles:
-          isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
-        looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
-        // One empty row parts two others. Many would carry the rest out of sight.
-        children:
-          type === 'mtable'
-            ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
-            : drawn,
-      },
-    ];
+    // Round something low, brackets stand as if nobody had asked them to grow.
+    if (!isCounted && drawn.every(isLow))
+      for (const part of drawn)
+        if (typeof part === 'object' && canGrow(part)) part.settings.stretchy = 'false';
+    const sign: Sign = {
+      element: elementOf(type, drawn.length),
+      settings,
+      styles:
+        isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
+      looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
+      // One empty row parts two others. Many would carry the rest out of sight.
+      children:
+        type === 'mtable'
+          ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
+          : drawn,
+    };
+    return [type === 'mo' && settings.minsize ? besideItsSize(sign, settings.minsize) : sign];
   }
 
   private readText(text: string): string {
@@ -289,6 +296,29 @@ const rowOf = (children: Part[]): Sign => ({
   looks: [],
   children,
 });
+
+/** WebKit makes a bracket larger by what stands above the line and below it, in proportion. Round
+ * an x, with nothing below, `\bigl(` would stand on the line. So it gets something of its own
+ * height. */
+function besideItsSize(bracket: Sign, size: string): Sign {
+  // The first in a row counts as one that opens, unless it says otherwise.
+  bracket.settings.form ??= bracket.settings.fence === 'true' ? 'prefix' : 'infix';
+  const height = `${AXIS_EM + emsOf(size) / 2}em`;
+  return rowOf([bracket, { ...rowOf([]), element: 'mspace', settings: { height } }]);
+}
+
+/** As `\left`, `\middle` and `\right` do. */
+const canGrow = ({ settings }: Sign) => settings.stretchy === 'true' && settings.form !== undefined;
+
+/** No higher than a line, with its exponents. */
+const isLow = (part: Part): boolean =>
+  typeof part === 'string' ||
+  (LOW.test(part.element) &&
+    !part.looks.includes('box') &&
+    !part.settings.minsize &&
+    (part.element === 'mo'
+      ? canGrow(part) || (part.settings.stretchy !== 'true' && !LARGE.test(wordsOf([part])))
+      : part.children.every(isLow)));
 
 const isOwnSign = (part: Part) =>
   typeof part === 'object' && part.element === 'mo' && hasSign(part);
