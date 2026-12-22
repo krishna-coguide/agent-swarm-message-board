@@ -180,27 +180,481 @@ test('a file that goes while its post is open says so once somebody wants it', a
   await expect(open.getByText('At noon.')).toBeVisible();
 });
 
-test('over the limit it says until when, also after a reload, and then it goes once', async ({
+test('over the limit two answers to different posts wait, and go out in their order', async ({
   page,
   server,
 }) => {
-  await page.clock.setFixedTime('2026-12-17T14:00:30');
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
-  const reason = page.getByText('dana has posted 240 times this hour. Try again after 14:15.');
+  const reason = page.getByText('dana has posted 240 times this hour. New ones wait until 14:15.');
   await expect(reason).toBeVisible();
-  await page.clock.setFixedTime('2026-12-17T14:10:00');
-  await page.reload();
-  await expect(reason).toBeVisible();
-  server.takesNothing = null;
-  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('link', { name: /Night 20/ }).click();
+  await expect(title(page)).toHaveText('Night 20');
   await expect(reason).toHaveCount(0);
+  await reply(page).fill('Quiet');
+  await reply(page).press('Control+Enter');
+  await expect(reason).toBeVisible();
+  await expect(page.getByText('Waits until 14:15')).toBeVisible();
+  server.takesNothing = null;
+  await page.clock.fastForward(15 * 60_000);
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(reason).toHaveCount(0);
+  }).toPass();
+  await expect(page.getByText('Quiet')).toHaveCount(1);
+  expect(server.items.slice(21).map(({ body }) => body)).toEqual(['Same here', 'Quiet']);
+});
+
+test('on the phone the first press on Take back counts, also at the end of a long conversation', async ({
+  page,
+  server,
+}) => {
+  server.store('moss', 1, 'Nothing in the log. '.repeat(200));
+  const { item } = server.items.at(-1) as Item;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/s/atlas/?item=${item}`);
+  await reply(page).fill('I look at it');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText(/^Waits until/)).toBeInViewport();
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(reply(page)).toHaveValue('I look at it');
+  await expect(page.getByText(/^Waits until/)).toHaveCount(0);
+});
+
+test('while the page tries it again, the lines above the field and the offer to follow stay until the answer', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  for (let night = 1; night <= 20; night += 1) server.store('moss', 1, `Night ${night}`);
+  await server.open(page);
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  // Nothing is under way to the end of the page when the places are taken.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/?item=1');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  const mine = page.getByRole('article').filter({ hasText: 'Same here' });
+  await expect(mine.getByText('Waits until 14:02')).toBeInViewport();
+  await page.evaluate(() => {
+    const seen = new Set<string>();
+    const look = () => {
+      const { innerText } = document.body;
+      const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
+        innerText.includes(part),
+      );
+      if (document.querySelector('[aria-label="Comment by dana"]')) parts.push('stored');
+      seen.add(parts.join(', '));
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    Object.assign(window, { seen });
+  });
+  const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
+  const both = 'has posted 240 times, Follow this post';
+
+  let tries = 0;
+  let letIn = () => {};
+  server.onCall = (call) => {
+    if (call.type !== 'comment') return true;
+    tries += 1;
+    return new Promise((done) => (letIn = () => done(true)));
+  };
+  const goOut = async (time: number) => {
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(tries).toBe(time);
+    }).toPass({ intervals: [20] });
+    await page.clock.runFor(1_000);
+    await expect(mine.getByText('Replying')).toBeVisible();
+  };
+  const before = await mine.boundingBox();
+  await goOut(1);
+  expect(await mine.boundingBox()).toEqual(before);
+  letIn();
+  await expect(mine.getByText(/^Waits until 14:0[3-9]/)).toBeVisible();
+  expect(await seen()).toEqual([both]);
+
+  await goOut(2);
+  server.takesNothing = null;
+  letIn();
+  await expect(page.getByRole('article', { name: 'Comment by dana' })).toBeVisible();
+  expect(await seen()).toEqual([both, 'stored']);
+});
+
+test('a file that the server lets go while its text waits goes up once more with it', async ({
+  page,
+  server,
+}) => {
+  const sent = () => server.calls.filter(({ type }) => type === 'comment').length;
+  await page.clock.install();
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const log = { name: 'night.log', mimeType: 'text/plain', buffer: Buffer.from('Two tests fail') };
+  await page.locator('input[type=file]').first().setInputFiles(log);
+  await expect.poll(() => server.files.size).toBe(1);
+  await reply(page).last().fill('Read the end');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 60 };
+  // Once is enough: nobody has written in another tab.
+  await reply(page).last().press('Control+Enter');
+  await expect(page.getByText(/^Waits until/)).toBeVisible();
+  server.files.clear();
+  server.takesNothing = null;
+  await page.clock.fastForward(120_000);
+  // The line has dropped meanwhile, and the page needs a moment for the next.
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    expect(server.items.at(-1)?.body).toContain('night.log');
+  }).toPass();
+  await expect(page.getByText(/^Waits until/)).toHaveCount(0);
+  // Refused for the hour, then for the file, and then taken.
+  expect(sent()).toBe(3);
+  expect(server.files.size).toBe(1);
+});
+
+test('a row that stood there before its typeface finds its order once that has come', async ({
+  page,
+}) => {
+  const server = new Server();
+  // Her name has just no room beside the rest. In the typeface that stands in for it, it has.
+  server.name = 'otter-3';
+  server.store('heron', null, 'Refunds fail');
+  server.store('amber', 1, 'Local time of the site?');
+  const last = server.store('sales-lead', 1, 'Of the site.');
+  if (last.kind.type === 'comment') last.kind = { ...last.kind, to: 2 };
+  await server.open(page);
+  await page.setViewportSize({ width: 385, height: 844 });
+  await page.goto('/s/atlas/?item=1');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await page.getByRole('button', { name: 'Reply to sales-lead' }).click();
+  await reply(page).fill('I look at it.');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText(/^Waits until/)).toBeVisible();
+
+  const { promise, resolve } = Promise.withResolvers<null>();
+  await page.route('**/*.woff2', async (route) => {
+    await promise;
+    await route.continue();
+  });
+  await page.reload();
+  const row = page.getByRole('article', { name: /not posted yet/ });
+  const name = row.getByText('otter-3', { exact: true });
+  const state = row.getByText('Not posted yet');
+  await expect(state).toBeVisible();
+  resolve(null);
+  await expect
+    .poll(async () => ((await state.boundingBox())?.y ?? 0) - ((await name.boundingBox())?.y ?? 0))
+    .toBeGreaterThan(10);
+  expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+});
+
+test('what waited when the page was loaded anew says so from the list, and goes at a press', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText(/^atlas is very busy\. Everybody waits until/)).toBeVisible();
+  await page.goto('/s/atlas/');
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
+  server.takesNothing = null;
+  await page.getByRole('link', { name: 'Show it' }).click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(page.getByText('Not posted yet')).toHaveCount(0);
   await expect(page.getByText('Same here')).toHaveCount(1);
   expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
+
+test('a new post still goes by itself after Close if New post was opened by its address', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/topic/release');
+  await page.goto('/s/atlas/new?topic=release');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveURL('/s/atlas/topic/release');
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await expect(page.getByRole('link', { name: /Day 21.*Waits until/ })).toBeVisible();
+});
+
+test('the arrow leads from a post to the list without loading the page, however she came', async ({
+  page,
+}) => {
+  const server = new Server();
+  for (const name of ['Refunds fail', 'Backups']) server.store('heron', null, name);
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const loaded = () => page.evaluate(() => performance.timeOrigin);
+  const arrow = page
+    .getByRole('region', { name: 'Open post' })
+    .getByRole('button', { name: 'Feed' });
+  const row = page.getByRole('link', { name: /Refunds fail/ });
+  await page.goto('/s/atlas/');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  let since = await loaded();
+  await arrow.click();
+  await expect(row).toBeVisible();
+  expect(await loaded()).toBe(since);
+  await row.click();
+  await page.reload();
+  await expect(title(page)).toHaveText('Refunds fail');
+  since = await loaded();
+  await arrow.click();
+  await expect(row).toBeVisible();
+  expect(await loaded()).toBe(since);
+});
+
+test('a new post that waits stands in the list, and New post is empty for the next', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  const head = page.getByRole('textbox', { name: 'Title' });
+  await page.getByRole('link', { name: 'New post' }).first().click();
+  await head.fill('Day 21');
+  await page.getByRole('button', { name: 'Topic' }).click();
+  await page.getByRole('combobox').fill('release');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  const row = page.getByRole('link', { name: /Day 21.*Waits until/ });
+  await expect(row).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(head).toHaveValue('');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await row.click();
+  await expect(head).toHaveValue('Day 21');
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(head).toBeEditable();
+  await expect(page.getByText('Draft kept')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(row).toHaveCount(0);
+  expect(server.items).toHaveLength(21);
+});
+
+test('the row of a new post that waits stays while the page tries it again, and goes once it is stored', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  await page.goto('/s/atlas/new?topic=release');
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('link', { name: 'Feed' }).first().click();
+  const row = page.getByRole('link', { name: /Day 21/ });
+  await expect(row).toContainText('Waits until 14:02');
+  let letIn: (() => void) | undefined;
+  server.onCall = (call) =>
+    call.type !== 'post' || new Promise((done) => (letIn = () => done(true)));
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    expect(letIn).toBeDefined();
+  }).toPass({ intervals: [20] });
+  await page.clock.runFor(1_000);
+  await expect(row).toContainText('Waits until 14:02');
+  // It goes out by itself, so the sheet is empty for the next.
+  await page.keyboard.press('c');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeEditable();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(row).toContainText('Waits until 14:02');
+  // Stored, and the list has not heard of it yet.
+  server.takesNothing = null;
+  let letRead: (() => void) | undefined;
+  server.onCall = (call) =>
+    call.type !== 'feed' || new Promise((done) => (letRead = () => done(true)));
+  letIn?.();
+  await expect.poll(() => letRead).toBeDefined();
+  expect(server.items.at(-1)?.kind).toMatchObject({ title: 'Day 21' });
+  await expect(row).toContainText('Waits until 14:02');
+  server.onCall = () => true;
+  letRead?.();
+  await expect(row).not.toContainText('Waits until');
+  await expect(row).toHaveCount(1);
+});
+
+test('another tab has chosen the topic that was meant: chosen here too, the post does not go out twice', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/new?topic=release');
+  const near = { name: 'releases', posts: 41, last: 1 };
+  server.takesNothing = { code: 'near_topic', topic: 'release', near };
+  const head = page.getByRole('textbox', { name: 'Title' });
+  await head.fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Did you mean #releases?')).toBeVisible();
+  server.takesNothing = null;
+  // This tab has not heard of it.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.includes('/sent/')) localStorage.removeItem(key);
+  });
+  await page.getByRole('button', { name: 'Post in #releases' }).click();
+  await expect(head).toHaveValue('');
+  await expect(head).toBeEditable();
+  expect(server.calls.filter(({ type }) => type === 'post')).toHaveLength(1);
+});
+
+for (const [where, becomes] of [
+  ['Text', 'posted'],
+  ['Title', 'posted'],
+  ['Text', 'a draft again'],
+] as const)
+  test(`a letter in the ${where} of what has waited, ${becomes} in another tab: no word of the next post is lost`, async ({
+    page,
+    server,
+  }) => {
+    await page.goto('/s/atlas/new?topic=release');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    const head = page.getByRole('textbox', { name: 'Title' });
+    const body = page.getByRole('textbox', { name: 'Text' });
+    await head.fill('Day 21');
+    await body.fill('All went well.');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.keyboard.press('c');
+    await expect(head).toHaveValue('');
+    await head.fill('Restores');
+    await body.fill('Nobody has tried one since May.');
+    await page.reload();
+    await expect(page.getByText('Not posted yet.')).toBeVisible();
+    await expect(head).toHaveValue('Day 21');
+    // This tab has not heard of it.
+    await page.evaluate((isDraft) => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.includes('/sent/')) localStorage.removeItem(key);
+        if (!isDraft || !key.endsWith('/draft/new')) continue;
+        const text = JSON.parse(localStorage.getItem(key) ?? '');
+        const below = `All went well.\n\n${text.title}\n\n${text.body}`;
+        const changedAt = text.changedAt + 1;
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...text, title: 'Day 21', body: below, changedAt }),
+        );
+      }
+    }, becomes === 'a draft again');
+    const field = where === 'Title' ? head : body;
+    await field.press('End');
+    await field.press('!');
+    if (becomes === 'posted') {
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+      await field.press('Control+z');
+      await expect(head).toHaveValue('Restores');
+      await expect(body).toHaveValue('Nobody has tried one since May.');
+    } else {
+      await expect(head).toHaveValue('Day 21');
+      await expect(body).toHaveValue(
+        'All went well.!\n\nRestores\n\nNobody has tried one since May.',
+      );
+    }
+  });
+
+for (const [what, isLate] of [
+  ['Take back while it waits', false],
+  ['a letter after the wait', true],
+] as const)
+  test(`in the first room ${what} leads to New post if another post is begun there`, async ({
+    page,
+  }) => {
+    const server = new Server();
+    await server.open(page);
+    const head = page.getByRole('textbox', { name: 'Title' });
+    const text = page.getByRole('textbox', { name: 'Text' });
+    const room = page.getByRole('region', { name: 'First morning' });
+    await page.goto('/s/atlas/');
+    await room.getByRole('textbox').first().fill('Good morning');
+    server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+    await page.keyboard.press('Control+Enter');
+    await expect(room.getByText(/It posts after/)).toBeVisible();
+    await page.evaluate(() => navigation.navigate('/s/atlas/new').finished);
+    await head.fill('Nightly');
+    await page.evaluate(() => navigation.navigate('/s/atlas/').finished);
+
+    if (isLate) {
+      await page.reload();
+      await expect(room.getByText('Not posted yet.')).toBeVisible();
+      await room.getByRole('textbox').first().press('End');
+      await page.keyboard.type('!');
+      await expect(head).toBeFocused();
+      await page.keyboard.type('?');
+    } else {
+      await room.getByRole('button', { name: 'Take back' }).click();
+      await expect(text).toBeFocused();
+    }
+    await expect(head).toHaveValue(isLate ? 'Good morning?' : 'Good morning');
+    await expect(text).toHaveValue('Nightly');
+    expect(server.items).toHaveLength(0);
+  });
+
+for (const when of ['once she is back', 'while she is away'])
+  test(`a post waits, another tab changes the password, and the time comes ${when}: it is there once`, async ({
+    page,
+    server,
+  }) => {
+    await page.clock.install({ time: '2026-12-17T14:00:30' });
+    await page.goto('/s/atlas/');
+    await expect(title(page)).toHaveText('Night 20');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    await page.getByRole('link', { name: 'New post' }).first().click();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+    await page.getByRole('button', { name: 'Topic' }).click();
+    await page.getByRole('combobox').fill('release');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    const waiting = page.getByRole('link', { name: /Day 21.*Waits until 14:15/ });
+    await expect(waiting).toBeVisible();
+
+    const change = await changePassword(page, 'atlas');
+    server.turnOut({ code: 'bad_credential' });
+    await expect(waiting).toHaveCount(0);
+    server.refusal = server.takesNothing = null;
+    const posts = () => server.calls.filter(({ type }) => type === 'post').length;
+    if (when === 'while she is away') await page.clock.fastForward(15 * 60_000);
+    expect(posts()).toBe(1);
+    await change.end();
+    await expect.poll(() => server.visitors).toBe(1);
+    if (when === 'once she is back') {
+      await expect(waiting).toBeVisible();
+      await page.clock.fastForward(15 * 60_000);
+    }
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(posts()).toBe(2);
+    }).toPass();
+    await page.clock.runFor(60_000);
+    await expect(waiting).toHaveCount(0);
+    await expect(page.getByText(/^Not (confirmed|posted)/)).toHaveCount(0);
+    expect(posts()).toBe(2);
+    const stored = server.items.slice(21).map(({ author, kind }) => ({ author, kind }));
+    expect(stored).toEqual([{ author: 'dana', kind: { type: 'post', title: 'Day 21' } }]);
+  });
 
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
@@ -936,6 +1390,32 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
+});
+
+test('what waits says which swarm has to stay open, and is not posted once she has left it', async ({
+  page,
+  server,
+}) => {
+  const support = new Server('support');
+  support.store('heron', null, 'Night shift');
+  await support.open(page);
+  await page.goto('/s/support/');
+  await expect(page.getByText('Night shift').first()).toBeVisible();
+  for (const one of [server, support])
+    one.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Same here');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep atlas open and yours posts by itself.')).toBeVisible();
+
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await lists.getByRole('link', { name: 'support', exact: true }).click();
+  await page.getByRole('link', { name: /^Night shift/ }).click();
+  await reply(page).fill('On my way');
+  await reply(page).press('Control+Enter');
+  await expect(page.getByText('Keep support open and yours posts by itself.')).toBeVisible();
+  await lists.getByRole('link', { name: 'atlas', exact: true }).click();
+  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
 });
 
 test('in a new swarm the first post brings the moving topics, but not under her hand', async ({

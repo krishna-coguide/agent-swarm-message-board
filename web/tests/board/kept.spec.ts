@@ -63,7 +63,10 @@ test('texts come back as they were, also after another name was signed in here',
     id: 'a',
     call,
     on: { item: 52, posted_at: 1 },
+    whom: null,
+    about: null,
     by: 'dana',
+    written: 7,
     at: 7,
     after: 60,
     refusal: REFUSAL,
@@ -155,7 +158,18 @@ test('a refused comment is lost nowhere: not to a new text, a reload or a second
   const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
   const on = { item: 52, posted_at: 1 };
   const call = { type: 'comment' as const, to: 55, body: 'refused', files: [] };
-  const letter = { id: 'a', call, on, by: 'dana', at: 7, after: 60, refusal: REFUSAL };
+  const letter = {
+    id: 'a',
+    call,
+    on,
+    whom: null,
+    about: null,
+    by: 'dana',
+    written: 7,
+    at: 7,
+    after: 60,
+    refusal: REFUSAL,
+  };
   one.keepLetter(letter);
   one.keepDraft(on, { ...EMPTY, body: 'the next' });
   other.keepDraft(on, { ...EMPTY, body: 'the next, longer' });
@@ -164,6 +178,55 @@ test('a refused comment is lost nowhere: not to a new text, a reload or a second
   const later = new Kept('atlas', 'dana');
   expect(later.letters()).toEqual([]);
   expect(later.draft(on)).toMatchObject({ body: 'refused\n\nthe next, longer', to: 55 });
+});
+
+test('a refused text is sent only by the tab that has it, and never nowhere in between', () => {
+  const [one, other] = [new Kept('atlas', 'dana'), new Kept('atlas', 'dana')];
+  const call = { type: 'comment' as const, to: 55, body: 'refused', files: [] };
+  const letter = {
+    id: 'a',
+    call,
+    on: null,
+    whom: null,
+    about: null,
+    by: 'dana',
+    written: 7,
+    at: 7,
+    after: 60,
+  };
+  one.keepLetter({ ...letter, refusal: REFUSAL });
+  const [ofOne] = one.letters();
+  const [ofOther] = other.letters();
+  if (!ofOne || !ofOther) throw new Error('it is kept');
+  const sent = one.renew(ofOne, 70);
+  expect(sent).toMatchObject({ written: 7, after: 70, refusal: null });
+  expect(other.letters()).toEqual([sent]);
+  // Pressed there as well, also long after it was posted.
+  expect(other.renew(ofOther, 70)).toBe(null);
+  if (sent) one.dropLetter(sent);
+  expect(other.renew(ofOther, 70)).toBe(null);
+  expect(other.letters()).toEqual([]);
+});
+
+test('a refused text for which the browser has no room can still be sent', () => {
+  localStorage.setItem = () => {
+    throw new Error('full');
+  };
+  const kept = new Kept('atlas', 'dana');
+  const call = { type: 'comment' as const, to: 55, body: 'refused', files: [] };
+  const letter = {
+    id: 'a',
+    call,
+    on: null,
+    whom: null,
+    about: null,
+    by: 'dana',
+    written: 7,
+    at: 7,
+    after: 60,
+  };
+  kept.keepLetter({ ...letter, refusal: REFUSAL });
+  expect(kept.renew({ ...letter, refusal: REFUSAL }, 70)).toMatchObject({ refusal: null });
 });
 
 test('a post the server refuses keeps its title, topics and files, and loses none of the next', () => {
@@ -188,7 +251,18 @@ test('a post the server refuses keeps its title, topics and files, and loses non
     files: [hours, other, copy],
   });
   kept.takeBack(
-    { id: 'a', call, on: null, by: 'dana', at: 7, after: 60, refusal: REFUSAL },
+    {
+      id: 'a',
+      call,
+      on: null,
+      whom: null,
+      about: null,
+      by: 'dana',
+      written: 7,
+      at: 7,
+      after: 60,
+      refusal: REFUSAL,
+    },
     kept.draft(null),
   );
   expect(new Kept('atlas', 'dana').draft(null)).toMatchObject({
@@ -215,7 +289,18 @@ test('signing out says what it would lose, in the browser or only on the page', 
   const dana = { swarm: 'atlas', name: 'dana' };
   const kept = new Kept('atlas', 'dana');
   const call = { type: 'comment' as const, to: 55, body: 'sent', files: [] };
-  const letter = { id: 'a', call, on: null, by: 'dana', at: 7, after: 60, refusal: null };
+  const letter = {
+    id: 'a',
+    call,
+    on: null,
+    whom: null,
+    about: null,
+    by: 'dana',
+    written: 7,
+    at: 7,
+    after: 60,
+    refusal: null,
+  };
   const empty = { unsettled: [], unkept: null };
   kept.markRead({ item: 52, posted_at: 1 });
   new Kept('support', 'dana').keepDraft(null, { ...EMPTY, body: 'elsewhere' });

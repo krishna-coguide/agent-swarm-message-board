@@ -1,0 +1,102 @@
+import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
+import { Server } from '../board/server';
+
+// One draft, open in two tabs of the same browser.
+
+type Tabs = { server: Server; one: Page; other: Page };
+
+const test = base.extend<{ tabs: Tabs }>({
+  tabs: async ({ context }, use) => {
+    const problems: string[] = [];
+    context.on('weberror', (error) => problems.push(error.error().message));
+    const server = new Server();
+    server.store('heron', null, 'Refunds fail');
+    await use({ server, one: await open(context, server), other: await open(context, server) });
+    expect(problems).toEqual([]);
+  },
+});
+
+async function open(context: BrowserContext, server: Server): Promise<Page> {
+  const page = await context.newPage();
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await expect(reply(page)).toBeVisible();
+  return page;
+}
+
+const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+const send = (page: Page) => page.getByRole('button', { name: 'Reply', exact: true });
+
+test('what she wrote last stands in both tabs, and outlives closing one', async ({ tabs }) => {
+  const { one, other } = tabs;
+  await reply(one).fill('Since noon');
+  await expect(reply(other)).toHaveValue('Since noon');
+  await reply(other).fill('Since noon, and again at two');
+  await expect(reply(one)).toHaveValue('Since noon, and again at two');
+  await reply(one).press('End');
+  await reply(one).press('.');
+  await expect(reply(other)).toHaveValue('Since noon, and again at two.');
+  await other.close();
+  await one.reload();
+  await expect(reply(one)).toHaveValue('Since noon, and again at two.');
+});
+
+test('sent in one tab it is gone in the other, and refused it stands there too', async ({
+  tabs,
+}) => {
+  const { server, one, other } = tabs;
+  await reply(one).fill('Same here');
+  await expect(reply(other)).toHaveValue('Same here');
+  await send(other).click();
+  await expect(reply(one)).toHaveValue('');
+  await expect(send(one)).toBeDisabled();
+  await expect.poll(() => server.items.length).toBe(2);
+
+  server.takesNothing = { code: 'cannot_store' };
+  await reply(other).fill('And at night');
+  await send(other).click();
+  await expect(other.getByText('Not posted.')).toBeVisible();
+  await other.close();
+  await expect(reply(one)).toHaveValue('');
+  await expect(one.getByText('And at night')).toBeVisible();
+  await one.getByRole('button', { name: 'Change it' }).click();
+  await expect(reply(one)).toHaveValue('And at night');
+  expect(server.items).toHaveLength(2);
+});
+
+test('words that the browser has no room for stay in their tab', async ({ tabs }) => {
+  const { one, other } = tabs;
+  await one.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await reply(one).fill('Only here');
+  await reply(other).fill('Elsewhere');
+  const kept = () => one.evaluate(() => Object.values({ ...localStorage }).join());
+  await expect.poll(kept).toContain('Elsewhere');
+  // The page has heard of it by the next frame.
+  await one.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(reply(one)).toHaveValue('Only here');
+});
+
+test('a file goes up in one tab while she writes in the other: both stay', async ({ tabs }) => {
+  const { server, one, other } = tabs;
+  const gone = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => type !== 'send_part' || gone.promise;
+  const log = { name: 'night.log', mimeType: 'text/plain', buffer: Buffer.from('Two tests fail') };
+  await one.locator('input[type=file]').setInputFiles(log);
+  await expect(other.getByText('night.log is on its way.')).toBeVisible();
+  await reply(other).last().fill('Read the end');
+  gone.resolve(true);
+  await expect(send(one)).toBeEnabled();
+  await expect(send(other)).toBeEnabled();
+  await expect(reply(one).last()).toHaveValue('Read the end');
+  await one.close();
+  await send(other).click();
+  await expect.poll(() => server.items.at(-1)?.body).toContain('Read the end');
+  expect(server.items.at(-1)?.body).toContain('night.log');
+  expect(server.calls.findLast(({ type }) => type === 'comment')).toMatchObject({
+    files: [{ name: 'night.log', file: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+  });
+});

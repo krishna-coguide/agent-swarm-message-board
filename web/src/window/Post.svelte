@@ -8,6 +8,7 @@
   import type { Item } from '../wire';
   import { timeOf } from '../parts/age';
   import Age from '../parts/Age.svelte';
+  import { waitIn } from '../parts/busy';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
@@ -18,6 +19,8 @@
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
   import { onceDrawn } from './drawn';
+  import type { Full } from './full';
+  import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
   import Icon from '../parts/Icon.svelte';
@@ -29,7 +32,9 @@
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { HERS } from './Late.svelte';
   import Told from './Told.svelte';
+  import Until from './Until.svelte';
   import Unfold from './Unfold.svelte';
   import Votes, { balanceOf } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
@@ -40,6 +45,8 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** Its comments that are new to her, the oldest first, if she comes for those. */
+    news: readonly number[];
     /** The list opened it by itself. It counts as read only once she does something with it. */
     isUnasked: boolean;
     /** Beside the Inbox it still counts as unread as long as it lies open. */
@@ -61,6 +68,7 @@
     board,
     item,
     isWhole,
+    news,
     isUnasked,
     isInInbox,
     besideAuthor,
@@ -350,16 +358,9 @@
   }
 
   function retry(sent: Sent) {
-    if (sent.state.type !== 'refused') {
-      own = [...own, sent];
-      sent.retry();
-      followed = sent;
-      return;
-    }
-    // Dropped last, so that it is never nowhere.
-    followed = board.send(sent.call, sent.on);
-    own = [...own, followed];
-    sent.throwAway();
+    own = [...own, sent];
+    sent.retry();
+    followed = sent;
   }
 
   function takeBack(sent: Sent) {
@@ -471,6 +472,14 @@
     return () => acting.abort();
   });
 
+  /** What is new waits below what she has not posted yet and below the offer to follow, or it would
+   * push them down. It stays there until it is let in, whatever becomes of hers. */
+  let wasLast = false;
+  const isComingLast = $derived.by(
+    () => (wasLast = thread.waiting.length > 0 && (wasLast || unsettled.length > 0)),
+  );
+  let last = $state<HTMLElement>();
+
   /** Those that waited come into sight, as far as they have room, and else from the first one on. */
   async function showNew() {
     const waiting = thread.waiting.map(({ item }) => item);
@@ -480,13 +489,14 @@
   }
 
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
-   * the page shows as many as have room, and does not move if all have. */
+   * the page shows as many as have room, with hers below them, and does not move if all have. */
   function goToEnd(news: readonly number[] = []): void {
     const comments = scroll?.querySelector<HTMLElement>('.comments');
     if (!comments) return;
-    const [first, end] = [news.at(0), news.at(-1)].map((item) =>
+    const [first, newest] = [news.at(0), news.at(-1)].map((item) =>
       comments.querySelector(`[data-comment="${item}"]`),
     );
+    const end = newest && unsettled.length ? comments.lastElementChild : newest;
     const toEnd = () => {
       if (scroll && first && end) {
         const isWhole = end.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
@@ -494,11 +504,12 @@
         if (!isWhole && by > 0) scroll.scrollTo({ top: scroll.scrollTop + by });
         return;
       }
-      const last = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (last) last.scrollIntoView({ block: 'nearest' });
+      const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      if (hers) hers.scrollIntoView({ block: 'nearest' });
       else if (scroll) {
         const { scrollHeight, clientHeight } = scroll;
-        scroll.scrollTo({ top: scrollHeight - (room?.offsetHeight ?? 0) - clientHeight });
+        const below = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+        scroll.scrollTo({ top: scrollHeight - below - clientHeight });
       }
     };
     const watcher = new ResizeObserver(toEnd);
@@ -540,13 +551,65 @@
   /** Before its text is drawn it is too low to be scrolled there. */
   const atItsPlace: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
-    const wanted = untrack(() => (isComment ? 0 : top));
+    // She came for her own words, which stand at the end.
+    if (location.hash === HERS) return goToEnd();
+    const wanted = untrack(() => (isComment || news.length ? 0 : top));
     if (!box || wanted === 0) return;
     return onceDrawn(box, () => {
       // Unless she has scrolled by then.
       if (box.scrollTop === 0) box.scrollTo({ top: wanted, behavior: 'instant' });
     });
   };
+
+  const hasFirstNews = $derived(comments.some(({ item }) => item === news[0]));
+  /** She has read the talk before, up to here. Where it goes on stands in sight, and the last one
+   * she knows above it. If all of it has room, with the button below, the end of the page does. */
+  const atItsNews: Attachment<HTMLElement> = (comments) => {
+    const box = comments.parentElement;
+    const [first] = untrack(() => news);
+    if (!box) return;
+    return onceDrawn(box, () => {
+      const top = comments.querySelector<HTMLElement>(`[data-comment="${first}"]`)?.offsetTop;
+      // Unless she has scrolled by then.
+      if (top === undefined || box.scrollTop > 0) return;
+      const end = box.scrollHeight - box.clientHeight;
+      box.scrollTo({ top: Math.min(top - box.clientHeight / 4, end), behavior: 'instant' });
+    });
+  };
+  // They may wait because she had the post open before.
+  $effect(() => {
+    if (thread.waiting.some(({ item }) => news.includes(item))) thread.letIn();
+  });
+  // Or lie behind what was not read yet. Each reading brings only the last of a gap, so it goes on
+  // until the first of them is there.
+  $effect(() => {
+    const [first] = news;
+    if (first === undefined || hasFirstNews) return;
+    const at = thread.parts.findLastIndex((part) => 'type' in part);
+    const [gap, after] = thread.parts.slice(Math.max(at, 0));
+    const isPast = after !== undefined && !('type' in after) && after.item < first;
+    if (gap && 'type' in gap && !gap.reading && !isPast) gap.readLast();
+  });
+
+  const isLit = (part: Item | Unshown | undefined) =>
+    part !== undefined && !('type' in part) && news.includes(part.item);
+  const lightAt = (index: number) =>
+    isLit(parts[index]) ? { above: isLit(parts[index - 1]), below: isLit(parts[index + 1]) } : null;
+
+  /** Once stored it needs no button, so the button goes before: hers would move. What waits or was
+   * refused can take long, and others go on. */
+  const isOnItsWay = $derived(
+    unsettled.some(({ state }) => state.type !== 'refused' && !waitIn(state)),
+  );
+  /** Whoever wrote the post or a comment hears of every comment anyway. */
+  const canFollowPost = $derived.by(() => {
+    if (!post || !board.following || isOpenEnded || post.author === board.me) return false;
+    return (
+      board.following.posts.includes(post.item) ||
+      (!isOnItsWay && comments.every(({ author }) => author !== board.me))
+    );
+  });
+  let full = $state.raw<Full | null>(null);
 
   /** All that stands before hers, as one gap. */
   function joined(before: readonly (Item | Unshown)[]): Unshown {
@@ -700,6 +763,17 @@
   };
 </script>
 
+{#snippet coming()}
+  <Coming
+    {board}
+    comments={thread.waiting}
+    box={scroll}
+    isBelowHers={isComingLast}
+    onletin={() => thread.letIn()}
+    onpress={showNew}
+  />
+{/snippet}
+
 {#snippet sending()}
   {#each unsettled as sent, index (sent)}
     <Sending
@@ -753,7 +827,9 @@
               <Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody>
             </b>
             {#if isFollowBehind && canFollow}
-              <span class="behind"><Follow {board} source={author} look="word" /></span>
+              <span class="behind">
+                <Follow {board} source={author} look="word" onfull={(why) => (full = why)} />
+              </span>
             {/if}
             {#if !isCovering}
               <!-- Made anew with the first rating, it is measured at once, and not after the next frame. -->
@@ -780,13 +856,19 @@
               <span class="record"><Rated rating={head.rating} /></span>
             {/if}
           </p>
+          {#if full && isFollowBehind}
+            <p class="full" role="status"><span><FullNote {full} /></span></p>
+          {/if}
         </div>
         {#if canFollow && !isCovering}
           <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
-            <Follow {board} source={author} look="named" />
+            <Follow {board} source={author} look="named" onfull={(why) => (full = why)} />
           </span>
         {/if}
       </div>
+      {#if full && !isFollowBehind}
+        <p class="full below" role="status"><FullNote {full} /></p>
+      {/if}
     {/if}
     {#if post}
       {#if !isComment || isTried || !isJoined}{@render text(post)}{/if}
@@ -819,6 +901,7 @@
           ))}
       {@attach atItsPlace}
       {@attach isComment && triesRoom}
+      {@attach hasFirstNews && atItsNews}
     >
       {#if isUnsure && found && parts[0] === found}<div class="strip"></div>{/if}
       {#each parts as part, index ('type' in part ? part.id : part.item)}
@@ -847,6 +930,7 @@
               step={steps[index] ?? 0}
               lines={linesAt(seated, index)}
               isFound={part.item === item}
+              light={lightAt(index)}
               isJustSent={answerTo(part) !== null}
               opening={isLate && part.item === item
                 ? row?.listed.opening || null
@@ -862,17 +946,18 @@
           </div>
         {/if}
       {/each}
-      {#if thread.waiting.length}
-        <Coming
-          {board}
-          comments={thread.waiting}
-          box={scroll}
-          onletin={() => thread.letIn()}
-          onpress={showNew}
-        />
-      {/if}
+      <!-- Asked first: it has to hear also that nothing waits any more. -->
+      {#if !isComingLast && thread.waiting.length}{@render coming()}{/if}
       {#if !isOpenEnded}{@render sending()}{/if}
     </div>
+    {#if canFollowPost}
+      <div class={{ end: true, only: count === 0 && unsettled.length === 0 }}>
+        <Follow {board} source={{ type: 'post', item: post.item }} />
+      </div>
+    {/if}
+    {#if isComingLast}
+      <div class="last" bind:this={last}>{@render coming()}</div>
+    {/if}
     <div bind:this={room} hidden={!isHeld}></div>
   {:else if known}
     <div class="comments">
@@ -896,6 +981,7 @@
 </div>
 {#if known}<div class="field"></div>{/if}
 {#if post}
+  <Until swarm={board.swarm} sents={unsettled} />
   <Reply
     bind:this={reply}
     {board}
@@ -1155,7 +1241,13 @@
     }
   }
 
-  .trying > :is(.text, .comments) {
+  /* As far down as the page has air at its end, or its rim would be in sight. */
+  .last {
+    display: flow-root;
+    padding-top: 28px;
+  }
+
+  .trying > :is(.text, .comments, .end, .last) {
     visibility: hidden;
   }
 
@@ -1285,6 +1377,40 @@
     padding-top: 20px;
   }
 
+  /* It ends the talk, and is not in the column of its comments: there it would be about whoever spoke
+   * last. */
+  .end {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+    margin-top: 22px;
+    padding: 16px 0 10px;
+    border-top: 1px solid var(--edge-strong);
+  }
+
+  /* The line below the post is right above it. */
+  .only {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .full {
+    color: var(--text-2);
+  }
+
+  /* 8 below the button, which ends 4 above the bird. */
+  .below {
+    width: max-content;
+    max-width: 50%;
+    margin: -14px 0 18px auto;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: right;
+  }
+
   .opening {
     color: var(--text-body);
     font-size: 15px;
@@ -1381,6 +1507,13 @@
     .hidden {
       flex-basis: 100%;
       margin-left: 0;
+    }
+
+    /* The whole row takes the thumb. */
+    .end > :global(button::after) {
+      position: absolute;
+      inset: 0;
+      content: '';
     }
   }
 </style>

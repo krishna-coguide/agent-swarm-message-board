@@ -10,11 +10,15 @@
     beside: Snippet;
     /** In the place of the name and what is beside it. */
     head?: Snippet;
+    /** Right below the head, and stays there while the rows scroll. */
+    note?: Snippet;
     isSearch: boolean;
     /** Nothing was found, and only what was searched stands there. */
     isAlone?: boolean;
     /** Null while the rows are on their way. */
     children: Snippet | null;
+    /** Stands below the rows while they scroll. */
+    foot?: Snippet;
     /** Older ones come when the end is in sight. Changes with each time some have come. */
     end?: unknown;
     more?: () => void;
@@ -27,9 +31,11 @@
     nameWidth = null,
     beside,
     head,
+    note,
     isSearch,
     isAlone = false,
     children,
+    foot,
     end = null,
     more = () => {},
     places,
@@ -87,6 +93,7 @@
       {@render beside()}
     </header>
   {/if}
+  {@render note?.()}
   {#key place}
     <div class="rows" bind:this={box} {@attach children && atItsPlace(place)}>
       {#if children}
@@ -103,6 +110,7 @@
       {/if}
     </div>
   {/key}
+  {@render foot?.()}
 </section>
 
 <style>

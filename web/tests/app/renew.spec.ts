@@ -1,4 +1,5 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { buildServer, Server } from './program';
 
 // A new password for somebody who is signed in, against the server itself.
@@ -453,4 +454,47 @@ test('she is asked in two tabs, and answers in one: the other asks no more', asy
   await expect(heading(first)).toHaveAccessibleName('The old one has ended. Only this one works.');
   await expect(window(second)).toBeVisible();
   await expect(second.getByText('Did you save your password?')).toHaveCount(0);
+});
+
+test('ten others take her place while the old one ends: the new password stays in her hand', async ({
+  page,
+  context,
+}) => {
+  await server.joined(page, 'dana');
+  const others = await context.newPage();
+  await others.goto(server.door);
+  await make(page);
+  await page.route('**/sign-in', async (route) => {
+    // The browser has the new cookie, and the page does not know it yet.
+    const response = await route.fetch();
+    await others.evaluate(async (version) => {
+      const open = () =>
+        new Promise<WebSocket>((resolve) => {
+          const line = new WebSocket('/s/atlas/socket');
+          line.onopen = () =>
+            line.send(JSON.stringify({ type: 'hello', version, sign_in: { type: 'cookie' } }));
+          line.onmessage = ({ data }) => String(data).includes('welcome') && resolve(line);
+        });
+      const lines = await Promise.all(Array.from({ length: 10 }, open));
+      document.addEventListener('click', () => lines.pop()?.close());
+    }, examples.version);
+    await route.fulfill({ response });
+  });
+  const made = await newPassword(page).inputValue();
+  const refused = Promise.withResolvers<null>();
+  page.on('websocket', (line) =>
+    line.on('framereceived', ({ payload }) => {
+      if (String(payload).includes('over_limit')) refused.resolve(null);
+    }),
+  );
+  await press(page, 'End the old one');
+  await press(page, 'It is saved, end the old one');
+  await refused.promise;
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+  await expect(newPassword(page)).toHaveValue(made);
+  await press(page, 'Copy password');
+  await press(page, 'Back to atlas');
+  await expect(heading(page)).toHaveAccessibleName('This swarm is open ten times as dana.');
+  await others.evaluate(() => document.body.click());
+  await expect(window(page)).toBeVisible({ timeout: 10_000 });
 });

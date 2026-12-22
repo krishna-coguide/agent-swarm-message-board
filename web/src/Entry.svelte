@@ -28,6 +28,8 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
+  const CROWD = { code: 'over_limit', limit: 'connections', seconds: 0 } as const;
+
   let session = $state.raw(
     untrack(() => (page.type === 'door' ? null : new LiveSession(page.swarm))),
   );
@@ -42,6 +44,13 @@
   const isTooOld = $derived(
     refusal === 'unexpected' ||
       (refusal !== null && refusal !== 'foreign' && refusal.code === 'version'),
+  );
+  /** Nothing of the swarm is here yet, because so many are open under her name. Not while she stands
+   * at the door: a password that nobody has copied may stand there. */
+  const crowd = $derived(
+    !isAtDoor && session?.crowd && swarms().some(({ swarm }) => swarm === session?.swarm)
+      ? session.crowd
+      : null,
   );
   /** Why the door is shut. A page that is too old could not open it. */
   const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
@@ -92,7 +101,7 @@
     return isShe && isMarked(marked, 'unsaved') ? { ...marked, made: null } : null;
   });
 
-  const isBehind = $derived(isAtDoor || shutOut !== null || asked !== null);
+  const isBehind = $derived(isAtDoor || shutOut !== null || asked !== null || crowd !== null);
   let isLate = $state(false);
 
   let isFileGone = $state(false);
@@ -214,7 +223,9 @@
       seat = 'navigation' in window ? from : null;
       isAtDoor = false;
       isIn = true;
-      isAnswered = true;
+      // Behind the page about ten nobody has asked her yet.
+      if (!crowd) isAnswered = true;
+      session?.goThrough();
     });
     if (page.type === 'door') goTo(addressOf(swarm, FEED), 'replace');
   }
@@ -261,24 +272,27 @@
     inert={!isBehind}
     style:top={isBehind ? null : `${-scrolled}px`}
   >
-    <Door
-      swarm={page.swarm}
-      refusal={shutOut}
-      isBack={page.type === 'door' && page.isBack}
-      wasIn={writing !== null}
-      {isLate}
-      {isFirst}
-      joined={letIn}
-      {enter}
-      {inside}
-      renewal={renewal ?? asked}
-      isAway={session?.isAway}
-      {waitsForTab}
-    />
+    {#key crowd !== null}
+      <Door
+        swarm={page.swarm ?? session?.swarm ?? null}
+        refusal={crowd ? CROWD : shutOut}
+        isBack={page.type === 'door' && page.isBack}
+        wasIn={writing !== null}
+        {isLate}
+        {isFirst}
+        hasRoom={crowd === 'gone'}
+        joined={letIn}
+        {enter}
+        {inside}
+        renewal={crowd ? null : (renewal ?? asked)}
+        isAway={session?.isAway}
+        {waitsForTab}
+      />
+    {/key}
   </div>
 {/if}
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
-{#if isIn && session && !shutOut && !asked && place.type !== 'door'}
+{#if isIn && session && !shutOut && !asked && !crowd && place.type !== 'door'}
   <div class={{ over: seat }}>
     <Swarm
       page={place}

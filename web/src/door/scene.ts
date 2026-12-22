@@ -31,6 +31,8 @@ export type Guest =
   | { is: 'proved' }
   /** The bird has gone to its seat. Its shape stays behind if it was new here. */
   | { is: 'seated'; wasNew: boolean }
+  /** At the door, and in the hall already. */
+  | { is: 'twice' }
   /** The password is right, but this browser cannot be signed in. No seat is kept. */
   | { is: 'outside' }
   /** Somebody we know, whose seat is kept beside the door. */

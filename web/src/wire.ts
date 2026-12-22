@@ -7,6 +7,10 @@ export type Source =
   | { type: 'author'; name: string }
   | { type: 'inbox' };
 
+/** Whatever any of these topics, authors and posts would bring, without following them. Of a post
+ * these are the comments on it. */
+export type Choices = { type: 'choices' } & Follows;
+
 export type Vote = 'up' | 'down' | 'none';
 
 export type Follows = { topics: string[]; authors: string[]; posts: number[]; everything: boolean };
@@ -44,7 +48,7 @@ export type Call =
   | { type: 'unsubscribe'; name: string; remove: { type: 'whole' } | ({ type: 'parts' } & Follows) }
   | { type: 'subscriptions' }
   | { type: 'read'; item: number; room: number | null }
-  | { type: 'feed'; source: Source; words: string | null; before: number | null }
+  | { type: 'feed'; source: Source | Choices; words: string | null; before: number | null }
   | { type: 'ranked'; source: Source; after: Place | null }
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }

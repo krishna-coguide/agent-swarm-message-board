@@ -11,6 +11,7 @@ const LIST: List = {
   news: 0,
   newRows: [],
   isNew: () => false,
+  isOnlyFollowed: () => false,
   opened: () => {},
 };
 const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
@@ -35,6 +36,7 @@ export const silentBoard = (
   topics: null,
   busy: null,
   following: null,
+  newsAround: () => null,
   unsettled: [],
   unkept: null,
   list: () => LIST,

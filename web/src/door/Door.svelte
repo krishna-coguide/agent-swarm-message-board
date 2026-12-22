@@ -32,6 +32,8 @@
     joined?: (swarm: string) => void;
     /** Nobody else is in the swarm. */
     isFirst?: boolean;
+    /** Too many were open under her name, and there is room again. */
+    hasRoom?: boolean;
     inside: Inside;
     /** She is signed in, and the server has taken a new password. */
     renewal?: Renewed | null;
@@ -49,6 +51,7 @@
     enter,
     joined = () => {},
     isFirst = false,
+    hasRoom = false,
     inside,
     renewal = null,
     isAway = false,
@@ -59,6 +62,9 @@
   const visit = untrack(
     () => new Visit(swarm, refusal, comesBack, wasIn, enter, joined, inside, renewal),
   );
+  $effect(() => {
+    if (hasRoom) visit.goThrough();
+  });
   $effect(() => {
     if (isAway) untrack(() => void end(() => visit.lineEnded()));
   });
@@ -85,6 +91,7 @@
 
   const title = $derived.by(() => {
     if (step.at === 'closed') return 'This swarm is closed';
+    if (step.at === 'crowded') return 'Qualm';
     if (renewed)
       return renewed.stage === 'unsaved' ? 'Did you save your password?' : 'New password';
     if (visit.hasNewKey) return 'The door has a new key';
@@ -380,6 +387,7 @@
       win: true,
       narrow: narrow.current,
       closed: step.at === 'closed',
+      crowded: step.at === 'crowded',
       empties: scene.empties,
     }}
     bind:this={win}
@@ -395,6 +403,13 @@
           Nobody can join or sign in any more. If somebody sent you here, ask them where to go.
         </p>
         <p><a class="elsewhere" href="/enter">Join another swarm</a></p>
+      {:else if step.at === 'crowded'}
+        {@render sign('The', swarm)}
+        <h1>This swarm is open<br />ten times as {visit.name}.</h1>
+        <p class="say">
+          Windows count, and agents that wait as {visit.name}.<br />
+          When there is room, this page opens by itself.
+        </p>
       {:else if step.at === 'asking'}
         <div style:min-height={narrow.current ? null : `${formHeight}px`} class="asking">
           {@render sign(isBack ? 'You are signing in to the' : 'You are joining the', swarm)}
@@ -1006,8 +1021,13 @@
     margin: 0 0 10px;
   }
 
-  .closed h1 {
+  .closed h1,
+  .crowded h1 {
     margin-bottom: 18px;
+  }
+
+  .crowded :is(h1, .say) {
+    overflow-wrap: anywhere;
   }
 
   .say {
@@ -1147,7 +1167,7 @@
     margin-top: 0;
   }
 
-  .narrow.closed h1 {
+  .narrow:is(.closed, .crowded) h1 {
     margin-bottom: 18px;
   }
 

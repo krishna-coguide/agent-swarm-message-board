@@ -34,6 +34,8 @@
     hasTopic: boolean;
     /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
     lift?: { topic: string } | 'author' | null;
+    /** A post of hers that is not stored yet, and until when it waits. */
+    waits?: string | null;
     /** All of the text, once it was asked for: its words, its files' names, and as it was written. */
     texts: string[] | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
@@ -53,6 +55,7 @@
     isAgreed,
     hasTopic,
     lift = null,
+    waits = null,
     texts,
     onneed,
   }: Props = $props();
@@ -141,10 +144,11 @@
     said: kind.type === 'comment',
     found: words !== '',
     further: isFurtherDown,
+    waits,
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
-  data-item={listed.item}
+  data-item={waits ? undefined : listed.item}
   {@attach needsText}
 >
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
@@ -187,7 +191,11 @@
               <span class="topic" data-whole>{listed.topics[0]}</span>
             {/if}
           </span>
-          <Age at={listed.posted_at} />
+          {#if waits}
+            <span class="until">Waits until {waits}</span>
+          {:else}
+            <Age at={listed.posted_at} />
+          {/if}
         {/if}
         {#if balance || row.comments || wasMost}
           <span class="counts">
@@ -309,6 +317,15 @@
   /* As high before the words around what was found are there as with them. */
   .further.said .title {
     height: 2lh;
+  }
+
+  .waits .title {
+    color: var(--text-3);
+  }
+
+  .until {
+    color: var(--text-1);
+    font-weight: 500;
   }
 
   .you {

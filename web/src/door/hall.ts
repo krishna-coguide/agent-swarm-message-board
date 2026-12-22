@@ -188,7 +188,8 @@ export function wideHall(
 }
 
 // Placed by hand, mirrored at the middle: how far to the side and how high.
-const ROWS: { size: number; near: number; spots: [number, number][] }[] = [
+type Aside = [number, number];
+const ROWS: { size: number; near: number; spots: [Aside, ...Aside[]] }[] = [
   {
     size: 41,
     near: 1,
@@ -224,11 +225,62 @@ const ROWS: { size: number; near: number; spots: [number, number][] }[] = [
   },
 ];
 
+// Behind them, where the room is higher.
+const FAR_ROWS: typeof ROWS = [
+  {
+    size: 33,
+    near: 0.46,
+    spots: [
+      [24, 14],
+      [70, 17],
+      [114, 26],
+      [158, 41],
+      [194, 62],
+    ],
+  },
+  {
+    size: 31,
+    near: 0.38,
+    spots: [
+      [0, -23],
+      [46, -21],
+      [91, -15],
+      [135, -4],
+      [177, 13],
+    ],
+  },
+  {
+    size: 29,
+    near: 0.32,
+    spots: [
+      [23, -58],
+      [68, -56],
+      [112, -49],
+      [155, -37],
+      [193, -22],
+    ],
+  },
+  {
+    size: 28,
+    near: 0.3,
+    spots: [
+      [0, -93],
+      [45, -91],
+      [89, -85],
+      [133, -75],
+      [175, -61],
+    ],
+  },
+];
+
 // The height of the wall. In a low window it gives way until all of the button is in sight.
 const TALL = 396;
 const LOW = 334;
 
-export function narrowHall(width: number, height: number, kept: boolean): Hall {
+export function narrowHall(width: number, height: number, kept: boolean, isHigh: boolean): Hall {
+  // The door stays below all of them.
+  const above = isHigh ? Math.max(0, height - TALL) : 0;
+  const farRows = above ? FAR_ROWS.filter(({ spots: [[, high]] }) => high + above > 12) : [];
   const tight = Math.min(1, Math.max(0, (TALL - height) / (TALL - LOW)));
   const closer = 1 - 0.08 * tight;
   const top = height - 112 + 6 * tight;
@@ -237,11 +289,11 @@ export function narrowHall(width: number, height: number, kept: boolean): Hall {
   const invite = invitation();
   const guests: Guest[] = [];
   let seat: Spot = { x: 0, y: 0, size: 0 };
-  for (const row of ROWS) {
+  for (const row of [...ROWS, ...farRows]) {
     const { near } = row;
     const size = row.size * closer;
     for (const [aside, high] of row.spots) {
-      const up = high * closer;
+      const up = high * closer + above;
       const y = up - 8 * tight;
       for (const side of aside ? [1, -1] : [1]) {
         const x = width / 2 + side * aside * ((width - 34) / 356);

@@ -16,7 +16,7 @@
   import type { Width } from '../frame/width';
   import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
-  import { isPost, type PostSent } from './sent';
+  import { firstIn, type PostSent } from './sent';
   import { sheetPath, type Step } from './sheet';
   import Write from './Write.svelte';
 
@@ -26,6 +26,8 @@
     about: number | null;
     /** The topic she stood in. */
     topic: string | null;
+    /** A post of hers that she has opened, by its `id`. */
+    opened?: string | null;
     width: Width;
     /** She has begun it on another page a moment ago. */
     goesOn?: () => boolean;
@@ -42,6 +44,7 @@
     board,
     about,
     topic,
+    opened = null,
     width,
     goesOn = () => false,
     onclose,
@@ -54,7 +57,7 @@
   let areaHeight = $state(0);
 
   /** What this page has shown on its way, also from before a crash. */
-  let last = $state.raw(untrack(() => board.unsettled.find(isPost)));
+  let last = $state.raw(untrack(() => firstIn(board, opened)));
   let lastAsker = $state.raw<string | null>(null);
   const answer = $derived(last?.state.type === 'stored' ? last.state.answer : null);
   const posted = $derived(answer?.item ?? null);
@@ -161,6 +164,7 @@
       {board}
       {about}
       {topic}
+      {opened}
       isPhone={size === 'phone'}
       {outline}
       {onclose}

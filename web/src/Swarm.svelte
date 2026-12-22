@@ -316,6 +316,7 @@
                 board={shown}
                 about={page.about}
                 topic={page.topic}
+                opened={page.sent}
                 width={room.width}
                 goesOn={takeGoesOn}
                 onclose={() => wayBack(swarm, null, page.about).go()}

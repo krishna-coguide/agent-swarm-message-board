@@ -367,11 +367,39 @@ test('a file the server could not delete is asked for again with each connection
   expect(asked()).toEqual([post.item, post.item]);
 });
 
+for (const isSame of [true, false])
+  test(`the line breaks while she reads that a file could not be deleted, and then ${isSame ? 'it is asked for again' : 'another post has the number: nothing is asked for'}`, async ({
+    page,
+    server,
+  }) => {
+    const [post] = server.items as [Item];
+    const asked = () => server.calls.filter(({ type }) => type === 'take_back').length;
+    const marks = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/taking/')));
+    server.files.add('abc');
+    server.deletesNothing = true;
+    let isReading = false;
+    server.onCall = ({ type }) => {
+      isReading = type === 'read' && asked() === 1;
+      return isReading ? new Promise(() => {}) : true;
+    };
+    await page.evaluate((on) => void window.session.board?.takings.take(on, 'abc'), post);
+    await expect.poll(() => isReading).toBe(true);
+
+    server.onCall = () => true;
+    server.deletesNothing = false;
+    if (!isSame) server.items[0] = { ...post, posted_at: post.posted_at + 9 };
+    await server.cut();
+    await expect.poll(marks).toEqual([]);
+    expect(asked()).toBe(isSame ? 2 : 1);
+  });
+
 test('of a file she takes back and then sends once more nothing says that it is gone', async ({
   page,
   server,
 }) => {
   const [post] = server.items as [Item];
+  server.files.add('abc');
   const taking = () => page.evaluate((on) => window.session.board?.takings.of(on, 'abc'), post);
   await page.evaluate((on) => window.session.board?.takings.take(on, 'abc'), post);
   expect(await taking()).toBe('gone');
