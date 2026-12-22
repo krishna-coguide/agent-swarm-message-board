@@ -167,7 +167,9 @@ an empty package to satisfy a gate.
 - **Rust:** direct upstream sources are release-pinned Git submodules under
   `libs/`. No tracking branches or `--remote`. Pin by gitlink. Declare each
   path once at the root, inherit from workspace members when applicable, and
-  patch registry duplicates only when actually pulled. Commit `.gitmodules`,
+  patch registry duplicates only when actually pulled. A library that
+  `client` or `wire` uses is named by its version, and only the patch holds its
+  path, so that a program outside can use the client. Commit `.gitmodules`,
   gitlinks, affected manifests and Cargo-generated lock together as `deps:`.
   Verify the resolved graph. No submodules until a dependency is required.
 - **Web:** one package manager and generated lock per project. Prefer Bun for
