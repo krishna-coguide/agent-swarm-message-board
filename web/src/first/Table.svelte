@@ -263,7 +263,11 @@
   // The sides of the table, the gaps, and the button.
   const AROUND_PX = 58 + 32 + 100;
   /** What the longest of the sentences needs that can stand between the topic and the button. */
-  const wordsPx = $derived(unheard ? 150 + 15 * unheard.name.length : 270);
+  const wordsPx = $derived(
+    unheard
+      ? 150 + 15 * unheard.name.length
+      : Math.max(270, 200 + 8 * Math.max(board.swarm.length, board.me.length)),
+  );
   const isTight = $derived(
     isPost && (mine ?? Math.min(width, 640)) - topicWidth < AROUND_PX + wordsPx,
   );

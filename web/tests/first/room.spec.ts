@@ -404,13 +404,22 @@ test('an answer after the wait keeps what was begun elsewhere, below her letters
   expect((await dana.stored()).at(-1)).toMatchObject({ words: both, to: 2 });
 });
 
-for (const width of [1440, 761, 360])
-  test(`from the beginning of a wait to her next letter nothing moves at ${width}`, async ({
+const LONG = 'nightly-restore-watch-eu-west-01';
+for (const [width, swarm, me, isBack] of [
+  [1440, 'platform', 'dana', false],
+  [761, 'platform', 'dana', false],
+  [360, 'platform', 'dana', false],
+  [1440, 'platform', 'dana', true],
+  [1440, LONG, 'dana', true],
+  [900, LONG, 'dana', true],
+  [900, 'platform', LONG, true],
+] as const)
+  test(`from the beginning of a wait ${isBack ? 'she ends ' : ''}to her next letter nothing moves at ${width}, ${me} in ${swarm}`, async ({
     dana,
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
-    await dana.open({ busy: joined(['dana', 'heron']) });
+    await dana.open({ swarm, me, busy: joined([me, 'heron']) });
     await page.evaluate(() => (window.board.fate = 'silence'));
     await dana.line.fill('Good morning, heron');
     await page.keyboard.press('Control+Enter');
@@ -426,12 +435,19 @@ for (const width of [1440, 761, 360])
         }),
       );
     const until = Date.now() + 840_000;
-    await turn({ type: 'queued', limit: 'swarm_items', until, isAgain: false });
-    await expect(dana.room.getByText('platform is very busy.')).toBeVisible();
+    const limit = me === LONG ? 'items' : 'swarm_items';
+    await turn({ type: 'queued', limit, until, isAgain: false });
+    const why = me === LONG ? `${me} has posted 240 times` : `${swarm} is very busy.`;
+    await expect(dana.room.getByText(why)).toBeVisible();
     const before = await places();
-    const refusal = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
-    await turn({ type: 'refused', refusal });
-    await expect(dana.room.getByText('Not posted yet.')).toBeVisible();
+    if (isBack) {
+      await dana.room.getByRole('button', { name: 'Take back' }).click();
+      await expect(dana.line).toBeEditable();
+    } else {
+      const refusal = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+      await turn({ type: 'refused', refusal });
+      await expect(dana.room.getByText('Not posted yet.')).toBeVisible();
+    }
     expect(await places()).toEqual(before);
     await dana.line.press('End');
     await page.keyboard.type('!');
