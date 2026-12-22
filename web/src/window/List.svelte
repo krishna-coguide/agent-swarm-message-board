@@ -66,7 +66,7 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
-  import { leading } from './members';
+  import { leading, ratingOf } from './members';
   import Row from './Row.svelte';
   import SearchHead from './SearchHead.svelte';
   import { Searching } from './searching.svelte';
@@ -235,11 +235,6 @@
   const lone = $derived(apart ? word : '');
   const topics = $derived(board.topics?.topics ?? []);
 
-  /** Nothing is asked for it. */
-  const ratingOf = (name: string) =>
-    rowsOf(board.list({ type: 'swarm' }, '')).find(({ listed }) => listed.author === name)?.listed
-      .rating;
-
   /** They stand at the head of the long list, in the order she pressed. */
   const waiting = $derived(
     board.unsettled.filter(isPost).flatMap((sent) => {
@@ -329,17 +324,6 @@
   $effect(() => {
     const shown = list;
     if (isLoaded) untrack(() => shown.opened());
-  });
-
-  // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
-  let before = '';
-  $effect(() => {
-    void open;
-    const isSameList = before === key;
-    before = key;
-    if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
-    const lit = document.querySelector('section.list a[aria-current]');
-    lit?.scrollIntoView({ block: 'nearest' });
   });
 
   const isWaiting = $derived(view.words !== '' && !groups);
@@ -432,6 +416,7 @@
   isAlone={apart !== null || isOffline}
   places={choice.places}
   place={isBest ? bestKeyOf(view) : key}
+  {open}
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
   children={groups || isOffline || board.waitsForTab ? rows : null}
@@ -482,12 +467,12 @@
     {#if members && (!lone || rested === view.words)}
       <!-- An empty box would take the first heading for a second one. -->
       {#if members.length}
-        <div class={{ members: !lone }}>
+        <div class={lone ? 'lone' : 'members'}>
           {#each lone ? placed : leading(placed, word) as { name } (name)}
             <Near
               swarm={board.swarm}
               source={{ type: 'author', name }}
-              rating={ratingOf(name)}
+              rating={ratingOf(board, name)}
               letters={lone ? 0 : word.length}
             />
           {/each}

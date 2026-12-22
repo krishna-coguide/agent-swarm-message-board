@@ -2,18 +2,23 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Board, PlacedRow } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
+  import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import { besideAll } from '../router';
   import { isUnread } from './choice.svelte';
-  import type { Common } from './common.svelte';
+  import { type Common, placeOf } from './common.svelte';
+  import Found from './Found.svelte';
+  import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
   import { isSame, type Placed } from './gathered.svelte';
   import Row from './Row.svelte';
+  import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
   import { Texts } from './texts.svelte';
 
@@ -22,14 +27,23 @@
     common: Common;
     /** Of the swarm she was in last. */
     at: Board;
+    /** Empty if nothing is searched. */
+    words: string;
     open: Placed | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    search: Search;
     letIn: () => void;
   };
-  let { together, common, at, open, isTouched, letIn }: Props = $props();
+  let { together, common, at, words, open, isTouched, search, letIn }: Props = $props();
 
-  const feed = $derived(together.list({ type: 'swarm' }, ''));
+  const list = $derived(together.list({ type: 'swarm' }, words));
+  const found = new FoundInAll(
+    untrack(() => together),
+    () => words,
+    () => common.round,
+  );
+  export const enter = (): void => found.searching.enter();
   const { gathered } = $derived(common);
   const { groups } = $derived(gathered);
   const texts = $derived(together.boards.map((board) => ({ board, texts: new Texts(board) })));
@@ -50,7 +64,8 @@
   });
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
-    const rows = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];
+    const inFeed = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];
+    const rows = words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed;
     return [open, openPost].find((one) => rows.some((row) => isOneOf(row, [one]))) ?? null;
   });
 
@@ -63,6 +78,9 @@
     return since.length ? Math.max(...since) : null;
   });
 
+  const isShown = $derived(words ? found.groups !== null : groups !== null);
+  const head = $derived(words ? found.head : 'Feed');
+
   let shelf = $state<Shelf>();
   export function toTop(): void {
     shelf?.toTop();
@@ -70,27 +88,34 @@
 </script>
 
 {#snippet beside()}
-  {#if groups && feed.waiting && offlineSince === null}
-    <Fresh waiting={feed.waiting} {letIn} />
+  {#if isShown && list.waiting && offlineSince === null}
+    <Fresh waiting={list.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
-  <NewPostLink swarm={at.swarm} isPale={!groups} />
+  <NewPostLink swarm={at.swarm} isPale={!isShown && !words} />
   <Herself />
 {/snippet}
 
 <Shelf
   bind:this={shelf}
-  name="Feed"
+  name={head}
+  head={search.isAtHead ? field : undefined}
   {beside}
-  isSearch={false}
+  isSearch={words !== ''}
+  isAlone={words !== '' && (found.apart !== null || found.isOffline)}
   places={common.places}
-  place="all"
-  end={groups && feed.hasMore ? feed.rows?.length : null}
-  more={() => feed.more()}
-  children={groups ? rows : null}
+  place={placeOf(words)}
+  {open}
+  end={isShown && list.hasMore ? list.rows?.length : null}
+  more={() => list.more()}
+  children={isShown || (words && found.isOffline) ? rows : null}
 />
 
-{#snippet group(some: readonly PlacedRow[], isLead: boolean)}
+{#snippet field()}
+  <SearchHead name={head} {words} {search} swarm={at.swarm} about={null} />
+{/snippet}
+
+{#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean)}
   {#each some as one (`${one.board.swarm} ${one.row.listed.item}`)}
     {const { board, row } = $derived(one)}
     {const { item } = $derived(row.listed)}
@@ -98,10 +123,10 @@
     {const isInField = $derived(isTouched && isOneOf(one, [open, openPost]))}
     <Row
       {row}
-      href={besideAll(board.swarm, item)}
+      href={besideAll(words, board.swarm, item)}
       me={board.me}
       swarm={board.swarm}
-      words=""
+      words={searched}
       draft={isInField ? '' : begunIn(board.draft(item))}
       isOpen={isOneOf(one, [lit])}
       isUnread={isUnread(board, row)}
@@ -115,15 +140,21 @@
   {/each}
 {/snippet}
 
+{#snippet results(some: readonly PlacedRow[], searched: string)}
+  {@render group(some, searched, false)}
+{/snippet}
+
 {#snippet rows()}
-  {#if groups}
+  {#if words}
+    <Found {found} {words} isAtHead={search.isAtHead} rows={results} />
+  {:else if groups}
     {#if groups.calls.length}
       <h2>For you</h2>
-      {@render group(groups.calls, true)}
+      {@render group(groups.calls, '', true)}
     {/if}
     {#if groups.each.length}
       <h2>From each swarm</h2>
-      {@render group(groups.each, false)}
+      {@render group(groups.each, '', false)}
       {#if groups.further}
         <button class="further" onclick={() => (gathered.isWhole = true)}>
           {groups.further} more
@@ -132,7 +163,7 @@
     {/if}
     {#if groups.rest.length}
       {#if groups.calls.length || groups.each.length}<h2>Newest</h2>{/if}
-      {@render group(groups.rest, false)}
+      {@render group(groups.rest, '', false)}
     {:else if !groups.calls.length && !groups.each.length && !together.silent.length}
       <p>Nobody has posted here yet</p>
     {/if}

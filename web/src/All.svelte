@@ -9,7 +9,7 @@
   import Frame from './frame/Frame.svelte';
   import Leaving from './Leaving.svelte';
   import { isMarked, type Remembered, swarms } from './remembered';
-  import { type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
+  import { besideAll, type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
   import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllWindow from './window/AllWindow.svelte';
@@ -68,9 +68,8 @@
     })),
   );
 
-  // A search still leads into the swarm she was in last.
-  const go: Go = ({ words }, history) =>
-    goTo(words ? `/?${new URLSearchParams({ words })}` : '/', history);
+  const view = $derived({ ...FEED, words: page.words });
+  const go: Go = ({ words }, history) => goTo(besideAll(words), history);
   /** Whoever presses a row in the side sees what its number counted. */
   function enter(address: URL): void {
     const next = pageAt(address);
@@ -115,7 +114,7 @@
     {boards}
     {at}
     isCommon
-    view={FEED}
+    {view}
     {go}
     onenter={enter}
     swarms={known}
@@ -123,7 +122,15 @@
     renewing={null}
   >
     {#snippet children(room)}
-      <AllWindow {together} {common} {at} {room} open={page.open} file={page.file} />
+      <AllWindow
+        {together}
+        {common}
+        {at}
+        {room}
+        words={page.words}
+        open={page.open}
+        file={page.file}
+      />
     {/snippet}
   </Frame>
   <Leaving {together} isTooOld={together.isTooOld} />

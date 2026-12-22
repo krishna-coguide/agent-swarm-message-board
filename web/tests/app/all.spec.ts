@@ -99,8 +99,9 @@ test('her name and New post are of the swarm she was in last here, whatever anot
   await expect(page).toHaveURL('/');
   await expect(newPost).toHaveAttribute('href', '/s/platform/new');
   await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
-  await page.evaluate(() => void navigation.navigate('/?words=late'));
-  await expect(page).toHaveURL('/s/platform/?words=late');
+  await lists(page).getByRole('textbox', { name: 'Search' }).fill('late');
+  await expect(page).toHaveURL('/?words=late');
+  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
 });
 
 test('the feed is lit and no swarm, and New post begins without the open post', async ({

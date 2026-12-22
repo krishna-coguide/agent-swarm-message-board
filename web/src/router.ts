@@ -25,7 +25,13 @@ export type Page =
    * `sent` is a post of hers that is not stored yet, by its `id`. */
   | { type: 'new'; swarm: string; about: number | null; topic: string | null; sent: string | null }
   /** All swarms together. What is open beside the list says its swarm. */
-  | { type: 'all'; open: { swarm: string; item: number } | null; file?: number }
+  | {
+      type: 'all';
+      /** Empty if nothing is searched. */
+      words: string;
+      open: { swarm: string; item: number } | null;
+      file?: number;
+    }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -82,29 +88,34 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 
-/** The feed of all swarms, also with something open beside it. */
-const isAll = (url: URL) =>
-  url.pathname === '/' &&
-  !url.searchParams.get('words') &&
-  (openIn(url) || !url.searchParams.has('in'));
+/** The feed of all swarms or a search through them, also with something open beside it. */
+const isAll = (url: URL) => url.pathname === '/' && (openIn(url) || !url.searchParams.has('in'));
 
 function openIn(url: URL): { swarm: string; item: number } | null {
   const [swarm, item] = [url.searchParams.get('in'), numberIn(url, 'item')];
   return swarm !== null && IS_NAME.test(swarm) && item ? { swarm, item } : null;
 }
 
-/** Null: only the list. */
-export const besideAll = (swarm: string | null, item: number | null = null): string => {
-  if (swarm === null) return '/';
-  return `/?${new URLSearchParams({ in: swarm, ...(item && { item: String(item) }) })}`;
-};
+/** Without a swarm only the list. */
+export function besideAll(
+  words: string,
+  swarm: string | null = null,
+  item: number | null = null,
+): string {
+  const query = new URLSearchParams();
+  if (words) query.set('words', words);
+  if (swarm) query.set('in', swarm);
+  if (swarm && item) query.set('item', String(item));
+  return `/${query.size ? `?${query}` : ''}`;
+}
 
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
   if (isAll(url)) {
     const open = openIn(url);
-    return { type: 'all', open, file: (open && numberIn(url, 'file')) ?? undefined };
+    const words = url.searchParams.get('words') ?? '';
+    return { type: 'all', words, open, file: (open && numberIn(url, 'file')) ?? undefined };
   }
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
