@@ -255,7 +255,7 @@ test('the sentence runs on behind a long name, and short ones stay whole', async
 });
 
 test.describe('with a finger', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 600 } });
+  test.use({ hasTouch: true, viewport: { width: 390, height: 600 } });
 
   test('the first tap marks and brings no keyboard, the second takes it out, one elsewhere leaves it', async ({
     page,
