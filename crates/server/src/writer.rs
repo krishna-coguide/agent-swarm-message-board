@@ -21,8 +21,8 @@ use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, MIB, Moment, agent, agent_named, all, connect, free, mentions, moment, newest,
-    number, one, place_and_author, subscriptions, to_sql, unanswered, votes,
+    Fault, Follow, MIB, Moment, agent, agent_named, all, are_posts, connect, free, mentions,
+    moment, newest, number, one, place_and_author, subscriptions, to_sql, unanswered, votes,
 };
 use crate::votes::{Cast, value};
 
@@ -874,12 +874,7 @@ async fn subscribe(
     if others.count() >= AGENT_MAX_SUBSCRIPTIONS {
         return Err(bad_subscription(Problem::TooMany));
     }
-    for post in &add.posts {
-        // Nothing ever stands on a comment, so whoever follows one would wait for ever.
-        let Some((None, _)) = place_and_author(&connection, swarm, *post).await? else {
-            return Err(Fault::Refused(Refusal::NotFound));
-        };
-    }
+    are_posts(&connection, swarm, &add.posts).await?;
     let unused_topics = board.unused(&add.topics);
     let mut unknown_authors = Vec::new();
     for author in &add.authors {

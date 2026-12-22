@@ -9,7 +9,9 @@ use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
+use crate::store::{
+    Fault, author_of, connect, item, names, one_moment, place_and_author, reader, within,
+};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
@@ -179,8 +181,10 @@ async fn feed(
     source: Source,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
+    // Of two moments, the second could have an item that the first is missing further down. The rows
+    // are not read in it: the board may already know a later one.
+    let within = within(&one_moment(&context.database).await?, member, source).await?;
     let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
     let page = written(&context.writes, |reply| Write::Page {
         swarm: member.swarm.clone(),
         within,
@@ -208,8 +212,8 @@ async fn ranked(
     source: Source,
     after: Option<Place>,
 ) -> Result<Ranked, Fault> {
+    let within = within(&one_moment(&context.database).await?, member, source).await?;
     let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
     let reader = reader(&connection, member.agent).await?;
     let page = written(&context.writes, |reply| Write::Ranked {
         swarm: member.swarm.clone(),
