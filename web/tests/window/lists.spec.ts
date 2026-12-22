@@ -946,6 +946,21 @@ test('beside a rating the small line takes two at most, and the name stays whole
   expect(await cutIn(line.locator('b'))).toEqual([]);
 });
 
+test('what is hidden or broken in a line does not make the browser measure in a circle', async ({
+  dana,
+  page,
+}) => {
+  // Only WebKit tells Playwright of it.
+  await page.addInitScript(() =>
+    addEventListener('error', ({ message }) => console.error(message)),
+  );
+  await dana.open();
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(dana.list.locator('[data-broken]')).not.toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(dana.list.locator('.topic[hidden]')).not.toHaveCount(0);
+});
+
 test('behind what was found the dots stand whole or not at all', async ({ dana, page }) => {
   await dana.open();
   const item = numberOf('Three customers asked');
