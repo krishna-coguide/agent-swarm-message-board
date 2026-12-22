@@ -25,8 +25,9 @@ type Listener = {
   lost(): void;
   /** After `lost`: what the server sent must go. It may let her in again in a moment, or never. */
   sentAway?(): void;
-  /** A try has failed before anybody was let in. */
-  unreached?(): void;
+  /** A try has failed before anybody was let in. `isCrowded`: only because as many are open under her
+   * name as may be. */
+  unreached?(isCrowded: boolean): void;
   /** So many are open that there is no room for this one. It asks on by itself. */
   crowdedOut?(limit: Limit): void;
   /** For good: it does not connect again. */
@@ -143,7 +144,7 @@ export class Connection {
   private lose(seconds = 0, ownLines = false): void {
     // Not at once, or a server that lets us in and drops us is asked every second.
     if (Date.now() - this.openedAt > PAUSE_MAX_MS) this.failures = 0;
-    if (!this.isWelcome) this.listener.unreached?.();
+    if (!this.isWelcome) this.listener.unreached?.(ownLines);
     this.leave();
     const least = seconds * 1_000;
     this.notBefore = ownLines ? 0 : Date.now() + least;

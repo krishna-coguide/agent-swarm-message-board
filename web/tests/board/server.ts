@@ -13,7 +13,6 @@ import type {
 } from '../../src/wire';
 
 const START = 1_797_902_000;
-const PAGE = 50;
 
 type Message = { type: string; id: number; call: AnyCall };
 /** The numbers of its `watch` calls. */
@@ -39,6 +38,8 @@ export class Server {
   speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
+  /** Rows in one answer. */
+  mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
   /** Of every author. */
@@ -81,13 +82,19 @@ export class Server {
     });
   }
 
-  store(author: string, on: number | null, text: string, topics = ['release']): Item {
+  store(
+    author: string,
+    on: number | null,
+    text: string,
+    topics = ['release'],
+    posted_at = START + this.items.length,
+  ): Item {
     const post = on === null ? undefined : this.items[on - 1];
     const onTitle = post?.kind.type === 'post' ? post.kind.title : '';
     const item: Item = {
       item: this.items.length + 1,
       author,
-      posted_at: START + this.items.length,
+      posted_at,
       kind:
         on === null
           ? { type: 'post', title: text }
@@ -159,7 +166,7 @@ export class Server {
       case 'feed': {
         const { before } = call;
         const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
-        const rows = all.slice(-PAGE).reverse();
+        const rows = all.slice(-this.mostRows).reverse();
         return {
           type: 'feed',
           rows: rows.map((item) => this.row(item)),

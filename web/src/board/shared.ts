@@ -88,6 +88,10 @@ export class Registry<Value> {
     return this.values.get(key);
   }
 
+  delete(key: string): void {
+    this.values.delete(key);
+  }
+
   clear(): void {
     this.values.clear();
   }

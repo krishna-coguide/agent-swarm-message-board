@@ -48,6 +48,14 @@ export class LiveList implements List, Live {
     if (!this.talks || !Array.isArray(shown)) return [];
     return besides([...shown, ...waiting], this.hasMore, this.talks.latest);
   });
+  private readonly all = $derived.by(() => {
+    if (!Array.isArray(this.held.shown) || (this.talks && !this.talks.shown)) return null;
+    // Both what stands there of a talk and what will take its place.
+    const talks = this.talks ? [...(this.talks.shown ?? []), ...this.talks.latest] : [];
+    const own = newestOf(this.held);
+    const said = besides(own, this.hasMore, talks);
+    return inOrder([...own, ...said.filter((row, at) => said.indexOf(row) === at)]);
+  });
   private readonly newest = $derived(
     inOrder([...newestOf(this.held), ...this.said])
       .slice(0, PAGE)
@@ -93,6 +101,12 @@ export class LiveList implements List, Live {
     return this.shownRows;
   }
 
+  /** All that is here, the newest first, also what waits. For a list of several swarms. */
+  get loaded(): readonly Held[] | null {
+    this.look();
+    return this.all;
+  }
+
   get waiting(): number | 'many' {
     this.look();
     const { many, waiting } = this.held;
@@ -131,6 +145,26 @@ export class LiveList implements List, Live {
     this.keeper.letIn();
     this.talks?.letIn();
     this.opened();
+  }
+
+  /** What waits comes in, and yet the list does not count as opened. */
+  letInUnopened(): void {
+    this.keeper.letIn();
+    this.talks?.letIn();
+  }
+
+  /** Of a post that waits in a list of several swarms: whether the number there counts it. */
+  isTold(row: Held): boolean {
+    if (row.author === this.shared.me) return false;
+    const { shown, waiting } = this.held;
+    // What others say on a post she follows counts only until she has read it.
+    return (
+      waiting.includes(row) || (Array.isArray(shown) && shown.includes(row)) || this.isNewer(row)
+    );
+  }
+
+  isOurs(row: Mark): boolean {
+    return this.shared.isOurs(row);
   }
 
   more(): void {

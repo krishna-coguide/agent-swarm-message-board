@@ -1,7 +1,7 @@
 import { createSubscriber } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
-import type { Board, Draft, DraftFile, List, Refused, Sent, Thread, Unkept } from './board';
+import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept } from './board';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
@@ -127,12 +127,15 @@ export class LiveBoard implements Board {
 
   // What the window asks.
 
-  list(source: Source, words: string): List {
-    return this.listOf(source, words);
+  list(source: Source, words: string): LiveList {
+    const name = 'name' in source ? source.name : '';
+    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
+      apart(() => new LiveList(source, words, this.shared)),
+    );
   }
 
   newsAround(item: number): readonly number[] | null {
-    return this.listOf(INBOX, '').newsAround(item);
+    return this.list(INBOX, '').newsAround(item);
   }
 
   thread(item: number): Thread {
@@ -343,16 +346,9 @@ export class LiveBoard implements Board {
   private follow(follows: Follows): void {
     const before = this.following?.posts;
     this.following = follows;
-    const inbox = this.listOf(INBOX, '');
+    const inbox = this.list(INBOX, '');
     // Nobody may look at it now, and then it is asked for later.
     if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
-  }
-
-  private listOf(source: Source, words: string): LiveList {
-    const name = 'name' in source ? source.name : '';
-    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
-      apart(() => new LiveList(source, words, this.shared)),
-    );
   }
 
   private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {

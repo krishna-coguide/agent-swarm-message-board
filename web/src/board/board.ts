@@ -30,6 +30,52 @@ export type Session = {
   readonly crowd: 'there' | 'gone' | null;
 };
 
+/** Why nobody hears of a swarm. Not that the page is too old: that is said once, for all of them. */
+export type Silence =
+  /** Nobody is let in, and nothing of it is left on the page. */
+  | { type: 'refused'; refusal: Refusal | 'foreign' }
+  /** Under her name as many windows and agents are connected as may be. */
+  | { type: 'crowded' }
+  /** Without a connection since then, in ms. */
+  | { type: 'unreached'; since: number };
+
+/** Every swarm that somebody is signed in to in this browser, always in the same order. */
+export type Together = {
+  /** Those that have let her in. What is loaded of one stays while it is only out of reach. */
+  readonly boards: readonly Board[];
+  /** Those that nobody hears now. One of which something is loaded is in `boards` too. */
+  readonly silent: readonly {
+    readonly swarm: string;
+    readonly name: string;
+    readonly silence: Silence;
+    /** Something she has written or put in there is not posted. */
+    readonly hasWords: boolean;
+  }[];
+  /** All of them in one list, by time. The same object for the same source and words, until a swarm
+   * comes or goes while nobody looks at it. */
+  list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;
+};
+
+/** A row and the board of its swarm, without which its number says nothing. */
+export type PlacedRow = { readonly board: Board; readonly row: Row };
+
+export type MergedList = {
+  /** Null until all swarms that can be reached have answered or are late. What a late one brings
+   * further up waits, and what is older comes with `more`. */
+  readonly rows: readonly PlacedRow[] | null;
+  /** As in `List`, of all of them. `many`: more than 200 in one of them. */
+  readonly waiting: number | 'many';
+  /** Whether `more` can bring something now. A swarm out of reach does not count. */
+  readonly hasMore: boolean;
+  /** The list begins at the top and can be shorter than before. It does not count as opening the
+   * feed of any swarm. */
+  letIn(): void;
+  more(): void;
+  /** Of all of them together. `many` as soon as one is. */
+  readonly news: number | 'many';
+  isNew(placed: PlacedRow): boolean;
+};
+
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the
  * latest answer said, with a vote of this page that is still on its way on top. */
 export type Board = {

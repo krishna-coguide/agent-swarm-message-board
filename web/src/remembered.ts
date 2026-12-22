@@ -74,6 +74,17 @@ export function onForgotten(swarm: string, then: () => void): () => void {
   return () => window.removeEventListener('storage', listen);
 }
 
+/** Calls when another tab has signed in to a swarm or out of it, out of every one with null. Returns
+ * what ends the listening. */
+export function onRemembered(then: (swarm: string | null, isIn: boolean) => void): () => void {
+  const listen = ({ key, newValue }: StorageEvent) => {
+    if (key === null) then(null, false);
+    else if (key.startsWith(nameKey(''))) then(key.slice(nameKey('').length), newValue !== null);
+  };
+  window.addEventListener('storage', listen);
+  return () => window.removeEventListener('storage', listen);
+}
+
 function dropAll(start: string): void {
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith(start)) localStorage.removeItem(key);
