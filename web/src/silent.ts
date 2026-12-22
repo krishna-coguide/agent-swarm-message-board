@@ -1,4 +1,5 @@
 import type { Board, List, Thread } from './board/board';
+import type { LiveSession } from './board/session.svelte';
 
 const LIST: List = {
   rows: null,
@@ -16,10 +17,12 @@ const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 
 /** The board before the server's first word, so that the window can stand there already. Nobody can
  * do anything with it. */
-export const silentBoard = (swarm: string, me: string): Board => ({
-  swarm,
+export const silentBoard = (session: LiveSession, me: string): Board => ({
+  swarm: session.swarm,
   me,
-  offlineSince: null,
+  get offlineSince() {
+    return session.offlineSince;
+  },
   isOutdated: false,
   takesFiles: false,
   topics: null,

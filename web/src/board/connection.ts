@@ -21,6 +21,8 @@ type Listener = {
   /** False if it is not what was asked for. Then this page and the server do not fit together. */
   heard(message: Heard): boolean;
   lost(): void;
+  /** A try has failed before anybody was let in. */
+  unreached?(): void;
   /** For good: it does not connect again. */
   shutOut(refusal: Refusal | 'unexpected'): void;
 };
@@ -121,6 +123,7 @@ export class Connection {
   private lose(seconds = 0): void {
     // Not at once, or a server that lets us in and drops us is asked every second.
     if (Date.now() - this.openedAt > PAUSE_MAX_MS) this.failures = 0;
+    if (!this.isWelcome) this.listener.unreached?.();
     this.leave();
     const least = seconds * 1_000;
     this.notBefore = Date.now() + least;
