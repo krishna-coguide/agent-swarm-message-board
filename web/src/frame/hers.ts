@@ -1,0 +1,14 @@
+import { createContext } from 'svelte';
+
+/** What the heads of the phone show of her, and how they lead to what is hers. */
+export type Hers = {
+  readonly me: string;
+  /** Null if this browser remembers only one. */
+  readonly swarm: string | null;
+  /** Another swarm has something new. */
+  readonly hasNews: boolean;
+  open: () => void;
+};
+
+/** Null where the side stands instead. */
+export const [getHers, setHers] = createContext<() => Hers | null>();
