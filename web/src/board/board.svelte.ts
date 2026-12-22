@@ -57,11 +57,9 @@ export class LiveBoard implements Board {
     return () => window.removeEventListener('storage', hear);
   });
 
-  /** `before` is the board of the name that was signed in here until now. */
   constructor(
     readonly swarm: string,
     readonly me: string,
-    before: LiveBoard | null,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
@@ -81,16 +79,7 @@ export class LiveBoard implements Board {
       },
       draft: (on) => this.draftAt(on),
     };
-    if (before) {
-      // The same person goes on, so what stands in the fields stays there.
-      for (const [key, draft] of before.drafts.entries()) {
-        draft.moveTo(kept);
-        this.drafts.get(key, () => draft);
-      }
-      for (const sent of before.sents) sent.moveTo(this.post);
-    }
-    const left = kept.letters().map((letter) => new LiveSent(letter, this.post));
-    this.sents = [...(before?.sents ?? []), ...left];
+    this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
   }
 
   // What the window asks.
@@ -188,7 +177,7 @@ export class LiveBoard implements Board {
   }
 
   get hasUnkept(): boolean {
-    return this.kept.hasUnkept || this.sents.some(({ isOver }) => isOver);
+    return this.kept.hasUnkept;
   }
 
   // What the connection brings.

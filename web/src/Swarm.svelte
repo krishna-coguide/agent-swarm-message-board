@@ -135,11 +135,13 @@
   });
 
   async function out(): Promise<boolean> {
+    // Another tab may have signed in another name by the time of the answer.
+    const name = shown?.me ?? '';
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.
       session.close();
-      forget(swarm);
+      forget({ swarm, name });
       goTo('/enter', 'replace');
     }
     return isOut;

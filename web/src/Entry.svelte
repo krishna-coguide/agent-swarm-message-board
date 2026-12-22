@@ -103,7 +103,7 @@
   // What is kept comes back, so for that nobody has to be asked.
   let isReloading = false;
   function reload(): void {
-    isReloading = !writing?.hasUnkept;
+    isReloading = !session?.hasUnkept;
     location.reload();
   }
 
@@ -112,7 +112,7 @@
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     if (isReloading) return;
     const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
-    if (writing?.hasUnkept || isOnItsWay) event.preventDefault();
+    if (session?.hasUnkept || isOnItsWay) event.preventDefault();
   }
 
   onMount(() => {

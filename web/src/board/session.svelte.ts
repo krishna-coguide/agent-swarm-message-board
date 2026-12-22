@@ -9,6 +9,8 @@ export class LiveSession implements Session {
   refusal = $state.raw<Session['refusal']>(null);
   /** The same as `board`. While nobody is let in it holds only what she typed. */
   private last = $state.raw<LiveBoard | null>(null);
+  /** Of other names, for whose words this browser had no room. They wait here for them. */
+  private left: LiveBoard[] = [];
   private connection: Connection | undefined;
 
   constructor(readonly swarm: string) {
@@ -21,6 +23,11 @@ export class LiveSession implements Session {
 
   get writing(): Session['writing'] {
     return this.last;
+  }
+
+  /** Closing the page would lose words of somebody, whoever is signed in now. */
+  get hasUnkept(): boolean {
+    return [this.last, ...this.left].some((board) => board?.hasUnkept);
   }
 
   /** Also when the door has let somebody in again. */
@@ -39,8 +46,11 @@ export class LiveSession implements Session {
         }
         remember({ swarm: this.swarm, name });
         if (this.last?.me !== name) {
-          this.last?.close();
-          this.last = new LiveBoard(this.swarm, name, this.last);
+          this.last?.empty();
+          if (this.last?.hasUnkept) this.left.push(this.last);
+          else this.last?.close();
+          this.last = this.left.find(({ me }) => me === name) ?? new LiveBoard(this.swarm, name);
+          this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;
         this.board.connected(connection, takesFiles);

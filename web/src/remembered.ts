@@ -7,7 +7,8 @@
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
 
-/** Everything kept for a name stands under such a key, or signing out would leave it behind. */
+/** Everything kept for a name stands under such a key, or signing out would leave it behind. It stays
+ * when another name signs in: only its author clears it. */
 export const keyOf = (swarm: string, name: string, what: string) => `of/${swarm}/${name}/${what}`;
 
 export type Remembered = { swarm: string; name: string };
@@ -29,7 +30,6 @@ export function openedLast(): string | null {
 /** Called whenever the server has said who is signed in to the swarm that is open. */
 export function remember({ swarm, name }: Remembered): void {
   const before = localStorage.getItem(nameKey(swarm));
-  if (before !== null && before !== name) dropAll(keyOf(swarm, before, ''));
   try {
     localStorage.setItem(nameKey(swarm), name);
     localStorage.setItem(LAST, swarm);
@@ -41,8 +41,8 @@ export function remember({ swarm, name }: Remembered): void {
 }
 
 /** Only after the server has answered the signing out: until then the cookie is still there. */
-export function forget(swarm: string): void {
-  dropAll(`of/${swarm}/`);
+export function forget({ swarm, name }: Remembered): void {
+  dropAll(keyOf(swarm, name, ''));
   if (openedLast() === swarm) localStorage.removeItem(LAST);
   // Last, because the other tabs hear of this one.
   localStorage.removeItem(nameKey(swarm));

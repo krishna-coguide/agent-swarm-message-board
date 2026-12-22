@@ -9,7 +9,7 @@ const others = swarms()
   .filter(({ swarm }) => swarm !== 'atlas')
   .map((remembered) => ({ ...remembered, count: new LiveCount(remembered) }));
 const signOut = () => {
-  forget('atlas');
+  forget({ swarm: 'atlas', name: session.board?.me ?? '' });
   session.close();
 };
 mount(Whole, { target: document.body, props: { session, signOut, others } });
