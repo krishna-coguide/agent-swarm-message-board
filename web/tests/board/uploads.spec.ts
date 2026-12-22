@@ -299,6 +299,13 @@ test('a picture that the others can only save says so', async ({ server }) => {
     const files = [
       new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' }),
       new File([heic], 'b.heic'),
+      // One dot of 2,000 by 2,000: a picture if it stood still.
+      new File(
+        [
+          'GIF89a\xd0\x07\xd0\x07\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;',
+        ].map((signs) => Uint8Array.from(signs, (sign) => sign.charCodeAt(0))),
+        'd.gif',
+      ),
     ];
     const added = await window.uploads.add([
       ...files,
@@ -307,8 +314,15 @@ test('a picture that the others can only save says so', async ({ server }) => {
     window.uploads.keep(added.map(({ name }) => name));
     return added.map(({ isPicture, remarks }) => [isPicture, ...remarks]);
   });
-  expect(remarks).toEqual([[false, 'only_saved'], [false, 'only_saved'], [false]]);
-  await expect.poll(() => server.states()).toBe('a.svg there, b.heic there, c.csv there');
+  expect(remarks).toEqual([
+    [false, 'only_saved'],
+    [false, 'only_saved'],
+    [false, 'too_large'],
+    [false],
+  ]);
+  await expect
+    .poll(() => server.states())
+    .toBe('a.svg there, b.heic there, d.gif there, c.csv there');
   const heic = await server.page.evaluate(() => window.uploads.list[1]?.upload.remarks);
   expect(heic).toEqual(['only_saved', 'photo_may_tell']);
 });

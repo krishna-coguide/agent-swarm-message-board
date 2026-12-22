@@ -7,8 +7,10 @@ export type Remark =
   | 'film_lost'
   /** It moves here, and does not once it is posted. */
   | 'stands_still'
-  /** A picture, but of a kind or a size that the others can only save. */
-  | 'only_saved';
+  /** A picture, but of a kind that the others can only save. */
+  | 'only_saved'
+  /** The same, for its width and height. */
+  | 'too_large';
 
 type Cut = { bytes: Uint8Array; remark: Remark | null };
 

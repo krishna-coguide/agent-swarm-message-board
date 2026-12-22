@@ -1,4 +1,4 @@
-import { PICTURE_MAX_PIXELS, withoutAvif } from './avif';
+import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
 import { Connection, type Heard, socketOf } from './connection';
@@ -6,6 +6,7 @@ import { LIMITS } from './contract';
 import { joinPieces, splitPieces } from '../parts/fileLine';
 import type { DraftFile } from './board';
 import { fileNameFor, otherNames } from './fileName';
+import { sightOf } from './picture';
 import { isOtherPhoto, type Remark, withoutPlace } from './place';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
@@ -372,34 +373,17 @@ function stateOf(upload: Upload, at: number): UploadState {
 async function asSent(file: File): Promise<Chosen> {
   const { file: source, hasStopped } = await withoutAvif(file);
   const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
-  if (await isPicture(source)) return { source, isPicture: true, remarks };
+  const sight = await sightOf(source);
+  if (sight === 'picture') return { source, isPicture: true, remarks };
   const head = await source
     .slice(0, 12)
     .arrayBuffer()
     .catch(() => new ArrayBuffer());
-  const isDrawnElsewhere = source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head));
-  if (isDrawnElsewhere) remarks.push('only_saved');
+  if (sight !== 'none') remarks.push(sight);
+  else if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
+    remarks.push('only_saved');
   return { source, isPicture: false, remarks };
 }
-
-/** As the server will say it once the file is posted. */
-async function isPicture(file: Blob): Promise<boolean> {
-  try {
-    const head = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-    if (!isPictureHead(head)) return false;
-    const picture = await createImageBitmap(file);
-    const pixels = picture.width * picture.height;
-    picture.close();
-    return pixels <= PICTURE_MAX_PIXELS;
-  } catch {
-    return false;
-  }
-}
-
-/** Browsers draw more kinds, but to the server those are other files. */
-const isPictureHead = (head: string) =>
-  ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff', 'GIF87a', 'GIF89a'].some((sign) => head.startsWith(sign)) ||
-  (head.startsWith('RIFF') && head.endsWith('WEBP'));
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   // Never memory that is shared with a worker: they come from a file.

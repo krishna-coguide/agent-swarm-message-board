@@ -1,9 +1,7 @@
 import { LIMITS } from './contract';
+import { PICTURE_MAX_PIXELS } from './picture';
 
 type Shown = { file: File; hasStopped: boolean };
-
-/** As the server has it. */
-export const PICTURE_MAX_PIXELS = 50_000_000;
 
 /** The server shows no AVIF, so one becomes a JPEG, or a PNG if it can be seen through, and one that
  * moves becomes its first picture. What cannot be drawn stays as it is, like any other file. */
