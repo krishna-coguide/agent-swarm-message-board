@@ -18,7 +18,15 @@
     /** Whether his name can be seen below the way back. */
     onseen: (isSeen: boolean) => void;
   };
-  let { board, name, around, isPhone, onseen }: Props = $props();
+  let { board, name, around: known, isPhone, onseen }: Props = $props();
+
+  /** That of the name. All words stand in the same file. */
+  const TYPEFACE = "650 26px 'Hanken Grotesk'";
+  // What is measured in another one leaves a face out, or puts one over the name. It is not measured
+  // again, because nobody comes or goes any more. If the typeface does not come, the other one counts.
+  let isMeasurable = $state(document.fonts.check(TYPEFACE));
+  void Promise.allSettled([document.fonts.load(TYPEFACE)]).then(() => (isMeasurable = true));
+  const around = $derived(isMeasurable ? known : null);
 
   const PHONE_SCALE = 0.76;
   const MOST_NEAR = 7;

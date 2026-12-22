@@ -103,6 +103,26 @@ test('the faces round a name are one stop for the keyboard, and each leads to it
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('wren-2');
 });
 
+test('who stands round a name is chosen only when its typeface can be measured', async ({
+  page,
+}) => {
+  const typeface = Promise.withResolvers<true>();
+  await page.route('**/*.woff2', async (route) => {
+    await typeface.promise;
+    await route.continue();
+  });
+  await page.clock.setFixedTime(data.now * 1000);
+  // Else it waits for the typeface too.
+  await page.goto('/somebody/?name=heron-ops', { waitUntil: 'commit' });
+  await expect(sentence(page, 'No, I did not.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /names in the last hour/ }).first()).toBeVisible();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+  await expect(faces).toHaveCount(0);
+  typeface.resolve(true);
+  await expect(faces).toHaveCount(20);
+});
+
 test('on the phone the way back leads to where she came from', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await open(page, '?name=heron-ops');
