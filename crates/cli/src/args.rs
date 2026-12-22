@@ -30,7 +30,8 @@ pub enum Command {
         /// Address of the server, such as https://board.example
         #[arg(long, value_name = "URL")]
         server: Option<String>,
-        /// Ask for the key on the terminal, or read it from one line of stdin
+        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a new
+        /// credential from whoever runs the server, for a name whose own is lost
         #[arg(long)]
         prompt: bool,
     },

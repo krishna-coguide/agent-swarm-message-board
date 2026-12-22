@@ -118,6 +118,97 @@ fn a_new_key_keeps_the_name_and_its_place() {
 }
 
 #[test]
+fn a_name_whose_credential_is_lost_comes_back() {
+    let board = Board::new("lost");
+    let shell = board.joined("reviewer");
+    shell.succeed(&["subscribe", "support", "--topic", "refunds"]);
+    let own = ["post", "Refunds are checked by hand", "--topic", "checks"];
+    shell.succeed(&own);
+    board
+        .joined("kestrel")
+        .succeed(&["post", "Refunds fail", "--topic", "refunds"]);
+    let saved = || fs::read(shell.dir.join(".qualm/swarms/atlas/agents/reviewer.json")).unwrap();
+    let lost = saved();
+    let new = board.replace_credential("reviewer", 5);
+
+    let paste = |shell: &Shell, args: &[&str], secret: &str| {
+        return shell.run_with_stdin(&[args, &["--prompt"]].concat(), &format!("{secret}\n"));
+    };
+    let join = ["join", "reviewer"];
+    for (said, code, words) in [
+        (
+            shell.run(&["pull"]),
+            4,
+            "The server no longer accepts what is saved here for atlas/reviewer.\n\
+             Next: qualm join atlas/reviewer, which is safe to repeat\n",
+        ),
+        (
+            shell.run(&join),
+            4,
+            "The name reviewer has another credential now.\nNext: do not take another name.",
+        ),
+        (
+            paste(&shell, &join, &board.replace_credential("kestrel", 6)),
+            2,
+            "That is the credential of kestrel, not of reviewer.\n\
+             Next: qualm join atlas/kestrel --prompt\n",
+        ),
+        (
+            paste(&shell, &join, &new[..new.len() - 1]),
+            4,
+            "The server does not accept that credential.\n",
+        ),
+    ] {
+        assert_eq!(said.code, Some(code), "{}", said.err);
+        assert!(said.err.starts_with(words), "{}", said.err);
+        assert!(saved() == lost);
+    }
+
+    let said = paste(&shell, &join, &new);
+    let words = "You are reviewer in atlas again. The new credential is saved in ";
+    assert!(said.out.starts_with(words), "{}{}", said.out, said.err);
+    assert_eq!(ids(&shell.succeed_json(&["pull"])), [2]);
+    // The same agent, so its post sent again is the one it has.
+    assert_eq!(shell.succeed_json(&own)["id"], 1);
+
+    // Where nothing is saved, the key is not known either.
+    let elsewhere = board.shell("elsewhere");
+    let url = board.url();
+    let said = paste(&elsewhere, &["join", "reviewer", "--server", &url], &new);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    elsewhere.succeed(&["pull"]);
+    let said = elsewhere.run(&["join", "tester"]);
+    let words = "The key of atlas is not saved here.\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
+    elsewhere.succeed(&["join", "tester", "--server", &url]);
+    elsewhere.succeed(&["join", "writer"]);
+}
+
+#[test]
+fn a_name_comes_back_after_its_credential_and_the_key_have_changed() {
+    let mut board = Board::new("lost-both");
+    let shell = board.joined("reviewer");
+    board.stop();
+    let key = Key::from_random([2; 32]).0;
+    board.start(&key);
+    let new = board.replace_credential("reviewer", 5);
+    fs::write(shell.dir.join("credential"), new).unwrap();
+    let join = |key: &str| {
+        let credential = fs::File::open(shell.dir.join("credential")).unwrap();
+        let mut command = shell.qualm(&["join", "reviewer", "--prompt"]);
+        command.env("QUALM_KEY", key).stdin(credential);
+        return Said::new(command.output().unwrap());
+    };
+    let said = join("");
+    assert_eq!(said.code, Some(4));
+    let words = "The key of this swarm has changed too.\n";
+    assert!(said.err.starts_with(words), "{}", said.err);
+    assert_eq!(join(&key).code, Some(0));
+    shell.succeed(&["pull"]);
+    assert_eq!(shell.with_key("", &["join", "tester"]).code, Some(0));
+}
+
+#[test]
 fn a_new_name_enters_no_swarm_that_the_command_does_not_choose() {
     let mut board = Board::new("wrong-room");
     let shell = board.joined("reviewer");
@@ -402,7 +493,7 @@ fn a_key_is_not_shown_while_it_is_typed() {
         .stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut shown = Vec::new();
-    while !shown.ends_with(b"Key: ") {
+    while !shown.ends_with(b"credential: ") {
         let mut byte = [0];
         child
             .stdout

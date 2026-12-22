@@ -289,10 +289,8 @@ impl Failure {
             ),
             Refusal::BadCredential => Failure::new(
                 Code::BadCredential,
-                format!("The server does not know {name}. It may have lost its latest names."),
-                format!(
-                    "qualm join {name}, which is safe to repeat. If that fails too, ask whoever runs the server"
-                ),
+                format!("The server no longer accepts what is saved here for {name}."),
+                format!("qualm join {name}, which is safe to repeat"),
             ),
             Refusal::KeyChanged => Failure::new(
                 Code::KeyChanged,

@@ -102,7 +102,8 @@ impl Client {
     }
 
     /// Returns the ID of the swarm that the key opens. Save the credential before, and use the
-    /// same one again until there is an answer, or the name can be lost for good.
+    /// same one again until there is an answer, or only whoever runs the server can bring the name
+    /// back.
     pub async fn join(
         server: &Address,
         key: Key,
