@@ -138,10 +138,8 @@ fn fill(mut part: Part, unread: Vec<Listed>) -> Part {
             listed.body = body;
         }
     }
-    if part.left > 0
-        && let Some(last) = part.items.last()
-    {
-        part.to = last.item;
+    if part.left > 0 {
+        part.to = part.items.last().map_or(part.from, |last| last.item);
     }
     return part;
 }
@@ -246,7 +244,7 @@ mod tests {
         let stored = |number, agent, topic: &str| News::Stored {
             number,
             agent,
-            topics: [topic.into()].into(),
+            topics: ["repairs".into(), topic.into()].into(),
         };
         let own = || stored(6, 1, "printers");
         for (messages, wakes) in [
@@ -264,7 +262,7 @@ mod tests {
             }
             drop(sender);
             let last = Look {
-                topics: vec!["printers".into()],
+                topics: vec!["paper".into(), "printers".into()],
                 position: 0,
                 newest: 5,
                 part: unread_items(&[], "").0,

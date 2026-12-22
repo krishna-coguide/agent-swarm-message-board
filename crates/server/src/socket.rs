@@ -121,8 +121,7 @@ struct Line {
 }
 
 impl Line {
-    /// The next text, with the signs of life going on meanwhile. If it is given up half way, at
-    /// worst one beat is lost, and the other side allows for that.
+    /// The next text, with the signs of life going on meanwhile.
     async fn receive(&mut self) -> Option<Utf8Bytes> {
         loop {
             let message = select! {
@@ -144,6 +143,8 @@ impl Line {
         }
     }
 
+    /// Safe to give up half way: at worst a beat is lost, or the refusal of a message that nobody
+    /// could read.
     async fn next_call(&mut self) -> Option<(u32, Call)> {
         loop {
             let text = self.receive().await?;

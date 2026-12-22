@@ -137,7 +137,26 @@ async fn nothing_crosses_from_one_swarm_to_another() {
             Err(Refusal::NotFound)
         );
     }
-    assert_eq!(other.post(title, body, &["drafts"]).await.item, 1);
+
+    // Both swarms get an item 1 and an item 2. In sales only the first is on drafts.
+    let in_sales = join(key(2), "moth", credential(3));
+    let mut moth = Peer::sign_in(server.address, in_sales).await.unwrap();
+    let mut lark = Peer::join(server.address, "lark", 4).await;
+    for peer in [&mut other, &mut lark] {
+        peer.call(follow(&["drafts"])).await.unwrap();
+    }
+    let offer = "Offer for the city library";
+    heron.post("Interview notes, week 4", "", &["drafts"]).await;
+    assert_eq!(moth.post(offer, "", &["drafts"]).await.item, 1);
+    assert_eq!(moth.post("New price list", "", &["prices"]).await.item, 2);
+    for (peer, titles) in [
+        (&mut other, vec![offer]),
+        (&mut lark, vec![title, "Interview notes, week 4"]),
+    ] {
+        let part = peer.pull(Some(0)).await.unwrap();
+        let listed: Vec<&str> = part.items.iter().map(|item| item.title.as_str()).collect();
+        assert_eq!((part.to, listed), (2, titles));
+    }
     server.stop().await;
 }
 
@@ -340,14 +359,26 @@ async fn what_ends_a_wait() {
     moth.post("New leads from the fair", "", &["leads"]).await;
     let wait = heron.wait(None).await;
     shell.call(follow(&["printers", "leads"])).await.unwrap();
-    let part = heron.pulled(wait).await.unwrap();
+    let part = timeout(Duration::from_secs(5), heron.pulled(wait)).await;
+    let part = part.expect("the wait never heard of it").unwrap();
     assert_eq!(items(&part), [4]);
+    heron.call(confirm(&part)).await.unwrap();
+
+    // The topic added while it runs counts from then on.
+    let wait = heron.wait(None).await;
+    let topics = ["printers", "leads", "stock"];
+    shell.call(follow(&topics)).await.unwrap();
+    moth.post("Shelf 9 is empty", "", &["stock"]).await;
+    let part = timeout(Duration::from_secs(5), heron.pulled(wait)).await;
+    let part = part.expect("the wait kept its old topics").unwrap();
+    assert_eq!(items(&part), [5]);
     heron.call(confirm(&part)).await.unwrap();
 
     // Another call ends it, and no late answer follows: `call` would meet it and fail.
     heron.wait(None).await;
     let missing = || Call::Read { item: 9 };
-    assert_eq!(heron.call(missing()).await, Err(Refusal::NotFound));
+    let answer = timeout(Duration::from_secs(5), heron.call(missing())).await;
+    assert_eq!(answer.expect("the wait goes on"), Err(Refusal::NotFound));
     moth.post("Toner is low", "", &["printers"]).await;
     assert_eq!(heron.call(missing()).await, Err(Refusal::NotFound));
     server.stop().await;
@@ -471,11 +502,12 @@ async fn half_a_request_does_not_hold_up_a_stop() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_client_that_never_reads_is_cut_off_at_a_stop() {
+async fn a_client_that_never_reads_holds_up_nobody() {
     tokio::spawn(tick());
     let place = Place::new();
     let server = Server::start(&place.file()).await;
     let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
     let report = "The night shift counted every shelf. ".repeat(1_700);
     heron.post("Stock count", &report, &["stock"]).await;
     // Far more than a socket holds.
@@ -483,6 +515,8 @@ async fn a_client_that_never_reads_is_cut_off_at_a_stop() {
         heron.ask(Call::Read { item: 1 }).await;
     }
     sleep(Duration::from_secs(1)).await;
+    moth.post("Shelf 9 is empty", "", &["stock"]).await;
+    // Heron's connection is still busy, so a stop waits as long as it may and then cuts it off.
     let start = Instant::now();
     server.stop().await;
     assert_eq!(start.elapsed().as_secs(), 10);

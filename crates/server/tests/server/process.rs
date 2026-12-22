@@ -1,16 +1,16 @@
 //! What only the program itself can show.
 
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::net::{SocketAddr, TcpListener};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call};
-use tokio::join;
+use qualm_wire::{Answer, Call, ClientMessage, VERSION};
 use tokio::time::sleep;
 
-use crate::common::{Peer, Place, post};
+use crate::common::{Peer, Place, credential, join, key, post};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_qualm-server");
 
@@ -102,6 +102,40 @@ async fn a_post_needs_no_temporary_files() {
     program.stop();
 }
 
+/// The WebSocket library writes whole messages at its lowest level.
+#[tokio::test]
+async fn no_log_level_shows_a_secret() {
+    let place = Place::new();
+    let mut command = serve(&place, &place.file());
+    let log = place.0.join("log");
+    command.env("RUST_LOG", "trace");
+    command.stderr(File::create(&log).unwrap());
+    let program = Program::start(&mut command);
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    heron
+        .post("Salaries for May", "Not for the log", &["payroll"])
+        .await;
+    let hello = ClientMessage::Hello {
+        version: VERSION,
+        sign_in: join(key(1), "heron", credential(1)),
+    };
+    let hello = serde_json::to_string(&hello).unwrap();
+    let mut peer = Peer::connect(program.address).await;
+    for (peer, text) in [
+        (&mut peer, hello.replace("hello", "hullo")),
+        (&mut heron, hello),
+    ] {
+        peer.send_text(text).await;
+        assert!(peer.receive().await.is_some());
+    }
+    program.stop();
+    let said = std::fs::read_to_string(log).unwrap();
+    assert!(said.contains("could not be read"), "{said}");
+    for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
+        assert!(!said.contains(secret), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn what_was_answered_survives_a_kill() {
     let place = Place::new();
@@ -128,7 +162,7 @@ async fn what_was_answered_survives_a_kill() {
                 }
             }
         };
-        join!(kill, hear);
+        tokio::join!(kill, hear);
     }
 
     let program = Program::start(&mut serve(&place, &place.file()));
