@@ -43,9 +43,7 @@
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}
 >
-  {#if look !== 'word' || !isTopic}
-    <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
-  {/if}
+  <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
   <span class="act">{isFollowed ? 'Following' : 'Follow'}</span>
   {#if look === 'named'}{source.name}{/if}
 </button>
