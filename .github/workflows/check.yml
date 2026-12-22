@@ -1,28 +1,37 @@
 name: check
 
+# Not for merging: looking at a slow WebKit run.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
-# A newer push ends the older run of the same pull request. Every push to main keeps its own.
-concurrency:
-  group: ${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
-  check:
+  look:
     runs-on: ubuntu-26.04
-    env:
-      # Halves target/, so that everything fits the 14 GB of disk that GitHub promises.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: CI=1 nix develop -c ./check.sh
+      - name: Build
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'; free -m
+          CI=1 nix develop -c bash -c 'bun install --frozen-lockfile && bunx vite build && bunx vite build --mode tests'
+          (vmstat -t 5 > /tmp/load.txt &)
+      - name: The red test behind the two heaviest files
+        if: always()
+        run: CI=1 nix develop -c bash look.sh still
+      - name: The same place, with the times, with and without the clock of the tests
+        if: always()
+        run: CI=1 nix develop -c bash look.sh times
+      - name: All that runs beside WebKit
+        if: always()
+        run: CI=1 nix develop -c bash look.sh all
+      - name: The load meanwhile
+        if: always()
+        run: cat /tmp/load.txt

@@ -6,7 +6,7 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 // not, nor most of what a page does: the rest of the tests asks only Chromium.
 const IN_THREE_BROWSERS = [
   ...['hostile', 'keyboard', 'long', 'seen', 'worker'],
-  ...['window/still', 'writing/fit'],
+  ...['window/still', 'window/times', 'writing/fit'],
 ].map((name) => `${name}.spec.ts`);
 
 // Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at
