@@ -32,6 +32,26 @@ test('a reading that never ends shows its source, colours that never end stay aw
   await expect(post('behind').locator('strong')).toHaveText('noon');
 });
 
+test('a reading that fails is done once more, and then the source is shown', async ({ page }) => {
+  await page.route('**/worker-*.js', async (route) => {
+    const response = await route.fetch();
+    const failing = `
+      const send = postMessage;
+      let fails = 1;
+      postMessage = (answer) => {
+        const text = JSON.stringify(answer);
+        if (text.includes('always') || (text.includes('once') && fails--)) throw new Error();
+        send(answer);
+      };`;
+    await route.fulfill({ response, body: `${failing}\n${await response.text()}` });
+  });
+  await page.goto('/page/');
+  const posts = ['**once**', '**always**'].map((body) => ({ id: body, body, mentions: [] }));
+  await page.evaluate((posts) => window.showPosts(posts), posts);
+  await expect(page.locator('.source')).toHaveText('**always**');
+  await expect(page.locator('strong')).toHaveText('once');
+});
+
 test('a post is drawn also if the computer slept while it was read', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {
