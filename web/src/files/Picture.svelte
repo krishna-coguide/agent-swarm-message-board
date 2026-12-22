@@ -21,7 +21,8 @@
     waits?: boolean;
     /** Null if it does not move. */
     motion: Motion | null;
-    onlarge: () => void;
+    /** Where she pressed a very wide one, from 0 to 1. */
+    onlarge: (at?: number) => void;
   };
   let {
     file,
@@ -42,9 +43,11 @@
   const isHeld = $derived(waits && !isAsked);
   let didFail = $state(false);
   const isLost = $derived(motion ? motion.isLost : didFail);
+  /** One in a draft lies still, whatever it is. */
+  const moves = $derived(motion !== null && !motion.source);
   const alt = $derived.by(() => {
     if (!isSmall) return '';
-    return `${sentence || file.name}${motion ? ', moving picture' : ''}`;
+    return `${sentence || file.name}${moves ? ', moving picture' : ''}`;
   });
   /** In a line of several: even at their height it would take the place of three. */
   const isLong = $derived(isSmall && (width * Math.min(SMALL_PX, height)) / height > LONG_PX);
@@ -60,6 +63,15 @@
     void motion?.load();
     await tick();
     print?.focus();
+  }
+
+  /** She may be writing, and goes on there once the large one is closed. The keyboard comes back here. */
+  const stay = (event: Event) => event.preventDefault();
+
+  function pressPrint({ clientX, detail }: MouseEvent) {
+    const { left = 0, width: across = 1 } = print?.getBoundingClientRect() ?? {};
+    // By the keyboard it is nowhere, and a small one shows only its beginning.
+    onlarge(detail && !isSmall ? (clientX - left) / across : 0);
   }
 
   function lose() {
@@ -82,7 +94,8 @@
       bind:this={print}
       aria-label={isSmall ? null : 'Show large'}
       aria-describedby={isSmall ? null : id}
-      onclick={onlarge}
+      onmousedown={stay}
+      onclick={pressPrint}
     >
       {#if motion}
         <Still {motion} {width} {height} {alt} fills />
@@ -97,7 +110,7 @@
           {@attach onGround(file.name)}
         />
       {/if}
-      {#if isSmall && motion}
+      {#if isSmall && moves}
         <span class="moves" aria-hidden="true">
           <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 .8v8.4L9 5Z" /></svg>
         </span>
@@ -116,7 +129,13 @@
         {:else}
           {#if motion}<Play {motion} describedby={id} />{/if}
           {#if !motion?.running}
-            <button type="button" class="quiet" aria-describedby={id} onclick={onlarge}>
+            <button
+              type="button"
+              class="quiet"
+              aria-describedby={id}
+              onmousedown={stay}
+              onclick={() => onlarge()}
+            >
               Show large
             </button>
           {/if}
