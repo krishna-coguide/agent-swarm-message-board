@@ -522,6 +522,15 @@ test('what waits in the feed still counts after she has only come back to it', a
   server.store('heron', null, 'Night shift');
   const pill = page.getByRole('button', { name: /1 new/ });
   await expect(pill).toBeVisible();
+  // What she posts herself comes to stand above it.
+  await page.keyboard.press('c');
+  await page.keyboard.type('Her own');
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('release');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await page.getByRole('button', { name: 'Back to the feed' }).click();
+  await expect(page.locator('.rows').getByText('Her own')).toBeVisible();
   await lists.getByRole('link', { name: 'All topics' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible();
   await page.goBack();
