@@ -600,6 +600,7 @@ mod tests {
             posted_at: 0,
             new,
             new_topics: Vec::new(),
+            told: Vec::new(),
             unknown_mentions: vec!["kestrl".into(), "mothh".into()],
         };
         let post = |new| {
@@ -648,6 +649,7 @@ mod tests {
                     posted_at: 0,
                     new,
                     before,
+                    told: Vec::new(),
                     unknown_mentions: Vec::new(),
                 };
                 return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);

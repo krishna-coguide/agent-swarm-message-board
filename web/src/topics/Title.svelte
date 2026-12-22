@@ -20,12 +20,12 @@
 
   const row = $derived(board.row(known.listed.item) ?? known);
 
-  const { item, author } = $derived(row.listed);
+  const { item, author, topics } = $derived(row.listed);
   const said = $derived(saidIn(row.listed));
   const href = $derived(
     addressOf(board.swarm, { source: { type: 'topic', name: topic }, words: '', item }),
   );
-  const home = $derived(hasHome && row.topics[0] !== topic ? row.topics[0] : null);
+  const home = $derived(hasHome && topics[0] !== topic ? topics[0] : null);
   /** The reader's own name stands out. */
   const pieces = $derived.by(() => {
     const calls = namesInPlain(said).filter(({ name }) => name === board.me);

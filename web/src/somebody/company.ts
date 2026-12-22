@@ -43,7 +43,7 @@ export function speakingWith(
   rows: readonly Row[],
   topics: readonly Topic[],
 ): string[] {
-  const his = new Set(rows.flatMap((row) => row.topics));
+  const his = new Set(rows.flatMap(({ listed }) => listed.topics));
   const speaking = topics
     .filter((topic) => his.has(topic.name))
     .sort((one, other) => other.last - one.last)

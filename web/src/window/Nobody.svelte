@@ -38,7 +38,9 @@
     closed={here}
     back={addressOf(board.swarm, FEED)}
     isSearch={false}
+    isUnasked={false}
     isInbox={false}
+    author={null}
     newPost={newPostIn(board.swarm, null)}
     letIn={() => {}}
   >
