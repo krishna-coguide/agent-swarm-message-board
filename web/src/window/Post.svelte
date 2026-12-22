@@ -394,8 +394,8 @@
     followed = sent;
   }
 
-  /** What she has just sent stays in sight until it is stored: then it stands elsewhere, below those
-   * that are not shown. That can take minutes, so only until she does anything. */
+  /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
+   * That can take minutes, so only until she does anything. */
   let followed = $state.raw<Sent | null>(null);
   $effect(() => {
     if (!followed) return;

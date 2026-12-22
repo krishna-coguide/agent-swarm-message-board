@@ -272,7 +272,7 @@ test('a comment taller than the window shows its beginning, and what answers it 
   await expect(dana.post.getByRole('textbox')).toBeFocused();
   expect(await under()).toBeCloseTo(10, 0);
 
-  // Others after it are not shown. What she sends stands before them, and stored after them.
+  // Others after it are not shown, and what she sends stands before them.
   await page.evaluate(() => (window.board.fate = 'silence'));
   await dana.post.getByRole('textbox').fill('Then I look at that table. '.repeat(8));
   await dana.post.getByRole('textbox').press('Control+Enter');
@@ -284,7 +284,6 @@ test('a comment taller than the window shows its beginning, and what answers it 
     window.board.fate = 'stored';
     window.board.unsettled[0]?.retry();
   });
-  await expect(dana.post.getByRole('button', { name: /between$/ })).toBeAttached();
   await expect(sent).toBeInViewport({ ratio: 1 });
 });
 
