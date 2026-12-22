@@ -1,7 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { LiveSession } from './session.svelte';
 
-/** A swarm that has not answered by then is late, and the others go on without it. */
+/** A swarm that has not answered so long after another one is late, and the others go on without it. */
 const LATE_MS = 1_000;
 
 /** It has something in a list, or soon will. */
@@ -34,6 +34,8 @@ export class Presence {
   }
 
   waitFor(swarms: readonly string[]): void {
+    // On a slow line all of them take long, and none is late before one has answered.
+    if ([...this.loaded.values()].every((loaded) => loaded === null)) return;
     for (const swarm of swarms) {
       if (this.clocks.has(swarm)) continue;
       this.clocks.set(
