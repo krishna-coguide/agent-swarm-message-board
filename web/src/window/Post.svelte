@@ -383,15 +383,16 @@
   });
 
   /** Before its text is drawn it is too low to be scrolled there. */
-  const atItsPlace: Attachment<HTMLElement> = (box) => {
+  const atItsPlace: Attachment = (comments) => {
+    const box = comments.parentElement;
     const wanted = untrack(() => (isComment ? 0 : top));
-    if (wanted === 0) return;
+    if (!box || wanted === 0) return;
     const watcher = new ResizeObserver(() => {
-      if (box.querySelector('.first, .bars, .markdown:empty')) return;
+      if (box.querySelector('.first, .markdown:empty')) return;
       box.scrollTo({ top: wanted, behavior: 'instant' });
       watcher.disconnect();
     });
-    for (const child of box.children) watcher.observe(child);
+    for (const child of box.children) if (child !== room) watcher.observe(child);
     return () => watcher.disconnect();
   };
 
@@ -468,7 +469,6 @@
     scrolled = scroll?.scrollTop ?? 0;
     onscrolled(scrolled);
   }}
-  {@attach atItsPlace}
 >
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
@@ -536,6 +536,7 @@
     <div
       class="comments"
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
+      {@attach atItsPlace}
       {@attach isComment && triesRoom}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}

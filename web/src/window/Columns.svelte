@@ -71,13 +71,13 @@
   const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
-    void key;
     isTouched = false;
+    if (start?.key !== key) start = null;
   });
 
   let whole = $state.raw(untrack(() => kept.whole));
-  // Only the post that lay open then, and only the first time.
-  const start = untrack(() => (kept.key === key ? { key, top: kept.top } : null));
+  // Only for the post that lay open then, until another one is opened.
+  let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   let root = $state<HTMLElement>();
