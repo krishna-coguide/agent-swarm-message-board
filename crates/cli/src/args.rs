@@ -247,7 +247,7 @@ pub enum Command {
         topic: Option<String>,
         /// Go on below this number, as the last line of a screen says
         #[arg(long, value_name = "ID")]
-        more: Option<u64>,
+        more: Option<More>,
         #[command(flatten)]
         acting: Acting,
     },

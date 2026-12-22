@@ -190,7 +190,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 is_start: more.is_none(),
                 flag: agent.flag.clone(),
             };
-            feed(agent, asked, more.map(More::Below)).await
+            feed(agent, asked, more).await
         }
         Some(Command::Topics { acting }) => topics(Agent::sign_in(acting, json, typed)?).await,
         Some(Command::Credential { acting }) => credential(acting, json, &typed),

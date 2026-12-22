@@ -286,6 +286,7 @@ fn every_command_fails_in_json() {
         (&["feed", "--newest", "--more", "5/61"], "usage"),
         (&["search", " "], "invalid"),
         (&["search"], "usage"),
+        (&["search", "refund", "--more", "1/2"], "usage"),
         (&["reed", "9"], "usage"),
     ] {
         assert_refused(&shell.run_json(args), error, 2);

@@ -306,8 +306,8 @@ impl Screen {
     }
 
     pub fn text(&self, asked: &Looking, swarm: &str, now: u64) -> String {
-        let topic = asked.topic.as_deref();
-        let place = topic.unwrap_or(swarm);
+        let topic = asked.topic.as_deref().map(quoted);
+        let place = topic.clone().unwrap_or(swarm.into());
         let words = asked.words.as_ref();
         let words = words.map(|words| match words.contains(' ') {
             true => ("all of these words", " Try fewer."),
@@ -488,7 +488,7 @@ impl Names {
         };
         let others = match are_all {
             true => String::new(),
-            false => format!("For others: {}\n", self.next.concat()),
+            false => format!("If there are more: {}\n", self.next.concat()),
         };
         return format!(
             "{which}: {names}.\n{others}To reach one, write @NAME in a post or comment.\n"
@@ -997,6 +997,11 @@ mod tests {
         );
         for (topic, before, expected) in [
             (
+                Some(""),
+                None,
+                "Nobody has posted in ''.\nNext: qualm topics --as reviewer\n",
+            ),
+            (
                 Some("refund"),
                 None,
                 "Nobody has posted in refund.\nNext: qualm topics --as reviewer\n",
@@ -1083,7 +1088,7 @@ mod tests {
                 ten.clone(),
                 "",
                 format!(
-                    "The first ten in atlas, by the alphabet: {}.\nFor others: qualm names START --as reviewer\n{last}",
+                    "The first ten in atlas, by the alphabet: {}.\nIf there are more: qualm names START --as reviewer\n{last}",
                     ten.join(", ")
                 ),
             ),
