@@ -1,4 +1,4 @@
-import { remember, swarms } from '../remembered';
+import { mark, remember, swarms } from '../remembered';
 import type { Session } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
@@ -9,6 +9,8 @@ export class LiveSession implements Session {
   refusal = $state.raw<Session['refusal']>(null);
   /** Since when each try to come in has failed, in ms. A board says so itself. */
   offlineSince = $state.raw<number | null>(null);
+  /** Sent away, and not yet refused for good. */
+  isAway = $state.raw(false);
   /** The same as `board`. While nobody is let in it holds only what she typed. */
   private last = $state.raw<LiveBoard | null>(null);
   /** Of other names, for whose words this browser had no room. They wait here for them. */
@@ -16,7 +18,7 @@ export class LiveSession implements Session {
   private connection: Connection | undefined;
 
   constructor(readonly swarm: string) {
-    this.connect();
+    void this.connect();
   }
 
   get writing(): Session['writing'] {
@@ -28,10 +30,17 @@ export class LiveSession implements Session {
     return [this.last, ...this.left].some((board) => board?.unkept);
   }
 
-  /** Also when the door has let somebody in again. */
-  connect(): void {
+  /** False before `connect` and after `rest`. */
+  get hasLine(): boolean {
+    return this.connection !== undefined;
+  }
+
+  /** Also when the door has let somebody in again. Answers with the refusal, or null for a welcome. */
+  connect(): Promise<Session['refusal']> {
+    const { promise, resolve } = Promise.withResolvers<Session['refusal']>();
     this.connection?.close();
     this.refusal = null;
+    this.isAway = false;
     this.offlineSince = null;
     const connection = new Connection(socketOf(this.swarm), {
       welcomed: (name, takesFiles) => {
@@ -41,7 +50,7 @@ export class LiveSession implements Session {
           // or another, was remembered before, so this is nobody's wish: no word goes out under it.
           connection.close();
           this.leave('foreign');
-          return;
+          return resolve('foreign');
         }
         remember({ swarm: this.swarm, name });
         if (this.last?.me !== name) {
@@ -53,21 +62,38 @@ export class LiveSession implements Session {
         }
         this.board = this.last;
         this.offlineSince = null;
+        this.isAway = false;
         this.board.connected(connection, takesFiles);
+        resolve(null);
       },
       heard: (message) => this.last?.heard(message) ?? false,
       lost: () => this.last?.lost(),
-      sentAway: () => this.leave(null),
+      sentAway: () => {
+        // Whatever new password was made here, it was used now or replaced.
+        if (this.last) mark({ swarm: this.swarm, name: this.last.me }, 'untried', false);
+        this.leave(null);
+        this.isAway = true;
+      },
       unreached: () => (this.offlineSince ??= Date.now()),
       shutOut: (refusal) => {
         this.last?.shutOut(refusal);
         // A page that is too old says so beside what stands there.
         if (refusal === 'unexpected' || refusal.code === 'version') this.refusal = refusal;
         else this.leave(refusal);
+        resolve(refusal);
       },
     });
     this.connection = connection;
     connection.open();
+    return promise;
+  }
+
+  /** While the door signs her in with another password. What she typed stays. */
+  rest(): void {
+    this.connection?.close();
+    this.connection = undefined;
+    this.leave(null);
+    this.isAway = false;
   }
 
   close(): void {

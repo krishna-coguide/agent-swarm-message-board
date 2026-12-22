@@ -1,0 +1,207 @@
+import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { buildServer, Server } from './program';
+
+// A new password for somebody who is signed in, against the server itself.
+
+test.beforeAll(buildServer);
+
+let server: Server;
+test.beforeEach(async () => {
+  server = new Server();
+  await server.start();
+});
+test.afterEach(async () => {
+  await server.stop();
+  server.remove();
+});
+
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const newPassword = (page: Page) => page.getByLabel('Your new password');
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const window = (page: Page) => page.getByRole('button', { name: 'Settings' });
+const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
+
+/** Opens the menu, and has the new password in the hand. */
+async function make(page: Page): Promise<string> {
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await expect(page.getByText('Your password works until you use the new one.')).toBeVisible();
+  await press(page, 'Make a new one');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  return newPassword(page).inputValue();
+}
+
+/** In a browser of her own. The door says what it thinks of the password. */
+async function signIn(browser: Browser, password: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(`${server.door}?back`);
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');
+  await page.getByLabel('Your password').fill(password);
+  await page.getByLabel('Your password').press('Enter');
+  return page;
+}
+
+/** Tells whether the door has ever stood in a tab. */
+async function watchDoor(context: BrowserContext): Promise<Page[]> {
+  const seen: Page[] = [];
+  await context.exposeBinding('doorSeen', ({ page }) => void seen.push(page));
+  await context.addInitScript(() => {
+    const look = () => {
+      if (document.querySelector('#name, #key')) void (window as never as Seen).doorSeen();
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+  });
+  return seen;
+}
+type Seen = { doorSeen(): Promise<void> };
+
+test('both work until the old one is ended, and then only the new one does', async ({
+  page,
+  browser,
+}) => {
+  const said: string[] = [];
+  page.on('console', (message) => said.push(message.text()));
+  const old = await server.joined(page, 'dana');
+  const made = await make(page);
+  expect(made).not.toBe(old);
+  const other = await signIn(browser, old);
+  await expect(window(other)).toBeVisible();
+
+  // Loaded anew it makes no other one, and nothing has happened.
+  await page.reload();
+  await expect(window(page)).toBeVisible();
+  await press(page, 'Settings');
+  await press(page, 'New password');
+  await expect(page.getByText('If you made one before and never used it')).toBeVisible();
+  await press(page, 'Make a new one');
+  const last = await newPassword(page).inputValue();
+  expect(last).not.toBe(made);
+
+  await press(page, 'End the old one');
+  await expect(page.getByRole('status')).toHaveText('Is it saved? I can show it only now.');
+  await press(page, 'It is saved, end the old one');
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+  await expect(newPassword(page)).toHaveValue(last);
+  await expect(door(other)).toBeVisible();
+  for (const [password, isGood] of [
+    [old, false],
+    [made, false],
+    [last, true],
+  ] as const) {
+    const third = await signIn(browser, password);
+    if (isGood) await expect(window(third)).toBeVisible();
+    else await expect(third.getByRole('status')).toHaveText('I cannot see that it is you.');
+  }
+
+  // Nowhere but in the field and the cookie.
+  const kept = () =>
+    page.evaluate(() =>
+      JSON.stringify([
+        { ...localStorage },
+        { ...sessionStorage },
+        history.state,
+        document.title,
+        location.href,
+      ]),
+    );
+  const everywhere = () => [server.log, ...said].join();
+  for (const password of [old, made, last])
+    expect((await kept()) + everywhere()).not.toContain(password);
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+  expect(await page.content()).not.toContain(last);
+});
+
+test('used elsewhere first: her page goes on by itself, and no tab of hers sees the door', async ({
+  page,
+  context,
+  browser,
+}) => {
+  await server.joined(page, 'dana');
+  const seen = await watchDoor(context);
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await page.goto(`${server.origin}/s/atlas/`);
+  const made = await make(page);
+  await expect(window(await signIn(browser, made))).toBeVisible();
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+  await expect(window(second)).toBeVisible();
+  expect(seen).toEqual([]);
+});
+
+test('the answer comes late: another tab waits without the door, another browser is there at once', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const old = await server.joined(page, 'dana');
+  const elsewhere = await signIn(browser, old);
+  await expect(window(elsewhere)).toBeVisible();
+  const seen = await watchDoor(context);
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await page.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await press(page, 'Copy password');
+  const held = Promise.withResolvers<null>();
+  await page.route('**/sign-in', async (route) => {
+    const before = await context.cookies();
+    const response = await route.fetch();
+    // Playwright gives the browser the new cookie at once. It comes only with the answer.
+    await context.addCookies(before);
+    await held.promise;
+    await route.fulfill({ response });
+  });
+  await press(page, 'End the old one');
+  await expect(door(elsewhere)).toBeVisible();
+  await expect(second.getByRole('status', { name: 'Loading' })).toBeVisible();
+  const third = await context.newPage();
+  await third.goto(`${server.origin}/s/atlas/`);
+  await expect(third.getByRole('status', { name: 'Loading' })).toBeVisible();
+  held.resolve(null);
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+  for (const tab of [second, third]) {
+    await expect(tab.getByRole('status', { name: 'Loading' })).toHaveCount(0);
+    await expect(window(tab)).toBeVisible();
+  }
+  expect(seen).toEqual([]);
+});
+
+test('no answer: it says what is certain, asks before she leaves, and goes on by itself', async ({
+  page,
+}) => {
+  await server.joined(page, 'dana');
+  await make(page);
+  await press(page, 'End the old one');
+  let isLost = true;
+  await page.route('**/sign-in', async (route) => {
+    // It arrives, and only the answer is lost.
+    const response = await route.fetch();
+    await route.fulfill(isLost ? { status: 503 } : { response });
+  });
+  await press(page, 'It is saved, end the old one');
+  await expect(heading(page)).toHaveAccessibleName('The new one works. The old one may, too.');
+  const asked = page.waitForEvent('dialog');
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  await (await asked).dismiss();
+  isLost = false;
+  await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
+});
+
+test('a newer one was made meanwhile: she reads that this one is worth nothing, and is still in', async ({
+  page,
+  context,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await make(second);
+  await press(page, 'Copy password');
+  await press(page, 'End the old one');
+  await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
+  await expect(page.getByText('You are still signed in here.')).toBeVisible();
+  await expect(newPassword(page)).toHaveCount(0);
+  await press(page, 'Back to atlas');
+  await expect(window(page)).toBeVisible();
+});

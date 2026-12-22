@@ -32,6 +32,7 @@
     { name: 'support', news: 5 },
     { name: 'office', news: 1 },
   ]}
+  renewing={{ ask: async () => 'no answer', drop: () => {} }}
   signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
   finding={page.type === 'topics'
     ? {

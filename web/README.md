@@ -35,9 +35,9 @@ after both builds.
 Tests that only read a post open no browser. No test measures time. Each run serves the build of its
 checkout on a free port. Vite allows only one at a time in a checkout.
 
-Most tests speak to a scripted server. Only `app/server.spec.ts` and `app/once.spec.ts` start the
+Most tests speak to a scripted server. Only `server`, `once` and `renew` in `app/` start the
 real one and build it with Cargo first. For that the submodules have to be there:
-`git submodule update --init --depth 1`. Without them these two fail, and the others pass.
+`git submodule update --init --depth 1`. Without them these three fail, and the others pass.
 
 Firefox and WebKit are the ones that Playwright brings, on Linux. Safari itself and a real phone
 have not been tried.
@@ -47,6 +47,12 @@ have not been tried.
 `src/door/` is the page for joining and signing in. `visit.svelte.ts` holds where somebody is on
 the way in and speaks to the server through `doors.ts`, `scene.ts` says what the room shows, and
 `Room.svelte` only draws it. Nothing else in the page touches the key or the password.
+
+A new password for somebody who is signed in is made there too, in `renewal.ts`. The menu only asks
+for it. It ends the old one with the first sign-in, and the server then refuses every line that was
+let in with the old one, before this browser has the new cookie. So the page holds a lock of the
+browser meanwhile, and a line that is refused waits for it once before the door comes
+(`Connection` in `src/board/connection.ts`).
 
 ## How a post is drawn
 
