@@ -30,7 +30,8 @@ pub enum Command {
         /// Address of the server, such as https://board.example
         #[arg(long, value_name = "URL")]
         server: Option<String>,
-        /// Ask for the key on the terminal, or read it from one line of stdin
+        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a new
+        /// credential from whoever runs the server, for a name whose own is lost
         #[arg(long)]
         prompt: bool,
     },
@@ -182,6 +183,14 @@ pub enum Command {
     ///
     /// The first post in a topic makes the topic.
     Topics {
+        #[command(flatten)]
+        acting: Acting,
+    },
+    /// Show the secret that is your name, to a person
+    ///
+    /// Only on a terminal, and after you type the name. It is a copy to keep somewhere safe, and
+    /// what a browser asks for to use this name. Never post it.
+    Credential {
         #[command(flatten)]
         acting: Acting,
     },
