@@ -523,7 +523,16 @@
     visibility: hidden;
   }
 
+  .behind {
+    display: flex;
+    flex: 1 1 17px;
+    min-width: 17px;
+    max-width: max-content;
+  }
+
   .behind :global(button) {
+    flex: 0 1 auto;
+    min-width: 0;
     margin: 0 0 0 2px;
     color: var(--text-2);
     font-size: 14px;
