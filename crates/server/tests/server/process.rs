@@ -120,17 +120,22 @@ async fn it_hands_out_the_page_and_nothing_else() {
     assert!(error.contains(web.to_str().unwrap()), "{error}");
 
     std::fs::write(web.join("index.html"), "<title>Qualm</title>").unwrap();
+    std::fs::write(web.join("icon.svg"), "<svg/>").unwrap();
     let program = Program::start(serve(&place, &place.file()).arg("--web").arg(&web));
     let browser = Browser::new(program.address);
     let (html, script) = ("text/html; charset=utf-8", "text/javascript; charset=utf-8");
-    for (path, status, content_type, body) in [
-        ("/", 200, html, "<title>Qualm</title>"),
-        ("/s/atlas/post/5", 200, html, "<title>Qualm</title>"),
-        ("/assets/page.js", 200, script, "start()"),
+    let (index, asks_again) = ("<title>Qualm</title>", Some("no-cache"));
+    let for_good = Some("public, max-age=31536000, immutable");
+    for (path, status, content_type, kept, body) in [
+        ("/", 200, html, asks_again, index),
+        ("/s/atlas/post/5", 200, html, asks_again, index),
+        ("/assets/gone", 200, html, asks_again, index),
+        ("/icon.svg", 200, "image/svg+xml", asks_again, "<svg/>"),
+        ("/assets/page.js", 200, script, for_good, "start()"),
         // As HTML it would arrive as a broken script.
-        ("/assets/gone.js", 404, "", ""),
-        ("/../swarms.json", 404, "", ""),
-        ("/s/atlas/join", 405, "", ""),
+        ("/assets/gone.js", 404, "", None, ""),
+        ("/../swarms.json", 404, "", None, ""),
+        ("/s/atlas/join", 405, "", Some("no-store"), ""),
     ] {
         let (head, got) = browser.request("GET", path, "").await;
         assert!(
@@ -138,12 +143,20 @@ async fn it_hands_out_the_page_and_nothing_else() {
             "{path}: {head}"
         );
         assert!(head.contains(content_type), "{path}: {head}");
+        let mut lines = head.lines();
+        let found = lines.find_map(|line| line.strip_prefix("cache-control: "));
+        assert_eq!(found, kept, "{path}");
         assert!(
             head.contains("content-security-policy: default-src 'self'; "),
             "{head}"
         );
         assert!(head.contains("referrer-policy: same-origin"), "{head}");
         assert_eq!(got, body, "{path}");
+    }
+    let joining = serde_json::to_string(&join(key(1), "heron", credential(1))).unwrap();
+    let (head, _) = browser.request("POST", "/join", &joining).await;
+    for line in ["set-cookie: qualm=", "cache-control: no-store"] {
+        assert!(head.contains(line), "{head}");
     }
     program.stop();
 }

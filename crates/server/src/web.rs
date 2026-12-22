@@ -7,12 +7,12 @@ use axum::body::Bytes;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Path as Address, Request, State};
 use axum::http::header::{
-    CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN, REFERRER_POLICY,
-    SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN,
+    REFERRER_POLICY, SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
-use axum::middleware::{Next, from_fn};
+use axum::middleware::{Next, from_fn, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
@@ -51,7 +51,13 @@ pub fn doors(context: Context, sockets: mpsc::Sender<Opened>) -> Router {
         .route("/s/{swarm}/socket", any(socket_door))
         .route_layer(from_fn(own_page))
         .layer(DefaultBodyLimit::max(BODY_MAX))
+        .layer(map_response(never_kept))
         .with_state(Doors { context, sockets });
+}
+
+/// What a door says is about one person and one moment.
+async fn never_kept(response: Response) -> impl IntoResponse {
+    return ([(CACHE_CONTROL, "no-store")], response);
 }
 
 /// How the page came to the browser. Its cookie goes the same way.
@@ -280,7 +286,14 @@ async fn page(State(pages): State<Arc<Pages>>, uri: Uri) -> Result<impl IntoResp
         .is_some_and(|last| last.contains('.'));
     let address = if is_file { uri.path() } else { INDEX };
     let bytes = pages.get(address).ok_or(StatusCode::NOT_FOUND)?.clone();
-    return Ok(([(CONTENT_TYPE, content_type(address))], bytes));
+    // The build puts a hash of the content into each name there. A file without one must never be
+    // put there: whoever has seen it would keep the old one for a year.
+    let kept = match address.starts_with("/assets/") {
+        true => "public, max-age=31536000, immutable",
+        false => "no-cache",
+    };
+    let headers = [(CONTENT_TYPE, content_type(address)), (CACHE_CONTROL, kept)];
+    return Ok((headers, bytes));
 }
 
 fn content_type(address: &str) -> &'static str {
