@@ -21,6 +21,8 @@
     board: Board;
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
+    /** The topic she stood in, if nobody has posted there. */
+    topic: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
@@ -28,7 +30,7 @@
     /** Whom it will tell, and who had asked. */
     onsent: (sent: PostSent, told: string[], asker: string | null) => void;
   };
-  let { board, about, isPhone, outline, onclose, onsent }: Props = $props();
+  let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -40,7 +42,20 @@
 
   /** Sent and not stored for certain. It stands here before any draft, also after a crash. */
   const sent = $derived(board.unsettled.find(isPost));
-  const text = $derived(sent?.call ?? draft);
+  /** The post begins with it. It becomes part of the draft with the first change: she may leave
+   * without a word, and the next post is about something else. */
+  let carried = $state.raw(untrack(() => (sent || draft.title || draft.body ? null : topic)));
+  const text = $derived(
+    sent?.call ??
+      (carried === null
+        ? draft
+        : {
+            title: draft.title,
+            body: draft.body,
+            topics: [...new Set([...draft.topics, carried])],
+            new_topics: draft.new_topics,
+          }),
+  );
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
@@ -126,7 +141,7 @@
       isThrownAway: thrownAway !== null,
       isOffline: board.offlineSince !== null,
       problem:
-        titleProblem(text.title) ??
+        titleProblem(text.title, 'The title is ') ??
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem,
@@ -157,6 +172,8 @@
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
     const { body } = changed;
+    if (carried !== null) changed = { topics: [...text.topics], ...changed };
+    carried = null;
     left = null;
     thrownAway = null;
     if (sent) {
@@ -318,7 +335,9 @@
       {@render small()}
     {/if}
     <p class="end" data-part="leaves">
-      {#if !sent && draft.changedAt !== null}<span>Draft kept</span>{/if}
+      {#if sent ? sent.state.type === 'refused' : draft.changedAt !== null}<span>
+          Draft kept
+        </span>{/if}
       <button type="button" aria-label="Close" onclick={onclose}>
         <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
       </button>
@@ -346,7 +365,6 @@
           topics={board.topics?.topics ?? []}
           offeredFirst={open?.topics ?? []}
           {isFirst}
-          doubtful={foot.says === 'near' ? foot.topic : null}
           {isLocked}
           onadd={add}
           onremove={remove}

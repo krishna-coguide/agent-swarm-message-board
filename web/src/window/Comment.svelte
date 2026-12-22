@@ -11,7 +11,9 @@
   type Props = {
     board: Board;
     comment: Item;
-    /** Whom it answers, if not the post. */
+    /** It answers another comment, not the post. */
+    isAnswer?: boolean;
+    /** Whom it answers. Null if that comment is not loaded. */
     answers: string | null;
     /** How far it is set in, under what it answers. */
     step: number;
@@ -23,7 +25,17 @@
     note?: string | null;
     onreply: () => void;
   };
-  let { board, comment, answers, step, lines, isFound, note = null, onreply }: Props = $props();
+  let {
+    board,
+    comment,
+    isAnswer = false,
+    answers,
+    step,
+    lines,
+    isFound,
+    note = null,
+    onreply,
+  }: Props = $props();
 
   // A short one is shown whole, however many blocks it has.
   const LONG_CHARS = 400;
@@ -56,7 +68,16 @@
   <div class="said">
     <header>
       <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
-      {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
+      {#if isAnswer}
+        <span class="to">
+          <Icon name="reply" size={14} />
+          {#if answers}
+            <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
+          {:else}
+            an earlier comment
+          {/if}
+        </span>
+      {/if}
       {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
         {#if comment.author !== board.me}

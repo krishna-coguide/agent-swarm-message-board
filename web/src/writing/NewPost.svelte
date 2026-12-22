@@ -33,7 +33,7 @@
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, width, onclose, onopen, onsit }: Props = $props();
+  let { board, about, topic, width, onclose, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -133,7 +133,7 @@
       {onopen}
     />
   {:else}
-    <Write {board} {about} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
+    <Write {board} {about} {topic} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
   {/if}
 </section>
 

@@ -402,6 +402,11 @@ export class ScriptedBoard implements Board {
 
   #toRow(item: Item): Row {
     const comments = this.items.filter(({ kind }) => 'on' in kind && kind.on === item.item);
+    const { kind } = item;
+    const [on, to] =
+      kind.type === 'comment'
+        ? [kind.on, kind.to].map((number) => this.items.find((other) => other.item === number))
+        : [];
     return {
       listed: {
         ...item,
@@ -410,8 +415,8 @@ export class ScriptedBoard implements Board {
         files: item.files.length,
       },
       topics: item.topics,
-      on_author:
-        this.items.find((post) => 'on' in item.kind && post.item === item.kind.on)?.author ?? null,
+      on_author: on?.author ?? null,
+      to_author: to === on ? null : (to?.author ?? null),
       comments: comments.length,
       last_item: comments.at(-1)?.item ?? 0,
       last: comments.at(-1)?.posted_at ?? 0,
