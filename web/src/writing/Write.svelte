@@ -13,6 +13,7 @@
   import { filesProblem } from './filesProblem';
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
+  import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
@@ -38,6 +39,7 @@
 
   let title = $state<Title>();
   let field = $state<Text>();
+  let topicRow = $state<Topics>();
   let reading = $state(false);
   let isNoteBehind = $state(true);
 
@@ -251,12 +253,17 @@
     field?.focus();
   }
 
+  /** Where the name stands in the text already, only the `@` is missing. */
   function tell(name: string): void {
-    field?.insert(0, `@${name}, `);
+    const place = findUnheard(text.body, [name]);
+    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
+    else field?.insert(0, `@${name}, `);
   }
 
   function send(): void {
     if (left !== null) wake();
+    // It cannot be added afterwards, so she sees it stand there before the next press posts.
+    else if (topicRow?.takeTyped()) return;
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -417,6 +424,7 @@
       <!-- Above the text, but Tab leads from the title into the text first. -->
       <div class="topics">
         <Topics
+          bind:this={topicRow}
           {chosen}
           topics={board.topics?.topics ?? []}
           offeredFirst={open?.topics ?? []}
@@ -426,6 +434,7 @@
           onfiles={board.takesFiles ? addFiles : undefined}
           onremove={remove}
           onenter={() => field?.focus()}
+          onsend={send}
         />
       </div>
     </div>

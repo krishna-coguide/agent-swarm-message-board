@@ -92,20 +92,26 @@ export class Morning {
   );
 
   #isNameOut = $state(false);
-  /** What stands in the line before she has written anything: with one other here, her first words
-   * are for him. It is hers only once something follows it, so until then it is neither kept nor
-   * sent. Once she has taken it out, it does not come back. */
-  readonly greeting = $derived.by((): string => {
+  /** The only other one here, as long as he has not said anything: without his name he hears nothing
+   * of what she says. */
+  readonly silent = $derived.by((): string | null => {
     const [name] = this.others;
-    const isFirst = this.on === null && this.said.length === 0 && !this.sent;
-    return name && this.others.length === 1 && isFirst && !this.#isNameOut ? greetingOf(name) : '';
+    const hasSpoken = this.said.some(({ author }) => author === name);
+    return name && this.others.length === 1 && !hasSpoken ? name : null;
   });
 
-  /** Her words, which are the title of a post. */
-  write(words: string): void {
+  /** What stands in the line before she has written anything: his name. It is hers only once something
+   * follows it, so until then it is neither kept nor sent. Once she has taken it out, it does not
+   * come back. */
+  readonly greeting = $derived(
+    this.silent && !this.sent && !this.#isNameOut ? greetingOf(this.silent) : '',
+  );
+
+  /** What of the line is hers. */
+  ownOf(shown: string): string {
     const greetings = this.others.map(greetingOf);
-    this.#isNameOut = !greetings.some((greeting) => words.startsWith(greeting));
-    this.draft.title = greetings.includes(words) ? '' : words;
+    if (greetings.length) this.#isNameOut = !greetings.some((words) => shown.startsWith(words));
+    return greetings.includes(shown) ? '' : shown;
   }
 
   /** At most ten, in their places. */
@@ -133,8 +139,14 @@ export class Morning {
 
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
-    // A text begun under New post would be sent without anybody seeing it here.
-    if (this.#rows.length === 0) return this.#newPost.body === '';
+    // A text begun under New post would be sent without anybody seeing it here, and one that was not
+    // stored would be forgotten.
+    if (this.#rows.length === 0) {
+      const isUnstored = this.#board.unsettled.some(
+        ({ call }) => call.type === 'post' && call.body,
+      );
+      return this.#newPost.body === '' && !isUnstored;
+    }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;
     const [post] = this.said;
