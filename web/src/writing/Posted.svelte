@@ -546,7 +546,7 @@
       left: 18px;
       height: 44px;
       border-radius: 11px;
-      text-align: center;
+      justify-content: center;
     }
 
     .scroll {
