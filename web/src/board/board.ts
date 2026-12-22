@@ -36,7 +36,7 @@ export type Board = {
   /** In this browser, by this name. */
   isRead(row: Row): boolean;
   /** Called when the text is shown. */
-  markRead(item: Item): void;
+  markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what

@@ -51,3 +51,37 @@ test('Back finds the page as it was left, also after a post on it was read', asy
   await expect(page(at).locator('article')).toHaveCount(before.length);
   expect(await names(at)).toEqual(before);
 });
+
+test('what is new falls as in the side, and all stands where it stood', async ({ page: at }) => {
+  await open(at, '?case=quiet');
+  const piece = (name: string) => page(at).getByRole('article').filter({ hasText: name });
+  const beside = (name: string) =>
+    at.getByRole('navigation', { name: 'Lists' }).getByRole('link', { name });
+  await expect(page(at).getByRole('heading', { name: '6 new for you' })).toBeVisible();
+  await expect(piece('customers')).toContainText('3 new');
+  const before = await names(at);
+  // Whoever opens the topic has seen all of it.
+  await piece('customers').getByRole('link', { name: 'The bakery in Lyon' }).click();
+  await expect(at.getByRole('region', { name: 'Open post' })).toContainText('The bakery in Lyon');
+  await at.goBack();
+  await expect(page(at).getByRole('heading', { name: '3 new for you' })).toBeVisible();
+  await expect(piece('customers')).toContainText('The bakery in Lyon');
+  await expect(piece('customers')).not.toContainText('new');
+  await expect(beside('customers')).toHaveAccessibleName('customers');
+  await expect(piece('releases')).toContainText('2 new');
+  await expect(beside('releases')).toHaveAccessibleName('releases, 2 new');
+  expect(await names(at)).toEqual(before);
+});
+
+test('on the phone what is found and out of sight is one press away', async ({ page: at }) => {
+  await at.setViewportSize({ width: 390, height: 500 });
+  await open(at, '');
+  await at.keyboard.press('/');
+  await at.keyboard.type('time');
+  const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
+  await expect(page(at).getByRole('link', { name: 'timezones', exact: true })).toBeInViewport();
+  await expect(other).not.toBeInViewport();
+  await at.getByRole('button', { name: 'delivery-times ↑' }).click();
+  await expect(other).toBeInViewport();
+  await expect(field(at)).toBeFocused();
+});

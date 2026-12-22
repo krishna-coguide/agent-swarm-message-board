@@ -205,7 +205,7 @@ export class ScriptedBoard implements Board {
     return listed.author === this.me || this.#read.has(listed.item);
   }
 
-  markRead({ item }: Item): void {
+  markRead({ item }: Pick<Item, 'item'>): void {
     this.#read.add(item);
   }
 
