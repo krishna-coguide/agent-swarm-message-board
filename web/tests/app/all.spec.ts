@@ -343,6 +343,36 @@ test('a swarm that nobody hears says so in place of its number, also behind her 
   await expect(hers.getByRole('link', { name: 'platform, no connection' })).toBeVisible();
 });
 
+test('what stands in the side of a swarm that nobody hears goes one step darker, and nothing else', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['refunds'], T + 1);
+  support.store('heron', null, 'Promises', ['promises'], T + 2);
+  for (const server of [platform, support]) server.speaking = ['heron'];
+  support.followedTopics = ['answers'];
+  await page.goto('/');
+  const link = (name: RegExp) => lists(page).getByRole('link', { name });
+  const colours = () =>
+    Promise.all(
+      [/^refunds/, /^platform/, /^promises/, /^answers/, /^support/].map((name) =>
+        link(name).evaluate((row) => getComputedStyle(row).color),
+      ),
+    );
+  await expect(link(/^answers/)).toBeVisible();
+  await expect(link(/^promises/)).toBeVisible();
+  await expect(link(/^refunds/)).toBeVisible();
+  const [as] = await colours();
+  expect(await colours()).toEqual([as, as, as, as, as]);
+  await support.cut();
+  await expect(link(/^support, no connection/)).toBeVisible();
+  const [, , quiet] = await colours();
+  expect(quiet).not.toBe(as);
+  expect(await colours()).toEqual([as, as, quiet, quiet, quiet]);
+  await waitOnce(page);
+  await expect.poll(colours).toEqual([as, as, as, as, as]);
+});
+
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
   page,
   swarms: { support },

@@ -147,6 +147,8 @@
       return (moving.answerOf(board)?.total ?? 0) > shown.length;
     }),
   );
+  /** Nobody hears of that swarm now. What stands here of it is from before. */
+  const isQuiet = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
   const unheard = $derived(
     swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
   );
@@ -241,15 +243,16 @@
   icon: IconName | null,
   count: number | 'many',
   href: string,
+  isOld = false,
 )}
   <a
-    class="link"
+    class={{ link: true, quiet: isOld }}
     {href}
     aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
     aria-label={count ? `${name}, ${amount(count)} new` : name}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isOld} />{/if}
     <span class="name">{name}</span>
     {#if count}
       <span class={{ count: true, you: source.type === 'inbox' }}>{amount(count)}</span>
@@ -315,6 +318,7 @@
             {rest}
             {isWide}
             isSmall={isStrip}
+            isQuiet={isQuiet(board.swarm)}
             onclick={fold}
           />
         {/each}
@@ -335,13 +339,14 @@
         {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
           {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
           {const href = $derived(leadTo(board.swarm, source))}
-          {@render link(board, source, source.name, icon, newsIn(board, source), href)}
+          {const isOld = $derived(isQuiet(board.swarm))}
+          {@render link(board, source, source.name, icon, newsIn(board, source), href, isOld)}
         {/each}
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
       {#each swarms as { name, news, word } (name)}
         <a
-          class="link"
+          class={{ link: true, quiet: word }}
           aria-current={markOf(name)}
           aria-label={word ? `${name}, ${word}` : news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
@@ -476,6 +481,14 @@
     &[aria-current] > :global(svg) {
       color: var(--text-1);
     }
+  }
+
+  /* The ground shows through a bird, and it keeps its colour: grey is whoever is badly rated. */
+  .quiet:not(:hover, [aria-current]) {
+    --clear: 55%;
+    --haze: var(--ground);
+
+    color: var(--text-3);
   }
 
   .link .name,
