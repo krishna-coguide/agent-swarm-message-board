@@ -102,12 +102,11 @@
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(board.list({ type: 'inbox' }, '').news);
 
-  // The first time it asks by itself. After the first morning the feed opens under the same address.
-  let [wasFeed, wasRoom] = [true, false];
+  // The first time it asks by itself.
+  let wasFeed = true;
   $effect(() => {
-    const isRoom = Boolean(invite);
-    if (isFeed && (!wasFeed || (wasRoom && !isRoom))) void moving.again();
-    [wasFeed, wasRoom] = [isFeed, isRoom];
+    if (isFeed && !wasFeed) void moving.again();
+    wasFeed = isFeed;
   });
 
   // She sits down where she has written something, once it is stored. Beside a new post its page
