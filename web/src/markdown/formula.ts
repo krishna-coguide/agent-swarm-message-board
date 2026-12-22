@@ -1,5 +1,5 @@
 import temml from 'temml';
-import { MAX_COPIES, MAX_ELEMENTS, MAX_LEVELS } from './bounds';
+import { MAX_COPIES, MAX_FILLED, MAX_LEVELS, mostElements } from './bounds';
 import { BLANK, countIn, unturnedIn } from './hidden';
 import type { Formula, Look, Part, Setting, Sign, SignStyle } from './tree';
 
@@ -43,7 +43,7 @@ export function readFormula(raw: string, tex: string, isOwn: boolean): Formula |
   // Temml has lines only in a table: a `\\\\` without one would run two of them into each other.
   const inLines = `\\begin{darray}{l}${unnamed}\\end{darray}`;
   const signs =
-    signsOf(unnamed, isOwn) ?? (isOwn && unnamed.includes('\\\\') ? signsOf(inLines, true) : null);
+    signsOf(unnamed, isOwn) ?? (unnamed.includes('\\\\') ? signsOf(inLines, isOwn) : null);
   if (!signs) return null;
   const rows = rowsOf(signs);
   return {
@@ -59,10 +59,8 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
   const names = Array.from(tex.matchAll(COMMAND), ([, name = '']) => name);
   if (names.some((name) => HIDING.has(name) || name.includes('@'))) return null;
   if (names.filter((name) => COPYING.has(name)).length > MAX_COPIES) return null;
-  // Temml fills short rows up to the widest, and only then could we count.
   const rows = tex.split(/\\\\|\\cr(?![a-zA-Z])/);
-  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_ELEMENTS)
-    return null;
+  if (rows.length * Math.max(...rows.map((row) => row.split('&').length)) > MAX_FILLED) return null;
   // In TeX the rest of the line would be a comment.
   const source = tex.replace(/\\[^]|%/g, (found) => (found === '%' ? '\\%' : found));
   try {
@@ -73,7 +71,7 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
       maxExpand: 200,
       maxSize: [MAX_LENGTH_EM, 20],
     }) as Node;
-    const signs = new Signs(isOwn).read(tree);
+    const signs = new Signs(isOwn, mostElements(tex.length)).read(tree);
     return isWhole(source, signs) ? signs : null;
   } catch {
     return null;
@@ -148,6 +146,10 @@ const STYLES: Record<SignStyle, RegExp> = {
 };
 // Our font has no such sign, and in the one behind it WebKit finds no large form and draws nothing.
 const NEVER_LARGE = /[\u2a07\u2a08\u2a0a\u2a0b\u2a0d-\u2a10\u2a12-\u2aff]/;
+const LARGE = /[\u220f-\u2211\u222b-\u2233\u22c0-\u22c3\u2a00-\u2a1f]/;
+const LOW = /^m(?:ath|row|style|i|n|o|text|space|sub|sup|subsup|over)$/;
+// Where a minus stands, and the middle of a bracket.
+const AXIS_EM = 0.25;
 const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
@@ -174,7 +176,10 @@ class Signs {
   /** Since the last sign that one can see. */
   private room = 0;
 
-  constructor(private readonly isOwn: boolean) {}
+  constructor(
+    private readonly isOwn: boolean,
+    private readonly most: number,
+  ) {}
 
   /** `depth` counts how often it is made smaller. */
   read(node: Node, level = 1, depth = 0): Part[] {
@@ -184,15 +189,13 @@ class Signs {
     if (!type) return children.flatMap((child) => this.read(child, level, depth));
 
     this.elements += 1;
-    if (this.elements > MAX_ELEMENTS || level > MAX_LEVELS) throw new RangeError('too large');
+    if (this.elements > this.most || level > MAX_LEVELS) throw new RangeError('too large');
     if (!ELEMENTS.has(type) && !ROWS.has(type)) throw new RangeError('an unknown element');
     // Beside a number at the side, which we do not have: nothing in a post stands at the right.
     if (type === 'mtd' && String(node.style?.width).endsWith('%') && !children.length) return [];
     const attributes = node.attributes ?? {};
-    if (type === 'mo' && !children.length) {
-      if (attributes.linebreak) return [];
-      throw new RangeError('the end of a line that is none');
-    }
+    // Without it `{5\\3}` would read 53.
+    if (type === 'mo' && !children.length) throw new RangeError('the end of a line that is none');
     // A black box: without its ground nobody would see that something stands there.
     if (type === 'mspace' && 'mathbackground' in attributes) throw new RangeError('a box');
     const classes = node.classes ?? [];
@@ -224,37 +227,42 @@ class Signs {
           });
     // An empty sign still has the room of a sign, and so have empty fractions, exponents and cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
-    // Over nothing the dot of an accent would stand between two digits, and nobody has written 5.3.
-    // What somebody has put above nothing comes in a row of its own.
-    if (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign))
-      throw new RangeError('an accent over nothing');
-    // Nor may `\sfrac{}{}` make 5/3 of them. A slash that somebody has written stands by itself.
-    if (
-      type === 'mn' &&
-      drawn.some((part) => typeof part === 'string' && /^\u2044|\u2044$/.test(part))
-    )
-      throw new RangeError('a fraction of nothing');
+    // A sign that a command draws needs something it belongs to. Between 5 and 3 an accent of
+    // nothing would read 5.3, the stroke 5-3, the root 5,3 and the slash of `\sfrac` 5/3.
+    const isOnNothing =
+      // What somebody has put above nothing comes in a row of its own.
+      (ABOVE_OR_BELOW.test(type) && !hasSign(drawn[0]) && drawn.some(isOwnSign)) ||
+      (isEmpty && (type === 'msqrt' || looksOf(node).some((look) => look.startsWith('strike')))) ||
+      (type === 'mroot' && !hasSign(drawn[0])) ||
+      // A slash that somebody has written stands by itself.
+      (type === 'mn' && drawn.some((part) => /^\u2044|\u2044$/.test(wordsOf([part]))));
+    if (isOnNothing) throw new RangeError('a sign of nothing');
     if (isEmpty && type === 'mi') return [];
-    if (isEmpty && isCounted && type !== 'mroot') return drawn;
+    if (isEmpty && isCounted) return drawn;
     if (type === 'mo' && NEVER_LARGE.test(wordsOf(drawn))) settings.largeop = 'false';
     // Of a sign that can stretch WebKit draws only the first character, and "does not follow" would
     // read "follows".
     if (type === 'mo' && wordsOf(drawn).includes(STROKE)) settings.stretchy = 'false';
     if (isEmpty && type === 'mo') Object.assign(settings, { lspace: '0em', rspace: '0em' });
-    return [
-      {
-        element: elementOf(type, drawn.length),
-        settings,
-        styles:
-          isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
-        looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
-        // One empty row parts two others. Many would carry the rest out of sight.
-        children:
-          type === 'mtable'
-            ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
-            : drawn,
-      },
-    ];
+    // The sign that Temml takes for `\bar` stands too high in WebKit and is as wide as a letter.
+    if (looksOf(node).includes('accent') && drawn[0] === '\u203e') drawn[0] = '\u00af';
+    // Round something low, brackets stand as if nobody had asked them to grow.
+    if (!isCounted && drawn.every(isLow))
+      for (const part of drawn)
+        if (typeof part === 'object' && canGrow(part)) part.settings.stretchy = 'false';
+    const sign: Sign = {
+      element: elementOf(type, drawn.length),
+      settings,
+      styles:
+        isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
+      looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
+      // One empty row parts two others. Many would carry the rest out of sight.
+      children:
+        type === 'mtable'
+          ? drawn.filter((row, at) => hasSign(row) || (at > 0 && hasSign(drawn[at - 1])))
+          : drawn,
+    };
+    return [type === 'mo' && settings.minsize ? besideItsSize(sign, settings.minsize) : sign];
   }
 
   private readText(text: string): string {
@@ -291,6 +299,29 @@ const rowOf = (children: Part[]): Sign => ({
   looks: [],
   children,
 });
+
+/** WebKit makes a bracket larger by what stands above the line and below it, in proportion. Round
+ * an x, with nothing below, `\bigl(` would stand on the line. So it gets something of its own
+ * height. */
+function besideItsSize(bracket: Sign, size: string): Sign {
+  // The first in a row counts as one that opens, unless it says otherwise.
+  bracket.settings.form ??= bracket.settings.fence === 'true' ? 'prefix' : 'infix';
+  const height = `${AXIS_EM + emsOf(size) / 2}em`;
+  return rowOf([bracket, { ...rowOf([]), element: 'mspace', settings: { height } }]);
+}
+
+/** As `\left`, `\middle` and `\right` do. */
+const canGrow = ({ settings }: Sign) => settings.stretchy === 'true' && settings.form !== undefined;
+
+/** No higher than a line, with its exponents. */
+const isLow = (part: Part): boolean =>
+  typeof part === 'string' ||
+  (LOW.test(part.element) &&
+    !part.looks.includes('box') &&
+    !part.settings.minsize &&
+    (part.element === 'mo'
+      ? canGrow(part) || (part.settings.stretchy !== 'true' && !LARGE.test(wordsOf([part])))
+      : part.children.every(isLow)));
 
 const isOwnSign = (part: Part) =>
   typeof part === 'object' && part.element === 'mo' && hasSign(part);
@@ -425,7 +456,7 @@ function drawnBy(name: string): string {
         trust: false,
         maxExpand: 200,
       }) as Node;
-      words = wordsOf(new Signs(true).read(tree));
+      words = wordsOf(new Signs(true, mostElements(name.length)).read(tree));
       break;
     } catch {
       // It takes more of them.

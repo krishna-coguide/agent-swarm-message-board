@@ -189,12 +189,22 @@ test('no command puts a sign of its own between two numbers', () => {
   const nothing = ['{}', '{{}}', '{\\,}', '{\\text{}}', '{\\operatorname{}}'];
   const accents = ['dot', 'bar', 'tilde', 'vec', 'hat', 'widehat', 'overbrace', 'overrightarrow'];
   const over = accents.flatMap((name) => nothing.map((empty) => `5\\${name}${empty}3`));
+  const strokes = ['cancel', 'bcancel', 'xcancel', 'sout'].flatMap((name) =>
+    [...nothing, '{~}', '{\\text{  }}'].map((empty) => `5\\${name}${empty}3`),
+  );
+  const roots = [...nothing, '{~}'].flatMap((empty) => [`5\\sqrt${empty}3`, `5\\sqrt[3]${empty}3`]);
   const fractions = ['5\\sfrac{}{}3', '5\\sfrac{}{3}', '5\\sfrac{1}{}3'];
-  expect([...over, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual([]);
+  expect([...over, ...strokes, ...roots, '{}^{\\bar{}}3', ...fractions].filter(isDrawn)).toEqual(
+    [],
+  );
   const honest = [
     '5\\dot{x}3',
     '{}^{-}3',
     '\\cancelto{3}{2}',
+    '\\cancel{x}',
+    '\\sqrt{x}',
+    '\\sqrt[3]{x}',
+    '\\sout{100}',
     '5\\overset{n}{}3',
     '\\xrightarrow{}',
   ];
@@ -214,6 +224,35 @@ test('what is not so never reads as if it were', () => {
   expect(
     [...honest, 'a \\ne b', 'a \\notin B', 'a \\nmid b'].filter((tex) => !isDrawn(tex)),
   ).toEqual([]);
+});
+
+test('the end of a line never joins two numbers', () => {
+  const isDrawn = (tex: string) => readFormula(`$${tex}$`, tex, false) !== null;
+  const broken = [
+    '{5\\\\3}',
+    'x_{5\\\\3}',
+    '\\frac{5\\\\3}{2}',
+    '\\sqrt{5\\\\3}',
+    '\\mathrm{5\\\\3}',
+    '\\text{5\\\\3}',
+  ];
+  expect([...broken, '{5\\newline 3}'].filter(isDrawn)).toEqual([]);
+  const rows = JSON.stringify(readFormula('$5\\\\3$', '5\\\\3', false)?.rows).match(/"mtr"/g);
+  expect(rows).toHaveLength(2);
+});
+
+test('few letters never make thousands of elements', () => {
+  const isDrawn = (tex: string) => readFormula(`$$${tex}$$`, tex, true) !== null;
+  const table = (columns: number, rows: number) =>
+    `\\begin{matrix}${Array(columns).fill('1').join('&')}${'\\\\1'.repeat(rows)}\\end{matrix}`;
+  expect(isDrawn(table(105, 105))).toBe(false);
+  // An honest one with short rows, and one that is full.
+  expect(isDrawn(table(10, 20))).toBe(true);
+  expect(
+    isDrawn(
+      `\\begin{matrix}${Array(20).fill(Array(20).fill('1').join('&')).join('\\\\')}\\end{matrix}`,
+    ),
+  ).toBe(true);
 });
 
 test('an arrow keeps the length that Temml gives it', () => {

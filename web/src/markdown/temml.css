@@ -80,18 +80,15 @@
   }
 }
 
-/* WebKit puts an accent too high. */
+/* WebKit puts an accent too high. Temml's own transform leaves the line as high as before, and an
+   exponent behind it would float above its bracket. */
 @supports (-webkit-backdrop-filter: blur(1px)) {
-  .formula .wbk-acc {
-    transform: translate(0, 0.431em);
+  .formula :is(.wbk-acc, .wbk-sml-acc, .wbk-med-acc, .wbk-lrg-acc) {
+    margin-bottom: -0.431em;
   }
 
-  .formula .wbk-sml {
+  .formula :is(.wbk-sml, .wbk-sml-acc) {
     transform: translate(0.07em, 0);
-  }
-
-  .formula .wbk-sml-acc {
-    transform: translate(0.07em, 0.431em);
   }
 
   .formula .wbk-vec {
@@ -102,24 +99,16 @@
     transform: scale(0.75) translate(0.07em, 0);
   }
 
-  .formula .wbk-med {
+  .formula :is(.wbk-med, .wbk-med-acc) {
     transform: translate(0.14em, 0);
-  }
-
-  .formula .wbk-med-acc {
-    transform: translate(0.14em, 0.431em);
   }
 
   .formula .wbk-med-vec {
     transform: scale(0.75) translate(0.14em, 0);
   }
 
-  .formula .wbk-lrg {
+  .formula :is(.wbk-lrg, .wbk-lrg-acc) {
     transform: translate(0.21em, 0);
-  }
-
-  .formula .wbk-lrg-acc {
-    transform: translate(0.21em, 0.431em);
   }
 
   .formula .wbk-lrg-vec {

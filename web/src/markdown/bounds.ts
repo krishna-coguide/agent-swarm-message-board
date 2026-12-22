@@ -52,7 +52,12 @@ export function isUnbroken(block: string): boolean {
 // Of one formula. Honest ones have 30 elements and 8 levels.
 export const MAX_FORMULA = 4_000;
 export const MAX_LINE_FORMULA = 1_000;
-export const MAX_ELEMENTS = 12_000;
+// Cells of a table, with those that Temml adds to its short rows. Asked before Temml makes them: by
+// itself it could need 8 seconds for a full post, longer than the reader waits.
+export const MAX_FILLED = 12_000;
+/** Most elements of a formula by its length, so that 64 KB are never a million. A table of ten
+ * columns with twenty short rows has 266 of 107 characters, hardly anything else two for each. */
+export const mostElements = (length: number) => 50 + 3 * length;
 export const MAX_LEVELS = 12;
 // Commands in it that build their content more than once.
 export const MAX_COPIES = 3;

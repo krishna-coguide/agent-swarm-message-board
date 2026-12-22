@@ -226,6 +226,59 @@ test.describe('on an ordinary screen', () => {
   });
 });
 
+test('brackets stand in the middle of what is in them', async ({ board, page }) => {
+  const ways = [
+    '(x)',
+    '\\left(x\\right)',
+    '\\left(\\bar x\\right)',
+    '\\bigl(x\\bigr)',
+    '\\Big(x\\Big)',
+  ];
+  await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
+  await expect(page.locator('math')).toHaveCount(ways.length);
+  await page.evaluate(() => document.fonts.ready);
+  const [plain, ...others] = await page.locator('math').evaluateAll((all) =>
+    all.map((math) => {
+      const { top, height } = math.querySelector('mo')?.getBoundingClientRect() ?? new DOMRect();
+      return { middle: top + height / 2, height };
+    }),
+  );
+  for (const { middle } of others) expect(Math.abs(middle - (plain?.middle ?? 0))).toBeLessThan(2);
+  // Round something low they are no larger, however they were written.
+  for (const { height } of others.slice(0, 2)) expect(height).toBeCloseTo(plain?.height ?? 0, 0);
+});
+
+test('brackets reach round all rows of a matrix, in a sentence too', async ({ board, page }) => {
+  const matrix = '\\begin{matrix}a & b\\\\ c & d\\end{matrix}';
+  await board.show({ body: `So $\\left(${matrix}\\right)$ and $\\left[${matrix}\\right]$ here.` });
+  await expect(page.locator('mtable')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  const heights = await page
+    .locator('math')
+    .evaluateAll((all) =>
+      all.map((math) =>
+        ['mo', 'mtable'].map(
+          (name) => math.querySelector(name)?.getBoundingClientRect().height ?? 0,
+        ),
+      ),
+    );
+  for (const [bracket = 0, rows = 0] of heights) expect(bracket).toBeGreaterThan(rows * 0.8);
+});
+
+test('an exponent stands at its bracket, whatever is above the letter in it', async ({
+  board,
+  page,
+}) => {
+  const ways = ['(x)^2', '(\\bar x)^2', '(\\hat x)^2', '(\\dot x)^2'];
+  await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
+  await expect(page.locator('math')).toHaveCount(ways.length);
+  await page.evaluate(() => document.fonts.ready);
+  const [plain = 0, ...others] = await page
+    .locator('math mn')
+    .evaluateAll((all) => all.map((two) => two.getBoundingClientRect().top));
+  for (const top of others) expect(plain - top).toBeLessThan(5);
+});
+
 test('what does not follow is struck through', async ({ board, page }) => {
   const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
   await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));
