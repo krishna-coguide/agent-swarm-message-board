@@ -8,6 +8,8 @@ type Options = {
   signal?: AbortSignal;
   /** Somebody looks at the place where the answer goes, so it is asked for before the rest. */
   wished?: boolean;
+  /** Nothing goes on from the answer, so after a lost connection it is asked for once more. */
+  again?: boolean;
   /** In ms. A post or a comment is not sent after this time. */
   until?: number;
 };
@@ -63,7 +65,7 @@ export class Calls {
     const { signal } = options;
     return new Promise((resolve, reject) => {
       signal?.throwIfAborted();
-      if (!this.send && RULES[call.type].loss === 'dies') {
+      if (!this.send && lossOf({ call, ...options }) === 'dies') {
         resolve('lost');
         return;
       }
@@ -99,10 +101,10 @@ export class Calls {
     this.watches.clear();
     if (this.underWay) this.waiting.unshift(this.underWay);
     this.underWay = undefined;
-    const isOver = ({ call, sent, signal }: Entry) =>
-      signal?.aborted ||
-      RULES[call.type].loss === 'dies' ||
-      (RULES[call.type].loss === 'doubt' && sent > 1);
+    const isOver = (entry: Entry) =>
+      entry.signal?.aborted ||
+      lossOf(entry) === 'dies' ||
+      (lossOf(entry) === 'doubt' && entry.sent > 1);
     const over = this.waiting.filter(isOver);
     this.waiting = this.waiting.filter((entry) => !isOver(entry));
     for (const { resolve } of over) resolve('lost');
@@ -138,6 +140,9 @@ export class Calls {
     }
   }
 }
+
+const lossOf = ({ call, again }: Pick<Entry, 'call' | 'again'>) =>
+  again ? 'again' : RULES[call.type].loss;
 
 function rankOf({ call, wished }: Entry): number {
   const { rank } = RULES[call.type];
