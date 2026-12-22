@@ -301,7 +301,7 @@ test('a comment taller than the window shows its beginning, and what answers it 
   await expect(dana.post.getByRole('textbox')).toBeFocused();
   expect(await under()).toBeCloseTo(10, 0);
 
-  // Others after it are not shown. What she sends stands before them, and stored after them.
+  // Others after it are not shown, and what she sends stands before them.
   await page.evaluate(() => (window.board.fate = 'silence'));
   await dana.post.getByRole('textbox').fill('Then I look at that table. '.repeat(8));
   await dana.post.getByRole('textbox').press('Control+Enter');
@@ -313,8 +313,43 @@ test('a comment taller than the window shows its beginning, and what answers it 
     window.board.fate = 'stored';
     window.board.unsettled[0]?.retry();
   });
-  await expect(dana.post.getByRole('button', { name: /between$/ })).toBeAttached();
   await expect(sent).toBeInViewport({ ratio: 1 });
+});
+
+test('what she answers stands from the first moment where it will stand once stored', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await dana.open('?item=4170');
+  await page.evaluate(() => (window.board.fate = 'late'));
+  const answered = dana.post.locator('[data-comment="4170"]');
+  await answered.getByRole('button', { name: /^Reply/ }).click();
+  const text = 'Then I look at that table. '.repeat(12);
+  await dana.post.getByRole('textbox').fill(`${text}\n\n${text}`);
+  await dana.post.getByRole('textbox').press('Control+Enter');
+  const sent = dana.post.getByRole('article').filter({ hasText: 'Then I look at that table.' });
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  await expect(sent).toBeInViewport({ ratio: 1 });
+  const place = async () => {
+    const box = await sent.boundingBox();
+    return [box?.x, box?.y, box?.width, box?.height].map((edge) => Math.round(edge ?? 0));
+  };
+  const before = await place();
+  expect(before[0]).toBeGreaterThan((await answered.boundingBox())?.x ?? 0);
+  // Directly above the field, although the page is shorter until its text is drawn.
+  const [, top = 0, , height = 0] = before;
+  const box = await dana.post.locator('.scroll').boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0) - top - height).toBeLessThan(40);
+
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  await expect(sent.getByRole('button', { name: 'Reply to dana' })).toBeVisible();
+  await expect(sent.locator('.markdown > *')).toHaveCount(2);
+  expect(await place()).toEqual(before);
 });
 
 test('what is sent beside the comment somebody came for is in sight', async ({ dana, page }) => {
@@ -441,6 +476,53 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   expect(await first.boundingBox()).toEqual(place);
   await pill.click();
   await expect(comments).toHaveCount(before + 3);
+});
+
+test('whoever presses what is new or a button of the list while she writes goes on writing, and votes for nothing', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await arrive(page, 'Yes.\n\n'.repeat(50));
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.click();
+  await page.keyboard.type('Half a ');
+  // The second press finds something else there.
+  await dana.post.getByRole('button', { name: '1 new' }).dblclick();
+  await page.keyboard.type('du');
+  await dana.list.getByRole('button', { name: 'Best' }).click();
+  await expect(dana.list.getByRole('button', { name: 'Best' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.type('ck');
+  await expect(field).toHaveValue('Half a duck');
+  expect(await votes()).toEqual(before);
+});
+
+test('letters rest while she reads her own reply: they neither vote nor get into it unseen', async ({
+  dana,
+  page,
+}) => {
+  // WebKit leaves the caret in the hidden field there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open(`?item=${numberOf('@dana the customer')}`);
+  const votes = () => page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  const before = await votes();
+  const field = dana.post.getByRole('textbox');
+  await field.fill('Half a ');
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await expect(field).toBeHidden();
+  const address = page.url();
+  await page.keyboard.type('duck');
+  await dana.post.getByRole('button', { name: 'Write' }).click();
+  await expect(field).toHaveValue('Half a ');
+  expect(page.url()).toBe(address);
+  expect(await votes()).toEqual(before);
 });
 
 test('a new comment waits if it would push down what is not confirmed', async ({ dana, page }) => {

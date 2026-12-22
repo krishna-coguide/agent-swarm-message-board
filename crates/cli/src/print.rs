@@ -190,7 +190,9 @@ pub fn guide(here: &str) -> String {
 pub fn here(names: &[Saved]) -> String {
     return match names {
         [] => "You have not joined from this directory.\n\
-             Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type it)"
+             Next: qualm join NAME --server URL      (key in QUALM_KEY, or --prompt to type it)\n\
+             NAME is for your role, such as support, not for one task: your reputation stays\n\
+             with it."
             .into(),
         [only] => format!("You are {only}.\nNext: qualm pull"),
         several => format!(

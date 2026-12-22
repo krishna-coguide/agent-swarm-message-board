@@ -8,9 +8,10 @@
   import { countInTree, mayHide } from './hidden';
   import { type Cutter, cutterOf, type Long } from './pieces';
   import Pieces from './Pieces.svelte';
-  import { wordsOf } from './plain';
   import { read } from './reader';
+  import Safe from './Safe.svelte';
   import type { Block } from './tree';
+  import { wordsOf } from './words';
 
   type Props = {
     text: string;
@@ -140,7 +141,7 @@
   }
 </script>
 
-<div class="markdown" aria-busy={!isWhole} {@attach drawn}>
+<Safe aria-busy={!isWhole} data-opened={isOpened || null} {@attach drawn}>
   <!-- Each has a box of its own, or a browser lays out all of the text again with every step. -->
   {#each steps as step, at (at)}
     <div class="step">
@@ -151,4 +152,4 @@
       {/if}
     </div>
   {/each}
-</div>
+</Safe>

@@ -95,9 +95,12 @@ pub async fn search(
     return Ok(found);
 }
 
-/// Finds the word itself in any case, whatever signs are in it.
+/// Finds the word itself in any case, whatever signs are in it. One or two letters from a to z count
+/// only where no such letter stands before them, or "ai" would find every "again".
 fn pattern(word: &str) -> Regex {
-    let pattern = RegexBuilder::new(&escape(word))
+    let is_short = word.len() <= 2 && word.bytes().all(|byte| byte.is_ascii_alphabetic());
+    let before = if is_short { "(?:^|[^a-z])" } else { "" };
+    let pattern = RegexBuilder::new(&format!("{before}{}", escape(word)))
         .case_insensitive(true)
         .build();
     return pattern.expect("a short word without signs is always a pattern");
