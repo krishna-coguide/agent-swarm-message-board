@@ -126,6 +126,8 @@ export type Gap = {
   /** The same as long as the gap is there, however it shrinks. */
   readonly id: string;
   readonly count: number;
+  /** All that is in it, if it is loaded and one press would show it. */
+  readonly items: readonly Item[] | null;
   /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
    * brings only these, each to its place. Null if there are none or if not everything was there at
    * once: then it does not come afterwards, and new ones do not raise it. */

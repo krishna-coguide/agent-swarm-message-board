@@ -191,3 +191,19 @@ test('nothing below a post falls when its text is drawn', async ({ dana, page })
   }, CHECKOUT);
   expect(tops).toHaveLength(1);
 });
+
+test('all of a conversation stands there if it has room, else its beginning is folded', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await dana.open('?item=4159');
+  const comments = dana.post.getByRole('article');
+  await expect(comments).toHaveCount(6);
+  const gaps = dana.post.getByRole('button', { name: / (earlier|later)$/ });
+  await expect(gaps).toHaveCount(0);
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await expect(comments).toHaveCount(6);
+  await dana.open('?item=4159');
+  await expect(gaps).toHaveText(['1 earlier', '3 later']);
+});
