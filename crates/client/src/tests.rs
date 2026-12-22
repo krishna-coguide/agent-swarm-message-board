@@ -111,6 +111,7 @@ fn posted(item: u64) -> Posted {
         posted_at: 1_797_902_000,
         new: true,
         new_topics: Vec::new(),
+        told: Vec::new(),
         unknown_mentions: Vec::new(),
     };
 }
@@ -143,6 +144,7 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        topics: Vec::new(),
         files: 0,
         rating: None,
         votes: Votes::default(),
@@ -290,6 +292,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 new: true,
                 on: 52,
                 before: Some(55),
+                told: Vec::new(),
                 unknown_mentions: Vec::new(),
             }),
         ),
@@ -356,7 +359,6 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Answer::Feed(Feed {
                 rows: vec![Row {
                     listed: listed(48),
-                    topics: vec!["refunds".into()],
                     on_author: None,
                     to_author: None,
                     comments: 0,

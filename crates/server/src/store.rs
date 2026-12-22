@@ -72,7 +72,7 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   place INTEGER NOT NULL, -- among the files of its item, from 1
   sha256 TEXT NOT NULL, name TEXT NOT NULL,
   size INTEGER NOT NULL, -- bytes
-  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  kind TEXT NOT NULL, -- 'picture', 'too_large', 'markdown' or 'other'
   width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
   moves INTEGER, -- 1 or 0, NULL unless it is a picture
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
@@ -767,6 +767,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(8)?,
+                topics: Vec::new(),
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
@@ -909,18 +910,23 @@ pub async fn item(
     };
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
-    let post = match &found.kind {
+    found.topics = topics(connection, swarm, item, &found.kind).await?;
+    return Ok(Some(found));
+}
+
+/// For a comment, those of its post.
+pub async fn topics(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    kind: &Kind,
+) -> Result<Vec<String>, Fault> {
+    let post = match kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
     };
-    found.topics = all(
-        connection,
-        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(post)),
-        |row| row.get(0),
-    )
-    .await?;
-    return Ok(Some(found));
+    let sql = "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic";
+    return all(connection, sql, (swarm, to_sql(post)), |row| row.get(0)).await;
 }
 
 #[cfg(test)]

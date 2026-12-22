@@ -1,3 +1,5 @@
+use std::mem::take;
+
 use qualm_client::Address;
 use qualm_wire::{
     Discussion, Follows, INBOX, Item, Rating, Row, Subscription, Subscriptions, Topic, Topics,
@@ -250,9 +252,9 @@ impl Newest {
             (None, None, Some(_)) => vec![format!("qualm topics{flag}")],
             (None, None, None) => vec![format!("qualm post 'TITLE' --topic TOPIC{flag}")],
         };
-        let item = |row: Row| NewestItem {
+        let item = |mut row: Row| NewestItem {
+            topics: take(&mut row.listed.topics),
             line: Line::new(row.listed),
-            topics: row.topics,
             comments: row.comments,
             last: row.last,
         };
@@ -707,6 +709,7 @@ mod tests {
                 },
                 opening: Some("Since Monday.".into()),
                 body: None,
+                topics: vec!["refunds".into(), "payments".into()],
                 files: 0,
                 rating: (id != 60).then_some(Rating {
                     good: 9,
@@ -715,7 +718,6 @@ mod tests {
                 }),
                 votes: Votes::default(),
             },
-            topics: vec!["refunds".into(), "payments".into()],
             on_author: None,
             to_author: None,
             comments: (id % 3) as u32,

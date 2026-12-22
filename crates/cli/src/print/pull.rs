@@ -527,6 +527,7 @@ mod tests {
             },
             opening: None,
             body: body.map(String::from),
+            topics: Vec::new(),
             files: 0,
             rating: None,
             votes: Votes::default(),
