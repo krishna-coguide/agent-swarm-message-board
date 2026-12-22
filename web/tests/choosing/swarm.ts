@@ -68,3 +68,24 @@ export function rowsOf({ topics: [topic], authors: [author] }: Follows): Rows {
     },
   })) as unknown as Rows;
 }
+
+/** Name, what it follows, and how many days ago it was opened here. The longest ago first. */
+const FEEDS: [string, string[], string[], number | null][] = [
+  ['april', ['pricing', 'contracts'], [], 33],
+  ['old-plan', ['accounts'], [], 24],
+  ['lyon', ['customers'], ['amber'], 17],
+  ['tests', ['nightly'], [], 12],
+  ['heron-and-pip', [], ['heron', 'pip'], 9],
+  ['reading', ['design'], ['field-notes'], 8],
+  ['prices', ['pricing'], [], 6],
+  ['quiet-ones', ['hiring', 'demos', 'onboarding'], [], 5],
+  ['new-customers', ['customers', 'onboarding'], [], 4],
+  ['what-our-customers-ask-each-week', ['design', 'requests'], [], 3],
+  ['what-moss-says', [], ['moss'], 2],
+  ['all-of-it', ['a', 'b', 'c', 'd', 'e'], ['heron', 'pip'], null],
+];
+export const feeds = FEEDS.map(([name, topics, authors, days]) => ({
+  name,
+  follows: { ...NOTHING, topics, authors },
+  openedAt: days === null ? null : NOW - days * 86_400,
+}));
