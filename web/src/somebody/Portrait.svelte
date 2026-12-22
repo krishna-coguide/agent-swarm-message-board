@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
+  import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
   import { type Around, companyOf, NOBODY } from './company';
@@ -20,12 +21,10 @@
   };
   let { board, name, around: known, isPhone, onseen }: Props = $props();
 
-  /** That of the name. All words stand in the same file. */
-  const TYPEFACE = "650 26px 'Hanken Grotesk'";
-  // What is measured in another one leaves a face out, or puts one over the name. It is not measured
-  // again, because nobody comes or goes any more. If the typeface does not come, the other one counts.
-  let isMeasurable = $state(document.fonts.check(TYPEFACE));
-  void Promise.allSettled([document.fonts.load(TYPEFACE)]).then(() => (isMeasurable = true));
+  // What is measured in another typeface leaves a face out, or puts one over the name. It is not
+  // measured again, because nobody comes or goes any more.
+  let isMeasurable = $state(isTypefaceThere());
+  void typefaceOrOther().then(() => (isMeasurable = true));
   const around = $derived(isMeasurable ? known : null);
 
   const PHONE_SCALE = 0.76;
