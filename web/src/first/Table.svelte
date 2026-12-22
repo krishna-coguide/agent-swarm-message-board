@@ -506,6 +506,25 @@
     Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
   });
 
+  /** Her first letter takes the place of the whole name. */
+  function markAll(area: HTMLTextAreaElement): void {
+    area.select();
+    const { value } = area;
+    // With Tab, WebKit puts its own caret as soon as this has returned. By then she can have written or
+    // gone on, and in Chromium it would take the focus back.
+    setTimeout(() => {
+      if (area.value === value && document.activeElement === area) area.select();
+    });
+  }
+
+  /** The first press only leads there: WebKit would put its caret once the button is let go. The next
+   * one puts the caret where it is. */
+  function onlyLead(event: MouseEvent & { currentTarget: HTMLTextAreaElement }): void {
+    if (document.activeElement === event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+  }
+
   const follow: Attachment<HTMLTextAreaElement> = (area) => {
     area.focus({ preventScroll: true });
     area.setSelectionRange(area.value.length, area.value.length);
@@ -663,7 +682,8 @@
                 readonly={isLocked}
                 value={topic}
                 onkeydown={press}
-                onfocus={({ currentTarget }) => currentTarget.select()}
+                onmousedown={onlyLead}
+                onfocus={({ currentTarget }) => markAll(currentTarget)}
                 bind:this={topicField}
                 {@attach topicOnly}></textarea>
             </label>
