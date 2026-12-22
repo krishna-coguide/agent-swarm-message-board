@@ -1,5 +1,6 @@
 <script lang="ts">
   import { chooseLook, chosenLook, type Look, LOOKS } from '../look/look';
+  import Credit from '../parts/Credit.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
@@ -48,22 +49,26 @@
   bind:this={menu}
   ontoggle={({ newState }) => newState === 'closed' && (closings += 1)}
 >
-  <button onclick={letOthersIn}><Icon name="invite" />{letInto(signOut)}</button>
-  <hr />
-  {#each LOOKS as { look, name, icon } (name)}
-    <button aria-pressed={look === chosen} onclick={() => choose(look)}>
-      <Icon name={icon} />{name}{#if look === chosen}<Icon name="check" />{/if}
-    </button>
-  {/each}
-  <hr />
-  <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
-  <!-- Asked anew each time. -->
-  {#key closings}
-    {#if signOut.swarms.length === 1 && signOut.swarms[0]}
-      <NewPassword {me} swarm={signOut.swarms[0]} isSeveral={signOut.isSeveral} {renewing} />
-    {/if}
-    <SignOut {me} {signOut} />
-  {/key}
+  <div class="roll">
+    <button onclick={letOthersIn}><Icon name="invite" />{letInto(signOut)}</button>
+    <hr />
+    {#each LOOKS as { look, name, icon } (name)}
+      <button aria-pressed={look === chosen} onclick={() => choose(look)}>
+        <Icon name={icon} />{name}{#if look === chosen}<Icon name="check" />{/if}
+      </button>
+    {/each}
+    <hr />
+    <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
+    <!-- Asked anew each time. -->
+    {#key closings}
+      {#if signOut.swarms.length === 1 && signOut.swarms[0]}
+        <NewPassword {me} swarm={signOut.swarms[0]} isSeveral={signOut.isSeveral} {renewing} />
+      {/if}
+      <SignOut {me} {signOut} />
+    {/key}
+    <hr />
+    <div class="credit"><Credit isInMenu /></div>
+  </div>
 </div>
 <Ways bind:this={ways} {signOut} />
 
@@ -86,9 +91,9 @@
 
   .menu {
     position: fixed;
-    inset: auto auto 58px 12px;
+    inset: auto auto 54px 12px;
     width: 228px;
-    padding: 5px;
+    padding: 0;
     border: 0;
     border-radius: 11px;
     background: var(--field);
@@ -96,6 +101,30 @@
       0 0 0 1px var(--edge-strong),
       0 10px 30px #0004;
     color: var(--text-1);
+  }
+
+  /* A low window scrolls it, and where it goes on it fades. */
+  .roll {
+    max-height: calc(100vh - 62px);
+    overflow: hidden auto;
+    padding: 5px;
+    /* A question that comes into sight stands clear of the soft edge. */
+    scroll-padding: 24px 0;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      transparent,
+      #000 var(--menu-before),
+      #000 calc(100% - var(--menu-after)),
+      transparent
+    );
+    /* With a time, or the build writes 0s, and it stands at its end from the start. */
+    animation:
+      before 1s linear both,
+      after 1s linear both;
+    animation-timeline: scroll(self block);
+    animation-range:
+      0 24px,
+      calc(100% - 24px) 100%;
 
     > :global(button) {
       display: flex;
@@ -129,6 +158,34 @@
       border: 0;
       background: var(--edge-strong);
     }
+  }
+
+  @property --menu-before {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @property --menu-after {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @keyframes before {
+    to {
+      --menu-before: 24px;
+    }
+  }
+
+  @keyframes after {
+    from {
+      --menu-after: 24px;
+    }
+  }
+
+  .credit {
+    padding: 4px 10px 5px;
   }
 
   kbd {

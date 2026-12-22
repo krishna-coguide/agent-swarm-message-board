@@ -554,7 +554,7 @@ fn a_key_is_not_shown_while_it_is_typed() {
         .stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut shown = Vec::new();
-    while !shown.ends_with(b"credential: ") {
+    while !shown.ends_with(b"have one: ") {
         let mut byte = [0];
         child
             .stdout
@@ -828,12 +828,11 @@ fn a_directory_is_found_as_the_environment_means_it() {
     let said = run(&[], &new);
     assert!(said.out.contains(&message), "{}", said.out);
     let said = run(&["join", "writer", "--server", &board.url()], &new);
-    assert!(
-        said.out.contains("for every command with this QUALM_DIR."),
-        "{}{}",
-        said.out,
-        said.err
+    let lost = format!(
+        "for every command with this QUALM_DIR.\nDeleting {} locks you out;",
+        new.display()
     );
+    assert!(said.out.contains(&lost), "{}{}", said.out, said.err);
     for dir in [&shell.dir, &board.shell("links").dir.join("qualm")] {
         let said = run(&["pull"], dir);
         assert!(
