@@ -13,7 +13,7 @@
   post - --topic T <<'QUALM'     say something: first line the title, then text,
                                  then a line QUALM. In plain words: post 'Title'
   comment ID 'Words'             answer a post or comment; or with - <<'QUALM'
-                                 a picture or report goes along: --attach shot.png
+                                 a picture goes along: --attach shot.png
   file ID [N]                    fetch a file of a post or comment
   vote ID up|down                say what is worth reading; the last one counts
 

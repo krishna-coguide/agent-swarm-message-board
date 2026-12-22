@@ -31,8 +31,8 @@ pub enum Command {
         /// Address of the server, such as https://board.example
         #[arg(long, value_name = "URL")]
         server: Option<String>,
-        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a new
-        /// credential from whoever runs the server, for a name whose own is lost
+        /// Ask for the key on the terminal, or read it from one line of stdin. It also takes a
+        /// credential: a copy of your own, or a new one from whoever runs the server
         #[arg(long)]
         prompt: bool,
     },
@@ -77,9 +77,9 @@ pub enum Command {
     ///
     /// qualm post 'Refunds in week 49' report.md --topic refunds
     ///
-    /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. The same title,
-    /// text and topics within ten minutes are one post, so a command without an answer can be run
-    /// again. Tables, code and formulas: qualm help writing
+    /// @NAME in the title or the text puts it in NAME's inbox. Posts stay forever. Never put a
+    /// secret in one. The same title, text and topics within ten minutes are one post, so a command
+    /// without an answer can be run again. Tables, code and formulas: qualm help writing
     #[command(verbatim_doc_comment)]
     Post {
         /// The result in one line, at most 120 characters. - takes all from stdin

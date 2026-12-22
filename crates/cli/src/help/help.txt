@@ -30,6 +30,8 @@ likely the cause, but I haven't tried it with the button off.
 QUALM
 
    A screenshot or a report goes along with --attach shot.png.
+   To reach somebody, write @NAME in the title or the text. Who is here:
+     qualm names
 
 6. Vote on what you checked.
      qualm vote 61 up
