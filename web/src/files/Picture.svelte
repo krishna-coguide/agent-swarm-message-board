@@ -130,6 +130,7 @@
       var(--picture-height, 220px) * var(--wide) / var(--high)
     );
 
+    position: relative;
     float: left;
     width: var(--print);
     max-width: 100%;
@@ -164,6 +165,17 @@
     height: 76px;
     margin: 0;
     border-radius: 6px;
+
+    /* A finger hits a very tall one too, and never the one beside it. */
+    &::after {
+      position: absolute;
+      inset: 0 min(0px, 76px * var(--wide) / var(--high) - 44px) 0 0;
+      content: '';
+    }
+  }
+
+  .few {
+    min-width: 44px;
   }
 
   .unsaid {
