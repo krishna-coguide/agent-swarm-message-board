@@ -3,6 +3,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { birdOf, INK, WHITE } from '../bird/bird';
   import Head from '../bird/Head.svelte';
+  import type { Seat } from '../first/seat';
   import { firstThatFits, shrunk } from './fitting';
   import { narrowHall, wideHall, HOST, type Guest, type Hall, type Spot } from './hall';
   import type { Scene } from './scene';
@@ -119,6 +120,27 @@
     });
   });
 
+  let seatBox = $state<HTMLElement>();
+  export function seatInView(): Seat | null {
+    if (!seatBox) return null;
+    const { left: x, top: y, right, bottom, width: size } = seatBox.getBoundingClientRect();
+    if (x < 0 || y < 0 || right > innerWidth || bottom > innerHeight) return null;
+    return { x: x + size / 2, y: y + size / 2, size };
+  }
+
+  // Each flies away from her, the farthest first.
+  const farthest = $derived(
+    hall ? Math.max(...hall.guests.map((guest) => distanceFrom(hall.seat, guest))) : 0,
+  );
+  const distanceFrom = (seat: Spot, at: Spot) => Math.hypot(at.x - seat.x, at.y - seat.y);
+  function flight(seat: Spot, at: Spot): string {
+    const distance = distanceFrom(seat, at);
+    const way = (farthest - distance + 300) / distance;
+    return `${((at.x - seat.x) * way).toFixed(1)}px ${((at.y - seat.y) * way).toFixed(1)}px`;
+  }
+  const flightStart = (seat: Spot, at: Spot) =>
+    `${Math.round(150 + (1 - distanceFrom(seat, at) / farthest) * 350)}ms`;
+
   const corner = (middle: number, size: number) => `${(middle - size / 2).toFixed(1)}px`;
 </script>
 
@@ -137,6 +159,7 @@
 
 {#snippet seat(at: Spot)}
   <div
+    bind:this={seatBox}
     class={['seat', { seen: scene.awake || scene.guest.is === 'seated' }]}
     style:left={corner(at.x, at.size)}
     style:top={corner(at.y, at.size)}
@@ -168,6 +191,7 @@
     seated: scene.guest.is === 'seated',
     out: isOut,
     empty,
+    empties: scene.empties,
   }}
   bind:clientWidth={width}
   bind:clientHeight={height}
@@ -199,6 +223,8 @@
                 style:top={corner(guest.y, guest.size)}
                 style:width="{guest.size}px"
                 style:height="{guest.size}px"
+                style:--away={flight(hall.seat, guest)}
+                style:--leaves-after={flightStart(hall.seat, guest)}
                 style:--near={guest.near}
                 style:--lit-after="{Math.round(guest.distance * 520)}ms"
                 style:--eyes={0.05 + 0.95 * Math.max(0, (guest.near - 0.3) / 0.7) ** 1.5}
@@ -226,6 +252,8 @@
           style:top={corner(hall.host.y, hall.host.size)}
           style:width="{hall.host.size}px"
           style:height="{hall.host.size}px"
+          style:--away={flight(hall.seat, hall.host)}
+          style:--leaves-after={flightStart(hall.seat, hall.host)}
           style:--sits="translate({hall.seat.x - hall.host.x}px, {hall.seat.y +
             hall.drop -
             hall.host.y}px) scale({hall.seat.size / hall.host.size})"
@@ -442,6 +470,21 @@
   .out .house,
   .empty .house {
     transform: none;
+  }
+
+  .empties .hall .tile,
+  .empties .house {
+    visibility: hidden;
+    translate: var(--away);
+    transition:
+      translate 0.5s cubic-bezier(0.2, 0, 0.57, 0) var(--leaves-after),
+      visibility 0s calc(var(--leaves-after) + 0.5s);
+  }
+
+  /* When the wall is shut there is no wall any more. */
+  .empties .edge {
+    visibility: hidden;
+    transition: visibility 0s 0.42s;
   }
 
   .seat,

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { MediaQuery } from 'svelte/reactivity';
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
+  import type { Seat } from '../first/seat';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import Word from '../parts/Word.svelte';
@@ -15,12 +17,18 @@
     /** Null at the server's bare address: only the key knows which swarm it opens. */
     swarm: string | null;
     refusal: Turned;
-    enter: (swarm: string) => void;
+    /** `seat` is there for the very first one, who sees everybody leave. Then it is called within the
+     * press, and this goes on until it is taken away. */
+    enter: (swarm: string, seat: Seat | null) => void;
+    /** Somebody new is in, and still has to keep the password. */
+    joined?: (swarm: string) => void;
+    /** Nobody else is in the swarm. */
+    isFirst?: boolean;
   };
-  let { swarm, refusal, enter }: Props = $props();
+  let { swarm, refusal, enter, joined = () => {}, isFirst = false }: Props = $props();
 
   // One person at one door. Another address makes another door.
-  const visit = untrack(() => new Visit(swarm, refusal, enter));
+  const visit = untrack(() => new Visit(swarm, refusal, enter, joined));
   const narrow = new MediaQuery('max-width: 1279px');
 
   const step = $derived(visit.step);
@@ -48,6 +56,7 @@
   });
 
   let win: HTMLElement;
+  let room = $state<Room>();
   let nameField = $state<HTMLInputElement>();
   let keyField = $state<HTMLInputElement>();
   let ownField = $state<HTMLInputElement>();
@@ -130,7 +139,7 @@
 
   // By `submit`, or no browser offers to save the password.
   async function goIn() {
-    visit.goIn();
+    visit.goIn(isFirst && !prefersReducedMotion.current ? (room?.seatInView() ?? null) : null);
     await tick();
     if (step.at === 'form') nameField?.focus();
   }
@@ -241,7 +250,15 @@
 {/snippet}
 
 <main>
-  <div class={{ win: true, narrow: narrow.current, closed: step.at === 'closed' }} bind:this={win}>
+  <div
+    class={{
+      win: true,
+      narrow: narrow.current,
+      closed: step.at === 'closed',
+      empties: scene.empties,
+    }}
+    bind:this={win}
+  >
     <div class={['brand', { out: scene.light === 'out' }]}><Word height={18} /></div>
     <div class="door">
       {#if step.at === 'closed'}
@@ -490,7 +507,7 @@
       {/if}
     </div>
     {#if level !== null}
-      <Room {scene} narrow={narrow.current} {level} />
+      <Room bind:this={room} {scene} narrow={narrow.current} {level} />
     {/if}
   </div>
 </main>
@@ -520,6 +537,12 @@
     justify-content: safe center;
     /* Above and below, so that a low window scrolls and does not cut off the first line. */
     padding: 72px 64px 72px 72px;
+  }
+
+  .empties .brand,
+  .empties .door {
+    opacity: 0;
+    transition: opacity 0.2s;
   }
 
   .sign {
