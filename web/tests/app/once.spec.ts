@@ -118,7 +118,7 @@ for (const [fault, happens] of Object.entries(FAULTS)) {
     await page.getByRole('textbox', { name: 'Text' }).fill('Since noon.');
     await page.getByRole('button', { name: 'Topic' }).click();
     await page.getByRole('combobox', { name: 'Topic' }).fill('exports');
-    await page.getByRole('option', { name: '#exports' }).click();
+    await page.keyboard.press('Enter');
     happens(line);
     await page.getByRole('button', { name: 'Post to atlas' }).click();
     await expect(page.getByText('Posted.')).toBeVisible();

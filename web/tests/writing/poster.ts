@@ -50,12 +50,16 @@ class Poster {
     for (const topic of topics) await this.add(topic);
   }
 
-  /** By its row, also if the swarm does not have it yet. */
+  /** Exactly this one, also if the swarm does not have it yet. */
   async add(topic: string): Promise<void> {
     const field = this.page.getByRole('combobox', { name: 'Topic' });
     if (!(await field.isVisible())) await this.button('Topic').click();
     await field.fill(topic);
-    await this.page.getByRole('option', { name: new RegExp(`#${topic}(?: |$)`) }).click();
+    const isLonger = await field.evaluate(
+      (input) => input.closest('.word')?.querySelector('.rest')?.textContent,
+    );
+    if (isLonger) await field.press('Backspace');
+    await field.press('Enter');
   }
 
   /** What becomes of the next things sent. */
