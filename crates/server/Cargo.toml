@@ -23,6 +23,7 @@ tracing-subscriber.workspace = true
 turso.workspace = true
 
 [dev-dependencies]
+qualm-client.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true

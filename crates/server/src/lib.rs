@@ -14,7 +14,6 @@ mod rooms;
 mod socket;
 mod store;
 mod text;
-#[cfg(test)]
 mod votes;
 mod web;
 mod writer;
@@ -65,9 +64,11 @@ pub async fn run(
     let log = File::open(store::with_suffix(&file.database, "-wal"))
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
+    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
+    let rooms: Rooms = file.keys.iter().map(open).collect();
     let mut boards = HashMap::new();
-    for swarm in file.keys.keys() {
-        let board = store::board(&database, swarm)
+    for (swarm, room) in &rooms {
+        let board = store::board(&database, swarm, room)
             .await
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
         boards.insert(swarm.clone(), board);
@@ -83,8 +84,6 @@ pub async fn run(
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
     let run = getrandom::u32().map_err(|error| format!("no random numbers: {error}"))?;
 
-    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
-    let rooms: Rooms = file.keys.iter().map(open).collect();
     let (open, rooms) = watch::channel(Arc::new(rooms));
     let (writes, queued) = mpsc::channel(QUEUE);
     let (sockets, opened) = mpsc::channel(QUEUE);

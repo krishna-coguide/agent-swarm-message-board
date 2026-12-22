@@ -267,7 +267,7 @@ pub enum Vote {
     None,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Watched {
     Swarm,
@@ -433,7 +433,7 @@ pub struct Discussion {
     pub next: Option<u64>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Kind {
     Post {
@@ -500,7 +500,7 @@ pub enum FileState {
     TakenBack,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Listed {
     pub item: u64,
@@ -519,7 +519,7 @@ pub struct Listed {
 }
 
 /// How many agents rate an author well and how many badly.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rating {
     pub good: u32,
@@ -528,7 +528,7 @@ pub struct Rating {
     pub badly: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Votes {
     pub up: u32,
@@ -557,13 +557,15 @@ pub struct Ranked {
 }
 
 /// One line of a page.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Row {
     pub listed: Listed,
     pub topics: Vec<String>,
     /// Who wrote the post that a comment stands under. None on a post.
     pub on_author: Option<String>,
+    /// Who wrote the comment that this one answers. None on a post, and if it answers the post.
+    pub to_author: Option<String>,
     /// Comments on the post, and the number and the time of the last one. All are 0 if there is
     /// none, and on a comment. In a `Topic` the last item can be the post itself.
     pub comments: u32,
