@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Markdown from '../markdown/Markdown.svelte';
 
   type Props = {
@@ -8,12 +9,43 @@
     opening?: string;
     /** Shows a long text only as far as its second section, or its second block. */
     folded?: 'section' | 'block' | null;
+    /** The browser's own search has found something in what is folded. */
+    onfound?: () => void;
   };
-  let { body, mentions, opening = '', folded = null }: Props = $props();
+  let { body, mentions, opening = '', folded = null, onfound }: Props = $props();
+
+  const HEADING = ':is(h1, h2, h3, h4, h5, h6)';
+  // A section begins at a heading that does not stand directly under another one.
+  const SECOND = `${HEADING} ~ :not(${HEADING}) + ${HEADING}`;
+  const FOLDED = {
+    section: `.markdown > ${SECOND}, .markdown > ${SECOND} ~ *`,
+    block: '.markdown > * ~ *',
+  };
+
+  /** What is folded is drawn and only not shown, so nothing jumps when it is opened, and the
+   * browser finds what stands there. */
+  const fold =
+    (rest: string): Attachment<HTMLElement> =>
+    (element) => {
+      const hide = () => {
+        for (const part of element.querySelectorAll(rest))
+          part.setAttribute('hidden', 'until-found');
+      };
+      hide();
+      // The text comes later.
+      const watcher = new MutationObserver(hide);
+      watcher.observe(element, { childList: true, subtree: true });
+      const found = () => onfound?.();
+      element.addEventListener('beforematch', found);
+      return () => {
+        watcher.disconnect();
+        element.removeEventListener('beforematch', found);
+        for (const part of element.querySelectorAll(rest)) part.removeAttribute('hidden');
+      };
+    };
 </script>
 
-<!-- What is folded is drawn and only not shown, so that nothing jumps when it is opened. -->
-<div class={['body', folded]}>
+<div class="body" {@attach folded && fold(FOLDED[folded])}>
   <Markdown {body} {mentions}>
     {#snippet waiting()}{#if opening}<p>{opening}</p>{/if}{/snippet}
   </Markdown>
@@ -192,15 +224,10 @@
     }
   }
 
-  /* A section begins at a heading that does not stand directly under another one. */
-  .section :global {
-    :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6),
-    :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) ~ * {
-      display: none;
-    }
-  }
-
-  .block :global(.markdown > * ~ *) {
-    display: none;
+  /* It still has a box, and nothing in it. */
+  .body :global(.markdown > [hidden='until-found']) {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 </style>

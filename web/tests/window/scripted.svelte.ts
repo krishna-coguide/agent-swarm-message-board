@@ -40,6 +40,8 @@ export const DATA = data as unknown as Data;
 const OPENING_CHARS = 280;
 const GAP_STEP = 20;
 const MOST_BETWEEN = 5;
+const MOST_WAITING = 200;
+const PAGE = 50;
 // Around the conversation.
 const [EARLIER, LATER] = [3, 162];
 // Two of the later ones answer the comment that asks the reader.
@@ -176,7 +178,8 @@ export class ScriptedBoard implements Board {
           : null;
       },
       get waiting() {
-        return waiting().length;
+        const { length } = waiting();
+        return length > MOST_WAITING ? 'many' : length;
       },
       hasMore: false,
       letIn,
@@ -202,7 +205,7 @@ export class ScriptedBoard implements Board {
     return listed.author === this.me || this.#read.has(listed.item);
   }
 
-  markRead({ item }: Item): void {
+  markRead({ item }: Pick<Item, 'item'>): void {
     this.#read.add(item);
   }
 
@@ -240,7 +243,11 @@ export class ScriptedBoard implements Board {
         const rows = posts
           .sort((a, b) => balance(b) - balance(a))
           .map((item) => ({ row: this.#toRow(item), rank: balance(item) }));
-        return { type: 'ranked', rows, next: null, mine: null };
+        const start = rows.findIndex(({ row }) => row.listed.item === call.after?.item) + 1;
+        const page = rows.slice(start, start + PAGE);
+        const last = rows.length > start + PAGE ? page.at(-1) : undefined;
+        const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
+        return { type: 'ranked', rows: page, next, mine: null };
       }
       case 'names': {
         const names = this.items

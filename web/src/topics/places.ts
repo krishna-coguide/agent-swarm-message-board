@@ -11,13 +11,12 @@ const TITLES = 3;
 /** A list behind a number under Following. */
 export type Followed = { newRows: readonly Row[]; news: number | 'many' };
 
-/** What is new for the reader under one topic. */
+/** What was new for the reader under one topic when the page was made. */
 export type News = {
   topic: string;
-  count: number | 'many';
+  rows: Row[];
+  /** Those of them whose titles stand there. */
   shown: Row[];
-  /** How many more there are. */
-  rest: number | 'many';
 };
 
 /** Which topics stand on the page. The posts at `talking` and `last` are still to be asked for, in
@@ -27,8 +26,6 @@ export type Plan = {
   type: 'loud' | 'quiet' | 'few';
   talking: Topic[];
   news: News[];
-  /** The sum of `news`. */
-  count: number | 'many';
   /** Where something was said last, the latest first. */
   last: Topic[];
 };
@@ -43,10 +40,10 @@ export function planOf(
   const without = (stand: { name: string }[]) =>
     latest.filter(({ name }) => !stand.some((other) => other.name === name));
   if (topics.length <= FEW) {
-    return { type: 'few', talking: moving, news: [], count: 0, last: without(moving) };
+    return { type: 'few', talking: moving, news: [], last: without(moving) };
   }
   if (moving.some((topic) => voicesOf(topic) > 1)) {
-    return { type: 'loud', talking: moving, news: [], count: 0, last: [] };
+    return { type: 'loud', talking: moving, news: [], last: [] };
   }
   const news = newsOf(following, callsHer);
   // A topic stands once.
@@ -57,9 +54,6 @@ export function planOf(
     type: 'quiet',
     talking,
     news,
-    count: following.lists.some((list) => list.news === 'many')
-      ? 'many'
-      : news.reduce((sum, { count }) => sum + Number(count), 0),
     // What was said last can stand in two topics, and once is enough.
     last: without([...stands, ...talking])
       .filter(({ last_item }, at, all) => all[at - 1]?.last_item !== last_item)
@@ -82,22 +76,18 @@ function newsOf(
   const callsFirst = (a: Row, b: Row) =>
     Number(callsHer(b)) - Number(callsHer(a)) || b.listed.item - a.listed.item;
   return [...Map.groupBy(rows.values(), placeOf)]
-    .map(([topic, all]) => {
-      const shown = all.filter(isTrusted).sort(callsFirst).slice(0, TITLES);
-      const isMany = isFull(topic);
-      return {
-        topic,
-        count: isMany ? ('many' as const) : all.length,
-        shown,
-        rest: isMany ? ('many' as const) : all.length - shown.length,
-        calls: all.some(callsHer),
-        size: isMany ? Infinity : all.length,
-      };
-    })
+    .map(([topic, rows]) => ({
+      topic,
+      rows,
+      shown: rows.filter(isTrusted).sort(callsFirst).slice(0, TITLES),
+    }))
     .sort(
-      (a, b) => Number(b.calls) - Number(a.calls) || b.size - a.size || byText(a.topic, b.topic),
-    )
-    .map(({ topic, count, shown, rest }) => ({ topic, count, shown, rest }));
+      (a, b) =>
+        Number(b.rows.some(callsHer)) - Number(a.rows.some(callsHer)) ||
+        Number(isFull(b.topic)) - Number(isFull(a.topic)) ||
+        b.rows.length - a.rows.length ||
+        byText(a.topic, b.topic),
+    );
 }
 
 /** When something was last said on a post. */

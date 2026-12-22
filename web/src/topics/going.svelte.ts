@@ -6,8 +6,6 @@ const ABOVE_FIELD = 12;
 
 /** Brings the box that scrolls to what somebody types, and back when nothing is typed any more. */
 export class Going {
-  /** On the phone: what is found and out of sight, and the way there. */
-  away = $state.raw<{ says: string; show: () => void } | null>(null);
   /** Where the box stood before the first letter. */
   private before: number | null = null;
 
@@ -18,7 +16,6 @@ export class Going {
 
   readonly follow: Attachment<HTMLElement> = (box) => {
     const { hits, best } = this.typing;
-    this.away = null;
     if (!this.typing.words.trim()) {
       if (this.before !== null) box.scrollTop = this.before;
       this.before = null;
@@ -42,10 +39,13 @@ export class Going {
     const lowest = Math.max(...letter.map((link) => link.getBoundingClientRect().bottom));
     box.scrollTop += lowest - box.getBoundingClientRect().bottom + ABOVE_FIELD;
     const listed = hits.flatMap((name) => placesOf(name).at(-1) ?? []);
-    const look = () => (this.away = awayOf(box, listed));
+    const look = () => (this.typing.away = awayOf(box, listed));
     look();
     box.addEventListener('scroll', look);
-    return () => box.removeEventListener('scroll', look);
+    return () => {
+      box.removeEventListener('scroll', look);
+      this.typing.away = null;
+    };
   };
 }
 

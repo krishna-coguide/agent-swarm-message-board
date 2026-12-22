@@ -98,6 +98,19 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test('what is folded opens when the search of the browser finds it', async ({ dana }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const link = dana.post.getByRole('link', { name: /^08:39 to 09:20/ });
+  await expect(dana.post.getByText('The lock is live')).toBeVisible();
+  await expect(link).toBeHidden();
+  // A test cannot open that search. This is what the browser says when it has found something.
+  await dana.post.locator('a', { hasText: '08:39 to 09:20' }).evaluate((found) => {
+    const part = found.closest('[hidden="until-found"]');
+    part?.dispatchEvent(new Event('beforematch', { bubbles: true }));
+  });
+  await expect(link).toBeVisible();
+});
+
 test('? hangs each key where it acts, and the next key does its work', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open(`?item=${CHECKOUT}`);

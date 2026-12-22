@@ -341,6 +341,38 @@ test('a bird says its name, by pointer and by keyboard', async ({ dana, page }) 
   await expect(payments.getByText('tern-lead')).toBeInViewport({ ratio: 1 });
 });
 
+test('after more than 200 new posts the feed begins anew, with six most agreed', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => {
+    const [like] = window.board.items;
+    if (!like) return;
+    const post = (item: number, author: string, title: string, up: number, mentions: string[]) =>
+      window.board.arrive({
+        ...like,
+        ...{ item, author, mentions, kind: { type: 'post', title } },
+        votes: { up, down: 0, mine: 'none' },
+      });
+    // Her own are never news, and fill the first page of what is most agreed.
+    for (let at = 0; at < 60; at += 1) post(5000 + at, 'dana', `Hers ${at}`, 90, []);
+    for (let at = 0; at < 180; at += 1)
+      post(5100 + at, 'moss', `News ${at}`, at < 8 ? 80 - at : 0, []);
+    post(5300, 'heron', '@dana the bank has confirmed it', 0, ['dana']);
+  });
+  await dana.list.getByRole('button', { name: '200+ new' }).click();
+  await expect(dana.title).toHaveText(/the bank has confirmed it$/);
+  const headings = dana.list.getByRole('heading', { level: 2 });
+  await expect(headings).toHaveText(['For you', 'Most agreed', 'Newest']);
+  const rows = await dana.list.locator('a[data-item] .title').allInnerTexts();
+  const agreed = ['News 0', 'News 1', 'News 2', 'News 3', 'News 4', 'News 5'];
+  // All calls to her first, then not one of those that were there before.
+  const first = rows.indexOf('News 0');
+  expect(rows.slice(0, first).every((title) => title.startsWith('@dana'))).toBe(true);
+  expect(rows.slice(first, first + 7)).toEqual([...agreed, 'News 179']);
+});
+
 test('the side leads to all topics if there are more than it shows', async ({ dana, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open();

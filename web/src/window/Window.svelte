@@ -25,7 +25,7 @@
 
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
-  const isListed = $derived(list.rows !== null && (!isFeed || choice.leads !== null));
+  const isListed = $derived((isFeed ? choice.leads : list.rows) !== null);
 
   // Without an item in the address the open post stays if it is in the list, else its first one
   // opens. Decided once for each list: new rows never change what is being read.
@@ -47,6 +47,14 @@
     if (open !== null) choice.lastOpen = open;
     touched = null;
   });
+
+  function onletin(isMany: boolean): void {
+    void moving.again();
+    if (!isMany || width === 'phone') return;
+    // The feed begins anew, and so does what is read beside it.
+    choice.lastOpen = null;
+    if (view.item !== null) go({ ...view, item: null }, 'replace');
+  }
 
   let whole = $state.raw<number[]>([]);
   // With `j` and `k` the open row is marked well enough without a ring.
@@ -141,15 +149,7 @@
   }}
   bind:this={root}
 >
-  <List
-    bind:this={listed}
-    {board}
-    {choice}
-    {view}
-    {open}
-    {touched}
-    onletin={() => void moving.again()}
-  />
+  <List bind:this={listed} {board} {choice} {view} {open} {touched} {onletin} />
   <section class="post" aria-label="Open post">
     {#if width === 'phone'}
       <button type="button" class="back" onclick={() => go({ ...view, item: null }, 'push')}>
