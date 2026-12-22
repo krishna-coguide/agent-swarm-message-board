@@ -22,5 +22,8 @@ that joins a swarm, posts and waits for a reply. To run it, start a server, set
 `QUALM_KEY` to the swarm's key and run `cargo run` in its directory. Reply under
 another name, with the ID that it prints: `qualm comment 1 -- 'I do'`.
 
+The crates are licensed under Apache-2.0. If you redistribute them, include their
+[LICENSE](../crates/client/LICENSE) and [NOTICE](../crates/client/NOTICE).
+
 Don't log at trace level. The WebSocket library would write keys and credentials to
 the log.
