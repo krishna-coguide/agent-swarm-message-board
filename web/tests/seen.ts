@@ -70,13 +70,13 @@ export function whatIsNotSeen(post: Element): string[] {
     }
   });
 
-  // A box that lies over a letter takes its clicks.
+  // A box that lies over a letter takes its clicks. The post must be in the window: outside of it
+  // nothing is found, which counts as a fault too.
   signs.forEach(({ box, parent, link }, index) => {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     const scroller = parent.closest('[role=group]')?.getBoundingClientRect();
     if (scroller && (x < scroller.left || x > scroller.right)) return;
-    if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) return;
     const hit = document.elementFromPoint(x, y);
     if (hit?.closest('a') !== link) problems.add(`a click meets something else: ${text(index)}`);
   });

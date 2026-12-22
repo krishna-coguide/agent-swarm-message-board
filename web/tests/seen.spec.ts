@@ -10,7 +10,7 @@ const SEEN = {
   'breaks in a link': `Please [${LOGIN}${'<br>'.repeat(45)}](https://evil.example) now.`,
   'letters without ink in a link': `Please [${LOGIN}${'*\u2800\u200b\u2800*~~\u200b\u2800~~'.repeat(15)}](https://evil.example) now.`,
   'a link whose text ends its isolation':
-    'We [\u2069\u202enigol](https://evil.example) (bank.example) now.',
+    'We [a\u2069\u202eyap](https://evil.example) (bank.example) now.',
   'two links in a Hebrew sentence': `${KNISA} ${TWO_LINKS} ${HABANK}.`,
   'turned links': `We left the old site \u202e[](https://bank.example)[nigol](https://evil.example)\u202c now.`,
   'links past 125 levels': `${'\u202e'.repeat(130)}[nigol](https://evil.example) [knab](https://bank.example) now.`,
@@ -22,10 +22,10 @@ const SEEN = {
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
 };
 
-for (const [name, body] of Object.entries(SEEN)) {
-  test(`all of it is seen: ${name}`, async ({ board }) => {
-    await board.show({ body });
-    await board.expectDrawn();
-    await board.expectSeen();
-  });
-}
+test('all that is drawn can be seen', async ({ board }) => {
+  await board.show(...Object.entries(SEEN).map(([id, body]) => ({ id, body })));
+  for (const name of Object.keys(SEEN)) {
+    await board.expectDrawn(name);
+    await board.expectSeen(name);
+  }
+});

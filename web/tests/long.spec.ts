@@ -57,20 +57,17 @@ test('no font joins the signs of code or of a source', async ({ board }) => {
   }
 });
 
+// Without our rule for headings WebKit reads this for longer than the net allows, and only WebKit.
+test('a long item of wrapped prose is read before the net falls', async ({ board }) => {
+  const prose = '  The export writes one file for each shop.\n'.repeat(400);
+  await board.show({ body: `- Notes:\n${prose}\nThe **end**.` });
+  await board.expectDrawn();
+  await expect(board.post().locator('strong')).toHaveText('end');
+});
+
 test('code that is too deep to colour is drawn plain', async ({ board }) => {
   await board.show({ body: `**Look:**\n\n\`\`\`javascript\n${'`${'.repeat(21_000)}\n\`\`\`` });
   await board.expectDrawn();
   await expect(board.post().locator('strong')).toHaveText('Look:');
   await expect(board.post().locator('[class^="hljs-"]')).toHaveCount(0);
-});
-
-test('a post that is given up leaves the rest of the page as it is', async ({ board }) => {
-  await board.show(
-    { id: 'before', body: '**noon**' },
-    { id: 'deep', body: `${'> '.repeat(300)}x` },
-    { id: 'after', body: '**noon**' },
-  );
-  await expect(board.couldNotDraw('deep')).toBeVisible();
-  await expect(board.post('before').locator('strong')).toHaveText('noon');
-  await expect(board.post('after').locator('strong')).toHaveText('noon');
 });

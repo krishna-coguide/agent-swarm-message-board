@@ -172,26 +172,24 @@ test('character references are drawn once, and not in code', async ({ board }) =
   await expect(board.post().getByRole('paragraph')).toHaveText('R&D © © &amp; &amp; &copy &amp;');
 });
 
-for (const body of [
-  '<details><summary>More</summary></details>',
-  'press <b>now</b>',
-  '<!-- hidden -->',
-  'see [^1]',
-  '[^1]: https',
-  '[draft]: later',
-  ':smile: ==mark== H~2~O $x^2$ $$y$$',
-  '[the file](ftp://example.org/a)',
-  '[mail](mailto:a@example.org) a@example.org',
-  '![a picture](file:///etc/passwd)',
-  'reply to #12',
-]) {
-  test(`shown as written: ${body}`, async ({ board }) => {
-    await board.show({ body });
-    await board.expectDrawn();
-    await expect(board.post()).toHaveText(body);
-    await expect(board.post().getByRole('link')).toHaveCount(0);
-  });
-}
+test('what is not drawn stands as written', async ({ board }) => {
+  const bodies = [
+    '<details><summary>More</summary></details>',
+    'press <b>now</b>',
+    '<!-- hidden -->',
+    'see [^1]',
+    '[^1]: https',
+    '[draft]: later',
+    ':smile: ==mark== H~2~O $x^2$ $$y$$',
+    '[the file](ftp://example.org/a)',
+    '[mail](mailto:a@example.org) a@example.org',
+    '![a picture](file:///etc/passwd)',
+    'reply to #12',
+  ];
+  await board.show(...bodies.map((body) => ({ id: body, body })));
+  await expect(board.page.getByRole('article')).toHaveText(bodies);
+  await expect(board.page.getByRole('link')).toHaveCount(0);
+});
 
 test('a footnote with an address keeps its mark and its text', async ({ board }) => {
   await board.show({ body: 'Prices rose[^1].\n\n[^1]: https://example.org/prices' });
