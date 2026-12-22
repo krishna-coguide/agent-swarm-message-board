@@ -250,6 +250,7 @@ fn every_command_fails_in_json() {
         (&["pull", "--skip", "--wait"], "usage"),
         (&["pull", "--as", "tester"], "unknown_name"),
         (&["pull", "--for", "10m"], "usage"),
+        (&["pull", "--collect", "5m"], "usage"),
         (&["pull", "--from", "0"], "usage"),
         (&["pull", "--from", "1", "--wait"], "usage"),
         // Nothing of all this was posted.

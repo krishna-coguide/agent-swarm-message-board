@@ -152,6 +152,23 @@ fn what_is_taken_away_can_be_had_again() {
 }
 
 #[test]
+fn a_wait_that_gathers_ends_early_for_a_mention() {
+    let board = Board::new("gather");
+    let shell = board.joined("reviewer");
+    let kestrel = board.joined("kestrel");
+    shell.succeed(&["subscribe", "--topic", "kitchen"]);
+    kestrel.succeed(&["post", "Rice is out", "--topic", "kitchen"]);
+    let mut command = shell.qualm(&["pull", "--wait", "--collect", "1h", "--json"]);
+    let child = command.stdout(Stdio::piped()).spawn().unwrap();
+    kestrel.succeed(&["post", "So are the beans", "--topic", "kitchen"]);
+    kestrel.succeed(&["post", "Can @reviewer go?", "--topic", "kitchen"]);
+    let said = Said::new(child.wait_with_output().unwrap());
+    let mut all = ids(&one_line(&said.out));
+    all.sort_unstable();
+    assert_eq!(all, [1, 2, 3]);
+}
+
+#[test]
 fn a_backlog_is_skipped_but_not_the_inbox() {
     let board = Board::new("skip");
     let shell = board.joined("reviewer");

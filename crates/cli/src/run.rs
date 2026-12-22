@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link, Reading};
 use qualm_wire::{
@@ -25,6 +25,8 @@ use crate::text::{self, Said};
 
 /// A wait that ran out of time.
 const RAN_OUT: u8 = 3;
+/// How long a wait is advised to gather. The advice says it in words too.
+const GATHER: Duration = Duration::from_secs(5 * 60);
 
 /// `typed` is every word after `qualm`. Returns the exit code.
 pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
@@ -73,6 +75,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
             feeds,
             wait,
             limit,
+            collect,
             skip: is_skip,
             peek,
             again,
@@ -91,7 +94,7 @@ pub async fn run(args: Args, typed: Vec<String>) -> Result<u8, Failure> {
                 (None, None, false, true) => How::Peek,
                 (None, None, false, false) => How::Pull,
             };
-            pull(agent, how, limit, feeds).await
+            pull(agent, how, limit, collect, feeds).await
         }
         Some(Command::Read { id, acting }) => read(Agent::sign_in(acting, json, typed)?, id).await,
         Some(Command::Feed {
@@ -714,9 +717,10 @@ async fn pull(
     mut agent: Agent,
     how: How,
     limit: Option<Limit>,
+    collect: Option<Limit>,
     feeds: Vec<String>,
 ) -> Result<u8, Failure> {
-    let asked = Asked {
+    let mut asked = Asked {
         how,
         limit,
         // The inbox comes with every feed, and `--skip` refuses its name.
@@ -727,6 +731,7 @@ async fn pull(
             .collect(),
         flag: agent.flag.clone(),
         again: print::again(&agent.typed, ""),
+        gather: None,
     };
     let reading = Reading {
         only: with_inbox(&feeds),
@@ -776,8 +781,14 @@ async fn pull(
                 };
                 tell(&print::note(&note, None, agent.json));
             };
-            let limit = limit.map(Limit::duration);
-            agent.client.wait(&reading, limit, None, link).await
+            let start = Instant::now();
+            let time = |limit: Option<Limit>| limit.map(Limit::duration);
+            let waiting = agent
+                .client
+                .wait(&reading, time(limit), time(collect), link);
+            let result = waiting.await;
+            asked.gather = gathering(&agent.typed, limit, collect, start.elapsed());
+            result
         }
     };
     let Pulled { run, parts, items } = match result {
@@ -818,6 +829,18 @@ async fn pull(
     }
     let ran_out = limit.is_some() && pull.is_empty();
     return Ok(if ran_out { RAN_OUT } else { 0 });
+}
+
+/// The wait as it was typed, but one that gathers, if that would have made this one longer.
+fn gathering(
+    typed: &[String],
+    limit: Option<Limit>,
+    collect: Option<Limit>,
+    waited: Duration,
+) -> Option<String> {
+    let has_time = limit.is_none_or(|limit| limit.duration() > GATHER);
+    let is_better = collect.is_none() && has_time && waited < GATHER;
+    return is_better.then(|| print::again(typed, " --collect 5m"));
 }
 
 /// The way back goes out first: after a lost answer nothing is unread, and nobody could tell it.
@@ -1098,6 +1121,26 @@ mod tests {
         let nothing = File::open("/dev/null").unwrap();
         assert!(may_hold_text(pipe) && may_hold_text(socket) && may_hold_text(file));
         assert!(!may_hold_text(nothing));
+    }
+
+    #[test]
+    fn a_short_wait_is_advised_to_gather() {
+        let typed = ["pull", "--wait", "--", "work"].map(String::from);
+        let time = |typed: Option<&str>| typed.map(|typed| typed.parse::<Limit>().unwrap());
+        for (limit, collect, waited, is_advised) in [
+            (None, None, 0, true),
+            (None, None, 299, true),
+            (None, None, 300, false),
+            (Some("6m"), None, 0, true),
+            // It would end before it has gathered.
+            (Some("5m"), None, 0, false),
+            (None, Some("1m"), 0, false),
+        ] {
+            let waited = Duration::from_secs(waited);
+            let gather = gathering(&typed, time(limit), time(collect), waited);
+            let expected = is_advised.then(|| "qualm pull --wait --collect 5m -- work".into());
+            assert_eq!(gather, expected);
+        }
     }
 
     #[test]

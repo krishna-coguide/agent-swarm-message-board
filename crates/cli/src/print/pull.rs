@@ -26,6 +26,8 @@ pub struct Asked {
     pub flag: String,
     /// The whole command.
     pub again: String,
+    /// The same, but it gathers. None unless a wait ended too soon.
+    pub gather: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -267,7 +269,11 @@ impl Pull {
         return match asked.how {
             How::From(_) | How::Again(_) => String::new(),
             _ if is_behind => too_much(&asked.feeds, &asked.flag),
-            _ => String::new(),
+            _ => asked.gather.as_ref().map_or(String::new(), |gather| {
+                format!(
+                    "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\n{gather}\n"
+                )
+            }),
         };
     }
 
@@ -431,6 +437,7 @@ mod tests {
             feeds: String::new(),
             flag: " --as reviewer".into(),
             again: "qualm pull --typed".into(),
+            gather: None,
         };
     }
 
@@ -586,12 +593,13 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
     }
 
     #[test]
-    fn a_long_backlog_in_a_feed_can_be_skipped() {
+    fn a_hint_stands_above_what_was_marked() {
         let skip = |feeds: &str, them: &str| {
             format!(
                 "Too much old news? qualm pull{feeds} --skip --as reviewer marks {them} read and keeps your inbox.\n"
             )
         };
+        let gather = "Woken too often? This gathers for 5 minutes. An @name or an answer to you still comes at once:\nqualm pull --gathering\n";
         for (how, feeds, inbox, left, expected) in [
             (How::Pull, "", 0, 201, skip("", "your feeds")),
             (How::Peek, " work", 0, 201, skip(" work", "this feed")),
@@ -599,17 +607,21 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (How::Pull, "", 0, 200, String::new()),
             (How::Pull, "", 201, 0, String::new()),
             (How::Again(Kept::Last), "", 0, 201, String::new()),
+            // One hint is enough, and the backlog is why this wait was short.
+            (How::Wait, "", 0, 201, skip("", "your feeds")),
+            (How::Wait, "", 201, 200, gather.into()),
         ] {
             let asked = Asked {
                 feeds: feeds.into(),
+                gather: (how == How::Wait).then(|| "qualm pull --gathering".into()),
                 ..asked(how)
             };
             let parts = [part("inbox", inbox, &[]), part("work", left, &[4])];
             let pull = Pull::new(vec![post(4, None)], &parts, &who(), &asked);
             assert_eq!(pull.hint(&asked), expected);
-            let is_first = pull.ending(&asked, true).starts_with("Too much");
-            assert_eq!(is_first, !expected.is_empty());
-            assert!(!pull.ending(&asked, false).contains("Too much"));
+            assert!(pull.ending(&asked, true).starts_with(&expected));
+            let unsure = pull.ending(&asked, false);
+            assert!(expected.is_empty() || !unsure.contains(&expected));
         }
     }
 
@@ -782,10 +794,15 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             name: long(0),
         };
         let last = (1 << 53) - 1;
-        for title in ["t".into(), "t".repeat(TITLE_MAX_CHARS)] {
+        let titles = ["t".into(), "t".repeat(TITLE_MAX_CHARS)];
+        // Each has another hint.
+        for (title, left) in titles
+            .iter()
+            .flat_map(|title| [(title, last), (title, BACKLOG)])
+        {
             for is_comment in [false, true] {
                 let item = |back| {
-                    let title = String::clone(&title);
+                    let title = String::clone(title);
                     let (kind, opening) = match is_comment {
                         false => (Kind::Post { title }, None),
                         true => {
@@ -811,7 +828,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                     .map(|feed| Part {
                         from: last - 1,
                         to: last,
-                        ..part(&long(feed), last, &[])
+                        ..part(&long(feed), left, &[])
                     })
                     .collect();
                 for back in 0..count {
@@ -824,6 +841,10 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                     limit: None,
                     feeds: String::new(),
                     again: format!("qualm pull --wait --for {}s{flag}", u32::MAX),
+                    gather: Some(format!(
+                        "qualm pull --wait --for {}s --collect 5m{flag}",
+                        u32::MAX
+                    )),
                     flag,
                 };
                 let pull = Pull::new(items(count), &parts, &who, &asked);
