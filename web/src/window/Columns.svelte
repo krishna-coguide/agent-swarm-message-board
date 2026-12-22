@@ -193,7 +193,7 @@
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} /></p>
+        <p class="outdated"><Outdated hasUnkept={open.board.hasUnkept} isApart /></p>
       {/if}
     {/if}
     {#if nobody}
