@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { File, Item } from '../../src/wire';
 import type { Data } from '../window/scripted.svelte';

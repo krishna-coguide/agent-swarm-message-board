@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** What has to be said beside the file before it is sent. */
 export type Remark =
   /** It went as it is, and may say where it was taken. */

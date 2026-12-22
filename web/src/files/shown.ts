@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { getContext, setContext } from 'svelte';
 import type { Taking } from '../board/takings.svelte';
 import type { Uploads } from '../board/uploads.svelte';

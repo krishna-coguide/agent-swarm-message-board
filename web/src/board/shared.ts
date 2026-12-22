@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteSet } from 'svelte/reactivity';
 import type { Row } from '../wire';
 import type { Calls } from './calls';

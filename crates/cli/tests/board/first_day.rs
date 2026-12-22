@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use crate::shell::{Board, Said, Shell};
 
 /// `first-day.txt` is a whole first day, word for word. A command stands after `$`, or after

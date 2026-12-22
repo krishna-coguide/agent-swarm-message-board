@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
 

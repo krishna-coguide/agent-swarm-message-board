@@ -1,3 +1,6 @@
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # The programs, built from libs/ and the lock file, and the web page. `frontend` is the nixpkgs that
 # the shell has its Bun and Node from.
 { pkgs, frontend }:

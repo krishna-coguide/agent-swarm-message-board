@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::collections::BTreeSet;
 
 use qualm_wire::{INBOX, Listed, PULLED_MAX_ITEMS, Part};

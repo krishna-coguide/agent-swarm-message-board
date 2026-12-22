@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test, type Page } from '@playwright/test';
 
 const LONG = 'payments-reconciler-night-shift';

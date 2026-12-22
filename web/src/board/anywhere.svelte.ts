@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
 import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';

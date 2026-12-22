@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use std::time::Duration;
 
 use qualm_wire::{Answer, Call, Pin, Pulled, Refusal, Subscription, Wait};

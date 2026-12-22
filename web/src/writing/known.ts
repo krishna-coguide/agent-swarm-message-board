@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board, Together } from '../board/board';
 import { wordFor } from '../parts/silence';
 import { swarms } from '../remembered';

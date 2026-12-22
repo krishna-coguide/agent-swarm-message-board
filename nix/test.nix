@@ -1,3 +1,6 @@
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Two machines: a server from the module, and one that only runs agents.
 {
   pkgs,

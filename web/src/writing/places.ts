@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { SilenceWord } from '../parts/silence';
 
 /** One of her swarms, as far as this page knows its topics. */

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import type { Named } from '../../src/board/named';
 import { type Discussion, isHole, shownIn, ThreadKeeper } from '../../src/board/thread';

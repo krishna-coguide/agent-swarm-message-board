@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Board, Draft, Placeless, Together } from '../board/board';
 import type { Uploads } from '../board/uploads.svelte';
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Company } from './company';
 
 /** Where a face stands: its middle, measured from the middle of his tile, in px. */

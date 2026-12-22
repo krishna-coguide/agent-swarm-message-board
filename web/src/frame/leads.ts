@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { addressOf, newPostIn, topicIn, topicsOf, type View } from '../router';
 import type { Source } from '../wire';
 
