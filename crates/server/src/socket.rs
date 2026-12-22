@@ -216,7 +216,7 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
     line.send(&ServerMessage::Welcome {
         swarm: member.swarm.clone(),
         name: member.name.clone(),
-        takes_files: false,
+        takes_files: member.room.takes_files,
     })
     .await?;
     let (mut id, mut call) = line.next_call(&member.room).await?;

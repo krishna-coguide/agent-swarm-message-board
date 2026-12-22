@@ -309,7 +309,7 @@ mod tests {
     use super::*;
     use crate::board::tests::empty_board;
     use crate::files::Files;
-    use crate::rooms::Room;
+    use crate::rooms::tests::room;
     use crate::store::tests::place;
     use crate::store::{directory_of, open, to_sql};
     use crate::writer::{Confirm, NewPost, Stored, Write, write, written};
@@ -320,7 +320,7 @@ mod tests {
             agent: 1,
             swarm: "atlas".into(),
             name: "heron".into(),
-            room: Room::new("1").into(),
+            room: room("1").into(),
         };
         let read = |name: &str, parts| Unread {
             followed: Followed {
@@ -424,7 +424,7 @@ mod tests {
     }
 
     async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
-        let room = Arc::new(Room::new("1"));
+        let room = Arc::new(room("1"));
         let join = async |name: &str| {
             let agent = written(writes, |reply| Write::Join {
                 swarm: "atlas".into(),
@@ -475,6 +475,7 @@ mod tests {
                     topics: vec!["phones".into()],
                     new_topics: Vec::new(),
                     names: BTreeSet::new(),
+                    files: Vec::new(),
                 },
                 reply,
             })
@@ -525,6 +526,7 @@ mod tests {
                         topics: vec!["builds".into()],
                         new_topics: Vec::new(),
                         names: BTreeSet::new(),
+                        files: Vec::new(),
                     },
                     reply,
                 });

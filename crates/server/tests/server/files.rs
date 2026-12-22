@@ -1,10 +1,13 @@
 //! Files that go up in parts, with a server that is told how much room they have.
 
 use qualm_server::sha256_hex;
-use qualm_wire::{Answer, Call, Refusal};
+use qualm_wire::{
+    Answer, Attached, Call, ClientMessage, FileKind, FileState, Item, Refusal, ServerMessage,
+    Source, VERSION,
+};
 use serde_json::{Value, json};
 
-use crate::common::{Peer, Place, Server};
+use crate::common::{Peer, Place, Server, comment, credential, follow, join, key, post};
 
 fn with_room(place: &Place) -> String {
     let mut file: Value = serde_json::from_str(&place.file()).unwrap();
@@ -46,4 +49,121 @@ async fn a_file_goes_up_where_there_is_room_for_files() {
     let refused = send_part(&mut heron, text, 0, 0).await;
     assert_eq!(refused, Err(Refusal::TakesNoFiles));
     server.stop().await;
+}
+
+fn with_files(mut call: Call, attached: &[(&str, &str)]) -> Call {
+    if let Call::Post { files, .. } | Call::Comment { files, .. } = &mut call {
+        files.extend(attached.iter().map(|(name, text)| Attached {
+            file: sha256_hex(text),
+            name: (*name).into(),
+        }));
+    }
+    return call;
+}
+
+async fn read(peer: &mut Peer, item: u64) -> Item {
+    match peer.call(Call::Read { item, room: None }).await {
+        Ok(Answer::Read(discussion)) => return discussion.item,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn states(item: &Item) -> Vec<FileState> {
+    return item.files.iter().map(|file| file.state).collect();
+}
+
+#[tokio::test]
+async fn a_post_is_stored_once_all_its_files_are_there() {
+    let place = Place::new();
+    let server = Server::start(&with_room(&place)).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let (notes, table) = ("# Belt 4", "speed;slip");
+    let attached = [
+        ("notes.md", notes),
+        ("speed.csv", table),
+        ("copy.csv", table),
+    ];
+    let slips = || with_files(post("Belt 4 slips", "", &["belts"]), &attached);
+    let missing = |texts: &[&str]| {
+        let files = texts.iter().copied().map(sha256_hex).collect();
+        return Err(Refusal::FilesMissing { files });
+    };
+    assert_eq!(heron.call(slips()).await, missing(&[notes, table]));
+    // Nobody sends a file for a post that is refused anyway.
+    let nowhere = with_files(comment(7, ""), &attached);
+    assert_eq!(heron.call(nowhere).await, Err(Refusal::NotFound));
+    send_part(&mut heron, table, 0, table.len()).await.unwrap();
+    assert_eq!(heron.call(slips()).await, missing(&[notes]));
+    send_part(&mut heron, notes, 0, notes.len()).await.unwrap();
+    // Another swarm does not learn that they are there.
+    let sign_in = join(key(2), "wren", credential(2));
+    let mut wren = Peer::sign_in(server.address, sign_in).await.ok().unwrap();
+    assert_eq!(wren.call(slips()).await, missing(&[notes, table]));
+
+    let Ok(Answer::Posted(posted)) = heron.call(slips()).await else {
+        panic!("all its files are there");
+    };
+    assert_eq!((posted.item, posted.new), (1, true));
+    // The words alone are another post, and a comment with a file needs none.
+    assert_eq!(heron.post("Belt 4 slips", "", &["belts"]).await.item, 2);
+    let table_only = with_files(comment(1, ""), &attached[1..2]);
+    let commented = heron.call(table_only).await;
+    assert!(
+        matches!(commented, Ok(Answer::Commented(_))),
+        "{commented:?}"
+    );
+
+    let found = read(&mut heron, 1).await.files;
+    let kinds = found.iter().map(|file| {
+        return (file.name.as_str(), file.size, file.kind, file.state);
+    });
+    let there = FileState::There;
+    assert_eq!(
+        kinds.collect::<Vec<_>>(),
+        [
+            ("notes.md", 8, FileKind::Markdown, there),
+            ("speed.csv", 10, FileKind::Other, there),
+            ("copy.csv", 10, FileKind::Other, there),
+        ]
+    );
+    server.stop().await;
+
+    let directory = place.0.join("qualm.db.files/atlas");
+    std::fs::remove_file(directory.join(sha256_hex(notes))).unwrap();
+    let server = Server::start(&with_room(&place)).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let expected = [FileState::Expired, there, there];
+    assert_eq!(states(&read(&mut heron, 1).await), expected);
+    let feed = heron.feed(Source::Swarm, None).await;
+    assert_eq!(feed.rows[1].listed.files, 2);
+    let mut moth = Peer::join(server.address, "moth", 3).await;
+    moth.call(follow(&["belts"])).await.unwrap();
+    let pulled = moth.pull(Some(0)).await.unwrap();
+    assert_eq!((pulled.items[0].item, pulled.items[0].files), (1, 2));
+    let Ok(Answer::Posted(again)) = heron.call(slips()).await else {
+        panic!("it is stored already");
+    };
+    assert_eq!((again.item, again.new), (1, false));
+    // Whoever still has it sends it again, and it is there again wherever it was.
+    send_part(&mut heron, notes, 0, notes.len()).await.unwrap();
+    assert_eq!(states(&read(&mut heron, 1).await), [there; 3]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn the_welcome_says_whether_files_are_taken() {
+    let place = Place::new();
+    for (file, expected) in [(place.file(), false), (with_room(&place), true)] {
+        let server = Server::start(&file).await;
+        let mut peer = Peer::connect(server.address).await;
+        let sign_in = join(key(1), "heron", credential(1));
+        let version = VERSION;
+        peer.send(&ClientMessage::Hello { version, sign_in }).await;
+        let Some(ServerMessage::Welcome { takes_files, .. }) = peer.receive().await else {
+            panic!("heron may come in");
+        };
+        assert_eq!(takes_files, expected);
+        drop(peer);
+        server.stop().await;
+    }
 }

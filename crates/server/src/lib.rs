@@ -64,7 +64,9 @@ pub async fn run(
     let log = File::open(store::with_suffix(&file.database, "-wal"))
         .map_err(|error| format!("cannot read the log of the database: {error}"))?;
     let log = Arc::new(log);
-    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
+    let open = |(swarm, key): (&String, &String)| {
+        return (swarm.clone(), Arc::new(Room::new(swarm, key, &file)));
+    };
     let rooms: Rooms = file.keys.iter().map(open).collect();
     let mut boards = HashMap::new();
     for (swarm, room) in &rooms {

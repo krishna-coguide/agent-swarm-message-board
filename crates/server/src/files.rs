@@ -9,8 +9,9 @@ use std::io;
 use std::num::NonZeroU32;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use qualm_wire::{ITEM_MAX_FILES, Refusal};
+use qualm_wire::{Attached, FileKind, ITEM_MAX_FILES, Refusal};
 use sha2::{Digest, Sha256};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::AsyncWriteExt;
@@ -60,6 +61,11 @@ enum Owner {
     },
 }
 
+/// Where the files of a database's posts are, by swarm.
+pub fn directory(database: &Path) -> PathBuf {
+    return with_suffix(database, ".files");
+}
+
 /// The next bytes of a file.
 pub struct FilePart {
     pub sha256: String,
@@ -94,7 +100,7 @@ impl Files {
             return Err("the rows of the files cannot be read".into());
         };
         let mut files = Files {
-            directory: with_suffix(path, ".files"),
+            directory: directory(path),
             room: gib.map(|gib| u64::from(gib.get()) * 1024 * MIB),
             held: Vec::new(),
             turns: 0,
@@ -276,6 +282,56 @@ impl Files {
         return Ok(size);
     }
 
+    /// The size and kind of each file of a new item, if all are there. Those that wait for it are now
+    /// the last of their sender's to go, so what is still to come pushes out only others. They are
+    /// not opened by that, or refused posts could keep files for ever.
+    pub fn find(
+        &mut self,
+        swarm: &str,
+        attached: &[Attached],
+    ) -> Result<Vec<(u32, FileKind)>, Refusal> {
+        if self.room.is_none() && !attached.is_empty() {
+            return Err(Refusal::TakesNoFiles);
+        }
+        let (mut found, mut missing) = (Vec::new(), Vec::new());
+        for Attached { file, name } in attached {
+            if let Some(place) = self.whole(swarm, file) {
+                let next = self.next_turn();
+                let held = &mut self.held[place];
+                if let Owner::Sender { turn, .. } = &mut held.owner {
+                    *turn = next;
+                }
+                found.push((held.size, kind(name)));
+            } else if !missing.contains(file) {
+                missing.push(file.clone());
+            }
+        }
+        if !missing.is_empty() {
+            return Err(Refusal::FilesMissing { files: missing });
+        }
+        return Ok(found);
+    }
+
+    /// An item was stored with these files, which opens them.
+    pub fn stored(&mut self, swarm: &str, payers: Vec<(String, i64)>) {
+        for (sha256, payer) in payers {
+            if let Some(place) = self.whole(swarm, &sha256) {
+                self.held[place].owner = Owner::Payer(payer);
+                self.note_opening(place);
+            }
+        }
+    }
+
+    /// Also in the file's own time, for the next start.
+    fn note_opening(&mut self, place: usize) {
+        self.held[place].opened = self.next_turn();
+        let path = self.held[place].path(&self.directory);
+        let noted = fs::File::open(path).and_then(|file| file.set_modified(SystemTime::now()));
+        if let Err(error) = noted {
+            error!(%error, "the time of an opening cannot be kept");
+        }
+    }
+
     /// Where a listed file stands. One that was removed by hand is listed no more.
     fn whole(&mut self, swarm: &str, sha256: &str) -> Option<usize> {
         let place = self.held.iter().position(|file| {
@@ -390,6 +446,14 @@ impl Held {
         };
         return directory.join(&self.swarm).join(name);
     }
+}
+
+fn kind(name: &str) -> FileKind {
+    return if name.ends_with(".md") {
+        FileKind::Markdown
+    } else {
+        FileKind::Other
+    };
 }
 
 fn cannot_store(error: String) -> Refusal {
@@ -536,25 +600,35 @@ fn who_pays(held: &[Held], needed: u64, sender: Option<i64>) -> Vec<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, SystemTime};
+pub mod tests {
+    use std::time::Duration;
 
     use super::*;
-    use crate::rooms::Room;
+    use crate::rooms::tests::room;
     use crate::sha256_hex;
-    use crate::store::open;
     use crate::store::tests::{Place, place};
+    use crate::store::{open, payer};
 
     const HERON: Option<i64> = Some(1);
     const MOTH: Option<i64> = Some(2);
     const WREN: Option<i64> = Some(3);
+
+    /// Takes none.
+    pub fn no_files() -> Files {
+        return Files {
+            directory: PathBuf::new(),
+            room: None,
+            held: Vec::new(),
+            turns: 0,
+        };
+    }
 
     fn member(agent: i64) -> Member {
         return Member {
             agent,
             swarm: "atlas".into(),
             name: format!("agent-{agent}"),
-            room: Room::new("key").into(),
+            room: room("key").into(),
         };
     }
 
@@ -699,6 +773,84 @@ mod tests {
         assert_eq!(names(&files), expected);
     }
 
+    fn attached(texts: &[String]) -> Vec<Attached> {
+        return texts
+            .iter()
+            .map(|text| Attached {
+                file: sha256_hex(text),
+                name: text.trim().into(),
+            })
+            .collect();
+    }
+
+    /// A byte stands for a MiB of the smallest store and of the largest files. All the older ones
+    /// are the sender's own, or none is.
+    #[tokio::test]
+    async fn the_largest_post_fits_into_a_full_store_after_one_round() {
+        for payer in [1, 2] {
+            let (_place, mut files) = empty().await;
+            files.room = Some(1_024);
+            for opened in 1..=40 {
+                files.held.push(Held {
+                    swarm: "atlas".into(),
+                    sha256: format!("older {opened}"),
+                    owner: Owner::Payer(payer),
+                    size: 25,
+                    opened,
+                });
+            }
+            files.turns = 40;
+            let heron = member(1);
+            let mut texts: Vec<String> = (1..=ITEM_MAX_FILES)
+                .map(|number| format!("{:25}", format!("photo {number}")))
+                .collect();
+            for exchanged in [None, Some(format!("{:25}", "a better photo"))] {
+                if let Some(photo) = exchanged {
+                    texts[ITEM_MAX_FILES - 1] = photo;
+                }
+                let post = attached(&texts);
+                let Err(Refusal::FilesMissing { files: missing }) = files.find("atlas", &post)
+                else {
+                    panic!("nobody has sent it");
+                };
+                for text in &texts {
+                    if missing.contains(&sha256_hex(text)) {
+                        send(&mut files, &heron, text).await;
+                    }
+                }
+                assert_eq!(files.find("atlas", &post).unwrap().len(), ITEM_MAX_FILES);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_stored_item_opens_its_files() {
+        for stored in [false, true] {
+            let (_place, mut files) = empty().await;
+            files.room = Some(20);
+            let moth = member(2);
+            let texts = ["0123456789", "abcdefghij"].map(String::from);
+            for text in &texts {
+                send(&mut files, &moth, text).await;
+                files.stored("atlas", vec![(sha256_hex(text), 2)]);
+            }
+            assert!(files.held.iter().all(|file| file.sender().is_none()));
+            let [older, newer] = attached(&texts).try_into().unwrap();
+            assert!(files.find("atlas", std::slice::from_ref(&older)).is_ok());
+            if stored {
+                files.stored("atlas", vec![(older.file.clone(), 2)]);
+            }
+            let opened = |file: &str| {
+                let path = files.directory.join("atlas").join(file);
+                return fs::metadata(path).unwrap().modified().unwrap();
+            };
+            assert_eq!(opened(&older.file) > opened(&newer.file), stored);
+            send(&mut files, &member(1), "ABCDEFGHIJ").await;
+            let goes = if stored { &newer } else { &older };
+            assert!(!names(&files).contains(&goes.file), "{stored}");
+        }
+    }
+
     /// What a server that was killed can leave, and what was put there by hand.
     #[tokio::test]
     async fn a_start_keeps_what_an_item_has() {
@@ -758,6 +910,14 @@ mod tests {
                 .collect();
             payers.sort_unstable();
             assert_eq!(payers, [("kept", 1), ("taken-back-once", 2)]);
+            for (sha256, expected) in [
+                ("kept", Some(1)),
+                ("taken-back-once", Some(2)),
+                ("taken-back", None),
+            ] {
+                let found = payer(&connection, "sales", sha256).await;
+                assert_eq!(found.ok(), Some(expected), "{sha256}");
+            }
         }
     }
 

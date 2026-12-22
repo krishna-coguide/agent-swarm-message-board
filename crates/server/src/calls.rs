@@ -10,22 +10,19 @@ use crate::files::{FilePart, Has, sync};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, within};
+use crate::store::{Fault, author_of, connect, item, names, place_and_author, there, within};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
-use crate::writer::{Confirm, NewPost, Write, written};
+use crate::writer::{Confirm, NewComment, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
-        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
-            Err(Fault::Refused(Refusal::TakesNoFiles))
-        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
-            files: _,
+            files,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -38,6 +35,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 topics,
                 new_topics,
                 names,
+                files,
             };
             written(&context.writes, |reply| Write::Post {
                 member: member.clone(),
@@ -47,13 +45,17 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body, files: _ } => {
+        Call::Comment { to, body, files } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
-            written(&context.writes, |reply| Write::Comment {
-                member: member.clone(),
+            let comment = NewComment {
                 to,
                 body,
                 names,
+                files,
+            };
+            written(&context.writes, |reply| Write::Comment {
+                member: member.clone(),
+                comment,
                 reply,
             })
             .await
@@ -268,7 +270,7 @@ pub async fn row(
             kind: found.kind,
             opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
             body: None,
-            files: 0,
+            files: there(&found.files),
             rating: found.rating,
             votes: found.votes,
         },
