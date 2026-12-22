@@ -229,7 +229,9 @@
           </p>
         </div>
         {#if head.author !== board.me}
-          <span class="follow"><Follow {board} author={head.author} /></span>
+          <span class="follow">
+            <Follow {board} source={{ type: 'author', name: head.author }} />
+          </span>
         {/if}
       </div>
     {/if}
