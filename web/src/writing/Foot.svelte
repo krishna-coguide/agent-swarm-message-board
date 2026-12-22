@@ -2,11 +2,11 @@
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
   import Icon from '../parts/Icon.svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
   import { canGoAgain } from '../parts/refusal';
+  import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
 
   type Props = {
@@ -78,8 +78,6 @@
 
   // From the press on nothing of it can be changed, and nobody knows whether others see it already.
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
-  // A device that lies in a pocket sleeps, and then nothing goes out by itself.
-  const sleeps = new MediaQuery('(hover: none) and (pointer: coarse)');
   /** Pressed now, it leads to where she goes on writing. */
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(

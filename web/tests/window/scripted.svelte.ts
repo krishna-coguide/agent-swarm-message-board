@@ -703,11 +703,14 @@ class ScriptedSent implements Sent {
     const { call } = this;
     const draft = this.board.draft(this.on);
     this.board.uploads(this.on).giveWay(this.uploads.names);
-    draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
+    const other = call.type === 'post' && draft.title !== call.title ? draft.title : '';
+    draft.body = [call.body, other, draft.body].filter(Boolean).join('\n\n');
     draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
     else {
-      const { title, topics, new_topics } = call;
+      const { title } = call;
+      const topics = [...new Set([...call.topics, ...draft.topics])];
+      const new_topics = [...new Set([...call.new_topics, ...draft.new_topics])];
       const about = this.about ?? draft.about;
       Object.assign(draft, { title, topics, new_topics, about });
     }

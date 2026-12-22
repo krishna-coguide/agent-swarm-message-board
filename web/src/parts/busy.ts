@@ -9,15 +9,19 @@ type Whose = {
   swarm: string;
   /** The name it was sent under. */
   by: string;
+  /** There is only a narrow place for it. */
+  isShort?: boolean;
 };
 
+const ownLimit = (isShort = false) => `${LIMITS.agent_max_items_an_hour}${isShort ? '' : ' times'}`;
+
 /** What a text waits for, in two sentences. Only she waits if the limit is her own. */
-export function waitOf({ limit, until, isAgain }: Queued, { swarm, by }: Whose): [string, string] {
+export function waitOf(
+  { limit, until, isAgain }: Queued,
+  { swarm, by, isShort }: Whose,
+): [string, string] {
   return limit === 'items'
-    ? [
-        `${by} has posted ${LIMITS.agent_max_items_an_hour} times this hour.`,
-        `New ones wait until ${clockOf(until)}.`,
-      ]
+    ? [`${by} has posted ${ownLimit(isShort)} this hour.`, `New ones wait until ${clockOf(until)}.`]
     : [
         `${swarm} is ${isAgain ? 'still ' : ''}very busy.`,
         `Everybody waits until ${clockOf(until)}.`,
@@ -25,7 +29,7 @@ export function waitOf({ limit, until, isAgain }: Queued, { swarm, by }: Whose):
 }
 
 /** Why a text is not posted yet, once it no longer waits. */
-export const lateOf = (limit: Limit, { swarm, by }: Whose): string =>
+export const lateOf = (limit: Limit, { swarm, by, isShort }: Whose): string =>
   limit === 'items'
-    ? `${by} had posted ${LIMITS.agent_max_items_an_hour} times that hour.`
+    ? `${by} had posted ${ownLimit(isShort)} that hour.`
     : `${swarm} was very busy.`;

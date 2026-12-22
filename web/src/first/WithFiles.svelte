@@ -12,6 +12,8 @@
     draft: Draft;
     /** On its way, or it may be. */
     sent: Sent | null;
+    isLocked: boolean;
+    onwrite: (text: string) => void;
     /** Offered after a bare `@`. */
     people: string[];
     label: string;
@@ -19,7 +21,8 @@
     /** More files, while the line holds some. */
     onfiles: (chosen: File[], at?: number) => void;
   };
-  let { board, on, draft, sent, people, label, onsend, onfiles }: Props = $props();
+  let { board, on, draft, sent, isLocked, onwrite, people, label, onsend, onfiles }: Props =
+    $props();
 
   const names = untrack(() => new Names((call, signal) => board.ask(call, signal)));
   let field = $state<Text>();
@@ -72,7 +75,7 @@
 <div class={{ files: true, ...isCut }} bind:this={box} {@attach watchEdges}>
   <Text
     bind:this={field}
-    bind:text={() => sent?.call.body ?? draft.body, (text) => (draft.body = text)}
+    bind:text={() => sent?.call.body ?? draft.body, onwrite}
     uploads={sent?.uploads ?? board.uploads(on)}
     swarm={board.swarm}
     {label}
@@ -82,7 +85,7 @@
     find={names.find}
     known={(name) => names.exists(name) === true}
     reading={false}
-    isLocked={sent !== null}
+    {isLocked}
     isStuck={board.offlineSince !== null || board.uploads(on).isCrowdedOut}
     isSaidBeside
     ontouch={() => {}}

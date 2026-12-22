@@ -1,17 +1,19 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import type { Attachment } from 'svelte/attachments';
-  import type { Board, Draft } from '../board/board';
+  import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
-  import { waitOf } from '../parts/busy';
+  import { clockOf } from '../parts/age';
+  import { lateOf, waitOf } from '../parts/busy';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
   import { namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
-  import { canGoAgain, reasonOf } from '../parts/refusal';
+  import { reasonOf } from '../parts/refusal';
+  import { sleeps } from '../parts/sleeps';
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
   import Invite from './Invite.svelte';
@@ -85,6 +87,29 @@
   const isFull = $derived(refusal?.code === 'cannot_store');
   /** It has waited, and goes out no more by itself. */
   const isLate = $derived(refusal?.code === 'over_limit');
+  /** After the wait it is hers again, and she writes on where it stands. */
+  const isLocked = $derived(sent !== null && !isLate);
+  /** Another post is begun under New post, and both would become one. */
+  const isApart = $derived(isPost && isLate && draft.changedAt !== null);
+  /** Why it waits or has waited, in two lines. */
+  const wait = $derived.by((): [string, string] | null => {
+    if (!sent) return null;
+    const whose = { swarm: board.swarm, by: sent.by, isShort: isPhone && !isPost };
+    if (refusal?.code === 'over_limit') return ['Not posted yet.', lateOf(refusal.limit, whose)];
+    if (sent.state.type !== 'queued') return null;
+    const [why] = waitOf(sent.state, whose);
+    const until = clockOf(sent.state.until);
+    return sleeps.current
+      ? [why, `Come back after ${until} to post it.`]
+      : [why, `Keep this page open. It posts after ${until}.`];
+  });
+  const isEmpty = $derived(line === '');
+  /** So many lines under hers keep their place when nothing is said there any more: what she has in
+   * her hands stays where it is. Until her line is empty. */
+  let kept = $derived.by(() => {
+    void isEmpty;
+    return 0;
+  });
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
@@ -162,13 +187,19 @@
   const isHeld = $derived(
     !isPost &&
       holds === null &&
-      (sent || isFileRefused || problem || unheard || isOffline || isOutdated),
+      (sent || kept || isFileRefused || problem || unheard || isOffline || isOutdated),
   );
+  let topicWidth = $state(0);
+  // The sides of the table, the button, the gaps, and the longest sentence of a wait.
+  const BESIDE_PX = 58 + 100 + 32 + 270;
+  /** The two lines of a wait have no room between the topic and the button. */
+  const isTight = $derived(isPost && Math.min(width, 640) - topicWidth < BESIDE_PX);
   /** On the phone it does not fit beside what else stands there. */
   const isWordy = $derived(
-    isPhone &&
-      !isOutdated &&
-      (unheard || progress === 'queued' || isLate || (isPost && (problem || (refusal && !isFull)))),
+    !isOutdated &&
+      (isPhone
+        ? unheard || wait || kept > 0 || (isPost && (problem || (refusal && !isFull)))
+        : isTight && (wait || kept > 1)),
   );
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
@@ -183,19 +214,53 @@
       (!isPost || (topic !== '' && draft.body === '')),
   );
 
+  /** As it is. Sent without a connection, nobody would know any more that it is not there. */
+  const canGoAgain = $derived(isLate && board.offlineSince === null);
+
   function topicOf(of: { topics: readonly string[]; new_topics: readonly string[] }): string {
     return of.topics[0] ?? of.new_topics[0] ?? '';
   }
 
   function write(next: string): void {
     isFileRefused = false;
-    const own = morning.ownOf(isPost ? next.replaceAll(/\s*\n\s*/g, ' ') : next);
-    if (isPost) {
+    if (!isPost) writeAnswer(morning.ownOf(next));
+    // There she sees both, what has waited first.
+    else if (isApart) onnewpost?.();
+    else {
+      const own = morning.ownOf(next.replaceAll(/\s*\n\s*/g, ' '));
+      regain();
       draft.title = own;
-      return;
     }
+  }
+
+  function writeAnswer(next: string): void {
+    const before = line;
+    const letter = sent;
+    regain();
+    // What was begun elsewhere meanwhile stands below it now.
+    const isBack = sent !== letter && draft.body.startsWith(before);
+    const rest = isBack ? draft.body.slice(before.length) : '';
     begin();
-    draft.body = own;
+    draft.body = next ? next + rest : rest.trimStart();
+    if (rest) void keepCaret();
+  }
+
+  /** Svelte puts her behind what has come below her words, if she stood at their end. */
+  async function keepCaret(): Promise<void> {
+    const area = document.activeElement;
+    if (!(area instanceof HTMLTextAreaElement)) return;
+    const { selectionStart } = area;
+    // Svelte itself waits for the first.
+    await tick();
+    await tick();
+    area.setSelectionRange(selectionStart, selectionStart);
+  }
+
+  /** With the first change what has waited is a draft again. */
+  function regain(): void {
+    if (!sent || !isLate) return;
+    kept = 2;
+    sent.takeBack();
   }
 
   /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
@@ -204,7 +269,9 @@
   }
 
   async function change(): Promise<void> {
+    const isMixed = isPost && draft.changedAt !== null;
     sent?.takeBack();
+    if (isMixed) return onnewpost?.();
     await tick();
     focus();
   }
@@ -215,6 +282,8 @@
   }
 
   async function addFiles(chosen: File[], at?: number): Promise<void> {
+    if (isApart) return onnewpost?.();
+    flushSync(regain);
     if (!board.takesFiles) isFileRefused = true;
     else if (holds !== null) await withFiles?.enclose(chosen, at);
     else if (isPost) {
@@ -238,7 +307,7 @@
   function takeFiles(event: Event, from: DataTransfer | null): void {
     const chosen = [...(from?.files ?? [])];
     // Cells of a spreadsheet come as a picture too, and there the words count.
-    if (holds !== null || sent || !chosen.length || from?.getData('text/plain')) return;
+    if (holds !== null || isLocked || !chosen.length || from?.getData('text/plain')) return;
     event.preventDefault();
     void addFiles(chosen);
   }
@@ -258,21 +327,26 @@
 
   /** The same words once more, where there is nothing to change. */
   function retry(): void {
+    if (isLate) kept = 2;
     sent?.retry();
     focus();
   }
 
   /** Nothing was stored, because the topic is nearly like another one. She chooses, and it goes. */
-  function sendIn(event: Event, topics: Pick<Draft, 'topics' | 'new_topics'>): void {
-    sent?.takeBack();
-    Object.assign(draft, topics);
-    send(event);
+  function sendIn(topics: { topics: string[]; new_topics: string[] }): void {
+    if (sent?.call.type !== 'post') return;
+    const refused = sent;
+    board.send({ ...sent.call, ...topics }, null);
+    refused.throwAway();
+    focus();
   }
 
   function send(event: Event): void {
     event.preventDefault();
+    if (canGoAgain) return retry();
     if (sent) return;
     if (canSend) isFileRefused = false;
+    if (canSend && isWordy) kept ||= 1;
     if (!line.trim()) focus();
     else if (isPost && !topic) topicField?.focus();
     else if (canSend && isPost) {
@@ -336,8 +410,10 @@
   }
 
   const topicOnly = namesOnly((name) => {
+    if (isApart) return onnewpost?.();
     hasChosen = true;
-    draft.topics = name ? [name] : [];
+    regain();
+    Object.assign(draft, { topics: name ? [name] : [], new_topics: [] });
   });
 
   const follow: Attachment<HTMLTextAreaElement> = (area) => {
@@ -354,7 +430,13 @@
 <div class="table">
   <form
     data-drop
-    class={{ reply: !isPost, held: isHeld, wordy: isWordy, holds: holds !== null }}
+    class={{
+      reply: !isPost,
+      quiet: progress === 'queued',
+      held: isHeld,
+      wordy: isWordy,
+      holds: holds !== null,
+    }}
     style:margin-bottom="{spare}px"
     onsubmit={send}
     onpaste={(event) => takeFiles(event, event.clipboardData)}
@@ -412,6 +494,8 @@
             on={holds}
             {draft}
             {sent}
+            {isLocked}
+            onwrite={writeAnswer}
             people={others}
             {label}
             onsend={() => button?.click()}
@@ -430,7 +514,9 @@
                   ? '\n'
                   : ''}{#each pieces as { text, name }, at (at)}{#if name}<span class="at">
                       @
-                    </span>{text.slice(1)}{:else}{text}{/if}{/each}{/each}{#if isAtEnd && !sent}<i
+                    </span>{text.slice(
+                      1,
+                    )}{:else}{text}{/if}{/each}{/each}{#if isAtEnd && !isLocked}<i
                 ></i>{/if}{#if !shown}<span class="invitation">
                   {#if invitation.name}<b>{invitation.name}</b>{/if}{invitation.words}
                 </span>{/if}&#8203;
@@ -439,7 +525,7 @@
               rows="1"
               class={{ end: isAtEnd }}
               aria-label={label}
-              readonly={sent !== null}
+              readonly={isLocked}
               bind:this={field}
               bind:value={() => shown, write}
               onkeydown={press}
@@ -449,7 +535,10 @@
         {/if}
         <div class={{ foot: true, low: letters.size < 46 && !isPhone, near }}>
           {#if isPost && (shown || others.length) && !isTopicOut}
-            <label class={{ topic: true, named: topic, sending: sent }}>
+            <label
+              class={{ topic: true, named: topic, sending: isLocked }}
+              bind:offsetWidth={topicWidth}
+            >
               <Icon name="hash" />
               <!-- The copy makes the field as wide as the name. -->
               <span aria-hidden="true">{topic || 'Name a topic'}</span>
@@ -460,7 +549,7 @@
                 autocapitalize="off"
                 spellcheck="false"
                 size="1"
-                readonly={sent !== null}
+                readonly={isLocked}
                 value={topic}
                 onkeydown={press}
                 onfocus={({ currentTarget }) => currentTarget.select()}
@@ -469,20 +558,21 @@
               />
             </label>
           {/if}
-          <p class="status" role="status">
+          <p
+            class={{ status: true, two: wait }}
+            role="status"
+            style:min-height={kept && (isWordy || isHeld) ? `${kept}lh` : null}
+          >
             {#if isOutdated}
               <Outdated unkept={board.unkept} kept={isPhone ? 'It is kept here.' : undefined} />
             {:else if near}
               <b>Did you mean #{near.name}?</b> It has {near.posts}
               {near.posts === 1 ? 'post' : 'posts'}.
+            {:else if wait}
+              <b>{wait[0]}</b> <span>{wait[1]}</span>
             {:else if sent && refusal}
-              {#if !isPhone || !isFull}<b>Not posted{isLate ? ' yet' : ''}.</b>{/if}
+              {#if !isPhone || !isFull}<b>Not posted.</b>{/if}
               {reasonOf(refusal, board.swarm, sent)}
-            {:else if sent?.state.type === 'queued'}
-              {const [why, until] = $derived(
-                waitOf(sent.state, { swarm: board.swarm, by: sent.by }),
-              )}
-              <b>{why}</b> <span>{until}</span>
             {:else if isUnsure}
               <b>Not confirmed.</b>
               {#if !isPhone}It may be there already.{/if}
@@ -520,33 +610,30 @@
             <button
               type="button"
               class="send other"
-              onclick={(event) => sendIn(event, { topics: [], new_topics: [topic] })}
+              disabled={board.offlineSince !== null}
+              onclick={() => sendIn({ topics: [], new_topics: [topic] })}
             >
               Post in #{topic}
             </button>
             <button
               type="button"
               class="send ready"
-              onclick={(event) => sendIn(event, { topics: [near.name], new_topics: [] })}
+              disabled={board.offlineSince !== null}
+              onclick={() => sendIn({ topics: [near.name], new_topics: [] })}
             >
               Post in #{near.name}
             </button>
-          {:else if refusal}
-            {#if canGoAgain(refusal)}
-              {#if isLate}
-                <button type="button" class="send other" onclick={change}>Take back</button>
-              {/if}
-              <button
-                type="button"
-                class={{ send: true, ready: board.offlineSince === null }}
-                disabled={board.offlineSince !== null}
-                onclick={retry}
-              >
-                {isLate ? (isPost ? 'Post' : 'Reply') : 'Retry'}
-              </button>
-            {:else}
-              <button type="button" class="send ready" onclick={change}> Change it </button>
-            {/if}
+          {:else if isFull}
+            <button
+              type="button"
+              class="send ready"
+              disabled={board.offlineSince !== null}
+              onclick={retry}
+            >
+              Retry
+            </button>
+          {:else if refusal && !isLate}
+            <button type="button" class="send ready" onclick={change}> Change it </button>
           {:else if progress === 'queued'}
             <!-- It and Post stand in the same place, one after the other. The second half of a press on
                  one is not meant for the other. -->
@@ -572,18 +659,18 @@
               Retry
             </button>
           {:else}
-            {#if canSend && !isPhone && !unheard && !isOutdated}
+            {#if canSend && !isPhone && !unheard && !isOutdated && !isHeld}
               <span class="how">{SEND_KEYS}</span>
             {/if}
             <button
               bind:this={button}
-              class={{ send: true, ready: canSend }}
+              class={{ send: true, ready: canSend || canGoAgain }}
               onclick={(event) => {
                 if (event.detail > 1) event.preventDefault();
               }}
               onkeydown={ignoreHeld}
             >
-              {isPost ? (sent ? 'Posting' : 'Post') : sent ? 'Replying' : 'Reply'}
+              {isPost ? (isLocked ? 'Posting' : 'Post') : isLocked ? 'Replying' : 'Reply'}
             </button>
           {/if}
         </div>
@@ -696,6 +783,15 @@
     white-space: pre-wrap;
   }
 
+  /* It is out of her hands for now. */
+  .quiet .own textarea {
+    color: var(--text-3);
+  }
+
+  .quiet .own :global(.files) {
+    --text-body: var(--text-3);
+  }
+
   .copy {
     color: transparent;
 
@@ -760,6 +856,16 @@
     margin-top: 13px;
   }
 
+  .wordy .foot {
+    flex-wrap: wrap;
+    gap: 8px;
+
+    .status {
+      flex: 1 0 100%;
+      order: -1;
+    }
+  }
+
   .hint {
     display: block;
     margin-bottom: 2px;
@@ -772,6 +878,11 @@
     b,
     :global(b) {
       font-weight: 600;
+    }
+
+    &.two > * {
+      display: block;
+      text-wrap: balance;
     }
 
     /* Breaks between the two sentences if at all. */
@@ -866,6 +977,11 @@
       background: var(--new);
       color: var(--on-new);
     }
+
+    &:disabled {
+      background: var(--on);
+      color: var(--text-3);
+    }
   }
 
   .how {
@@ -898,10 +1014,6 @@
 
   .other {
     color: var(--text-1);
-
-    + .send {
-      margin-left: 0;
-    }
   }
 
   .reply {
@@ -1041,6 +1153,10 @@
         margin-bottom: -2px;
       }
 
+      .two > span {
+        margin-bottom: 0;
+      }
+
       .tell,
       .send,
       .status > :global(button) {
@@ -1123,16 +1239,6 @@
       border-radius: 11px;
     }
 
-    .wordy .foot {
-      flex-wrap: wrap;
-      gap: 8px;
-
-      .status {
-        flex: 1 0 100%;
-        order: -1;
-      }
-    }
-
     .topic {
       font-size: 16px;
     }
@@ -1208,15 +1314,6 @@
         .status {
           flex: 1;
           order: 0;
-        }
-
-        /* Beside two buttons it would stand in four lines. */
-        .foot:has(.other + .send) {
-          flex-wrap: wrap;
-
-          .status {
-            flex-basis: 100%;
-          }
         }
       }
     }

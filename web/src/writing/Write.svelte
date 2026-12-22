@@ -259,7 +259,8 @@
   onMount(() => {
     // A phone would put its keyboard over a place that she has only opened.
     if (isPhone && (!onclose || isLocked)) return;
-    if (text.title === '') title?.focus();
+    // What has come from the first room is only a title, and there she was writing it.
+    if (text.title === '' || (sent && text.body === '')) title?.focus();
     else field?.focus();
   });
 

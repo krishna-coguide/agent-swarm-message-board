@@ -197,6 +197,43 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   expect(server.items).toHaveLength(21);
 });
 
+for (const [what, isLate] of [
+  ['Take back while it waits', false],
+  ['a letter after the wait', true],
+] as const)
+  test(`in the first room ${what} leads to New post if another post is begun there`, async ({
+    page,
+  }) => {
+    const server = new Server();
+    await server.open(page);
+    const head = page.getByRole('textbox', { name: 'Title' });
+    const text = page.getByRole('textbox', { name: 'Text' });
+    const room = page.getByRole('region', { name: 'First morning' });
+    await page.goto('/s/atlas/');
+    await room.getByRole('textbox').first().fill('Good morning');
+    server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+    await page.keyboard.press('Control+Enter');
+    await expect(room.getByText(/It posts after/)).toBeVisible();
+    await page.evaluate(() => navigation.navigate('/s/atlas/new').finished);
+    await head.fill('Nightly');
+    await page.evaluate(() => navigation.navigate('/s/atlas/').finished);
+
+    if (isLate) {
+      await page.reload();
+      await expect(room.getByText('Not posted yet.')).toBeVisible();
+      await room.getByRole('textbox').first().press('End');
+      await page.keyboard.type('!');
+      await expect(head).toBeFocused();
+      await page.keyboard.type('?');
+    } else {
+      await room.getByRole('button', { name: 'Take back' }).click();
+      await expect(text).toBeFocused();
+    }
+    await expect(head).toHaveValue(isLate ? 'Good morning?' : 'Good morning');
+    await expect(text).toHaveValue('Nightly');
+    expect(server.items).toHaveLength(0);
+  });
+
 test('signing out in one tab ends the other one too, and nothing is left', async ({
   page,
   server,

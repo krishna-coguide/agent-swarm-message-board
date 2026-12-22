@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import type { Sent } from '../board/board';
   import { clockOf } from '../parts/age';
   import { waitOf } from '../parts/busy';
+  import { sleeps } from '../parts/sleeps';
 
   type Props = {
     swarm: string;
@@ -11,8 +11,6 @@
   };
   let { swarm, sents }: Props = $props();
 
-  // A device that lies in a pocket sleeps, and then nothing goes out by itself.
-  const sleeps = new MediaQuery('(hover: none) and (pointer: coarse)');
   const waiting = $derived(
     sents.flatMap(({ state, by }) => (state.type === 'queued' ? [{ state, by }] : [])),
   );
