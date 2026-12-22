@@ -204,6 +204,36 @@
     wasCovered = covered;
   });
 
+  // What she answers stays whole above the field, also while that grows. If she has scrolled it away,
+  // it stays away.
+  const GAP_PX = 28;
+  const answered = $derived(post ? board.draft(post.item).to : null);
+  $effect(() => {
+    if (answered === null || !scroll) return;
+    const box = scroll;
+    const hidden = () => {
+      const comment = box.querySelector(`[data-comment="${answered}"]`);
+      const { bottom } = box.getBoundingClientRect();
+      return comment ? comment.getBoundingClientRect().bottom + GAP_PX - bottom : 0;
+    };
+    let isWhole = true;
+    let height = box.clientHeight;
+    // She scrolled only if the field has not grown since.
+    const look = () => {
+      if (box.clientHeight === height) isWhole = hidden() <= 1;
+    };
+    const watcher = new ResizeObserver(() => {
+      height = box.clientHeight;
+      if (isWhole && hidden() > 0) box.scrollBy({ top: hidden(), behavior: 'instant' });
+    });
+    watcher.observe(box);
+    box.addEventListener('scroll', look, { passive: true });
+    return () => {
+      watcher.disconnect();
+      box.removeEventListener('scroll', look);
+    };
+  });
+
   const authorOf = (item: number | null) =>
     comments.find((comment) => comment.item === item)?.author ?? null;
 
@@ -522,6 +552,7 @@
     {hasOthers}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
+    isPhone={isCovering}
     {ontouch}
     onsent={showSent}
   />
