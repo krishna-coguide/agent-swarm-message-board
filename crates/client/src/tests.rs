@@ -558,7 +558,8 @@ async fn calls_share_a_connection_and_differ_in_their_id() {
         posted_at: 1_797_902_000,
         topics: vec!["refunds".into()],
         title: "Refunds fail".into(),
-        body: "Since Monday.".into(),
+        // The largest there is: each of these takes six characters of JSON.
+        body: "\u{1}".repeat(qualm_wire::BODY_MAX_BYTES),
     };
     let subscribe = Call::Subscribe {
         name: "payments".into(),
