@@ -7,7 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
-  import { hasOwnEnter } from '../parts/keys';
+  import { isForRead } from '../parts/keys';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
@@ -389,8 +389,7 @@
     event.stopPropagation();
   }}
   onkeydown={(event) => {
-    if (!reading || !isSend(event) || event.defaultPrevented) return;
-    if (hasOwnEnter(event, '.write')) return;
+    if (!isSend(event) || event.defaultPrevented || !isForRead(event, '.write')) return;
     // Firefox would press the button that has the focus.
     event.preventDefault();
     send();
