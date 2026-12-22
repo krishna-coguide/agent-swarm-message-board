@@ -457,6 +457,8 @@ for (const [width, swarm, me, isBack] of [
     await turn({ type: 'queued', limit, until, isAgain: false });
     const why = me === LONG ? `${me} has posted 240 times` : `${swarm} is very busy.`;
     await expect(dana.room.getByText(why)).toBeVisible();
+    // The place below her words gets its height with the frame, and WebKit answers before it.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
     const before = await places();
     if (isBack) {
       await dana.room.getByRole('button', { name: 'Take back' }).click();
