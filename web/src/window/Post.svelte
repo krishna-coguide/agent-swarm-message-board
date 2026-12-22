@@ -263,7 +263,14 @@
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
-    if (scroll) scroll.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    const comments = scroll?.querySelector('.comments');
+    if (!scroll || !comments) return;
+    // It grows once more when its text is drawn.
+    const watcher = new ResizeObserver(() => {
+      scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+      if (!comments.querySelector('.markdown:empty')) watcher.disconnect();
+    });
+    watcher.observe(comments);
   }
 
   /** Runs once every text is drawn. */
@@ -318,6 +325,7 @@
     <Sending
       {board}
       {sent}
+      answers={sent.call.type === 'comment' ? authorOf(sent.call.to) : null}
       onretry={() => retry(sent)}
       ontakeback={() => takeBack(sent)}
       onthrowaway={() => sent.throwAway()}

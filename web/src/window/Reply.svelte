@@ -63,7 +63,8 @@
     unfinished: field?.unfinished() ?? null,
   }));
   const told = $derived(
-    [post.author, ...written.told].filter(
+    // Whom she answers first. The author of the post hears of every comment.
+    [answered, post.author, ...written.told].filter(
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
   );
