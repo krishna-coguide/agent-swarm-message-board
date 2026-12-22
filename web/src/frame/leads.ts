@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { addressOf, newPostIn, topicIn, topicsOf, type View } from '../router';
+import { addressOf, newPostAmong, newPostIn, topicIn, topicsOf, type View } from '../router';
 import type { Source } from '../wire';
 
 /** Where a row of a swarm leads. */
@@ -21,6 +21,5 @@ export const leadsIn = (swarm: string, isSeveral: boolean) => ({
 export const leadsFromAll = (last: string): ReturnType<typeof leadsIn> => ({
   ...leadsIn(last, true),
   inbox: '/inbox',
-  // An item is no place: its number says nothing in another swarm.
-  newPost: () => newPostIn(last, null),
+  newPost: () => newPostAmong(null),
 });

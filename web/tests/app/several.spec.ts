@@ -165,7 +165,7 @@ test("somebody else's cookie answers in the swarm that is not open: nothing is a
   await expect(title(page)).toHaveText('Two in platform');
   await expect.poll(() => knocks).toBe(1);
   await expect.poll(() => support.visitors).toBe(0);
-  await expect(lists(page).getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  await expect(lists(page).getByRole('link', { name: 'support, signed out' })).toBeVisible();
   expect(support.calls).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('name/support'))).toBe('dana');
 });

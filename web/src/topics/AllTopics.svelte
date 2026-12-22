@@ -18,7 +18,7 @@
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { liesOver } from '../parts/over';
-  import { addressOf, pageAt } from '../router';
+  import { addressOf, newPostIn, pageAt } from '../router';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -232,7 +232,7 @@
       </button>
     {/if}
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} isPale={!page} isSign={room.search.isAtHead} />
+    <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div

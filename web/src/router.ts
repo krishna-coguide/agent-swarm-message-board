@@ -25,7 +25,16 @@ export type Page =
    * `sent` is a post of hers that is not stored yet, by its `id`. */
   | { type: 'new'; swarm: string; about: number | null; topic: string | null; sent: string | null }
   /** All swarms together. What is open beside the list says its swarm. */
-  | { type: 'all'; open: { swarm: string; item: number } | null; file?: number }
+  | {
+      type: 'all';
+      /** Empty if nothing is searched. */
+      words: string;
+      open: { swarm: string; item: number } | null;
+      file?: number;
+    }
+  /** A new post while no swarm is open: its topic says which one it is for. `open` is what she was
+   * reading, and `sent` a post of hers that is not stored yet, by its `id`. */
+  | { type: 'newAmong'; open: { swarm: string; item: number } | null; sent: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -35,6 +44,8 @@ export type Go = (view: View, history: 'push' | 'replace') => void;
 const NAME = '[a-z0-9-]+';
 /** They name no swarm. What stands beside them says its own: `/?in=atlas&item=52`. */
 const BARE = /^\/(?<inbox>inbox)?$/;
+/** Of a post for which no swarm is chosen yet. */
+const NEW = '/new';
 const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
@@ -60,6 +71,16 @@ function numberIn(url: URL, name: string): number | null {
 /** An address without a swarm leads to the one that it names or else to the one that was open last, with
  * the same list and search. With several swarms (`mine`) the feed is a page of its own, of all of them. */
 export function wayInto(url: URL, last: string | null, mine: readonly string[]): string | null {
+  if (url.pathname === NEW) {
+    if (mine.length > 1) return null;
+    const [open, sent] = [openIn(url), url.searchParams.get('sent')];
+    // Of one that is not hers nothing goes along. Without any it leads to that one's door.
+    const swarm = last ?? open?.swarm;
+    if (swarm === undefined) return '/enter';
+    return sent
+      ? sentPostIn(swarm, sent)
+      : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
+  }
   const bare = BARE.exec(url.pathname);
   if (!bare) return null;
   const open = openIn(url);
@@ -82,30 +103,37 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 
-/** The feed of all swarms, also with something open beside it. */
-const isAll = (url: URL) =>
-  url.pathname === '/' &&
-  !url.searchParams.get('words') &&
-  (openIn(url) || !url.searchParams.has('in'));
+/** The feed of all swarms or a search through them, also with something open beside it. */
+const isAll = (url: URL) => url.pathname === '/' && (openIn(url) || !url.searchParams.has('in'));
 
 function openIn(url: URL): { swarm: string; item: number } | null {
   const [swarm, item] = [url.searchParams.get('in'), numberIn(url, 'item')];
   return swarm !== null && IS_NAME.test(swarm) && item ? { swarm, item } : null;
 }
 
-/** Null: only the list. */
-export const besideAll = (swarm: string | null, item: number | null = null): string => {
-  if (swarm === null) return '/';
-  return `/?${new URLSearchParams({ in: swarm, ...(item && { item: String(item) }) })}`;
-};
+/** Without a swarm only the list. */
+export function besideAll(
+  words: string,
+  swarm: string | null = null,
+  item: number | null = null,
+): string {
+  const query = new URLSearchParams();
+  if (words) query.set('words', words);
+  if (swarm) query.set('in', swarm);
+  if (swarm && item) query.set('item', String(item));
+  return `/${query.size ? `?${query}` : ''}`;
+}
 
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
   if (isAll(url)) {
     const open = openIn(url);
-    return { type: 'all', open, file: (open && numberIn(url, 'file')) ?? undefined };
+    const words = url.searchParams.get('words') ?? '';
+    return { type: 'all', words, open, file: (open && numberIn(url, 'file')) ?? undefined };
   }
+  if (url.pathname === NEW)
+    return { type: 'newAmong', open: openIn(url), sent: url.searchParams.get('sent') };
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
     const { swarm, topics } = beside;
@@ -174,6 +202,13 @@ export function newPostIn(
   if (topic) query.set('topic', topic);
   return `/s/${swarm}/new${query.size ? `?${query}` : ''}`;
 }
+
+/** Beside what is open in the feed of all swarms. */
+export const newPostAmong = (open: { swarm: string; item: number } | null): string =>
+  open ? `${NEW}?${new URLSearchParams({ in: open.swarm, item: String(open.item) })}` : NEW;
+
+/** One that was begun there. Its swarm is found by it. */
+export const sentPostAmong = (id: string): string => `${NEW}?${new URLSearchParams({ sent: id })}`;
 
 /** Opens a post of hers that is not stored yet, only in this browser. */
 export const sentPostIn = (swarm: string, id: string): string =>

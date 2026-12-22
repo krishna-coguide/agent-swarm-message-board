@@ -53,6 +53,7 @@ export default defineConfig({
       'feeds',
       'files',
       'first',
+      'place',
       'somebody',
       'topics',
       'window',

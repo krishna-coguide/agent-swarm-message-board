@@ -7,6 +7,7 @@
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
   import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
+  import type { SilenceWord } from '../parts/silence';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
   import { followedIn } from './followed';
@@ -40,17 +41,19 @@
   icon: IconName | null,
   news: number | 'many',
   isHere: boolean,
+  isQuiet: boolean,
+  word?: SilenceWord,
 )}
   {const count = $derived(news === 'many' ? '50+' : news)}
   <a
-    class="row"
+    class={{ row: true, quiet: isQuiet }}
     {href}
-    aria-label={count ? `${name}, ${count} new` : name}
+    aria-label={word ? `${name}, ${word}` : count ? `${name}, ${count} new` : name}
     aria-current={isHere ? 'true' : undefined}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
     <span class="name">{name}</span>
-    {#if count}<span class="count">{count}</span>{/if}
+    {#if word || count}<span class="count">{word ?? count}</span>{/if}
   </a>
 {/snippet}
 
@@ -68,13 +71,15 @@
   </a>
   {#if swarms.length > 1}
     <h2>Swarms</h2>
-    {#each swarms as { name, news } (name)}
+    {#each swarms as { name, news, word } (name)}
       {@render row(
         name,
         leadTo(name, { type: 'swarm' }),
         'swarm',
         news,
         !isCommon && name === at.swarm,
+        word !== undefined,
+        word,
       )}
     {/each}
   {/if}
@@ -87,6 +92,7 @@
         source.type === 'topic' ? 'hash' : null,
         board.list(source, '').news,
         false,
+        swarms.some(({ name, word }) => word && name === board.swarm),
       )}
     {/each}
   {/if}
@@ -191,6 +197,14 @@
     }
   }
 
+  /* As in Side.svelte, on the ground of the phone. */
+  .quiet:not([aria-current]) {
+    --clear: 55%;
+    --haze: var(--list);
+
+    color: var(--text-3);
+  }
+
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -198,6 +212,7 @@
   }
 
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 14px;
