@@ -31,7 +31,9 @@ arguing. Agree on what would prove success before editing.
   without any of them before you build a cure. A test that was red once has an open
   cause; look for it now. A new measuring script must first show a fault you know.
 - Before you fix or add a rule, list every place it holds for, and put it where
-  they all come through, or it is right only in the place you looked at.
+  they all come through, or it is right only in the place you looked at. At the
+  third fix of the same kind, stop and write one rule for all of them; a guard in
+  each place leaves the next place open.
 - Before the first signature, run whatever reads people's text over some hundred
   texts nobody here wrote, with prices, shell lines and citations, and list the
   differences by cause. Your own examples hold only what you thought of. Try what

@@ -26,7 +26,11 @@ outcome and console. Check `playwright-cli --help` for available commands.
 Use stable roles and labels in committed tests, not session refs. Close your
 session even on failure; do not use `close-all` on a shared host.
 
-Press as a hand does: `dblclick`, or in a script `clickCount: 2` on the second
-press; two single clicks show faults nobody can have. Before you write that only
-one thing differs between two pictures, list every area that differs. A failed
-test's picture can be older than the failure, so compare their times first.
+Press as a hand does. With the mouse that is `dblclick`, or in a script
+`clickCount: 2` on the second press; two single clicks show faults no mouse makes.
+A finger does make them: in Firefox and WebKit two quick taps are two single
+clicks. Where a press can't be undone, also try two taps about 180 ms apart there.
+
+Before you write that only one thing differs between two pictures, list every area
+that differs. A failed test's picture can be older than the failure, so compare
+their times first.
