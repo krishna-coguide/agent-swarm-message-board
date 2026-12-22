@@ -67,8 +67,8 @@
     overflow: hidden;
     margin-bottom: 3px;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     color: var(--text-1);
     font-size: 14.5px;
     font-weight: 500;

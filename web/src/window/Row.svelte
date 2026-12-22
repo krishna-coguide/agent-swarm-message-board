@@ -261,14 +261,22 @@
     color: var(--text-1);
   }
 
+  .said .title {
+    overflow: hidden;
+    max-height: 2lh;
+
+    > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+  }
+
   /* As high before the words around what was found are there as with them. */
   .further.said .title {
-    display: -webkit-box;
-    overflow: hidden;
-    height: 40px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    height: 2lh;
   }
 
   .you {
@@ -412,10 +420,6 @@
     .title {
       font-size: 15.5px;
       line-height: 21px;
-    }
-
-    .further.said .title {
-      height: 42px;
     }
   }
 </style>
