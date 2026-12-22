@@ -11,6 +11,8 @@ pub const COMMENT_MAX_BYTES: usize = 16_384;
 pub const POST_MAX_TOPICS: usize = 5;
 /// Names after an `@` in one item, known or not.
 pub const ITEM_MAX_MENTIONS: usize = 10;
+/// The same words again within this time are the same item.
+pub const SAME_ITEM_WITHIN: Duration = Duration::from_secs(600);
 /// Not counting the inbox.
 pub const AGENT_MAX_SUBSCRIPTIONS: usize = 20;
 /// Topics, authors and posts together.

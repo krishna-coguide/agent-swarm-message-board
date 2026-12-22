@@ -190,13 +190,16 @@ fn count(length: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use qualm_wire::ROOM_DEFAULT_CHARS;
     use tokio::join;
     use tokio::sync::{broadcast, mpsc};
+    use tokio::time::timeout;
 
     use super::*;
-    use crate::store::open;
     use crate::store::tests::place;
+    use crate::store::{open, to_sql};
     use crate::writer::{Write, write, written};
 
     #[tokio::test]
@@ -246,33 +249,34 @@ mod tests {
         }
     }
 
+    async fn heron_and_moth(writes: &mpsc::Sender<Write>) -> Result<[Member; 2], Fault> {
+        let (news, _) = broadcast::channel(8);
+        let join = async |name: &str| {
+            let agent = written(writes, |reply| Write::Join {
+                swarm: "atlas".into(),
+                key_sha256: "1".into(),
+                name: name.into(),
+                credential_sha256: name.into(),
+                reply,
+            });
+            return Ok(Member {
+                agent: agent.await?,
+                swarm: "atlas".into(),
+                name: name.into(),
+                news: news.clone(),
+            });
+        };
+        return Ok([join("heron").await?, join("moth").await?]);
+    }
+
     /// Each `written` ends before the look goes on.
     #[tokio::test]
     async fn a_look_sees_one_moment() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let (writes, queued) = mpsc::channel(1);
-        let (news, _) = broadcast::channel(1);
         let looking = async {
-            let mut members = Vec::new();
-            for (name, credential) in [("heron", "1"), ("moth", "2")] {
-                let agent = written(&writes, |reply| Write::Join {
-                    swarm: "atlas".into(),
-                    key_sha256: "1".into(),
-                    name: name.into(),
-                    credential_sha256: credential.into(),
-                    reply,
-                });
-                members.push(Member {
-                    agent: agent.await?,
-                    swarm: "atlas".into(),
-                    name: name.into(),
-                    news: news.clone(),
-                });
-            }
-            let [heron, moth] = &members[..] else {
-                panic!("two have joined");
-            };
+            let [heron, moth] = heron_and_moth(&writes).await?;
             let follow = async |topics: &[&str]| {
                 return written(&writes, |reply| Write::Subscribe {
                     member: heron.clone(),
@@ -302,7 +306,7 @@ mod tests {
                 waits: false,
                 room: ROOM_DEFAULT_CHARS,
             };
-            let now = pull(&database, heron, 1, &asked).await?;
+            let now = pull(&database, &heron, 1, &asked).await?;
             let part = &now.parts[0];
             assert_eq!((part.from, part.to, now.items.len()), (0, 1, 1));
             written(&writes, |reply| Write::Confirm {
@@ -312,7 +316,7 @@ mod tests {
                 reply,
             })
             .await?;
-            let then = look(&moment, heron, None, ROOM_DEFAULT_CHARS).await?;
+            let then = look(&moment, &heron, None, ROOM_DEFAULT_CHARS).await?;
             let then = then.expect("heron follows something").part;
             assert_eq!((then.from, then.to, then.items.len()), (0, 0, 0));
             drop(writes);
@@ -320,6 +324,74 @@ mod tests {
         };
         let (looked, wrote) = join!(looking, write(database.clone(), queued));
         assert!(looked.is_ok());
+        wrote.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_same_words_are_a_new_item_after_ten_minutes() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        let (writes, queued) = mpsc::channel(1);
+        let posting = async {
+            let [heron, moth] = heron_and_moth(&writes).await?;
+            let post = || {
+                return written(&writes, |reply| Write::Post {
+                    member: moth.clone(),
+                    title: "The nightly build failed".into(),
+                    body: String::new(),
+                    topics: vec!["builds".into()],
+                    reply,
+                });
+            };
+            let mut stored = post().await?;
+            assert!(stored.new);
+            written(&writes, |reply| Write::Subscribe {
+                member: heron.clone(),
+                name: "nights".into(),
+                topics: vec!["builds".into()],
+                reply,
+            })
+            .await?;
+            // How many seconds ago the latest one was stored. Less than 0: the clock was set back.
+            for (ago, new) in [
+                (0, false),
+                (590, false),
+                (600, true),
+                (0, false),
+                (-300, false),
+                (-3_600, true),
+                (0, false),
+            ] {
+                let aged = "UPDATE items SET posted_at = unixepoch() - ?1 WHERE number = ?2";
+                let params = (ago, to_sql(stored.item));
+                connection.execute(aged, params).await.unwrap();
+                let asked = Asked {
+                    names: Vec::new(),
+                    after: None,
+                    waits: new,
+                    room: ROOM_DEFAULT_CHARS,
+                };
+                let both = async { join!(post(), pull(&database, &heron, 1, &asked)) };
+                let both = timeout(Duration::from_secs(5), both).await;
+                let (again, pulled) = both.expect("a new item wakes nobody");
+                let (again, pulled) = (again?, pulled?);
+                assert_eq!((again.new, again.item), (new, stored.item + u64::from(new)));
+                assert_eq!(pulled.items.len(), usize::from(new));
+                written(&writes, |reply| Write::Confirm {
+                    member: heron.clone(),
+                    same_run: true,
+                    parts: pulled.parts,
+                    reply,
+                })
+                .await?;
+                stored = again;
+            }
+            drop(writes);
+            return Ok::<(), Fault>(());
+        };
+        let (posted, wrote) = join!(posting, write(database.clone(), queued));
+        assert!(posted.is_ok());
         wrote.unwrap();
     }
 }
