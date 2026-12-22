@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::File;
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -16,7 +17,7 @@ use crate::board::{Board, Page};
 use crate::sha256_hex;
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, agent, agent_named, all, connect, mentions, newest, number, one,
+    Fault, Follow, Moment, agent, agent_named, all, connect, mentions, moment, newest, number, one,
     place_and_author, subscriptions, to_sql, unanswered,
 };
 
@@ -64,6 +65,11 @@ pub enum Write {
         same_run: bool,
         parts: Vec<Part>,
         reply: Reply<()>,
+    },
+    /// For a backup. The writer does it, so nobody commits meanwhile.
+    Moment {
+        log: Arc<File>,
+        reply: oneshot::Sender<Result<Moment, String>>,
     },
     /// Writes nothing. It stands in the queue because only the writer has the boards.
     Topics { swarm: String, reply: Reply<Topics> },
@@ -207,6 +213,11 @@ pub async fn write(
             } => {
                 let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
+            }
+            Write::Moment { log, reply } => {
+                if reply.send(moment(&database, &log).await).is_err() {
+                    info!("a backup was cut off");
+                }
             }
             Write::Topics { swarm, reply } => {
                 answer(reply, Ok(boards[&swarm].topics(now())))?;
