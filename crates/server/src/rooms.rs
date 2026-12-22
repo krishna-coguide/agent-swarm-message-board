@@ -126,13 +126,16 @@ pub async fn follow_file(
             let board = match board(&database, &swarm, &room).await {
                 Ok(board) => board,
                 Err(error) => {
-                    error!(swarm, %error, "its board cannot be loaded, so this swarm stays closed");
+                    error!(
+                        swarm, %error,
+                        "its board cannot be loaded, so this swarm stays closed until a restart"
+                    );
                     continue;
                 }
             };
             let write = Write::Board {
                 swarm: swarm.clone(),
-                board,
+                board: Box::new(board),
             };
             // Before the room is open, so that the writer has it before anybody's first call.
             if writes.send(write).await.is_err() {

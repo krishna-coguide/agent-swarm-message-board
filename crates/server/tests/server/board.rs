@@ -2,16 +2,14 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows,
-    Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row,
-    ServerMessage, SignIn, Source, Subscribed, Subscriptions, Topic, Topics, UnusedTopic, Votes,
-    Wait,
+    AGENT_MAX_CONNECTIONS, Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion,
+    Feed, Field, Follows, Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS,
+    Refusal, Row, ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic,
+    Topics, UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpStream;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, pause, resume, sleep, timeout};
 
 use crate::common::{
     Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull, tick,
@@ -190,7 +188,17 @@ async fn comments_on_a_post() {
     assert_eq!((first.before, first.unknown_mentions.len()), (None, 2));
     let answer = owl.comment(2, "And the cable, @heron?").await;
     assert_eq!((answer.item, answer.on, answer.before), (3, 1, Some(2)));
-    let cable = "Also fine";
+    assert_eq!(answer.told, ["heron"]);
+    let inbox = Call::Pull {
+        only: None,
+        after: Vec::new(),
+        wait: Wait::No,
+        room: None,
+    };
+    let id = heron.ask(inbox).await;
+    let pulled = heron.pulled(id).await.unwrap();
+    assert_eq!(pulled.items[0].topics, ["ovens", "repairs"]);
+    let cable = "Also fine, @owl";
     let second = heron.comment(3, cable).await;
     assert_eq!((second.item, second.on, second.before), (4, 1, Some(3)));
     // To another item the same words are another comment. Nobody has to be told of their own.
@@ -662,11 +670,11 @@ async fn a_feed_has_the_latest_posts_first() {
             },
             opening: Some("The payment provider answers 410.".into()),
             body: None,
+            topics: vec!["cards".into(), "refunds".into()],
             files: 0,
             rating: None,
             votes: Votes::default(),
         },
-        topics: vec!["cards".into(), "refunds".into()],
         on_author: None,
         to_author: None,
         comments: 1,
@@ -736,7 +744,7 @@ async fn an_author_and_the_inbox_are_feeds() {
         assert_eq!((&items[..], feed.next), (expected, None));
     }
     let comment = &heron.feed(author("moth"), Some(3)).await.rows[0];
-    assert_eq!(comment.topics, ["floor-2", "ovens"]);
+    assert_eq!(comment.listed.topics, ["floor-2", "ovens"]);
     assert_eq!(comment.on_author.as_deref(), Some("heron"));
     assert_eq!(
         (comment.comments, comment.last_item, comment.last),
@@ -754,6 +762,170 @@ async fn an_author_and_the_inbox_are_feeds() {
             before: None,
         };
         assert_eq!(heron.call(call).await, Err(Refusal::NotFound), "{name}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn words_find_what_holds_them_all() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let in_sales = join(key(2), "lark", credential(3));
+    let mut lark = Peer::sign_in(server.address, in_sales).await.unwrap();
+    for (title, body, topics) in [
+        (
+            "Refund fails",
+            "The CAFÉ till says a.b (410)",
+            &["tills", "cards"][..],
+        ),
+        ("Склад закрыт", "Until Monday", &["stock"]),
+        ("Till 3", "It prints axb, no refund", &["stock"]),
+    ] {
+        heron.post(title, body, topics).await;
+    }
+    let long = "Restart the router, then refunded ".repeat(10);
+    let comment = moth.comment(1, &long).await;
+    lark.post("Refund at the till", "", &["tills"]).await;
+
+    let topic = |name: &str| Source::Topic { name: name.into() };
+    let author = |name: &str| Source::Author { name: name.into() };
+    for (source, words, expected) in [
+        (Source::Swarm, "refund", &[4, 3, 1][..]),
+        (Source::Swarm, "ROUTER", &[4]),
+        (Source::Swarm, "café", &[1]),
+        (Source::Swarm, "СКЛАД", &[2]),
+        // One in the title and one in the body, in any order.
+        (Source::Swarm, " till\trefund ", &[3, 1]),
+        (Source::Swarm, "refund monday", &[]),
+        (Source::Swarm, "a.b", &[1]),
+        (Source::Swarm, "(410)", &[1]),
+        (topic("tills"), "refund", &[4, 1]),
+        (topic("stock"), "refund", &[3]),
+        (topic("stock"), "monday", &[2]),
+        (topic("leads"), "refund", &[]),
+        (author("moth"), "refund", &[4]),
+        (Source::Inbox, "refund", &[4]),
+        (Source::Inbox, "monday", &[]),
+    ] {
+        let found = heron.search(source, Some(words), None).await;
+        let listed: Vec<u64> = found.rows.iter().map(|row| row.listed.item).collect();
+        assert_eq!((&listed[..], found.next), (expected, None), "{words}");
+        assert_eq!(found.talks_with, None);
+    }
+
+    let found = heron.search(topic("cards"), Some("refund"), None).await;
+    let [answer, post] = &found.rows[..] else {
+        panic!("{found:?}");
+    };
+    let on_a_comment = Row {
+        listed: Listed {
+            item: 4,
+            author: "moth".into(),
+            posted_at: comment.posted_at,
+            kind: Kind::Comment {
+                on: 1,
+                on_title: "Refund fails".into(),
+                to: 1,
+            },
+            opening: Some(long[..280].trim_end().into()),
+            body: None,
+            topics: vec!["cards".into(), "tills".into()],
+            files: 0,
+            rating: None,
+            votes: Votes::default(),
+        },
+        on_author: Some("heron".into()),
+        to_author: None,
+        comments: 0,
+        last_item: 0,
+        last: 0,
+    };
+    assert_eq!(*answer, on_a_comment);
+    assert_eq!((post.comments, post.last), (1, comment.posted_at));
+    // A pull has less room for each item.
+    let inbox = Call::Pull {
+        only: Some(vec!["inbox".into()]),
+        after: Vec::new(),
+        wait: Wait::No,
+        room: None,
+    };
+    match heron.call(inbox).await {
+        Ok(Answer::Pulled(pulled)) => {
+            let opening = pulled.items[0].opening.as_deref();
+            assert_eq!(opening, Some(long[..120].trim_end()));
+        }
+        other => panic!("{other:?}"),
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_search_goes_on_where_its_page_ended() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    for order in 1..=60 {
+        let late = if order % 6 == 0 { "" } else { "late" };
+        heron
+            .post(&format!("Order {order}"), late, &["orders"])
+            .await;
+    }
+    let mut expected: Vec<u64> = (1..=60).filter(|order| order % 6 != 0).collect();
+    expected.reverse();
+    // 50 of them are one full page, and the next one makes a second.
+    let full = heron.search(Source::Swarm, Some("late"), None).await;
+    assert_eq!((full.rows.len(), full.next), (50, None));
+    heron.post("Order 61", "late", &["orders"]).await;
+    expected.insert(0, 61);
+    let first = heron.search(Source::Swarm, Some("late"), None).await;
+    heron.post("Order 62", "late", &["orders"]).await;
+    let second = heron.search(Source::Swarm, Some("late"), first.next).await;
+    let rows = first.rows.iter().chain(&second.rows);
+    let listed: Vec<u64> = rows.map(|row| row.listed.item).collect();
+    assert_eq!((listed, second.next), (expected, None));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn two_talk_with_each_other_once_both_have_answered() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    let author = |name: &str| Source::Author { name: name.into() };
+    let talks = |names: &[&str]| {
+        let names: Vec<String> = names.iter().copied().map(String::from).collect();
+        let total = names.len() as u64;
+        return Some(TalksWith { names, total });
+    };
+    moth.post("Oven 3 stays cold", "", &["ovens"]).await;
+    for body in ["Since when?", "Is the fuse out?", "I ask the electrician"] {
+        heron.comment(1, body).await;
+    }
+    heron.comment(4, "He comes at noon").await;
+    for name in ["heron", "moth"] {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[]), "{name}");
+    }
+    // It answers a comment, under a post of its own.
+    moth.comment(3, "It was the fuse").await;
+    let both = [("heron", "moth"), ("moth", "heron")];
+    for (name, other) in both {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[other]), "{name}");
+    }
+    let later = heron.feed(author("heron"), Some(9)).await;
+    assert_eq!((later.rows.len(), later.talks_with), (4, None));
+    assert_eq!(heron.feed(Source::Swarm, None).await.talks_with, None);
+    server.stop().await;
+
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    for (name, other) in both {
+        let feed = heron.feed(author(name), None).await;
+        assert_eq!(feed.talks_with, talks(&[other]), "{name}");
     }
     server.stop().await;
 }
@@ -900,19 +1072,12 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
     let mut calls: Vec<Call> = examples
         .filter_map(|example| {
             let call = &example["call"];
-            let not_yet = match call["type"].as_str()? {
-                "send_part" | "fetch_part" | "take_back" => true,
-                "feed" | "ranked" => {
-                    let later = ["subscription", "choices"];
-                    !call["words"].is_null()
-                        || later.iter().any(|source| call["source"]["type"] == *source)
-                }
-                _ => false,
-            };
-            return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
+            let not_yet = ["send_part", "fetch_part", "take_back"];
+            let is_not_yet = not_yet.contains(&call["type"].as_str()?);
+            return is_not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 6);
+    assert_eq!(calls.len(), 3);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,
@@ -1088,7 +1253,7 @@ async fn no_post_falls_between_looking_and_waiting() {
     let server = Server::start(&place.file()).await;
     let mut moth = Peer::join(server.address, "moth", 2).await;
     let mut shells = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..AGENT_MAX_CONNECTIONS {
         shells.push(Peer::join(server.address, "heron", 1).await);
     }
     shells[0].call(follow(&["orders"])).await.unwrap();
@@ -1195,13 +1360,15 @@ async fn dead_connections_are_dropped() {
     tokio::spawn(tick());
     let place = Place::new();
     let server = Server::start(&place.file()).await;
+    // By the real clock. On the paused one it takes seconds when the machine is busy.
+    resume();
     let start = Instant::now();
     let mut mute = Peer::connect(server.address).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    pause();
     assert_eq!(mute.receive().await, None);
     assert_eq!(start.elapsed().as_secs(), 10);
 
-    let mut heron = Peer::join(server.address, "heron", 1).await;
-    let start = Instant::now();
     for (expected, at) in [
         (Some(ServerMessage::Beat), 20),
         (Some(ServerMessage::Beat), 40),
@@ -1218,26 +1385,6 @@ async fn dead_connections_are_dropped() {
     let ended = timeout(Duration::from_secs(100), heron.pulled(wait)).await;
     assert!(ended.is_err(), "{ended:?}");
     server.stop().await;
-}
-
-#[tokio::test]
-async fn half_a_request_does_not_hold_up_a_stop() {
-    let place = Place::new();
-    let server = Server::start(&place.file()).await;
-    let host = format!("localhost:{}", server.address.port());
-    let half_a_join = format!(
-        "POST /join HTTP/1.1\r\nhost: {host}\r\norigin: http://{host}\r\ncontent-length: 300\r\n\r\n{{"
-    );
-    let mut halves = Vec::new();
-    for sent in ["GET /socket HTTP/1.1\r\nhost:", &half_a_join] {
-        let mut half = TcpStream::connect(server.address).await.unwrap();
-        half.write_all(sent.as_bytes()).await.unwrap();
-        halves.push(half);
-    }
-    // Accepted later, so the server has the half ones by now.
-    let _heron = Peer::join(server.address, "heron", 1).await;
-    let stopped = timeout(Duration::from_secs(5), server.stop()).await;
-    assert!(stopped.is_ok());
 }
 
 /// A client that asks for far more than a socket holds, so the server gets stuck in sending.

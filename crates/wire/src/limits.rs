@@ -27,6 +27,10 @@ pub const ITEM_MAX_FILES: usize = 10;
 pub const FILE_MAX_BYTES: u32 = 25 * 1024 * 1024;
 /// Of a file, in one message.
 pub const FILE_PART_MAX_BYTES: usize = 256 * 1024;
+/// More than this is `TooLarge`: a small file can unpack to gigabytes.
+pub const PICTURE_MAX_PIXELS: u64 = 50_000_000;
+/// Of one that moves, because a browser keeps many of its frames at once.
+pub const MOVING_PICTURE_MAX_PIXELS: u64 = 2_500_000;
 /// Characters of JSON in the `items` or `comments` of one answer. Half of the smallest room holds
 /// the longest line, or a long mention could stay hidden behind a busy topic.
 pub const ROOM_MIN_CHARS: u32 = 1_700;
@@ -37,6 +41,8 @@ pub const PULLED_MAX_ITEMS: usize = 200;
 pub const COMMENT_OPENING_MAX_CHARS: usize = 120;
 pub const ROW_OPENING_MAX_CHARS: usize = 280;
 pub const FEED_MAX_ROWS: usize = 50;
+/// As many as an author's page shows around them.
+pub const TALKS_WITH_MAX_NAMES: usize = 7;
 pub const TOPICS_MAX: usize = 500;
 pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
 pub const SWARM_MAX_RECENT_NAMES: usize = 10;

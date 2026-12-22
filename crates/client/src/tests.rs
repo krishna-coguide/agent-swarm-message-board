@@ -23,10 +23,10 @@ pub fn closed_port() -> TcpSocket {
 }
 
 /// A server that does what the test says, line by line.
-struct Peer(TcpListener);
+pub struct Peer(TcpListener);
 
 impl Peer {
-    async fn new() -> Peer {
+    pub async fn new() -> Peer {
         return Peer(TcpListener::bind("127.0.0.1:0").await.unwrap());
     }
 
@@ -34,7 +34,7 @@ impl Peer {
         return address(self.0.local_addr().unwrap());
     }
 
-    fn client(&self) -> Client {
+    pub fn client(&self) -> Client {
         return Client::new(self.address(), Credential::from_random([1; 32]));
     }
 
@@ -43,7 +43,7 @@ impl Peer {
         return Line(accept_async(stream).await.unwrap());
     }
 
-    async fn welcome(&self) -> Line {
+    pub async fn welcome(&self) -> Line {
         let mut line = self.accept().await;
         line.hear().await;
         line.say(welcome()).await;
@@ -51,7 +51,7 @@ impl Peer {
     }
 }
 
-struct Line(WebSocketStream<TcpStream>);
+pub struct Line(WebSocketStream<TcpStream>);
 
 impl Line {
     async fn hear(&mut self) -> String {
@@ -66,7 +66,7 @@ impl Line {
             .to_string();
     }
 
-    async fn hear_call(&mut self) -> (u32, Call) {
+    pub async fn hear_call(&mut self) -> (u32, Call) {
         let ClientMessage::Call { id, call } = serde_json::from_str(&self.hear().await).unwrap()
         else {
             panic!("not a call");
@@ -74,19 +74,19 @@ impl Line {
         return (id, call);
     }
 
-    async fn say(&mut self, message: ServerMessage) {
+    pub async fn say(&mut self, message: ServerMessage) {
         let text = serde_json::to_string(&message).unwrap();
         self.0.send(Message::text(text)).await.unwrap();
     }
 
     /// Hears one call, answers it and returns it.
-    async fn answer(&mut self, answer: Answer) -> Call {
+    pub async fn answer(&mut self, answer: Answer) -> Call {
         let (id, call) = self.hear_call().await;
         self.say(ServerMessage::Answer { id, answer }).await;
         return call;
     }
 
-    async fn refuse(&mut self, refusal: Refusal) {
+    pub async fn refuse(&mut self, refusal: Refusal) {
         let (id, _) = self.hear_call().await;
         let id = Some(id);
         self.say(ServerMessage::Refused { id, refusal }).await;
@@ -111,6 +111,7 @@ fn posted(item: u64) -> Posted {
         posted_at: 1_797_902_000,
         new: true,
         new_topics: Vec::new(),
+        told: Vec::new(),
         unknown_mentions: Vec::new(),
     };
 }
@@ -143,6 +144,7 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        topics: Vec::new(),
         files: 0,
         rating: None,
         votes: Votes::default(),
@@ -290,6 +292,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 new: true,
                 on: 52,
                 before: Some(55),
+                told: Vec::new(),
                 unknown_mentions: Vec::new(),
             }),
         ),
@@ -356,7 +359,6 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Answer::Feed(Feed {
                 rows: vec![Row {
                     listed: listed(48),
-                    topics: vec!["refunds".into()],
                     on_author: None,
                     to_author: None,
                     comments: 0,
@@ -364,6 +366,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                     last: 0,
                 }],
                 next: Some(48),
+                talks_with: None,
             }),
         ),
         (
@@ -372,6 +375,13 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 topics: Vec::new(),
                 total: 812,
             }),
+        ),
+        (
+            Call::TakeBack {
+                item: 52,
+                file: "3f".repeat(32),
+            },
+            Answer::TakenBack { also_in: vec![31] },
         ),
     ];
 }
@@ -424,6 +434,10 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.read(52, Some(128_000)).await.map(Answer::Read),
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
         client.topics().await.map(Answer::Topics),
+        client
+            .take_back(52, "3f".repeat(32))
+            .await
+            .map(|also_in| Answer::TakenBack { also_in }),
     ];
 }
 
@@ -594,8 +608,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Twelve calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 12);
+    // Thirteen calls.
+    assert_eq!(start.elapsed().as_secs(), 30 * 13);
 }
 
 #[tokio::test(start_paused = true)]
@@ -736,6 +750,46 @@ async fn a_wait_goes_on_past_something_that_is_not_qualm() {
     assert_eq!(links, expected.as_flattened());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_wait_outlasts_too_many_connections_and_a_call_does_not() {
+    let limit = Limit::Connections;
+    let too_many = || Refusal::OverLimit { limit, seconds: 45 };
+    let peer = Peer::new().await;
+    let refuse = async || {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let (id, refusal) = (None, too_many());
+        line.say(ServerMessage::Refused { id, refusal }).await;
+    };
+    let mut client = peer.client();
+    let mut links = Vec::new();
+    let reading = Reading::default();
+    let waiting = client.wait(&reading, None, None, |link| links.push(link));
+    let answers = async {
+        for _ in 0..2 {
+            refuse().await;
+            // Not before that.
+            assert!(
+                timeout(Duration::from_secs(45), peer.0.accept())
+                    .await
+                    .is_err()
+            );
+        }
+        let mut line = peer.welcome().await;
+        line.answer(at(40)).await;
+        line.answer(pulled(40, &[52])).await;
+    };
+    let both = async { join!(waiting, answers) };
+    let both = timeout(Duration::from_secs(600), both).await;
+    let (result, ()) = both.expect("the wait has given up");
+    assert_eq!(result, Ok(pull_of(40, &[52])));
+    assert_eq!(links, [Link::Busy(limit), Link::Back]);
+
+    let mut client = peer.client();
+    let (result, ()) = join!(pull(&mut client), refuse());
+    assert_eq!(result, Err(Error::Refused(too_many())));
+}
+
 #[tokio::test]
 async fn an_unknown_certificate_ends_a_wait() {
     let server = Address::parse(&with_an_unknown_certificate()).unwrap();
@@ -862,7 +916,7 @@ async fn times_away(lasting: Duration) -> Vec<Duration> {
     let mut lost_at = Instant::now();
     let mut away = Vec::new();
     let link = |link| match link {
-        Link::Lost(_) => lost_at = Instant::now(),
+        Link::Lost(_) | Link::Busy(_) => lost_at = Instant::now(),
         Link::Back => away.push(lost_at.elapsed()),
     };
     let reading = Reading::default();
