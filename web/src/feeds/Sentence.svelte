@@ -16,10 +16,8 @@
     onleave: () => void;
     /** What the small line says, read aloud when the caret comes here. */
     line: string;
-    /** Said aloud ahead of the small line, by whoever says that one. */
-    before?: string;
   };
-  let { shaping, beside, onleave, line, before = $bindable('') }: Props = $props();
+  let { shaping, beside, onleave, line }: Props = $props();
 
   /** So many letters fit into every list. */
   const WHOLE_MAX = 16;
@@ -117,27 +115,9 @@
   );
   const words = $derived(tokens.flatMap((token) => (token.type === 'word' ? [token] : [])));
 
-  /** What she has done last. */
-  let done = $state.raw('');
-  $effect(() => {
-    if (leaves) before = `${nameOf(leaves)}. Backspace takes it out.`;
-    else before = adds ? `${nameOf(adds)}.` : done;
-  });
-
   function mark(part: Follows | null, byKeys = false): void {
     isByKeys = byKeys;
     shaping.point(part && { type: 'takesOut', part });
-  }
-
-  function takeOut(part: Follows): void {
-    done = `${nameOf(part)} taken out.`;
-    shaping.takeOut(part);
-    if (isNothing(shaping.wants)) shaping.choose();
-  }
-
-  function take(part: Follows): void {
-    done = `${nameOf(part)} added.`;
-    shaping.take(part);
   }
 
   function oninput(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -147,7 +127,6 @@
     if (!canAdd && !isComposing) currentTarget.value = '';
     const typed = isComposing ? currentTarget.value : currentTarget.value.trimStart();
     if (!canAdd || (!typed && !choosing)) return;
-    done = '';
     shaping.choose(typed);
     const first = typed && !shaping.isEnded ? beside(1) : null;
     if (first) shaping.point({ type: 'adds', part: first });
@@ -170,7 +149,7 @@
         if (part) shaping.point({ type: 'adds', part });
       };
     if (key === 'Escape') return choosing ? () => shaping.stopChoosing() : onleave;
-    if (key === 'Enter') return () => adds && take(adds);
+    if (key === 'Enter') return () => adds && shaping.take(adds);
     if (key === 'Backspace' && !typed) return goBack;
     if (choosing) return undefined;
     if (key === 'ArrowLeft') return () => step(-1);
@@ -179,7 +158,7 @@
 
   /** The first time it marks the last word, the second time it takes that one out. */
   function goBack(): void {
-    if (leaves) return takeOut(leaves);
+    if (leaves) return shaping.takeOut(leaves);
     if (choosing) shaping.stopChoosing();
     step(-1);
   }
@@ -213,8 +192,8 @@
 />
 
 <!-- A keyboard comes to it by the field alone. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
+  role="presentation"
   class={['sentence', { ended: shaping.isEnded, focus: hasFocus || choosing }]}
   inert={shaping.isEnded}
   onclick={onpress}
@@ -225,8 +204,8 @@
       ></span>{/if}
   {/snippet}
   {#snippet name(one: Extract<Token, { type: 'word' }>)}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <span
+      role="presentation"
       class={['word', { new: one.isNew, leaving: one.isLeaving }]}
       data-word
       onclick={() => isTouched && !one.isNew && mark(one.part)}
@@ -256,7 +235,7 @@
       onpointerleave={({ pointerType }) => pointerType === 'mouse' && mark(null)}
       onclick={(event) => {
         event.stopPropagation();
-        takeOut(part);
+        shaping.takeOut(part);
       }}
     >
       <Icon name="close" size={12} />

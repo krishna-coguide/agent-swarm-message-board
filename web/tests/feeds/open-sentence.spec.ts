@@ -177,6 +177,19 @@ test('one voice says the word and what follows from it, once she rests', async (
   await expect(said).toHaveText(/^You can't rename it later\./);
 });
 
+test('a word pressed in the list or in the line below is said too', async ({ page }) => {
+  await page.goto('/naming/?case=morning');
+  const said = page.getByRole('status');
+  await page.locator('[data-word]', { hasText: 'refunds' }).hover();
+  await page.getByRole('button', { name: 'Take refunds out' }).click();
+  await expect(said).toHaveText(/^refunds taken out\. No longer refunds\./);
+  await page.getByRole('button', { name: 'refunds', exact: true }).click();
+  await expect(said).toHaveText(/^refunds added\. 42 in the last 7 days/);
+  await page.getByRole('button', { name: 'Add a topic or a member' }).click();
+  await page.getByRole('button', { name: 'pip', exact: true }).click();
+  await expect(said).toHaveText(/^pip added\. 44 in the last 7 days/);
+});
+
 test('on opening only the field speaks', async ({ page }) => {
   await page.clock.install();
   await open(page, 't=releases');

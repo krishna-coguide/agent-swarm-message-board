@@ -11,6 +11,9 @@ export type Hand =
   /** `part` is the one word. */
   { type: 'adds' | 'takesOut'; part: Follows } | { type: 'ends'; name: string };
 
+/** What she has done to the sentence last. */
+export type Done = { type: 'added' | 'takenOut'; part: Follows };
+
 /** What she pressed, by the word on the button. */
 export type Pressed = { type: 'keeps' | 'ends' | 'bringsBack'; name: string };
 
@@ -96,6 +99,20 @@ export const spokenLine = ({ said, below }: Small): string =>
   [...said, ...(below ? [below] : [])]
     .map((bits) => bits.map(({ text }) => text).join(''))
     .join(' ');
+
+/** Only for a screen reader, ahead of the line: the word it is about. */
+export function aheadOf(hand: Hand | null, done: Done | null): string {
+  if (hand?.type === 'ends') return '';
+  if (hand)
+    return `${named(hand.part)}.${hand.type === 'takesOut' ? ' Backspace takes it out.' : ''}`;
+  if (!done) return '';
+  return `${named(done.part)} ${done.type === 'added' ? 'added' : 'taken out'}.`;
+}
+
+const named = (part: Follows) =>
+  wordsOf(part)
+    .map(({ text }) => text)
+    .join(' and ');
 
 function waiting({ type, name }: Pressed): string {
   switch (type) {

@@ -6,7 +6,7 @@ import { type Counted, counted } from './count';
 import { saidOf, UNNAMED } from './names';
 import { carriedOver, countOf, isNothing, isSame, NOTHING, plus, shared, without } from './parts';
 import type { Feeds, Outcome, Press } from './press';
-import type { Hand, Moment, Pressed } from './smallLine';
+import type { Done, Hand, Moment, Pressed } from './smallLine';
 import { type AskRows, Tried, type Tries } from './tried.svelte';
 
 /** Whoever holds the presses outlives the page of the feed. If she comes back while one is under way,
@@ -37,7 +37,8 @@ export class Shaping {
   /** What the feed holds. Null: it has no name yet. */
   private saw = $state.raw<Follows | null>(null);
   hand = $state.raw<Hand | null>(null);
-  choosing = $state.raw<{ typed: string } | null>(null);
+  done = $state.raw<Done | null>(null);
+  private chooses = $state.raw<{ typed: string } | null>(null);
   private naming = $state.raw<{ isOdd: boolean } | null>(null);
   private last = $state.raw<Moment['last']>(null);
   /** Those that have ended here, and what brings them back. */
@@ -70,6 +71,7 @@ export class Shaping {
   readonly isEnded = $derived.by(
     () => this.name !== null && (this.ended.has(this.name) || !this.around.feeds.has(this.name)),
   );
+  readonly choosing = $derived.by(() => (this.isEnded ? null : this.chooses));
   private readonly takenOut = $derived.by(() =>
     this.saw ? without(this.saw, this.wants) : NOTHING,
   );
@@ -175,29 +177,29 @@ export class Shaping {
     if (this.isEnded) return;
     this.acts();
     this.naming = null;
-    this.choosing = { typed };
+    this.chooses = { typed };
   }
 
   stopChoosing(): void {
     this.acts();
-    this.choosing = null;
+    this.chooses = null;
   }
 
   take(part: Follows): void {
     const wants = plus(this.wants, part);
     if (countOf(wants) > LIMITS.subscription_max_parts) return;
-    this.choosing = null;
-    this.edit(wants);
+    this.chooses = null;
+    this.edit(wants, { type: 'added', part });
   }
 
   takeOut(part: Follows): void {
-    this.edit(without(this.wants, part));
+    this.edit(without(this.wants, part), { type: 'takenOut', part });
   }
 
   /** Where it stood before. */
   putBack(part: Follows): void {
     const wants = plus(this.wants, part);
-    this.edit(plus(shared(this.saw ?? NOTHING, wants), wants));
+    this.edit(plus(shared(this.saw ?? NOTHING, wants), wants), { type: 'added', part });
   }
 
   /** The caret goes into the name, or out of it. */
@@ -243,13 +245,17 @@ export class Shaping {
   private acts(): void {
     this.last = null;
     this.hand = null;
+    this.done = null;
   }
 
   /** Not once it has ended: what comes back then is known already. */
-  private edit(wants: Follows): void {
+  private edit(wants: Follows, done: Done): void {
     if (this.isEnded) return;
     this.acts();
+    this.done = done;
     this.set(wants);
+    // Then there is nothing to do but choose.
+    if (isNothing(wants)) this.chooses = { typed: '' };
   }
 
   private set(wants: Follows): void {
@@ -259,6 +265,7 @@ export class Shaping {
   private async press(pressed: Pressed, press: Press): Promise<void> {
     // What is under her hand stays: the line goes on saying it until there is an answer.
     this.last = null;
+    this.done = null;
     const before = this.wants;
     const outcome = await this.around.carryOut(press);
     this.hand = null;
@@ -271,6 +278,8 @@ export class Shaping {
       this.ended.set(name, isThis ? carriedOver(brings, before, this.wants) : brings);
     }
     if (outcome.type === 'done') this.ended.delete(name);
+    // It stands there again as a whole.
+    if (name === this.name && pressed.type === 'bringsBack') this.chooses = null;
     if (name === this.name) this.settle(outcome, before);
   }
 

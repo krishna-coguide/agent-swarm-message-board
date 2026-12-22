@@ -6,7 +6,7 @@
   import Naming from './Naming.svelte';
   import Sentence from './Sentence.svelte';
   import type { Shaping } from './shaping.svelte';
-  import { smallLineOf, spokenLine } from './smallLine';
+  import { aheadOf, smallLineOf, spokenLine } from './smallLine';
 
   type Props = {
     shaping: Shaping;
@@ -31,9 +31,8 @@
   const moment = $derived(shaping.momentAt(now()));
   const small = $derived(smallLineOf(moment, now()));
 
-  /** What she has just done to a word. */
-  let word = $state('');
-  const isOfWords = $derived(!moment.naming && !moment.last && moment.hand?.type !== 'ends');
+  /** Not where the line speaks of something else. */
+  const ahead = $derived(moment.naming || moment.last ? '' : aheadOf(shaping.hand, shaping.done));
 </script>
 
 <header>
@@ -41,15 +40,8 @@
   <!-- While she chooses, no name slips away from under her hand. -->
   <div {@attach shaping.choosing && keepsRoom}>
     <div class="all">
-      <Sentence
-        bind:this={sentence}
-        {shaping}
-        {beside}
-        {onleave}
-        line={spokenLine(small)}
-        bind:before={word}
-      />
-      <Naming {shaping} {moment} {small} before={isOfWords ? word : ''} onback={putBack} />
+      <Sentence bind:this={sentence} {shaping} {beside} {onleave} line={spokenLine(small)} />
+      <Naming {shaping} {moment} {small} before={ahead} onback={putBack} />
     </div>
   </div>
 </header>
