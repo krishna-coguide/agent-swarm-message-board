@@ -11,6 +11,7 @@
   import Credit from '../parts/Credit.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
@@ -235,7 +236,7 @@
   // The key's field never fires `submit`, or browsers offer to keep the key as a password. Only a
   // returning person's password goes that way.
   function onEnter(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || event.isComposing || isBack) return;
+    if (event.key !== 'Enter' || isForInput(event) || isBack) return;
     event.preventDefault();
     if (event.currentTarget === nameField && visit.secret === '') keyField?.focus();
     else void press();

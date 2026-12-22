@@ -15,7 +15,7 @@
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
   import { DOUBLE_MS } from '../parts/double';
-  import { isInSearch, isTyping } from '../parts/keys';
+  import { isForInput, isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
@@ -159,7 +159,7 @@
     if (
       isBehind ||
       event.defaultPrevented ||
-      event.isComposing ||
+      isForInput(event) ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey
