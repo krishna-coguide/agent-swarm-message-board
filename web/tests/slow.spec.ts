@@ -20,6 +20,11 @@ const SHOWS_SOURCE = {
     { length: 150 },
     (_, depth) => `${'  '.repeat(depth)}- a`,
   ).join('\n'),
+  // No text in it is long: the browser counts the paragraph, not its parts.
+  'a paragraph of Latin and Hebrew letters in turn, with emphasis':
+    `${'a\u05d0'.repeat(240)}**b**`.repeat(80),
+  'a paragraph with 9,000 Hebrew letters in brackets': '(\u05d0) '.repeat(9000),
+  'a paragraph with 9,000 Hebrew words between full stops': '\u05d0, a. '.repeat(9000),
   '16,000 pieces of emphasis': '*a* '.repeat(16_000),
   '9,300 mentions': '@heron '.repeat(9300),
 };
@@ -82,6 +87,8 @@ const RUNS = {
   'a Latin and a Hebrew letter in turn': 'a\u05d0',
   'one Arabic run': '\u0634',
   'letters with marks': 'e\u0301\u0323',
+  // Each part alone is short enough. The browser counts the turns of the whole line.
+  'many turns between long runs': `${'\u05d0, a. '.repeat(490)}${'x'.repeat(600)} `,
   'families and flags': '\u{1f469}\u200d\u{1f469}\u200d\u{1f467}\u{1f1f3}\u{1f1f4}',
 };
 const TOO_DEEP = `${'> '.repeat(101)}x\n\n`;
@@ -104,6 +111,37 @@ for (const [name, piece] of Object.entries(RUNS)) {
   }
 }
 
+for (const lineEnd of ['\r', '\u2028']) {
+  test(`no long block: many turns between ${JSON.stringify(lineEnd)}`, async ({ board }) => {
+    const text = kilobytes64(`${'a\u05d0'.repeat(240)}${lineEnd}`);
+    const code = `\`\`\`\n${text}\n\`\`\``;
+    expect(await board.longestBlock({ body: `${TOO_DEEP}${text}` })).toBeLessThan(1000);
+    expect(await board.longestBlock({ body: code })).toBeLessThan(1000);
+  });
+}
+
+const HEBREW = '\u05d4\u05d4\u05d7\u05d6\u05e8 \u05e2\u05dc 8812 refund, ';
+
+test('an ordinary long post in Hebrew is drawn whole', async ({ board }) => {
+  const paragraph = HEBREW.repeat(150).trim();
+  await board.show({ body: `${paragraph}\n\n`.repeat(14) });
+  await board.expectDrawn();
+  await expect(board.post().getByRole('paragraph')).toHaveText(Array(14).fill(paragraph));
+  await expect(board.post().locator('span')).toHaveCount(0);
+});
+
+for (const [name, line, coloured] of [
+  ['keeps its colours, line by line', `SELECT '${HEBREW}';\n`, true],
+  ['loses its colours if all is one line', `1 ${'\u05d0, a. '.repeat(80)}`, false],
+] as const) {
+  test(`code with Hebrew ${name}`, async ({ board }) => {
+    const body = `\`\`\`sql\n${line.repeat(Math.floor(60_000 / Buffer.byteLength(line)))}\n\`\`\``;
+    expect(await board.longestBlock({ body })).toBeLessThan(1000);
+    await board.expectDrawn();
+    expect((await board.post().locator('.hljs-number, .hljs-string').count()) > 0).toBe(coloured);
+  });
+}
+
 test('a long run is never cut inside a visible character', async ({ board }) => {
   const family = '\u{1f469}\u200d\u{1f469}\u200d\u{1f467}';
   await board.show({ body: `x${family.repeat(400)}` });
@@ -111,6 +149,13 @@ test('a long run is never cut inside a visible character', async ({ board }) => 
   const pieces = await board.post().getByRole('paragraph').locator('span').allTextContents();
   expect(pieces.length).toBeGreaterThan(5);
   for (const piece of pieces) expect(piece).toMatch(new RegExp(`^x?(${family})+$`, 'u'));
+});
+
+test('a long signed address stays whole', async ({ board }) => {
+  const address = `https://files.example.org/report.pdf?signature=${'0af3'.repeat(90)}`;
+  await board.show({ body: `Get ${address} today.` });
+  await expect(board.post().getByRole('link')).toHaveText(`${address} (files.example.org)`);
+  await expect(board.post().getByRole('link').locator('span')).toHaveText('(files.example.org)');
 });
 
 test('paragraphs of scripts without spaces stay whole', async ({ board }) => {

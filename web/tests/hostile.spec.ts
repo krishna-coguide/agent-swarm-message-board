@@ -109,3 +109,16 @@ for (const count of [1, 130]) {
     expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
   });
 }
+
+test('letters with hundreds of marks do not paint over the next post', async ({ board }) => {
+  const next = { id: 'next', body: 'Refunds are **closed** on Monday.' };
+  const takePicture = async (body: string) => {
+    await board.show({ id: 'first', body }, next);
+    await board.expectDrawn('first');
+    await board.expectDrawn('next');
+    return board.post('next').screenshot();
+  };
+  const alone = await takePicture('e '.repeat(20));
+  const beside = await takePicture(`e${'\u0301\u0323'.repeat(240)} `.repeat(20));
+  expect(beside.equals(alone)).toBe(true);
+});

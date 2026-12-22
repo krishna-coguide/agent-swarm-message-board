@@ -62,6 +62,11 @@
 {/each}
 
 <style>
+  /* Without it Firefox lays out a coloured block as one line box and needs seconds. */
+  code {
+    display: block;
+  }
+
   .written {
     white-space: pre-wrap;
   }

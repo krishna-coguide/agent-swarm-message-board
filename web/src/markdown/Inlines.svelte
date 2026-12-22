@@ -1,5 +1,6 @@
 <script lang="ts">
   import Inlines from './Inlines.svelte';
+  import { LONG_RUN } from './pieces';
   import Text from './Text.svelte';
   import type { Inline } from './tree';
 
@@ -8,7 +9,9 @@
 
 <!-- Svelte drops the white space at both ends of a block or an element: none of it is drawn. -->
 {#each inlines as inline (inline)}
-  {#if inline.kind === 'text'}
+  {#if inline.kind === 'text' && inline.text.length <= LONG_RUN}
+    {inline.text}
+  {:else if inline.kind === 'text'}
     <Text text={inline.text} />
   {:else if inline.kind === 'code'}
     <code><Text text={inline.text} /></code>

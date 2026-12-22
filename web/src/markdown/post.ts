@@ -34,6 +34,7 @@ export class Post {
 
   colourCode(): void {
     for (const { block, text, language } of this.plainCode) {
+      this.bounds.endLine();
       block.children = this.readColours(lowlight.highlight(language, text).children);
     }
   }
@@ -45,6 +46,7 @@ export class Post {
   }
 
   private readBlock(token: MarkedToken): Block[] {
+    this.bounds.endLine();
     switch (token.type) {
       case 'space':
         return [];
@@ -96,13 +98,20 @@ export class Post {
     // The scrolling box, table, head and body, then each row with its cells.
     this.bounds.addElements(4 + rows * (1 + token.header.length));
     const readRow = (cells: Tokens.TableCell[]): Cell[] =>
-      cells.map(({ align, tokens }) => ({ align, children: this.readInlines(tokens) }));
+      cells.map(({ align, tokens }) => {
+        this.bounds.endLine();
+        return { align, children: this.readInlines(tokens) };
+      });
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
   private readCode(token: Tokens.Code): Block {
     this.bounds.addElements(2);
-    const block = { kind: 'code' as const, children: [this.text(token.text)] };
+    this.bounds.addCharacters(token.text.length);
+    const block = {
+      kind: 'code' as const,
+      children: [{ kind: 'text' as const, text: token.text }],
+    };
     const language = token.lang?.split(/\s/)[0];
     if (language && lowlight.registered(language)) {
       this.plainCode.push({ block, text: token.text, language });
@@ -114,7 +123,13 @@ export class Post {
     return this.bounds.nested(() =>
       joined(
         nodes.flatMap((node): CodePart[] => {
-          if (node.type === 'text') return [{ kind: 'text', text: node.value }];
+          if (node.type === 'text') {
+            node.value.split('\n').forEach((line, index) => {
+              if (index > 0) this.bounds.endLine();
+              this.bounds.addToLine(line);
+            });
+            return [{ kind: 'text', text: node.value }];
+          }
           if (node.type !== 'element') return [];
           this.bounds.addElements(1);
           const classes = [node.properties.className].flat().join(' ');
@@ -177,10 +192,10 @@ export class Post {
         return [{ kind: token.type, children: readChildren(token.tokens) }];
       case 'codespan':
         this.bounds.addElements(1);
-        this.bounds.addCharacters(token.text.length);
-        return [{ kind: 'code', text: token.text }];
+        return [{ kind: 'code', text: this.text(token.text).text }];
       case 'br':
         this.bounds.addElements(1);
+        this.bounds.endLine();
         return [{ kind: 'break' }];
       case 'text':
         return this.readText(token.raw);
@@ -201,8 +216,7 @@ export class Post {
         if (index % 2 === 0) return this.text(part);
         if (!this.mentions.has(part)) return this.text(`@${part}`);
         this.bounds.addElements(1);
-        this.bounds.addCharacters(part.length);
-        return { kind: 'mention', name: part };
+        return { kind: 'mention', name: this.text(part).text };
       });
   }
 
@@ -210,12 +224,14 @@ export class Post {
     return raw.split(LINE_BREAK).flatMap((part, index): Phrase[] => {
       if (index === 0) return [this.text(part)];
       this.bounds.addElements(1);
+      this.bounds.endLine();
       return [{ kind: 'break' }, this.text(part)];
     });
   }
 
   private text(text: string): Text {
     this.bounds.addCharacters(text.length);
+    this.bounds.addToLine(text);
     return { kind: 'text', text };
   }
 }

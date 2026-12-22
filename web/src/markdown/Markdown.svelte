@@ -42,6 +42,10 @@
 <style>
   .markdown {
     overflow-wrap: break-word;
+    /* Hundreds of marks on one letter would be painted over the posts beside it. The margin
+       keeps the focus ring of a link at the edge. */
+    overflow: clip;
+    overflow-clip-margin: 0.25rem;
   }
 
   .source {

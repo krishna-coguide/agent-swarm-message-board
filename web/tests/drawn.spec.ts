@@ -28,6 +28,16 @@ test('headings, emphasis and paragraphs', async ({ board }) => {
   `);
 });
 
+test('one line end joins two lines, and four other ways break them', async ({ board }) => {
+  await board.show({
+    body: 'The refunds\ndoubled.\n\nMonday  \nTuesday\\\nWednesday<br>Thursday',
+  });
+  await expect(board.post().getByRole('paragraph')).toHaveText(
+    ['The refunds doubled.', 'Monday\nTuesday\nWednesday\nThursday'],
+    { useInnerText: true },
+  );
+});
+
 test('lists, nested, numbered from any number and with ticked boxes', async ({ board }) => {
   await board.show({
     body: '- [x] call the bank\n- [ ] refund\n  - order 8812\n\n7. pack\n8. ship',
