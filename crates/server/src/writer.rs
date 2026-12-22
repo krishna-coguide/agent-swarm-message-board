@@ -16,7 +16,8 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page, RankedPage, Reader, Within};
+use crate::board::{Board, Page, RankedPage, Reader, Within, count};
+use crate::limits::Added;
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
@@ -127,7 +128,7 @@ pub enum Write {
     /// For a swarm that opens while the server runs, before its room does.
     Board {
         swarm: String,
-        board: Board,
+        board: Box<Board>,
     },
     /// For a swarm that has a board, when it has another key or is back.
     Room {
@@ -271,9 +272,13 @@ pub async fn write(
                 credential_sha256,
                 reply,
             } => {
+                let board = boards
+                    .get_mut(&swarm)
+                    .expect("a room opens after its board");
                 let joined = join(
                     &database,
                     free,
+                    &mut board.added,
                     &swarm,
                     &room.key_sha256,
                     &name,
@@ -281,9 +286,6 @@ pub async fn write(
                 )
                 .await;
                 if let Ok(agent) = joined {
-                    let board = boards
-                        .get_mut(&swarm)
-                        .expect("a room opens after its board");
                     board.add_agent(agent, name, room.key_sha256.clone());
                 }
                 answer(reply, joined)?;
@@ -419,7 +421,7 @@ pub async fn write(
                 answer(reply, Ok(boards[&swarm].ranked(&within, after, &reader)))?;
             }
             Write::Board { swarm, board } => {
-                boards.insert(swarm, board);
+                boards.insert(swarm, *board);
             }
             Write::Room { swarm, room } => {
                 let board = boards.get_mut(&swarm);
@@ -532,6 +534,7 @@ fn stored_nothing(error: &Error) -> bool {
 async fn join(
     database: &Database,
     free: u64,
+    added: &mut Added,
     swarm: &str,
     key_sha256: &str,
     name: &str,
@@ -555,6 +558,7 @@ async fn join(
     if agent_named(&connection, swarm, name).await?.is_some() {
         return Err(Fault::Refused(Refusal::NameTaken));
     }
+    added.check_name().map_err(Fault::Refused)?;
     has_room(free)?;
     change(
         &connection,
@@ -572,6 +576,7 @@ async fn join(
     )
     .await?;
     commit(connection).await?;
+    added.add_name();
     return Ok(id);
 }
 
@@ -625,6 +630,9 @@ async fn post(
             return Err(Fault::Refused(Refusal::NearTopic { topic, near }));
         }
     }
+    let bytes = count(title.len() + body.len());
+    let fits = board.added.check_item(member.agent, bytes);
+    fits.map_err(Fault::Refused)?;
     let number = newest(&connection, &member.swarm).await? + 1;
     let item = NewItem {
         number,
@@ -651,6 +659,7 @@ async fn post(
     }
     commit(connection).await?;
     board.add_post(number, member.agent, posted_at, &topics);
+    board.added.add_item(member.agent, bytes);
     let stored = Stored {
         number,
         author: member.name.clone(),
@@ -699,6 +708,9 @@ async fn comment(
             told: told(member, earlier.mentions),
         });
     }
+    let bytes = count(body.len());
+    let fits = board.added.check_item(member.agent, bytes);
+    fits.map_err(Fault::Refused)?;
     // Whoever takes part, and directly the one who is answered.
     let mut addressed: BTreeMap<i64, bool> = all(
         &connection,
@@ -726,6 +738,7 @@ async fn comment(
     let (mentions, addressed) = insert(&connection, free, member, item, names, addressed).await?;
     commit(connection).await?;
     board.add_comment(number, member.agent, posted_at, on, to);
+    board.added.add_item(member.agent, bytes);
     let stored = Stored {
         number,
         author: member.name.clone(),
@@ -1132,6 +1145,7 @@ async fn confirm(connection: &Connection, one: &Confirm) -> Result<Result<(), Re
 
 #[cfg(test)]
 mod tests {
+    use qualm_wire::{Limit, SWARM_MAX_NAMES_AN_HOUR};
     use tokio::join;
     use tokio::task::JoinSet;
 
@@ -1171,7 +1185,17 @@ mod tests {
         for item in 1..=5 {
             for (name, again) in [("heron", false), ("heron", true), ("moth", false)] {
                 let name = format!("{name}-{item}");
-                let Ok(id) = join(&database, ROOM_KEPT, "atlas", "key", &name, &name).await else {
+                let Ok(id) = join(
+                    &database,
+                    ROOM_KEPT,
+                    &mut Added::default(),
+                    "atlas",
+                    "key",
+                    &name,
+                    &name,
+                )
+                .await
+                else {
                     panic!("{name} cannot join, again: {again}");
                 };
                 let sql = "SELECT a.id, s.position FROM agents AS a JOIN subscriptions AS s
@@ -1196,7 +1220,7 @@ mod tests {
         let boards = HashMap::from([("sales".into(), empty_board())]);
         let (writes, queued) = mpsc::channel(2);
         let asking = async {
-            let board = empty_board();
+            let board = empty_board().into();
             let swarm = "atlas".into();
             assert!(writes.send(Write::Board { swarm, board }).await.is_ok());
             let join = async |swarm: &str, room: &Arc<Room>, name: &str| {
@@ -1266,7 +1290,17 @@ mod tests {
 
     async fn joined(database: &Database, swarm: &str, name: &str) -> Member {
         let credential = format!("{swarm}/{name}");
-        let Ok(agent) = join(database, ROOM_KEPT, swarm, "key", name, &credential).await else {
+        let Ok(agent) = join(
+            database,
+            ROOM_KEPT,
+            &mut Added::default(),
+            swarm,
+            "key",
+            name,
+            &credential,
+        )
+        .await
+        else {
             panic!("{name} cannot join {swarm}");
         };
         return Member {
@@ -1504,7 +1538,16 @@ mod tests {
             ),
         ] {
             let credential = format!("atlas/{name}");
-            let joined = join(&database, free, "atlas", key, name, &credential).await;
+            let joined = join(
+                &database,
+                free,
+                &mut Added::default(),
+                "atlas",
+                key,
+                name,
+                &credential,
+            )
+            .await;
             let agent = stored(joined, |_| (0, false));
             assert_eq!(agent.is_some(), expected[0].is_some(), "{name}, {free}");
             let new = NewPost {
@@ -1521,6 +1564,26 @@ mod tests {
                 comment(&database, free, &mut board, &heron, 1, body.into(), &names).await;
             let commented = stored(commented, |commented| (commented.item, commented.new));
             assert_eq!([posted, commented], expected, "{title}, {free}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_there_gets_in_when_no_new_one_does() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let mut added = Added::default();
+        for _ in 1..SWARM_MAX_NAMES_AN_HOUR {
+            added.add_name();
+        }
+        for (name, is_in) in [("heron", true), ("moth", false), ("heron", true)] {
+            let joined = join(&database, ROOM_KEPT, &mut added, "atlas", "key", name, name).await;
+            match joined {
+                Ok(_) => assert!(is_in, "{name}"),
+                Err(Fault::Refused(Refusal::OverLimit { limit, .. })) => {
+                    assert_eq!((limit, is_in), (Limit::SwarmNames, false), "{name}");
+                }
+                Err(_) => panic!("it fails in another way"),
+            }
         }
     }
 

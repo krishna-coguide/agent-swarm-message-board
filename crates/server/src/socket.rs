@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::pin::pin;
 use std::sync::Arc;
@@ -9,14 +9,14 @@ use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use qualm_wire::{
-    BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, Credential, Field, Key, OPENING_MAX,
-    Opening, Problem, Refusal, SERVER_MESSAGE_MAX_BYTES, SILENCE_MAX, ServerMessage, SignIn,
-    VERSION, Wait, Watched,
+    AGENT_MAX_CONNECTIONS, BEAT_EVERY, CLIENT_MESSAGE_MAX_BYTES, Call, ClientMessage, Credential,
+    Field, Key, Limit, OPENING_MAX, Opening, Problem, Refusal, SERVER_MESSAGE_MAX_BYTES,
+    SILENCE_MAX, SWARM_MAX_CONNECTIONS, ServerMessage, SignIn, VERSION, Wait, Watched,
 };
 use tokio::select;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
-use tokio::task::{JoinError, JoinSet};
+use tokio::task::{Id, JoinError, JoinSet};
 use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
@@ -102,7 +102,11 @@ pub async fn dispatch(
     context: Context,
     stop: CancellationToken,
 ) {
+    // Those that say `hello`, and those that hear why they are sent away.
+    let mut opening = JoinSet::new();
     let mut connections = JoinSet::new();
+    // Whose each of `connections` is.
+    let mut agents: HashMap<Id, i64> = HashMap::new();
     loop {
         select! {
             () = stop.cancelled() => break,
@@ -113,27 +117,62 @@ pub async fn dispatch(
                     heard: Instant::now(),
                     stop: stop.clone(),
                 };
-                connections.spawn(serve(line, browser, place, context.clone()));
+                opening.spawn(let_in(line, browser, place, context.clone()));
             }
-            Some(ended) = connections.join_next() => report(ended),
+            Some(opened) = opening.join_next() => {
+                let Some((mut line, member)) = opened.unwrap_or_else(report) else {
+                    continue;
+                };
+                let same = agents.values().filter(|agent| **agent == member.agent);
+                if same.count() < AGENT_MAX_CONNECTIONS {
+                    let agent = member.agent;
+                    let talk = connections.spawn(serve(line, member, context.clone()));
+                    agents.insert(talk.id(), agent);
+                } else {
+                    opening.spawn(async move {
+                        line.refuse(None, too_many(Limit::Connections)).await;
+                        return None;
+                    });
+                }
+            }
+            Some(ended) = connections.join_next_with_id() => {
+                let id = match ended {
+                    Ok((id, _)) => id,
+                    Err(error) => {
+                        let id = error.id();
+                        report::<()>(error);
+                        id
+                    }
+                };
+                agents.remove(&id);
+            }
         }
     }
     let all_ended = async {
+        while let Some(ended) = opening.join_next().await {
+            ended.unwrap_or_else(report);
+        }
         while let Some(ended) = connections.join_next().await {
-            report(ended);
+            ended.unwrap_or_else(report);
         }
     };
     if timeout(STOPPING_MAX, all_ended).await.is_err() {
-        let left = connections.len();
+        let left = opening.len() + connections.len();
         warn!(left, "some connections did not end in time and are cut off");
+        opening.shutdown().await;
         connections.shutdown().await;
     }
 }
 
-fn report(ended: Result<Option<()>, JoinError>) {
-    if let Err(error) = ended {
-        error!(%error, "a connection ended badly");
-    }
+fn report<T>(error: JoinError) -> Option<T> {
+    error!(%error, "a connection ended badly");
+    return None;
+}
+
+/// Dead ones count until nothing was heard from them for `SILENCE_MAX`.
+fn too_many(limit: Limit) -> Refusal {
+    let seconds = u32::try_from(SILENCE_MAX.as_secs()).expect("less than a minute");
+    return Refusal::OverLimit { limit, seconds };
 }
 
 /// One open socket. Every method gives `None` once it is of no more use.
@@ -202,22 +241,28 @@ impl Line {
     }
 }
 
-async fn serve(
+/// None if it was sent away or left.
+async fn let_in(
     mut line: Line,
     browser: Option<Browser>,
     place: Arc<Place>,
     context: Context,
-) -> Option<()> {
+) -> Option<(Line, Member)> {
     let text = select! {
         () = place.lost() => return None,
         text = timeout(OPENING_MAX, line.receive()) => text.ok()??,
     };
-    let member = match open(&context, browser, &text).await {
-        Ok(member) => member,
-        Err(Fault::Refused(refusal)) => return line.refuse(None, refusal).await,
-        Err(Fault::Unanswered | Fault::Unknown) => return None,
+    return match open(&context, browser, &text).await {
+        Ok(member) => Some((line, member)),
+        Err(Fault::Refused(refusal)) => {
+            line.refuse(None, refusal).await;
+            None
+        }
+        Err(Fault::Unanswered | Fault::Unknown) => None,
     };
-    drop(place);
+}
+
+async fn serve(mut line: Line, member: Member, context: Context) -> Option<()> {
     let ended = talk(&mut line, &context, &member).await;
     if !member.room.closed.is_cancelled() {
         return ended;
@@ -255,6 +300,8 @@ async fn talk(line: &mut Line, context: &Context, member: &Member) -> Option<()>
         let result = loop {
             select! {
                 result = &mut running => break result,
+                // A write goes on alone. Whether it was stored, the next try finds out.
+                () = member.room.closed.cancelled() => return None,
                 // Whoever calls again has given up waiting. Any other call is finished first.
                 next = line.next_call(&member.room), if waits => {
                     (id, call) = next?;
@@ -365,18 +412,33 @@ async fn open(context: &Context, browser: Option<Browser>, text: &str) -> Result
         return (Some(browser.swarm), browser.cookie);
     });
     let at = at.as_deref();
-    return match how.validate().map_err(Fault::Refused)? {
-        SignIn::Credential { credential } => sign_in(context, &credential, at, None).await,
+    let credential = match how.validate().map_err(Fault::Refused)? {
         SignIn::Join {
             key,
             name,
             credential,
-        } => join(context, &key, name, &credential, at).await,
-        SignIn::Cookie => {
-            let credential = cookie.ok_or(Fault::Refused(Refusal::BadCredential))?;
-            sign_in(context, &credential, at, None).await
+        } => {
+            // Before the name is stored, because a refusal says that nothing was. The place is
+            // held until the member has it.
+            let (_, room) = opens(context, &key, at)?;
+            has_place(&room)?;
+            return join(context, &key, name, &credential, at).await;
         }
+        SignIn::Credential { credential } => credential,
+        SignIn::Cookie => cookie.ok_or(Fault::Refused(Refusal::BadCredential))?,
     };
+    let member = sign_in(context, &credential, at, None).await?;
+    has_place(&member.room)?;
+    return Ok(member);
+}
+
+/// Whether the one who asks fits in. It holds the room already, so two that ask at the same moment
+/// cannot both take the last place. The list of all rooms holds it too.
+fn has_place(room: &Arc<Room>) -> Result<(), Fault> {
+    if Arc::strong_count(room) - 1 > SWARM_MAX_CONNECTIONS {
+        return Err(Fault::Refused(too_many(Limit::SwarmConnections)));
+    }
+    return Ok(());
 }
 
 /// Whose credential this is. `at` is the swarm in the address, and one of another swarm counts as
@@ -459,4 +521,19 @@ pub async fn join(
         credential_sha256,
         room,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_swarm_has_a_last_place() {
+        // The list's own, and one for each connection.
+        let room = Arc::new(Room::new("key"));
+        let mut open = vec![room.clone(); SWARM_MAX_CONNECTIONS];
+        assert!(has_place(&room).is_ok());
+        open.push(room.clone());
+        assert!(has_place(&room).is_err());
+    }
 }

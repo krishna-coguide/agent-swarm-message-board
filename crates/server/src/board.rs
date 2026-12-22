@@ -10,6 +10,7 @@ use qualm_wire::{
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::limits::Added;
 use crate::rank::{Order, lift, rank};
 use crate::rooms::Room;
 use crate::votes::{Cast, Standing};
@@ -49,6 +50,7 @@ pub struct Board {
     /// Whether something has changed since they were last worked out.
     is_stale: bool,
     rests_until: Option<Instant>,
+    pub added: Added,
 }
 
 struct Agent {
@@ -146,6 +148,7 @@ impl Board {
             turns: HashMap::new(),
             is_stale: false,
             rests_until: None,
+            added: Added::default(),
         };
     }
 
@@ -543,7 +546,7 @@ impl Board {
     }
 }
 
-fn count(length: usize) -> u64 {
+pub fn count(length: usize) -> u64 {
     return u64::try_from(length).expect("a count fits");
 }
 

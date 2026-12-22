@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion, Feed, Field, Follows,
-    Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS, Refusal, Row,
-    ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic, Topics,
-    UnusedTopic, Votes, Wait,
+    AGENT_MAX_CONNECTIONS, Answer, Attached, CLIENT_MESSAGE_MAX_BYTES, Call, Commented, Discussion,
+    Feed, Field, Follows, Hour, Item, Kind, Listed, NearTopic, Part, Pin, Problem, ROOM_MAX_CHARS,
+    Refusal, Row, ServerMessage, SignIn, Source, Subscribed, Subscriptions, TalksWith, Topic,
+    Topics, UnusedTopic, Votes, Wait,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
@@ -1253,7 +1253,7 @@ async fn no_post_falls_between_looking_and_waiting() {
     let server = Server::start(&place.file()).await;
     let mut moth = Peer::join(server.address, "moth", 2).await;
     let mut shells = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..AGENT_MAX_CONNECTIONS {
         shells.push(Peer::join(server.address, "heron", 1).await);
     }
     shells[0].call(follow(&["orders"])).await.unwrap();

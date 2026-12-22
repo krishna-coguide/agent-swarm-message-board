@@ -12,7 +12,7 @@ use qualm_wire::{
 };
 
 use crate::args::{Acting, Args, Command, Kept, Limit};
-use crate::failure::{Code, Failure, because};
+use crate::failure::{Code, Failure, because, reached};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Newest, Status};
@@ -778,6 +778,9 @@ async fn pull(
             let link = |link| {
                 let note = match link {
                     Link::Lost(cause) => format!("{} Still trying.", because(cause, &agent.server)),
+                    Link::Busy(limit) => {
+                        format!("{} Still trying.", reached(limit, &agent.who.to_string()))
+                    }
                     Link::Back => "The server answers now.".into(),
                 };
                 tell(&print::note(&note, None, agent.json));
