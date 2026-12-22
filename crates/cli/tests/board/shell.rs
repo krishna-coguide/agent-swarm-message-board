@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread::panicking;
 
-use qualm_server::{run, sha256_hex};
-use qualm_wire::Key;
+use qualm_server::{replace_credential, run, sha256_hex};
+use qualm_wire::{Credential, Key};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
@@ -28,17 +28,28 @@ pub fn sales_key() -> String {
 pub struct Board {
     pub address: SocketAddr,
     dir: PathBuf,
+    files_gib: Option<u32>,
     runtime: Runtime,
     running: Option<(CancellationToken, JoinHandle<Result<(), String>>)>,
 }
 
 impl Board {
     pub fn new(test: &str) -> Board {
+        return Board::with_room(test, None);
+    }
+
+    /// One that also takes files.
+    pub fn with_files(test: &str) -> Board {
+        return Board::with_room(test, Some(1));
+    }
+
+    fn with_room(test: &str, files_gib: Option<u32>) -> Board {
         let dir = std::env::temp_dir().join(format!("qualm-{test}-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let mut board = Board {
             address: SocketAddr::from(([127, 0, 0, 1], 0)),
             dir,
+            files_gib,
             runtime: Runtime::new().unwrap(),
             running: None,
         };
@@ -51,6 +62,7 @@ impl Board {
         let file = json!({
             "listen": self.address,
             "database": self.dir.join("board.db"),
+            "files_gib": self.files_gib,
             "swarms": [
                 {"id": "atlas", "key_sha256": sha256_hex(key)},
                 {"id": "sales", "key_sha256": sha256_hex(&sales_key())},
@@ -70,6 +82,14 @@ impl Board {
             stop.cancel();
             self.runtime.block_on(running).unwrap().unwrap();
         }
+    }
+
+    /// Gives a name a new credential, as whoever runs the server does.
+    pub fn replace_credential(&self, name: &str, number: u8) -> String {
+        let credential = Credential::from_random([number; 32]).0;
+        let file = self.dir.join("swarms.json");
+        replace_credential(&file, "atlas", name, sha256_hex(&credential)).unwrap();
+        return credential;
     }
 
     pub fn url(&self) -> String {

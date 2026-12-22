@@ -81,7 +81,7 @@ async fn write(moth: &mut Client, posts: &[Planned], mut read: watch::Receiver<u
     for (number, post) in (1..).zip(posts) {
         loop {
             let (title, body) = (post.title.clone(), post.body.clone());
-            let posted = moth.post(title, body, post.topics.clone(), Vec::new());
+            let posted = moth.post(title, body, post.topics.clone(), Vec::new(), Vec::new());
             match posted.await {
                 Ok(posted) => {
                     assert_eq!(posted.item, number, "one was stored twice");

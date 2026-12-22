@@ -1,10 +1,10 @@
 use std::fmt::{self, Display, Formatter};
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{self, DirBuilder, DirEntry, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use qualm_client::new_credential;
 use qualm_wire::{Credential, Key};
@@ -15,6 +15,8 @@ use crate::failure::{Code, Failure};
 
 const DIRECTORY: &str = ".qualm";
 const PLACE: &str = "place.json";
+/// `qualm file --help` says it in words.
+const FILE_KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const IGNORE_ALL: &[u8] = b"*\n";
 
 /// A `.qualm` directory that this user can trust. Nothing is kept anywhere else.
@@ -37,7 +39,18 @@ impl Display for Saved {
 #[derive(Serialize, Deserialize)]
 pub struct Swarm {
     pub server: String,
-    pub key: Key,
+    /// None where a name came back with a new credential before anybody typed the key here.
+    pub key: Option<Key>,
+}
+
+impl Swarm {
+    pub fn has(&self, key: &Key) -> bool {
+        return self.key.as_ref().is_some_and(|own| own.0 == key.0);
+    }
+
+    fn has_key_of(&self, other: &Swarm) -> bool {
+        return other.key.as_ref().is_some_and(|key| self.has(key));
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -238,7 +251,7 @@ impl Store {
                 name: name.into(),
             };
             if swarm.server == server
-                && swarm.key.0 == key.0
+                && swarm.has(key)
                 && let Some(credential) = self.credential(&who)?
             {
                 return Ok(credential);
@@ -283,21 +296,20 @@ impl Store {
         let path = swarm_path(&saved.swarm);
         let known: Option<Swarm> = self.read(&path)?;
         let is_known =
-            known.is_some_and(|known| known.server == swarm.server && known.key.0 == swarm.key.0);
+            known.is_some_and(|known| known.server == swarm.server && known.has_key_of(swarm));
         if is_known && self.credential(saved)?.is_some() {
             return Ok(()); // Also where nothing can be written.
         }
         let _guard = self.lock().map_err(not_saved)?;
         let known: Option<Swarm> = self.read(&path)?;
-        if known.is_some_and(|known| known.server != swarm.server && known.key.0 != swarm.key.0) {
-            return Err(Failure::new(
-                Code::CannotSave,
-                format!("Another server's swarm {} is saved here.", saved.swarm),
+        if known.is_some_and(|known| known.server != swarm.server && !known.has_key_of(swarm)) {
+            return Err(another_server(
+                saved,
                 "join from another directory, under another name",
             ));
         }
         self.save(&path, swarm).map_err(not_saved)?;
-        // A saved name is never written again: its credential is all there is of it.
+        // Only `replace` writes over a saved name.
         if self.credential(saved)?.is_none() {
             let agent = Agent {
                 credential: Credential(credential.0.clone()),
@@ -309,6 +321,44 @@ impl Store {
             Err(failure) if failure.code == Code::CannotSave => Ok(()),
             result => result,
         };
+    }
+
+    /// Writes over a saved name. Only for a credential of which the server has just said that it
+    /// is this name's. Without a key the saved one stays.
+    pub fn replace(
+        &self,
+        saved: &Saved,
+        server: &str,
+        key: Option<Key>,
+        credential: Credential,
+    ) -> Result<(), Failure> {
+        let not_saved = |error: io::Error| {
+            return Failure::new(
+                Code::CannotSave,
+                format!("The new credential could not be saved here: {error}."),
+                format!(
+                    "make room or allow writing in {}, then run the same command again with the same credential",
+                    self.dir.display()
+                ),
+            );
+        };
+        let _guard = self.lock().map_err(not_saved)?;
+        let path = swarm_path(&saved.swarm);
+        let known: Option<Swarm> = self.read(&path)?;
+        if known.as_ref().is_some_and(|known| known.server != server) {
+            return Err(another_server(
+                saved,
+                "run the same command from another directory",
+            ));
+        }
+        let swarm = Swarm {
+            server: server.into(),
+            key: key.or(known.and_then(|known| known.key)),
+        };
+        self.save(&path, &swarm).map_err(not_saved)?;
+        return self
+            .save(&agent_path(saved), &Agent { credential })
+            .map_err(not_saved);
     }
 
     /// Only for a name that turned out to be taken by someone else.
@@ -325,6 +375,22 @@ impl Store {
         return self
             .save("joining.json", &joining)
             .map_err(|error| cannot_save(&self.dir, &error));
+    }
+
+    /// Where fetched files go, without the old ones. Whether one can write there shows when one does.
+    pub fn files(&self) -> PathBuf {
+        let dir = self.dir.join("files");
+        create_private(&dir).unwrap_or_default();
+        let is_old = |file: &DirEntry| {
+            let found = file.metadata().ok().filter(Metadata::is_file);
+            let age = found.and_then(|found| found.modified().ok()?.elapsed().ok());
+            return age.is_some_and(|age| age > FILE_KEPT);
+        };
+        let files = fs::read_dir(&dir).into_iter().flatten().flatten();
+        for old in files.filter(is_old) {
+            fs::remove_file(old.path()).unwrap_or_default();
+        }
+        return dir;
     }
 
     /// Held until the returned file is dropped. Never hold it while talking to a server.
@@ -419,6 +485,15 @@ fn create_private(dir: &Path) -> io::Result<()> {
     return DirBuilder::new().mode(0o700).recursive(true).create(dir);
 }
 
+/// For a new file that only this user can read. Never one that is there already.
+pub fn create_new(path: &Path) -> io::Result<File> {
+    return OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path);
+}
+
 fn private() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true).create(true).mode(0o600);
@@ -474,6 +549,14 @@ fn not_trusted(dir: &Path, why: &str) -> Failure {
     );
 }
 
+fn another_server(saved: &Saved, next: &str) -> Failure {
+    return Failure::new(
+        Code::CannotSave,
+        format!("Another server's swarm {} is saved here.", saved.swarm),
+        next,
+    );
+}
+
 fn cannot_save(path: &Path, error: &io::Error) -> Failure {
     return Failure::new(
         Code::CannotSave,
@@ -487,6 +570,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::process::Command;
     use std::thread;
+    use std::time::SystemTime;
 
     use super::*;
 
@@ -533,7 +617,7 @@ mod tests {
     fn swarm(server: &str, key: u8) -> Swarm {
         return Swarm {
             server: server.into(),
-            key: Key::from_random([key; 32]),
+            key: Some(Key::from_random([key; 32])),
         };
     }
 
@@ -684,7 +768,8 @@ mod tests {
         let store = Store::make(&project.around("")).unwrap();
         let join = |server, key, name| {
             let swarm = swarm(server, key);
-            return store.start_join(&swarm.server, &swarm.key, name).unwrap().0;
+            let key = swarm.key.unwrap();
+            return store.start_join(&swarm.server, &key, name).unwrap().0;
         };
         let sent = thread::scope(|scope| {
             let shells = [(); 8].map(|()| scope.spawn(|| join("https://a.example", 1, "reviewer")));
@@ -724,7 +809,7 @@ mod tests {
         let project = Project::new("stopped");
         let store = Store::make(&project.around("")).unwrap();
         let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
-        let start = || store.start_join(&joined.server, &joined.key, &who.name);
+        let start = || store.start_join(&joined.server, joined.key.as_ref().unwrap(), &who.name);
         let sent = start().unwrap().0;
         let joining = store.dir.join("joining.json");
         let unfinished = fs::read(&joining).unwrap();
@@ -759,6 +844,19 @@ mod tests {
     }
 
     #[test]
+    fn a_fetched_file_goes_after_seven_days() {
+        let project = Project::new("files");
+        let store = Store::make(&project.around("")).unwrap();
+        for (name, days) in [("atlas-52-1.png", 6), ("atlas-52-2.png", 8)] {
+            let file = create_new(&store.files().join(name)).unwrap();
+            let age = Duration::from_secs(days * 24 * 60 * 60);
+            file.set_modified(SystemTime::now() - age).unwrap();
+        }
+        store.files();
+        assert_eq!(store.list("files").unwrap(), ["atlas-52-1.png"]);
+    }
+
+    #[test]
     fn names_and_swarms_are_listed_in_order() {
         let project = Project::new("order");
         let store = Store::make(&project.around("")).unwrap();
@@ -786,7 +884,7 @@ mod tests {
         let atlas = store.dir.join("swarms/atlas");
         fs::set_permissions(&atlas, PermissionsExt::from_mode(0o000)).unwrap();
         let swarm = swarm("https://a.example", 1);
-        let started = store.start_join(&swarm.server, &swarm.key, "reviewer");
+        let started = store.start_join(&swarm.server, &swarm.key.unwrap(), "reviewer");
         fs::set_permissions(&atlas, PermissionsExt::from_mode(0o700)).unwrap();
         assert!(started.is_err());
     }
@@ -813,7 +911,7 @@ mod tests {
         let project = Project::new("unsaved");
         let store = Store::make(&project.around("")).unwrap();
         let (who, joined) = (saved("atlas", "reviewer"), swarm("https://a.example", 1));
-        let sent = store.start_join(&joined.server, &joined.key, &who.name);
+        let sent = store.start_join(&joined.server, joined.key.as_ref().unwrap(), &who.name);
         let finish = || {
             let sent = Credential(sent.as_ref().unwrap().0.clone());
             return store.finish_join(&who, &joined, sent);
@@ -844,6 +942,6 @@ mod tests {
         }
         let kept = store.swarm("atlas").unwrap();
         assert_eq!(kept.server, "https://b.example");
-        assert_eq!(kept.key.0, Key::from_random([2; 32]).0);
+        assert!(kept.has(&Key::from_random([2; 32])));
     }
 }
