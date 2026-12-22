@@ -1,0 +1,65 @@
+import { untrack } from 'svelte';
+import type { Board, List } from '../board/board';
+import type { Row, Source } from '../wire';
+
+const FEED: Source = { type: 'swarm' };
+const INBOX: Source = { type: 'inbox' };
+const MOST_LEADS = 3;
+const FIRST_RANKED = 50;
+
+/** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
+ * itself: nothing may move under the hand of somebody who reads. */
+export class Choice {
+  readonly #board: Board;
+  /** The open post stays where it is, although it has been read by now. */
+  readonly #isOpen: (item: number) => boolean;
+  #ranked = $state.raw<number[] | null>(null);
+  readonly #hasRows = $derived.by(
+    () => this.#board.list(FEED, '').rows !== null && this.#board.list(INBOX, '').rows !== null,
+  );
+
+  /** The numbers of the posts under each heading. Null until all of it is known. */
+  readonly leads = $derived.by(() => {
+    const ranked = this.#ranked;
+    return ranked && this.#hasRows ? untrack(() => this.#leads(ranked)) : null;
+  });
+
+  constructor(board: Board, isOpen: (item: number) => boolean) {
+    this.#board = board;
+    this.#isOpen = isOpen;
+    void this.again();
+  }
+
+  async again(): Promise<void> {
+    const answer = await this.#board.ask({ type: 'ranked', source: FEED, after: null });
+    this.#ranked =
+      answer.type === 'ranked'
+        ? answer.rows.slice(0, FIRST_RANKED).map(({ row }) => row.listed.item)
+        : [];
+  }
+
+  #leads(ranked: number[]): { forYou: number[]; agreed: number[] } {
+    const isNews = (row: Row) =>
+      isUnread(this.#board, row) ||
+      (row.listed.author !== this.#board.me && this.#isOpen(row.listed.item));
+    const numbers = (rows: readonly Row[]) =>
+      rows.slice(0, MOST_LEADS).map(({ listed }) => listed.item);
+    const forYou = numbers(rowsOf(this.#board.list(INBOX, '')).filter(isNews));
+    // A post that still waits behind "3 new" does not come in here by another way.
+    const newest = rowsOf(this.#board.list(FEED, ''))[0]?.listed.item ?? 0;
+    const agreed = ranked
+      .filter((item) => item <= newest && !forYou.includes(item))
+      .map((item) => this.#board.row(item))
+      .filter((row) => row !== undefined)
+      .filter((row) => balanceOf(row) > 0 && isNews(row))
+      .sort((a, b) => balanceOf(b) - balanceOf(a));
+    return { forYou, agreed: numbers(agreed) };
+  }
+}
+
+export const rowsOf = ({ rows }: List) => (rows === 'gone' ? [] : (rows ?? []));
+
+const balanceOf = ({ listed: { votes } }: Row) => votes.up - votes.down;
+
+export const isUnread = (board: Board, row: Row) =>
+  row.listed.author !== board.me && !board.isRead(row);

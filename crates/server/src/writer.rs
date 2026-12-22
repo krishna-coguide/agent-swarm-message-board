@@ -2,7 +2,9 @@ use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Field, Posted, Problem, Refusal};
+use qualm_wire::{
+    Field, Follows, Part, Posted, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, Subscribed,
+};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::yield_now;
 use tracing::{debug, error, info};
@@ -35,15 +37,13 @@ pub enum Write {
         member: Member,
         name: String,
         topics: Vec<String>,
-        reply: Reply<()>,
+        reply: Reply<Subscribed>,
     },
     Confirm {
         member: Member,
-        name: String,
         /// False when what it confirms was handed over before the server's last start.
         same_run: bool,
-        from: u64,
-        to: u64,
+        parts: Vec<Part>,
         reply: Reply<()>,
     },
 }
@@ -127,13 +127,11 @@ pub async fn write(database: Database, mut writes: mpsc::Receiver<Write>) -> Res
             }
             Write::Confirm {
                 member,
-                name,
                 same_run,
-                from,
-                to,
+                parts,
                 reply,
             } => {
-                let confirmed = confirm(&database, &member, &name, same_run, from, to).await;
+                let confirmed = confirm(&database, &member, same_run, &parts).await;
                 answer(reply, confirmed)?;
             }
         }
@@ -262,6 +260,8 @@ async fn post(
                 item: number(row, 0)?,
                 posted_at: number(row, 1)?,
                 new: false,
+                new_topics: Vec::new(),
+                unknown_mentions: Vec::new(),
             });
         },
     )
@@ -302,29 +302,39 @@ async fn post(
         item,
         posted_at,
         new: true,
+        new_topics: Vec::new(),
+        unknown_mentions: Vec::new(),
     });
 }
 
-/// A new subscription starts at the newest item. Changing one keeps its position.
+/// Adds to what a subscription follows and takes nothing away. A new one starts at the newest item.
+/// Changing one keeps its position.
 async fn subscribe(
     database: &Database,
     member: &Member,
     name: &str,
     topics: &[String],
-) -> Result<(), Fault> {
+) -> Result<Subscribed, Fault> {
+    let too_many = || {
+        return Fault::Refused(Refusal::Invalid {
+            field: Field::Subscription,
+            problem: Problem::TooMany,
+        });
+    };
     let connection = begin(database).await?;
-    let present = subscriptions(&connection, member.agent).await?;
-    let earlier = present.iter().find(|present| present.name == name);
-    if earlier.is_some_and(|earlier| earlier.topics == topics) {
-        return Ok(());
+    let mut present = subscriptions(&connection, member.agent).await?;
+    let earlier = present.iter().position(|present| present.name == name);
+    // A pull reads only one.
+    if earlier.is_none() && !present.is_empty() {
+        return Err(too_many());
+    }
+    let mut holds = earlier.map_or_else(Vec::new, |place| present.swap_remove(place).topics);
+    let added = topics.iter().filter(|topic| !holds.contains(topic));
+    let added: Vec<String> = added.cloned().collect();
+    if holds.len() + added.len() > SUBSCRIPTION_MAX_PARTS {
+        return Err(too_many());
     }
     if earlier.is_none() {
-        if present.len() >= AGENT_MAX_SUBSCRIPTIONS {
-            return Err(Fault::Refused(Refusal::Invalid {
-                field: Field::Subscription,
-                problem: Problem::TooMany,
-            }));
-        }
         let position = newest(&connection, &member.swarm).await?;
         change(
             &connection,
@@ -333,13 +343,7 @@ async fn subscribe(
         )
         .await?;
     }
-    change(
-        &connection,
-        "DELETE FROM subscription_topics WHERE agent = ?1 AND name = ?2",
-        (member.agent, name),
-    )
-    .await?;
-    for topic in topics {
+    for topic in &added {
         change(
             &connection,
             "INSERT INTO subscription_topics (agent, name, topic) VALUES (?1, ?2, ?3)",
@@ -347,47 +351,70 @@ async fn subscribe(
         )
         .await?;
     }
-    return commit(connection).await;
+    if !added.is_empty() {
+        commit(connection).await?;
+    }
+    holds.extend(added);
+    holds.sort();
+    return Ok(Subscribed {
+        holds: Follows {
+            topics: holds,
+            ..Follows::default()
+        },
+        unused_topics: Vec::new(),
+        unknown_authors: Vec::new(),
+    });
 }
 
-/// Refuses whatever would pass items that were never handed over: numbers from before a restart
-/// may belong to other items since, and a part that starts further on leaves a gap.
+/// Moves the positions of all parts or of none. Refuses whatever would pass items that were never
+/// handed over: numbers from before a restart may belong to other items since, and a part that
+/// starts further on leaves a gap.
 async fn confirm(
     database: &Database,
     member: &Member,
-    name: &str,
     same_run: bool,
-    from: u64,
-    to: u64,
+    parts: &[Part],
 ) -> Result<(), Fault> {
     let connection = begin(database).await?;
     let present = subscriptions(&connection, member.agent).await?;
-    let Some(present) = present.iter().find(|present| present.name == name) else {
-        return Err(Fault::Refused(Refusal::NoSubscription));
-    };
-    let position = present.position;
     let newest = newest(&connection, &member.swarm).await?;
-    if !same_run || position < from || newest < to {
-        return Err(Fault::Refused(Refusal::PositionUnknown {
-            position,
-            newest,
-        }));
+    let mut further = Vec::new();
+    for part in parts {
+        // One that is gone has no position left to protect.
+        let Some(present) = present.iter().find(|one| one.name == part.subscription) else {
+            continue;
+        };
+        let position = present.position;
+        if !same_run || position < part.from || newest < part.to {
+            return Err(Fault::Refused(Refusal::PositionUnknown {
+                subscription: part.subscription.clone(),
+                position,
+                newest,
+            }));
+        }
+        if part.to > position {
+            further.push(part);
+        }
     }
-    if to <= position {
+    if further.is_empty() {
         return Ok(());
     }
-    change(
-        &connection,
-        "UPDATE subscriptions SET position = ?1 WHERE agent = ?2 AND name = ?3",
-        (to_sql(to), member.agent, name),
-    )
-    .await?;
+    for part in further {
+        change(
+            &connection,
+            "UPDATE subscriptions SET position = ?1 WHERE agent = ?2 AND name = ?3",
+            (to_sql(part.to), member.agent, part.subscription.as_str()),
+        )
+        .await?;
+    }
     return commit(connection).await;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::open;
+    use crate::store::tests::place;
 
     #[test]
     fn only_a_log_that_could_not_be_written_stored_nothing() {
@@ -405,6 +432,64 @@ mod tests {
             (Error::Busy("database is locked".into()), false),
         ] {
             assert_eq!(stored_nothing(&error), expected, "{error}");
+        }
+    }
+
+    /// No call makes a second subscription yet, so both are put in by hand.
+    #[tokio::test]
+    async fn a_confirm_moves_all_parts_or_none() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        for sql in [
+            "INSERT INTO items VALUES ('atlas', 5, 2, 'content', 0, 'Payroll is done', '')",
+            "INSERT INTO subscriptions VALUES (1, 'finance', 2), (1, 'support', 3)",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let (news, _) = broadcast::channel(1);
+        let heron = Member {
+            agent: 1,
+            swarm: "atlas".into(),
+            name: "heron".into(),
+            news,
+        };
+        let part = |name: &str, from, to| Part {
+            subscription: name.into(),
+            from,
+            to,
+            left: 0,
+            items: Vec::new(),
+        };
+        for (parts, unknown, positions) in [
+            (
+                [part("finance", 2, 5), part("support", 3, 6)],
+                Some(("support", 3)),
+                [2, 3],
+            ),
+            (
+                [part("finance", 2, 5), part("support", 4, 5)],
+                Some(("support", 3)),
+                [2, 3],
+            ),
+            ([part("finance", 2, 5), part("support", 3, 4)], None, [5, 4]),
+        ] {
+            let refusal = match confirm(&database, &heron, true, &parts).await {
+                Ok(()) => None,
+                Err(Fault::Refused(refusal)) => Some(refusal),
+                Err(_) => panic!("the database failed"),
+            };
+            let expected = unknown.map(|(name, position)| Refusal::PositionUnknown {
+                subscription: name.into(),
+                position,
+                newest: 5,
+            });
+            assert_eq!(refusal, expected);
+            let Ok(present) = subscriptions(&connection, 1).await else {
+                panic!("the database failed");
+            };
+            let present: Vec<u64> = present.iter().map(|one| one.position).collect();
+            assert_eq!(present, positions);
         }
     }
 }

@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use qualm_client::{Address, Client, Error, Link};
 use qualm_wire::{
-    BODY_MAX_BYTES, Call, Credential, Field, KEY_PREFIX, Key, Part, Problem, Refusal, is_hex_64,
-    name_problem,
+    BODY_MAX_BYTES, Call, Credential, Field, Follows, KEY_PREFIX, Key, Part, Pin, Problem, Pulled,
+    Refusal, SUBSCRIPTION_MAX_PARTS, is_hex_64, is_hidden, name_problem,
 };
 
 use crate::args::{Acting, Args, Command, Limit};
@@ -510,22 +510,30 @@ async fn following(mut agent: Agent) -> Result<u8, Failure> {
 
 async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Result<u8, Failure> {
     let topics = without_repeats(topics);
+    let add = Follows {
+        topics: topics.clone(),
+        ..Follows::default()
+    };
     let call = Call::Subscribe {
         name: feed.clone(),
-        topics: topics.clone(),
+        add: add.clone(),
     };
     // Before anything is sent.
     if let Err(refusal) = call.validate() {
         return Err(match refusal {
-            // A topic without a name is reported like this too.
+            // A feed without a name is reported like this too.
             Refusal::Invalid {
-                field: Field::Topics,
+                field: Field::Subscription,
                 problem: Problem::Empty,
-            } if topics.is_empty() => Failure::new(
+            } if !feed.is_empty() => Failure::new(
                 Code::NoTopic,
                 "A feed needs at least one topic.",
                 print::again(&agent.typed, " --topic TOPIC"),
             ),
+            Refusal::Invalid {
+                field: Field::Subscription,
+                problem: Problem::TooMany,
+            } => too_many_topics(&agent.flag),
             Refusal::Invalid {
                 field: Field::Subscription,
                 problem: Problem::InUse,
@@ -538,39 +546,45 @@ async fn subscribe(mut agent: Agent, feed: String, topics: Vec<String>) -> Resul
     }
     let before = agent.client.subscriptions().await;
     let before = before.map_err(|error| agent.failed(error))?;
-    let result = agent.client.subscribe(feed.clone(), topics.clone()).await;
-    if let Err(error) = result {
-        let mut failure = agent.failed(error);
-        if let Some(other) = before.first().filter(|other| other.name != feed)
-            && failure.code == Code::OneFeed
-        {
-            failure.message += &format!(" You have {}.", other.name);
-            let topics = without_repeats([other.topics.clone(), topics].concat());
-            failure.next = format!(
-                "qualm subscribe {}{}{}",
-                other.name,
-                print::topic_options(&topics),
-                agent.flag
-            );
+    let is_new = before.iter().all(|old| old.name != feed);
+    let subscribed = match agent.client.subscribe(feed.clone(), add).await {
+        Ok(subscribed) => subscribed,
+        Err(error) => {
+            let mut failure = agent.failed(error);
+            if failure.code == Code::OneFeed {
+                if !is_new {
+                    return Err(too_many_topics(&agent.flag));
+                }
+                if let Some(other) = before.first() {
+                    failure.message += &format!(" You have {}.", other.name);
+                    failure.next = format!(
+                        "qualm subscribe {}{}{}",
+                        other.name,
+                        print::topic_options(&topics),
+                        agent.flag
+                    );
+                }
+            }
+            return Err(failure);
         }
-        return Err(failure);
-    }
-    let old = before.into_iter().find(|old| old.name == feed);
-    let is_new = old.is_none();
-    let old_topics = old.map_or_else(Vec::new, |old| old.topics);
+    };
     let followed = print::Followed {
-        dropped: old_topics
-            .into_iter()
-            .filter(|topic| !topics.contains(topic))
-            .collect(),
         name: feed,
-        topics,
+        topics: subscribed.holds.topics,
     };
     return say(&if agent.json {
         print::json(&followed)
     } else {
         print::followed(&followed, is_new, &agent.flag)
     });
+}
+
+fn too_many_topics(flag: &str) -> Failure {
+    return Failure::new(
+        Code::Invalid,
+        format!("A feed has at most {SUBSCRIPTION_MAX_PARTS} topics."),
+        format!("name fewer. qualm subscribe{flag} lists what you follow"),
+    );
 }
 
 async fn post(
@@ -618,6 +632,20 @@ async fn post(
                 "write the text into it, or leave it out to post the title alone",
             ),
         });
+    }
+    let hidden = if title.contains(is_hidden) {
+        Some("title")
+    } else {
+        body.contains(is_hidden).then_some("text")
+    };
+    if let Some(what) = hidden {
+        return Err(Failure::new(
+            Code::Invalid,
+            format!(
+                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people."
+            ),
+            "write it again without them",
+        ));
     }
     let has_text = !body.is_empty();
     let length = title.chars().count();
@@ -678,7 +706,7 @@ fn bad_file(name: &str, why: &str) -> Failure {
 
 async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Failure> {
     let result = match how {
-        How::From(id) => agent.client.pull(Some(id - 1)).await,
+        How::From(id) => pull_from(&mut agent.client, id).await,
         How::Pull | How::Peek => agent.client.pull(None).await,
         How::Wait | How::WaitAndPeek => {
             let link = |link| {
@@ -691,8 +719,8 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
             agent.client.wait(limit.map(Limit::duration), link).await
         }
     };
-    let parts = match (how, result) {
-        (_, Ok(parts)) => parts,
+    let pulled = match (how, result) {
+        (_, Ok(pulled)) => pulled,
         (How::From(_), Err(Error::Refused(Refusal::PositionUnknown { newest: 0, .. }))) => {
             return Err(Failure::new(
                 Code::PositionUnknown,
@@ -712,10 +740,21 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         }
         (_, Err(error)) => return Err(agent.failed(error)),
     };
+    if pulled.parts.is_empty() {
+        return Err(Failure::new(
+            Code::NoSubscription,
+            "You follow nothing yet, so nothing can arrive.",
+            format!("qualm subscribe FEED --topic TOPIC{}", agent.flag),
+        ));
+    }
     let confirms = matches!(how, How::Pull | How::Wait);
-    let unread = parts.iter().filter(|part| confirms && part.to > part.from);
-    let unread: Vec<Part> = unread.map(without_items).collect();
-    let pull = print::Pull::new(parts, &agent.who);
+    let unread = pulled
+        .parts
+        .iter()
+        .filter(|part| confirms && part.to > part.from);
+    let unread: Vec<Part> = unread.cloned().collect();
+    let run = pulled.run;
+    let pull = print::Pull::new(pulled, &agent.who);
     let asked = Asked {
         how,
         limit,
@@ -729,14 +768,14 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
         pull.items(&asked, now())
     })?;
     let mut confirmed = true;
-    for part in &unread {
-        if let Err(error) = agent.client.confirm(part).await {
-            confirmed = false;
-            if !pull.is_empty() {
-                let text = "Could not mark these read. They may come again.";
-                let code = agent.failed(error).code;
-                tell(&print::note(text, Some(code), agent.json));
-            }
+    if !unread.is_empty()
+        && let Err(error) = agent.client.confirm(run, unread).await
+    {
+        confirmed = false;
+        if !pull.is_empty() {
+            let text = "Could not mark these read. They may come again.";
+            let code = agent.failed(error).code;
+            tell(&print::note(text, Some(code), agent.json));
         }
     }
     if !agent.json {
@@ -750,21 +789,19 @@ async fn pull(mut agent: Agent, how: How, limit: Option<Limit>) -> Result<u8, Fa
     return Ok(if ran_out { RAN_OUT } else { 0 });
 }
 
-/// What a confirm needs of a part.
-fn without_items(part: &Part) -> Part {
-    return Part {
-        subscription: part.subscription.clone(),
-        run: part.run,
-        from: part.from,
-        to: part.to,
-        left: part.left,
-        items: Vec::new(),
-    };
+/// Everything from `id` on, read or not.
+async fn pull_from(client: &mut Client, id: u64) -> Result<Pulled, Error> {
+    let mut followed = client.subscriptions().await?.into_iter();
+    let after = followed.next().map(|followed| Pin {
+        subscription: followed.name,
+        after: id - 1,
+    });
+    return client.pull(after).await;
 }
 
 async fn read(mut agent: Agent, id: u64) -> Result<u8, Failure> {
     let result = agent.client.read(id).await;
-    let read = print::Read::new(result.map_err(|error| agent.failed(error))?);
+    let read = print::Read::new(result.map_err(|error| agent.failed(error))?.item);
     return say(&if agent.json {
         print::json(&read)
     } else {

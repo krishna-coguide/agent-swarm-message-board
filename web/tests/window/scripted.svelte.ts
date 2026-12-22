@@ -1,0 +1,481 @@
+import { untrack } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
+import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
+import type {
+  Answers,
+  Call,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  Topic,
+  Votes,
+} from '../../src/wire';
+import data from './data.json';
+
+export type Data = {
+  /** In seconds. The tests set the browser's clock to it. */
+  now: number;
+  swarm: string;
+  me: string;
+  read: number[];
+  /** Came after the page was opened. */
+  waiting: number[];
+  /** The newest item when a list was last opened, by its key. */
+  opened: Record<string, number>;
+  following: Follows;
+  busy: Answers['swarm'];
+  topics: Topic[];
+  items: Item[];
+  /** A conversation under one of the posts, in which somebody asks the reader. */
+  later: Item[];
+};
+
+export const DATA = data as unknown as Data;
+
+const OPENING_CHARS = 280;
+const GAP_STEP = 20;
+const MOST_BETWEEN = 5;
+// Around the conversation.
+const [EARLIER, LATER] = [3, 162];
+const keyOf = (source: Source) =>
+  'name' in source ? `${source.type} ${source.name}` : source.type;
+
+/** Stands in for the real board: answers from `data.json`, and does what a test tells it. */
+export class ScriptedBoard implements Board {
+  readonly swarm: string;
+  readonly me: string;
+  offlineSince = $state<number | null>(null);
+  topics = $state<Answers['topics'] | null>(null);
+  busy = $state<Answers['swarm'] | null>(null);
+  following = $state<Follows | null>(null);
+
+  items = $state<Item[]>([]);
+  #waiting: SvelteSet<number>;
+  #opened = $state<Data['opened']>({});
+  #read: SvelteSet<number>;
+  #sent = $state<ScriptedSent[]>([]);
+  #drafts: Record<string, ScriptedDraft> = {};
+  /** Until it is true nothing has been answered. */
+  isAnswered = $state(false);
+  #lists: Record<string, List> = {};
+  #threads: Record<number, ScriptedThread> = {};
+
+  /** Set by a test: what becomes of the next things sent. */
+  fate = $state<'stored' | 'silence' | Refusal>('stored');
+  /** Set by a test: what stands in a gap is asked for and does not come. */
+  isSlow = $state(false);
+
+  constructor(readonly data: Data = DATA) {
+    this.swarm = data.swarm;
+    this.me = data.me;
+    this.items = data.items;
+    this.#waiting = new SvelteSet(data.waiting);
+    this.#opened = { ...data.opened };
+    this.#read = new SvelteSet(data.read);
+  }
+
+  answer(): void {
+    const { topics, busy, following } = this.data;
+    this.isAnswered = true;
+    this.topics = { type: 'topics', topics, total: topics.length };
+    this.busy = busy;
+    this.following = following;
+  }
+
+  /** Somebody else has written something. It waits until it is let in. */
+  arrive(item: Item): void {
+    this.#waiting.add(item.item);
+    this.items.push(item);
+  }
+
+  /** The conversation stands in the middle of many comments, and the page is opened after it. */
+  talkOn(): void {
+    const [first] = this.data.later;
+    if (!first) return;
+    const filler = (index: number): Item => ({
+      ...first,
+      item: first.item - EARLIER + index,
+      author: ['amber', 'finch-qa', 'lark', 'sales-lead'][index % 4] ?? 'amber',
+      posted_at: index < EARLIER ? first.posted_at - 60 : this.data.now - 60,
+      body: `Comment ${index + 1} of many.`,
+    });
+    const last = EARLIER + this.data.later.length;
+    this.items.push(
+      ...Array.from({ length: EARLIER }, (_, index) => filler(index)),
+      ...this.data.later,
+      ...Array.from({ length: LATER }, (_, index) => filler(last + index)),
+    );
+  }
+
+  get newest(): number {
+    return Math.max(...this.items.map(({ item }) => item));
+  }
+
+  list(source: Source, words: string): List {
+    const key = `${keyOf(source)}/${words}`;
+    const known = this.#lists[key];
+    if (known) return known;
+    const all = () => this.#found(source, words);
+    const waiting = () => all().filter(({ item }) => this.#waiting.has(item));
+    const isAnswered = () => this.isAnswered;
+    const toRow = (item: Item) => this.#toRow(item);
+    const isHeld = ({ item }: Item) => this.#waiting.has(item);
+    const letIn = () => waiting().forEach(({ item }) => this.#waiting.delete(item));
+    // Where it was opened for the first time everything before is old.
+    const openedAt = () => this.#opened[keyOf(source)] ?? this.newest;
+    const isNews = ({ item, author }: Pick<Item, 'item' | 'author'>) =>
+      author !== this.me && (source.type === 'inbox' ? !this.#read.has(item) : item > openedAt());
+    const opened = () => {
+      this.#opened[keyOf(source)] = this.newest;
+    };
+    const list: List = {
+      get rows() {
+        return isAnswered()
+          ? all()
+              .filter((item) => !isHeld(item))
+              .map(toRow)
+          : null;
+      },
+      get waiting() {
+        return waiting().length;
+      },
+      hasMore: false,
+      letIn,
+      more() {},
+      get news() {
+        return all().filter(isNews).length;
+      },
+      isNew: ({ listed }) => isNews(listed),
+      opened,
+    };
+    this.#lists[key] = list;
+    return list;
+  }
+
+  thread(item: number): Thread {
+    return (this.#threads[item] ??= new ScriptedThread(this, item, this.#waiting));
+  }
+
+  isRead({ listed }: Row): boolean {
+    return listed.author === this.me || this.#read.has(listed.item);
+  }
+
+  markRead({ item }: Item): void {
+    this.#read.add(item);
+  }
+
+  draft(on: number | null): ScriptedDraft {
+    return (this.#drafts[String(on)] ??= new ScriptedDraft());
+  }
+
+  row(item: number): Row | undefined {
+    const found = this.items.find((known) => known.item === item);
+    return found && this.#toRow(found);
+  }
+
+  ask<K extends Call['type']>(call: Extract<Call, { type: K }>): Promise<Answers[K] | Refused>;
+  async ask(call: Call): Promise<Answers[Call['type']] | Refused> {
+    switch (call.type) {
+      case 'vote':
+        return this.#vote(call);
+      case 'ranked': {
+        const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
+        const balance = ({ votes }: Item) => votes.up - votes.down;
+        const rows = posts
+          .sort((a, b) => balance(b) - balance(a))
+          .map((item) => ({ row: this.#toRow(item), rank: balance(item) }));
+        return { type: 'ranked', rows, next: null };
+      }
+      case 'names': {
+        const names = this.items
+          .map(({ author }) => author)
+          .filter((name, index, all) => name.startsWith(call.start) && all.indexOf(name) === index);
+        return { type: 'names', names: names.sort().slice(0, 10) };
+      }
+      case 'subscribe': {
+        const holds = this.#holds((held, key) => [
+          ...held.filter((name) => !call.add[key].includes(name)),
+          ...call.add[key],
+        ]);
+        return { type: 'subscribed', holds, unused_topics: [], unknown_authors: [] };
+      }
+      case 'unsubscribe': {
+        const { remove } = call;
+        const holds = this.#holds((held, key) =>
+          remove.type === 'whole' ? [] : held.filter((name) => !remove[key].includes(name)),
+        );
+        return { type: 'unsubscribed', holds };
+      }
+      default:
+        throw new Error(`The window asks ${call.type} itself, and the script has no answer.`);
+    }
+  }
+
+  send(call: Sent['call'], on: number | null): Sent {
+    this.#sent.push(new ScriptedSent(this, call, on));
+    // The one in the array is the one that is reactive.
+    const sent = this.#sent.at(-1) as ScriptedSent;
+    this.carry(sent);
+    return sent;
+  }
+
+  get unsettled(): readonly Sent[] {
+    return this.#sent.filter(({ state }) => state.type !== 'stored');
+  }
+
+  forget(sent: ScriptedSent): void {
+    this.#sent = this.#sent.filter((other) => other !== sent);
+  }
+
+  carry(sent: ScriptedSent): void {
+    if (this.offlineSince !== null) {
+      sent.state = { type: 'waiting' };
+    } else if (this.fate === 'silence') {
+      sent.state = { type: 'unconfirmed', refusal: null };
+    } else if (this.fate !== 'stored') {
+      sent.state = { type: 'refused', refusal: this.fate };
+    } else {
+      sent.state = { type: 'stored', answer: this.#store(sent) };
+    }
+  }
+
+  #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+    const stored = {
+      item: this.newest + 1,
+      posted_at: Math.floor(Date.now() / 1000),
+      new: true,
+      unknown_mentions: [],
+    };
+    const written = {
+      item: stored.item,
+      author: this.me,
+      posted_at: stored.posted_at,
+      body: call.body,
+      rating: null,
+      votes: { up: 0, down: 0, mine: 'none' },
+    } as const;
+    if (call.type === 'post') {
+      const kind = { type: 'post', title: call.title } as const;
+      this.items.push({ ...written, mentions: [], kind, topics: call.topics });
+      return { type: 'posted', ...stored, new_topics: [] };
+    }
+    const post = this.items.find(({ item }) => item === on);
+    if (post?.kind.type !== 'post') throw new Error(`There is no post ${on} to comment on.`);
+    const kind = {
+      type: 'comment',
+      on: post.item,
+      on_title: post.kind.title,
+      to: call.to,
+    } as const;
+    this.items.push({ ...written, mentions: [], kind, topics: post.topics });
+    return { type: 'commented', ...stored, on: post.item, before: null };
+  }
+
+  #vote(call: Extract<Call, { type: 'vote' }>): Answers['vote'] | Refused {
+    const item = this.items.find((known) => known.item === call.item);
+    if (!item) return { type: 'refused', refusal: { code: 'not_found' } };
+    const votes: Votes = { ...item.votes, mine: call.vote };
+    if (item.votes.mine !== 'none') votes[item.votes.mine] -= 1;
+    if (call.vote !== 'none') votes[call.vote] += 1;
+    item.votes = votes;
+    return { type: 'voted', ...votes };
+  }
+
+  #holds(change: (held: string[], key: 'topics' | 'authors') => string[]): Follows {
+    const held = this.following ?? this.data.following;
+    this.following = {
+      ...held,
+      topics: change(held.topics, 'topics'),
+      authors: change(held.authors, 'authors'),
+    };
+    return this.following;
+  }
+
+  /** The newest first. */
+  #found(source: Source, words: string): Item[] {
+    const own = this.items.filter(({ author }) => author === this.me).map(({ item }) => item);
+    const isIn = ({ kind, author, topics, mentions }: Item) => {
+      switch (source.type) {
+        case 'swarm':
+          return words !== '' || kind.type === 'post';
+        case 'topic':
+          return kind.type === 'post' && topics.includes(source.name);
+        case 'author':
+          return author === source.name;
+        case 'inbox':
+          return (
+            author !== this.me &&
+            (mentions.includes(this.me) ||
+              (kind.type === 'comment' && (own.includes(kind.on) || own.includes(kind.to))))
+          );
+      }
+    };
+    const wanted = words.toLowerCase().split(/\s+/);
+    const says = ({ kind, body }: Item) => {
+      const text = `${kind.type === 'post' ? kind.title : ''} ${body}`.toLowerCase();
+      return wanted.every((word) => text.includes(word));
+    };
+    return this.items.filter((item) => isIn(item) && says(item)).sort((a, b) => b.item - a.item);
+  }
+
+  #toRow(item: Item): Row {
+    const comments = this.items.filter(({ kind }) => 'on' in kind && kind.on === item.item);
+    return {
+      listed: { ...item, opening: item.body.slice(0, OPENING_CHARS), body: null },
+      topics: item.topics,
+      comments: comments.length,
+      last: comments.at(-1)?.posted_at ?? 0,
+    };
+  }
+}
+
+class ScriptedThread implements Thread {
+  /** The gap in which each comment lies that is not shown. */
+  #hidden = $state.raw<Record<number, string>>({});
+  #reading = $state<Record<string, Gap['reading']>>({});
+
+  constructor(
+    readonly board: ScriptedBoard,
+    readonly start: number,
+    readonly held: SvelteSet<number>,
+  ) {
+    this.#hidden = untrack(() => this.#around());
+  }
+
+  /** What is not shown at first, if a comment is the address. */
+  #around(): Record<number, string> {
+    const all = this.#all;
+    const hers = all.find(({ item }) => item === this.start);
+    if (!hers) return {};
+    const answered = all.find(({ item }) => item === toOf(hers)) ?? hers;
+    const between = all.filter(({ item }) => item > answered.item && item < hers.item);
+    const run = [answered, ...(between.length > MOST_BETWEEN ? [] : between), hers];
+    for (const next of all.slice(all.indexOf(hers) + 1)) {
+      if (!run.some(({ item }) => item === toOf(next))) break;
+      run.push(next);
+    }
+    const hidden: Record<number, string> = {};
+    let below = all[0]?.item;
+    for (const { item } of all) {
+      if (run.some((shown) => shown.item === item)) below = item;
+      else hidden[item] = `after ${below}`;
+    }
+    return hidden;
+  }
+
+  get #on(): number {
+    const kind = this.board.items.find(({ item }) => item === this.start)?.kind;
+    return kind?.type === 'comment' ? kind.on : this.start;
+  }
+
+  get #all(): Item[] {
+    return this.board.items
+      .filter(({ kind }) => 'on' in kind && kind.on === this.#on)
+      .sort((a, b) => a.item - b.item);
+  }
+
+  get post(): Item | 'gone' | null {
+    if (!this.board.isAnswered) return null;
+    return this.board.items.find(({ item }) => item === this.#on) ?? 'gone';
+  }
+
+  get #heldHere(): Item[] {
+    return this.#all.filter(({ item }) => this.held.has(item));
+  }
+
+  get parts(): (Item | Gap)[] {
+    const parts: (Item | Gap)[] = [];
+    for (const comment of this.#all) {
+      if (this.held.has(comment.item)) continue;
+      const id = this.#hidden[comment.item];
+      const last = parts.at(-1);
+      if (id === undefined) parts.push(comment);
+      else if (!last || !('id' in last) || last.id !== id) parts.push(this.#gap(id));
+    }
+    return parts;
+  }
+
+  #gap(id: string): Gap {
+    const inside = this.#all.filter(({ item }) => this.#hidden[item] === id);
+    const isLast = this.#all.findLast(({ item }) => !this.held.has(item)) === inside.at(-1);
+    const show = (reading: 'first' | 'last', items: Item[]) => {
+      if (this.board.isSlow) {
+        this.#reading[id] = reading;
+        return;
+      }
+      const hidden = { ...this.#hidden };
+      for (const { item } of items) Reflect.deleteProperty(hidden, item);
+      this.#hidden = hidden;
+    };
+    return {
+      type: 'gap',
+      id,
+      count: inside.length + (isLast ? this.#heldHere.length : 0),
+      reading: this.#reading[id] ?? null,
+      readFirst: () => show('first', inside.slice(0, GAP_STEP)),
+      readLast: () => show('last', inside.slice(-GAP_STEP)),
+    };
+  }
+
+  get waiting(): number {
+    const last = this.parts.at(-1);
+    return last && 'id' in last ? 0 : this.#heldHere.length;
+  }
+
+  letIn(): void {
+    for (const { item } of this.#heldHere) this.held.delete(item);
+  }
+}
+
+const toOf = ({ kind }: Item) => (kind.type === 'comment' ? kind.to : null);
+
+class ScriptedDraft implements Draft {
+  title = $state('');
+  body = $state('');
+  topics = $state<string[]>([]);
+  new_topics = $state<string[]>([]);
+  to = $state<number | null>(null);
+  /** A test sets it to a time before the page was opened. */
+  at = $state(Date.now());
+
+  get changedAt(): number | null {
+    const isEmpty = !this.title && !this.body && !this.topics.length && !this.new_topics.length;
+    return isEmpty ? null : this.at;
+  }
+}
+
+class ScriptedSent implements Sent {
+  readonly at = Date.now();
+  readonly by: string;
+  state = $state<Sent['state']>({ type: 'sending' });
+
+  constructor(
+    readonly board: ScriptedBoard,
+    readonly call: Sent['call'],
+    readonly on: number | null,
+  ) {
+    this.by = board.me;
+  }
+
+  retry(): void {
+    this.board.carry(this);
+  }
+
+  takeBack(): void {
+    const { call } = this;
+    const draft = this.board.draft(this.on);
+    draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
+    if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
+    else {
+      const { title, topics, new_topics } = call;
+      Object.assign(draft, { title, topics, new_topics });
+    }
+    this.throwAway();
+  }
+
+  throwAway(): void {
+    this.board.forget(this);
+  }
+}

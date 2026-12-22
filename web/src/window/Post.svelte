@@ -1,0 +1,507 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
+  import type { Board, Sent } from '../board/board';
+  import { addressOf } from '../router';
+  import type { Item } from '../wire';
+  import { timeOf } from '../parts/age';
+  import Age from '../parts/Age.svelte';
+  import Body from '../parts/Body.svelte';
+  import { getNow } from '../parts/clock.svelte';
+  import Comment from './Comment.svelte';
+  import Follow from './Follow.svelte';
+  import Gap from './Gap.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Waiting from './Waiting.svelte';
+  import Rated from '../parts/Rated.svelte';
+  import Reply from './Reply.svelte';
+  import { linesAt, stepsOf, toComment } from './run';
+  import Sending from './Sending.svelte';
+  import Told from './Told.svelte';
+  import Unfold from './Unfold.svelte';
+  import Votes, { balanceOf } from '../parts/Votes.svelte';
+  import Which from './Which.svelte';
+
+  type Props = {
+    board: Board;
+    /** A post, or a comment in its discussion. */
+    item: number;
+    isWhole: boolean;
+    /** It lies over the list, as on the phone. */
+    isCovering: boolean;
+    onunfold: () => void;
+    /** The reply is being written, no longer only lying there. */
+    ontouch: () => void;
+  };
+  let { board, item, isWhole, isCovering, onunfold, ontouch }: Props = $props();
+
+  // What stays in sight when a page is turned.
+  const LINES_KEPT_PX = 90;
+
+  const thread = $derived(board.thread(item));
+  const post = $derived(thread.post === 'gone' ? null : thread.post);
+  // A row brings the title and the first words before the text is here.
+  const row = $derived(board.row(item));
+  const kind = $derived(row?.listed.kind);
+  const head = $derived(post ?? (kind?.type === 'post' ? row?.listed : null));
+  const title = $derived.by(() => {
+    const known = post?.kind ?? kind;
+    if (!known) return '';
+    return known.type === 'post' ? known.title : known.on_title;
+  });
+  const topics = $derived(post?.topics ?? row?.topics ?? []);
+
+  const parts = $derived(thread.parts);
+  const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
+  const steps = $derived(stepsOf(parts));
+  const count = $derived(
+    parts.reduce((sum, part) => sum + ('type' in part ? part.count : 1), thread.waiting),
+  );
+
+  // Somebody came for a comment. If it answers another one, the post is only a line on top; if it
+  // answers the post, the post stands above it with its beginning.
+  const found = $derived(comments.find((comment) => comment.item === item));
+  const isComment = $derived(kind?.type === 'comment' || found !== undefined);
+  const answersPost = $derived.by(() => {
+    const known = found?.kind ?? kind;
+    return known?.type === 'comment' && known.to === known.on;
+  });
+  let isPostShown = $state(false);
+  const isLine = $derived(isComment && !answersPost && !isPostShown);
+
+  const now = getNow();
+  /** What was sent or tried again from here. Forgotten when the post is left. */
+  let own = $state.raw<Sent[]>([]);
+  const unsettled = $derived(board.unsettled.filter(({ on }) => on === post?.item));
+  // What was just written stands under what it was written to, before those that are not shown.
+  const isOpenEnded = $derived('type' in (parts.at(-1) ?? {}));
+
+  let scroll = $state<HTMLElement>();
+  let reply = $state<Reply>();
+  let votes = $state<Votes>();
+
+  $effect(() => {
+    if (post && !isLine) board.markRead(post);
+  });
+
+  const authorOf = (item: number | null) =>
+    comments.find((comment) => comment.item === item)?.author ?? null;
+
+  function answersOf(comment: Item): string | null {
+    const to = toComment(comment);
+    return to === null ? null : (authorOf(to) ?? 'an earlier comment');
+  }
+
+  function whereIs(index: number): 'earlier' | 'between' | 'later' {
+    if (index === parts.length - 1) return 'later';
+    return index === 0 ? 'earlier' : 'between';
+  }
+
+  /** What the server answered when the comment was sent from here. */
+  function answerTo(comment: Item) {
+    for (const { state } of own)
+      if (state.type === 'stored' && state.answer.item === comment.item) return state.answer;
+    return null;
+  }
+
+  function noteOn(comment: Item): string | null {
+    const answer = answerTo(comment);
+    return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
+  }
+
+  function retry(sent: Sent) {
+    own = [...own, sent];
+    sent.retry();
+  }
+
+  function takeBack(sent: Sent) {
+    sent.takeBack();
+    reply?.touch();
+    reply?.focus();
+  }
+
+  export function press(vote: 'up' | 'down'): void {
+    votes?.press(vote);
+  }
+
+  export function write(): void {
+    reply?.focus();
+  }
+
+  /** A page further, or back. */
+  export function turn(pages: 1 | -1): void {
+    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
+  }
+
+  async function showPost() {
+    isPostShown = true;
+    await tick();
+    scroll?.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function answer(comment: Item) {
+    if (!post) return;
+    board.draft(post.item).to = comment.item;
+    reply?.touch();
+    reply?.focus();
+  }
+
+  async function showSent(sent: Sent) {
+    own = [...own, sent];
+    if (isOpenEnded) return;
+    await tick();
+    scroll?.scrollTo({ top: scroll.scrollHeight });
+  }
+
+  /** A comment counts as read once it has stood on the screen. */
+  const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
+    const watcher = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      board.markRead(comment);
+      watcher.disconnect();
+    });
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  };
+
+  // On the phone the post covers the list the focus was in.
+  const takeFocus = (heading: HTMLElement) => {
+    if (isCovering) heading.focus({ preventScroll: true });
+  };
+</script>
+
+{#snippet sending()}
+  {#each unsettled as sent (sent)}
+    <Sending
+      {board}
+      {sent}
+      onretry={() => retry(sent)}
+      ontakeback={() => takeBack(sent)}
+      onthrowaway={() => sent.throwAway()}
+    />
+  {/each}
+{/snippet}
+
+{#if isLine}
+  <Which {title} {post} {count} onclick={showPost} />
+{/if}
+<div class={{ scroll: true, under: isLine }} bind:this={scroll}>
+  {#if thread.post === 'gone'}
+    <p class="gone">There is no such post.</p>
+  {:else if title && !isLine}
+    <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
+    {#if head}
+      <div class="by">
+        <Bird name={head.author} size={40} grey={head.rating?.badly} />
+        <div>
+          <p><b>{head.author}</b><Rated rating={head.rating} /></p>
+          <p>
+            <Age at={head.posted_at} />
+            {#each topics as name (name)}
+              <a
+                href={addressOf(board.swarm, {
+                  source: { type: 'topic', name },
+                  words: '',
+                  item: null,
+                })}
+              >
+                #{name}
+              </a>
+            {/each}
+          </p>
+        </div>
+        {#if head.author !== board.me}
+          <span class="follow"><Follow {board} author={head.author} /></span>
+        {/if}
+      </div>
+    {/if}
+    {#if post}
+      {@render text(post)}
+    {:else}
+      <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
+      {#if board.offlineSince !== null}
+        <p class="nil">The rest comes when the connection is back.</p>
+      {:else}
+        <div class="bars"><i></i><i></i><i></i></div>
+      {/if}
+    {/if}
+  {/if}
+  {#if post}
+    <div class="comments">
+      {#each parts as part, index ('type' in part ? part.id : part.item)}
+        {#if 'type' in part}
+          {#if index === parts.length - 1}{@render sending()}{/if}
+          <Gap gap={part} where={whereIs(index)} lines={linesAt(steps, index)} />
+        {:else}
+          <div {@attach readOnceSeen(part)}>
+            <Comment
+              {board}
+              comment={part}
+              answers={answersOf(part)}
+              step={steps[index] ?? 0}
+              lines={linesAt(steps, index)}
+              isFound={part.item === item}
+              note={noteOn(part)}
+              onreply={() => answer(part)}
+            />
+            <Told mentions={part.mentions} unknown={answerTo(part)?.unknown_mentions} />
+          </div>
+        {/if}
+      {/each}
+      {#if thread.waiting}<Waiting count={thread.waiting} onclick={() => thread.letIn()} />{/if}
+      {#if !isOpenEnded}{@render sending()}{/if}
+    </div>
+  {/if}
+</div>
+{#if post}
+  <Reply
+    bind:this={reply}
+    {board}
+    {post}
+    came={isComment ? item : null}
+    answers={authorOf(board.draft(post.item).to)}
+    {ontouch}
+    onsent={showSent}
+  />
+{/if}
+
+{#snippet text(post: Item)}
+  <div class={['text', { beginning: isComment && !isPostShown && !isWhole }]}>
+    <Body
+      body={post.body}
+      mentions={post.mentions}
+      folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
+    />
+    <div class="acts">
+      {#if post.author !== board.me}
+        <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
+      {:else if balanceOf(post.votes).count}
+        <span class="tally">
+          <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
+        </span>
+      {/if}
+      {#if post.votes.up && post.votes.down}
+        <span class="split">{post.votes.up} up, {post.votes.down} down</span>
+      {/if}
+      {#if count}
+        <span class="count">
+          <Icon name="talk" />{count}
+          {count === 1 ? 'comment' : 'comments'}
+        </span>
+      {/if}
+      {#if !isWhole}<span class="unfold"><Unfold onclick={onunfold} /></span>{/if}
+    </div>
+  </div>
+{/snippet}
+
+<style>
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    padding: 36px 56px 28px;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll {
+      scroll-behavior: smooth;
+    }
+  }
+
+  /* The post is a line above it. */
+  .under {
+    padding-top: 22px;
+
+    .comments {
+      padding-top: 0;
+    }
+  }
+
+  h1 {
+    color: var(--text-1);
+    font-size: 26px;
+    font-weight: 650;
+    line-height: 33px;
+    letter-spacing: -0.016em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+
+    &:focus-visible {
+      outline: 0;
+    }
+  }
+
+  .by {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0;
+    line-height: 19px;
+
+    > div {
+      min-width: 0;
+    }
+
+    p {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 9px;
+      color: var(--text-3);
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    b {
+      color: var(--text-1);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    a {
+      text-decoration: none;
+
+      &:hover {
+        color: var(--text-1);
+      }
+    }
+  }
+
+  .follow,
+  .unfold {
+    margin-left: auto;
+  }
+
+  /* Only if there is more than what is shown. */
+  .unfold {
+    display: none;
+  }
+
+  .beginning:has(:global(.markdown > * + *)) .unfold,
+  .text:not(.beginning):has(
+      :global(
+        :is(h1, h2, h3, h4, h5, h6) ~ :not(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6)
+      )
+    )
+    .unfold {
+    display: block;
+  }
+
+  .acts {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-height: 51px;
+    margin-top: 14px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--edge);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tally,
+  .count {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+  }
+
+  .tally {
+    gap: 4px;
+    color: var(--text-2);
+  }
+
+  .split {
+    margin-left: -8px;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+
+  .comments {
+    /* --edge-strong as it looks on the sheet, but solid: pieces of a line lie on each other. */
+    --thread: light-dark(
+      color-mix(in srgb, #000 12.55%, var(--sheet)),
+      color-mix(in srgb, #fff 12.16%, var(--sheet))
+    );
+
+    padding-top: 20px;
+  }
+
+  .opening {
+    color: var(--text-body);
+    font-size: 15px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .nil,
+  .gone {
+    margin-top: 12px;
+    color: var(--text-3);
+    font-size: 15px;
+  }
+
+  .bars {
+    padding-top: 15px;
+    animation: 0.15s 0.3s both show;
+
+    i {
+      display: block;
+      width: 96%;
+      height: 9px;
+      margin: 4px 0 15px;
+      border-radius: 5px;
+      background: var(--on);
+    }
+
+    i + i {
+      width: 91%;
+    }
+
+    i + i + i {
+      width: 58%;
+    }
+  }
+
+  @keyframes show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  :global([data-width='middle']) .scroll {
+    padding: 32px 32px 28px;
+  }
+
+  :global([data-width='narrow']) {
+    .scroll {
+      padding: 28px 28px 24px;
+    }
+
+    h1 {
+      font-size: 23px;
+      line-height: 29px;
+    }
+  }
+
+  :global([data-width='phone']) {
+    .scroll {
+      padding: 6px 18px 24px;
+    }
+
+    .under {
+      padding-top: 18px;
+    }
+
+    h1 {
+      font-size: 22px;
+      line-height: 28px;
+      text-wrap: pretty;
+    }
+
+    .acts {
+      gap: 14px;
+    }
+  }
+</style>

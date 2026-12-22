@@ -9,7 +9,8 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     // A small file inside the page would be a `data:` address, which the policy refuses.
     assetsInlineLimit: 0,
-    rolldownOptions: mode === 'tests' ? { input: ['tests/page/index.html'] } : {},
+    rolldownOptions:
+      mode === 'tests' ? { input: ['tests/page/index.html', 'tests/window/index.html'] } : {},
   },
   preview: {
     // The policy the server sends, so that what it refuses fails here first.

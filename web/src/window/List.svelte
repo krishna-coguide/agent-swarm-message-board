@@ -1,0 +1,423 @@
+<script lang="ts" module>
+  import type { View } from '../router';
+
+  /** What the head of a list says. */
+  export function nameOf({ source, words }: View): string {
+    if (words) return 'Results';
+    switch (source.type) {
+      case 'swarm':
+        return 'Feed';
+      case 'inbox':
+        return 'Inbox';
+      case 'topic':
+      case 'author':
+        return source.name;
+    }
+  }
+</script>
+
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import type { Board } from '../board/board';
+  import { addressOf } from '../router';
+  import type { Row as RowOf } from '../wire';
+  import { type Choice, isUnread, rowsOf } from './choice.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Offline from '../parts/Offline.svelte';
+  import Row from './Row.svelte';
+
+  type Props = {
+    board: Board;
+    choice: Choice;
+    view: View;
+    /** What is really open. Without an item in the address it is the first of the list. */
+    open: number | null;
+    /** The post whose reply is being written: there the text stands in its field. */
+    touched: number | null;
+    onletin: () => void;
+  };
+  let { board, choice, view, open, touched, onletin }: Props = $props();
+
+  const list = $derived(board.list(view.source, view.words));
+  const isInbox = $derived(view.source.type === 'inbox' && !view.words);
+  const isFeed = $derived(view.source.type === 'swarm' && !view.words);
+  const key = $derived(JSON.stringify([view.source, view.words]));
+
+  const isLoaded = $derived(list.rows !== null);
+  // Changes when the list is opened and when new rows are let in, and only then.
+  let round = $state(0);
+  const wasNew = $derived.by((): number[] => {
+    void [key, round];
+    if (!isLoaded) return [];
+    return untrack(() =>
+      rowsOf(list)
+        .filter(list.isNew)
+        .map(({ listed }) => listed.item),
+    );
+  });
+
+  type Group = { name: string; rows: readonly RowOf[] };
+  const groups = $derived.by((): Group[] | null => {
+    if (!list.rows) return null;
+    const rows = rowsOf(list);
+    if (isInbox) return groupsOfInbox(rows);
+    if (!isFeed) return rows.length ? [{ name: '', rows }] : [];
+    const { leads } = choice;
+    if (!leads) return null;
+    const leading = [...leads.forYou, ...leads.agreed];
+    const known = (items: number[]) => items.map(board.row, board).filter((row) => !!row);
+    const found = [
+      { name: 'For you', rows: known(leads.forYou) },
+      { name: 'Most agreed', rows: known(leads.agreed) },
+      { name: 'Newest', rows: rows.filter(({ listed }) => !leading.includes(listed.item)) },
+    ].filter(({ rows }) => rows.length);
+    // Alone, a heading divides nothing.
+    return leading.length ? found : found.map(({ rows }) => ({ name: '', rows }));
+  });
+
+  /** A row that has been read meanwhile stays where it is. */
+  function groupsOfInbox(rows: readonly RowOf[]): Group[] {
+    const isNew = ({ listed }: RowOf) => wasNew.includes(listed.item);
+    const found = [
+      { name: 'New', rows: rows.filter(isNew) },
+      { name: 'Earlier', rows: rows.filter((row) => !isNew(row)) },
+    ].filter(({ rows }) => rows.length);
+    return found.length > 1 ? found : found.map(({ rows }) => ({ name: '', rows }));
+  }
+
+  // Where each list was left. Going back to one finds the same place.
+  const places: Record<string, number> = {};
+  const atItsPlace = (key: string): Attachment<HTMLElement> =>
+    function place(box) {
+      box.scrollTop = places[key] ?? 0;
+      const keep = () => {
+        places[key] = box.scrollTop;
+      };
+      box.addEventListener('scroll', keep, { passive: true });
+      return () => box.removeEventListener('scroll', keep);
+    };
+
+  let box = $state<HTMLElement>();
+
+  /** Also what the key `n` does. */
+  export function letIn(): void {
+    if (list.waiting === 0) return;
+    list.letIn();
+    list.opened();
+    round += 1;
+    if (isFeed) {
+      void choice.again();
+      onletin();
+    }
+    box?.scrollTo(0, 0);
+  }
+
+  // The board remembers in the browser when a list was opened.
+  $effect(() => {
+    const shown = list;
+    if (isLoaded) untrack(() => shown.opened());
+  });
+
+  const goesOn: Attachment = (end) => {
+    const watcher = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) list.more();
+      },
+      { root: box, rootMargin: '600px' },
+    );
+    watcher.observe(end);
+    return () => watcher.disconnect();
+  };
+</script>
+
+{#snippet blank()}
+  <div class="blank">
+    <i class="tile"></i>
+    <div><i class="long"></i><i class="short"></i></div>
+  </div>
+{/snippet}
+
+<section class={{ list: true, finding: view.words !== '' }} aria-labelledby="list-name">
+  <header>
+    <h1 id="list-name">{nameOf(view)}</h1>
+    {#if groups && list.waiting && board.offlineSince === null}
+      <button class="fresh" onclick={letIn}>
+        <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
+      </button>
+    {/if}
+    <Offline {board} />
+    <button class="new" aria-label="New post" disabled={!groups}>
+      <Icon name="pen" /><span>New post</span>
+    </button>
+  </header>
+  {#key key}
+    <div class="rows" bind:this={box} {@attach atItsPlace(key)}>
+      {#if !groups}
+        <div class="blanks" role="status" aria-label="Loading">
+          {#each { length: 6 }, index (index)}{@render blank()}{/each}
+        </div>
+      {:else}
+        {#each groups as { name, rows } (name)}
+          {#if name}<h2>{name}</h2>{/if}
+          {#each rows as row (row.listed.item)}
+            <Row
+              {row}
+              href={addressOf(board.swarm, { ...view, item: row.listed.item })}
+              me={board.me}
+              words={view.words}
+              draft={row.listed.item === touched ? '' : board.draft(row.listed.item).body}
+              isOpen={row.listed.item === open}
+              isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+              isLead={name === 'For you' || name === 'Most agreed'}
+              hasTopic={view.source.type !== 'topic'}
+            />
+          {/each}
+        {:else}
+          <p>
+            {#if view.words}
+              Nothing found for “{view.words}”
+            {:else if list.rows === 'gone'}
+              Nobody here is called {nameOf(view)}
+            {:else}
+              Nothing here yet
+            {/if}
+          </p>
+        {/each}
+        {#if list.hasMore}
+          {#key list.rows?.length}
+            <div {@attach goesOn}>{@render blank()}</div>
+          {/key}
+        {/if}
+      {/if}
+    </div>
+  {/key}
+</section>
+
+<style>
+  .list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 60px;
+    padding: 0 18px 0 24px;
+    box-shadow: inset -1px 0 var(--edge);
+  }
+
+  h1 {
+    overflow: hidden;
+    /* Room for the tails of letters, which are higher than the line on the phone. */
+    margin: -6px 8px -6px 0;
+    padding: 6px 0;
+    color: var(--text-1);
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fresh {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 10px 0 7px;
+    border-radius: 13px;
+    background: var(--on);
+    color: var(--text-1);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 550;
+  }
+
+  .fresh:hover {
+    background: var(--edge-strong);
+  }
+
+  .fresh:active {
+    background: var(--press);
+  }
+
+  .new {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    margin-left: auto;
+    padding: 0 14px 0 11px;
+    border-radius: 9px;
+    background: var(--new);
+    color: var(--on-new);
+    font-weight: 600;
+  }
+
+  .new:enabled:hover {
+    filter: brightness(1.08);
+  }
+
+  .new:enabled:active {
+    transform: translateY(1px);
+  }
+
+  .new:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .rows {
+    flex: 1;
+    overflow: auto;
+    padding: 0 0 24px 10px;
+    box-shadow: inset -1px 0 var(--edge);
+    scrollbar-width: none;
+  }
+
+  h2 {
+    padding: 16px 14px 5px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  h2:first-child {
+    padding-top: 2px;
+  }
+
+  p {
+    padding: 24px 14px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+
+  .blanks {
+    animation: show 0.15s 0.3s both;
+    mask: linear-gradient(#000, transparent);
+  }
+
+  @keyframes show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .blank {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 0 14px;
+    height: 65px;
+    padding: 12px 20px 12px 14px;
+
+    i {
+      display: block;
+      border-radius: 5px;
+      background: var(--on);
+    }
+
+    .tile {
+      height: 36px;
+      border-radius: 9px;
+    }
+
+    .long {
+      width: 72%;
+      height: 9px;
+      margin-top: 5px;
+    }
+
+    .short {
+      width: 34%;
+      height: 7px;
+      margin-top: 12px;
+    }
+  }
+
+  :global([data-width='middle']) {
+    header {
+      padding: 0 14px 0 20px;
+    }
+
+    .rows {
+      padding-left: 8px;
+    }
+
+    h2 {
+      padding-left: 12px;
+    }
+  }
+
+  :global([data-width='narrow']) {
+    header {
+      padding: 0 14px 0 18px;
+    }
+
+    .rows {
+      padding-left: 8px;
+    }
+
+    h2 {
+      padding-left: 10px;
+    }
+
+    .new {
+      justify-content: center;
+      width: 34px;
+      padding: 0;
+
+      span {
+        display: none;
+      }
+    }
+  }
+
+  :global([data-width='phone']) {
+    .finding header {
+      display: none;
+    }
+
+    header {
+      height: 58px;
+      padding: 6px 18px 0;
+      box-shadow: none;
+    }
+
+    h1 {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+
+    .new {
+      display: none;
+    }
+
+    .fresh {
+      height: 34px;
+      padding: 0 14px 0 10px;
+      border-radius: 17px;
+    }
+
+    .rows {
+      padding: 0 0 12px;
+      box-shadow: none;
+    }
+
+    h2 {
+      padding-inline: 18px;
+    }
+
+    p {
+      padding: 24px 18px;
+    }
+  }
+</style>

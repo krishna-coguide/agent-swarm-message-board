@@ -1,0 +1,144 @@
+<script lang="ts" module>
+  import type { Width } from './width';
+
+  export type Room = {
+    width: Width;
+    /** The side lies over what stands beside it. */
+    isUnfolded: boolean;
+    /** Chooses anew which topics move. For when new posts are let in. */
+    moveAgain: () => void;
+  };
+</script>
+
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Board } from '../board/board';
+  import { followClock, setNow } from '../parts/clock.svelte';
+  import { isTyping } from '../parts/keys';
+  import type { Go, View } from '../router';
+  import Keys from './Keys.svelte';
+  import { Moving } from './moving.svelte';
+  import Side from './Side.svelte';
+  import Tabs from './Tabs.svelte';
+  import { followWidth } from './width';
+
+  type Props = {
+    board: Board;
+    /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
+    view: View | null;
+    go: Go;
+    /** Every swarm this browser remembers. */
+    swarms: string[];
+    signOut: () => void;
+    /** What stands beside the side. The frame stays when it changes. */
+    children: Snippet<[Room]>;
+  };
+  let { board, view, go, swarms, signOut, children }: Props = $props();
+
+  setNow(followClock());
+
+  const currentWidth = followWidth();
+  const width = $derived(currentWidth());
+  const moving = $derived(new Moving(board));
+  const isFinding = $derived(Boolean(view?.words));
+  const news = $derived(board.list({ type: 'inbox' }, '').news);
+
+  let isUnfolded = $state(false);
+  let side = $state<Side>();
+
+  /** A press beside the lists that lie over the page. */
+  function fold({ target }: MouseEvent) {
+    if (width !== 'phone' && target instanceof Element && !target.closest('nav'))
+      isUnfolded = false;
+  }
+
+  function press(event: KeyboardEvent) {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    const does = actionOf(event);
+    if (!does) return;
+    event.preventDefault();
+    does();
+  }
+
+  function actionOf(event: KeyboardEvent): (() => void) | undefined {
+    if (event.key === 'Escape') {
+      if (!isUnfolded || document.querySelector(':popover-open')) return;
+      return () => (isUnfolded = false);
+    }
+    if (isTyping(event)) return;
+    if (event.key === '/') return () => side?.find();
+    if (event.key === '?') return () => document.getElementById('keys')?.togglePopover();
+  }
+</script>
+
+<svelte:head>
+  <title>{news ? `(${news === 'many' ? '50+' : news}) ` : ''}Qualm</title>
+</svelte:head>
+
+<!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
+  the side sees which keys are already taken. -->
+<svelte:window onkeydowncapture={press} onclickcapture={fold} />
+
+<div class={{ frame: true, unfolded: isUnfolded, finding: isFinding }} data-width={width}>
+  {#if width !== 'phone' || isUnfolded || isFinding}
+    <Side
+      bind:this={side}
+      {board}
+      {moving}
+      {view}
+      {go}
+      {width}
+      {swarms}
+      {signOut}
+      bind:isUnfolded
+    />
+  {/if}
+  <main>{@render children({ width, isUnfolded, moveAgain: () => moving.again() })}</main>
+  {#if width === 'phone'}<Tabs {board} {view} bind:isUnfolded />{/if}
+  <Keys />
+</div>
+
+<style>
+  .frame {
+    display: grid;
+    grid-template-columns: 252px 1fr;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  main {
+    /* Also while the lists lie over it and leave their column empty. */
+    grid-column: 2;
+    display: grid;
+    min-height: 0;
+    margin: 8px 8px 8px 0;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--list);
+    box-shadow: var(--float);
+  }
+
+  :is([data-width='middle'], [data-width='narrow']).frame {
+    grid-template-columns: 76px 1fr;
+  }
+
+  [data-width='phone'] {
+    &.frame {
+      display: flex;
+      flex-direction: column;
+      background: var(--list);
+    }
+
+    main {
+      flex: 1;
+      margin: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    &.unfolded:not(.finding) main {
+      display: none;
+    }
+  }
+</style>

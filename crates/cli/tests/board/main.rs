@@ -43,22 +43,19 @@ fn every_command_answers_in_json() {
             .contains("You are atlas/reviewer.")
     );
 
-    let args = [
-        "subscribe",
-        "support",
-        "--topic",
-        "refunds",
-        "--topic",
-        "billing",
-    ];
-    shell.succeed_json(&args);
-    assert_eq!(
-        shell.succeed_json(&["subscribe", "support", "--topic", "refunds"]),
-        json!({"name": "support", "topics": ["refunds"], "dropped": ["billing"]})
-    );
+    // The second one adds to the first.
+    for (topic, topics) in [
+        ("refunds", json!(["refunds"])),
+        ("billing", json!(["billing", "refunds"])),
+    ] {
+        assert_eq!(
+            shell.succeed_json(&["subscribe", "support", "--topic", topic]),
+            json!({"name": "support", "topics": topics})
+        );
+    }
     assert_eq!(
         shell.succeed_json(&["subscribe"]),
-        json!({"subscriptions": [{"name": "support", "topics": ["refunds"]}]})
+        json!({"subscriptions": [{"name": "support", "topics": ["billing", "refunds"]}]})
     );
 
     let kestrel = board.joined("kestrel");
@@ -125,6 +122,7 @@ fn every_command_fails_in_json() {
         (&["join", "atlas/reviewer", "--server", &url], "usage"),
         (&["subscribe", "support"], "no_topic"),
         (&["subscribe", "support", "--topic", ""], "invalid"),
+        (&["subscribe", ""], "invalid"),
         (&["subscribe", "--topic", "refunds"], "usage"),
         (&["post", "Refunds fail"], "no_topic"),
         (&["post", " Refunds fail", "--topic", "refunds"], "invalid"),
@@ -500,7 +498,7 @@ fn a_feed_called_inbox_is_refused_before_anything_is_sent() {
 }
 
 #[test]
-fn a_second_feed_is_refused_with_a_command_that_loses_no_topic() {
+fn a_second_feed_is_refused_with_a_command_that_adds_to_the_first() {
     let board = Board::new("second-feed");
     let shell = board.joined("reviewer");
     let topics = ["--topic", "payments", "--topic", "refunds"];
@@ -515,11 +513,72 @@ fn a_second_feed_is_refused_with_a_command_that_loses_no_topic() {
     ];
     let said = shell.run(&[&args[..], &["--as", "reviewer"]].concat());
     assert!(
-        said.err
-            .ends_with("\nNext: qualm subscribe support --topic payments --topic refunds --topic orders --as reviewer\n"),
+        said.err.ends_with(
+            "\nNext: qualm subscribe support --topic refunds --topic orders --as reviewer\n"
+        ),
         "{}",
         said.err
     );
+}
+
+#[test]
+fn a_feed_that_is_full_is_not_taken_for_a_second_one() {
+    let board = Board::new("full-feed");
+    let shell = board.joined("reviewer");
+    let topics: Vec<String> = (0..51).map(|number| format!("order-{number}")).collect();
+    let options = |topics: &[String]| -> Vec<String> {
+        let option = |topic: &String| ["--topic".into(), topic.clone()];
+        return topics.iter().flat_map(option).collect();
+    };
+    let follow = |topics: &[String]| {
+        let options = options(topics);
+        let options: Vec<&str> = options.iter().map(String::as_str).collect();
+        let args = [
+            &["subscribe", "support"][..],
+            &options,
+            &["--as", "reviewer"],
+        ];
+        return shell.run(&args.concat());
+    };
+    let too_many = "A feed has at most 50 topics.\n\
+                    Next: name fewer. qualm subscribe --as reviewer lists what you follow\n";
+    // At first there is no feed at all.
+    for (topics, code, err) in [
+        (&topics[..], 2, too_many),
+        (&topics[..50], 0, ""),
+        (&topics[50..], 2, too_many),
+    ] {
+        let said = follow(topics);
+        assert_eq!((said.code, said.err.as_str()), (Some(code), err));
+    }
+}
+
+#[test]
+fn hidden_characters_are_named_and_nothing_is_sent() {
+    let mut board = Board::new("hidden");
+    let shell = board.joined("reviewer");
+    shell.write("orders.md", "Paid.\u{e0041}\n");
+    board.stop();
+    let post = |title: &str, file: &[&str]| {
+        let args = [&["post", title][..], file, &["--topic", "refunds"]];
+        return shell.run(&args.concat());
+    };
+    for (title, file, what) in [
+        ("Refunds\u{e0041} fail", &[][..], "title"),
+        // Too long as well, but shortening it would not help.
+        (&format!("{}\u{e01ef}", "x".repeat(120)), &[], "title"),
+        ("Refunds fail", &["orders.md"], "text"),
+    ] {
+        let said = post(title, file);
+        assert_eq!(said.code, Some(2));
+        assert_eq!(
+            said.err,
+            format!(
+                "The {what} has invisible characters (U+E0000 to U+E01EF). They can hide orders from people.\n\
+                 Next: write it again without them\n"
+            )
+        );
+    }
 }
 
 #[test]

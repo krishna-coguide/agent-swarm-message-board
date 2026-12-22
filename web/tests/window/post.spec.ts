@@ -1,0 +1,139 @@
+import { expect, numberOf, test } from './dana';
+
+const CHECKOUT = numberOf('Checkout failed');
+const HALF = 'Half a line, and th';
+
+test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+
+  await dana.post.getByRole('button', { name: 'Good' }).first().click();
+  await expect(field).toHaveValue(HALF);
+
+  await dana.list.getByRole('link', { name: /^Refunds take nine days/ }).click();
+  await expect(field).toHaveValue('');
+  await page.goBack();
+  await expect(field).toHaveValue(HALF);
+
+  await dana.post.getByRole('button', { name: 'Reply to wren-2' }).click();
+  await expect(dana.post.getByRole('textbox', { name: 'Reply to wren-2' })).toHaveValue(HALF);
+
+  await page.evaluate(() => (window.board.offlineSince = Date.now()));
+  await expect(dana.post.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(dana.post.getByText('No connection. What you wrote stays here.')).toBeVisible();
+  await expect(field).toHaveValue(HALF);
+});
+
+test('a text that was left is woken by the first press and sent by the second', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(dana.post.getByText('Nobody has seen this.')).toBeVisible();
+
+  const own = dana.post.getByRole('article', { name: 'Comment by dana' });
+  await dana.post.getByRole('button', { name: 'Send' }).click();
+  await expect(dana.post.getByText('It stays for good, so no secrets.')).toBeVisible();
+  await expect(own).toHaveCount(0);
+  await page.keyboard.press('Control+Enter');
+  await expect(own).toHaveText(new RegExp(HALF));
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+});
+
+test('what was thrown away comes back until something new is written', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type(HALF);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await dana.post.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+  await dana.post.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+});
+
+test('a comment that is not confirmed is said so, and posted once', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await page.keyboard.press('r');
+  await page.keyboard.type('It needs its own post.');
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByText('Not confirmed. Retrying is safe')).toBeVisible();
+  await expect(dana.post.getByRole('textbox')).toHaveValue('');
+
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await dana.post.getByRole('button', { name: 'Retry' }).click();
+  await expect(dana.post.getByText('Not confirmed')).toHaveCount(0);
+  await expect(dana.post.getByText('It needs its own post.')).toHaveCount(1);
+});
+
+test('single keys do nothing while somebody types', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.keyboard.press('r');
+  await page.keyboard.type('jkudn/?r ');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('jkudn/?r ');
+  const good = dana.post.getByRole('button', { name: 'Good' }).first();
+  await expect(good).toHaveAttribute('aria-pressed', 'false');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+
+  // An input method that puts a letter together sends its keys to the page as well.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const key = { key: 'u', bubbles: true, isComposing: true };
+    document.body.dispatchEvent(new KeyboardEvent('keydown', key));
+  });
+  await expect(good).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('u');
+  await expect(good).toHaveAttribute('aria-pressed', 'true');
+  await expect(good).toHaveText('15');
+  await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('the rest of a long text cannot be reached before it is opened', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const link = dana.post.getByRole('link', { name: /^08:39 to 09:20/ });
+  await expect(dana.post.getByRole('heading', { name: 'What customers saw' })).toBeVisible();
+  await expect(link).toBeHidden();
+  await dana.post.getByRole('button', { name: 'Read the rest' }).first().click();
+  await expect(link).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(link).toBeVisible();
+});
+
+test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
+  await expect(dana.title).toBeInViewport();
+  await expect(further).not.toBeInViewport();
+  await page.keyboard.press('Space');
+  await expect(further).toBeInViewport();
+  await expect(dana.title).not.toBeInViewport();
+  await page.keyboard.press('Shift+Space');
+  await expect(dana.title).toBeInViewport();
+});
+
+test('a text the server would refuse is said so while it is written', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  const send = dana.post.getByRole('button', { name: 'Send' });
+  // An umlaut is two bytes.
+  await field.fill('ü'.repeat(8_192));
+  await expect(send).toBeEnabled();
+  await field.fill(`${'ü'.repeat(8_192)}abc`);
+  await expect(dana.post.getByText('3 characters too long.')).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(field).not.toHaveValue('');
+  await field.fill('One line.\nHere\u{e0041} an order hides.');
+  await expect(dana.post.getByText('Line 2 has a character that nobody can see')).toBeVisible();
+  await expect(send).toBeDisabled();
+});
