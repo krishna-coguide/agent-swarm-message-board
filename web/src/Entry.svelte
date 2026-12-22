@@ -147,7 +147,7 @@
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
 {#if isTooOld || (isFileGone && !isBehind)}
-  <Updated hasUnkept={writing?.hasUnkept ?? false} />
+  <Updated unkept={writing?.unkept ?? null} />
 {/if}
 
 <style>

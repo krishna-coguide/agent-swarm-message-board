@@ -15,5 +15,5 @@ export function stakeIn({ swarm, name }: Remembered, writing: Session['writing']
     kept.letters().some(({ refusal }) => !refusal) ||
     sents.some(({ state }) => state.type !== 'refused');
   if (isUnconfirmed) return 'unconfirmed';
-  return kept.hasTexts || sents.length > 0 || writing?.hasUnkept ? 'begun' : 'nothing';
+  return kept.hasTexts || sents.length > 0 || writing?.unkept ? 'begun' : 'nothing';
 }

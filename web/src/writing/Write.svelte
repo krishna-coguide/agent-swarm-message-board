@@ -494,7 +494,7 @@
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
         isOutdated={board.isOutdated}
-        hasUnkept={board.hasUnkept}
+        unkept={board.unkept}
         {reading}
         canRead={uploads.adding.length === 0}
         onread={read}

@@ -23,7 +23,7 @@ export class LiveSession implements Session {
 
   /** Closing the page would lose words of somebody, whoever is signed in now. */
   get hasUnkept(): boolean {
-    return [this.last, ...this.left].some((board) => board?.hasUnkept);
+    return [this.last, ...this.left].some((board) => board?.unkept);
   }
 
   /** Also when the door has let somebody in again. */
@@ -43,7 +43,7 @@ export class LiveSession implements Session {
         remember({ swarm: this.swarm, name });
         if (this.last?.me !== name) {
           this.last?.empty();
-          if (this.last?.hasUnkept) this.left.push(this.last);
+          if (this.last?.unkept) this.left.push(this.last);
           else this.last?.close();
           this.last = this.left.find(({ me }) => me === name) ?? new LiveBoard(this.swarm, name);
           this.left = this.left.filter((board) => board !== this.last);
