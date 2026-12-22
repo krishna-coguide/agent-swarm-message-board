@@ -108,6 +108,10 @@ test('a reply with a file and one without an answer are there, blanks and topics
   post(support, 'heron', 'Night', T + 1);
   await page.goto('/together/');
   await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  // Until then its time is not known, and the draft could be another one than its files belong to.
+  const isKnown = () =>
+    page.evaluate(() => window.together.session('support').board?.row(1) !== undefined);
+  await expect.poll(isKnown).toBe(true);
   await page.evaluate(async () => {
     const board = window.together.session('support').board;
     if (!board) throw new Error('nobody is in');
