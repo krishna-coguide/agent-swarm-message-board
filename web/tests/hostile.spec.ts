@@ -112,16 +112,18 @@ for (const count of [1, 130]) {
   });
 }
 
-// Its site could stand anywhere, or too far away to be seen with it.
-for (const text of ['\u202enigol', 'log<br>in', 'log in '.repeat(12)]) {
-  test(`no link with the text ${JSON.stringify(text)}`, async ({ board }) => {
-    const body = `[${text}](https://example.org/) ![${text}](https://example.org/)`;
-    await board.show({ body });
-    await board.expectDrawn();
-    await expect(board.post().getByRole('link')).toHaveCount(0);
-    await expect(board.post()).toContainText('](https://example.org/) ![');
+test('nothing in the text of a link parts it from its site', async ({ board }) => {
+  const long = 'log in '.repeat(50).trim();
+  await board.show({
+    body: `[log<br>in](https://a.example) [log  \nin](https://b.example) [log${'\u2003'.repeat(200)}in](https://c.example) [${long}](https://d.example)`,
   });
-}
+  await expect(board.post().getByRole('link')).toHaveText([
+    'log<br>in (a.example)',
+    'log in (b.example)',
+    'log in (c.example)',
+    `(d.example) ${long} (d.example)`,
+  ]);
+});
 
 test('letters with hundreds of marks do not paint over the next post', async ({ board }) => {
   const next = { id: 'next', body: 'Refunds are **closed** on Monday.' };

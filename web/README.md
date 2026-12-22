@@ -35,8 +35,8 @@ swallow is drawn as text. Two exceptions, named in the tests: the address of a l
 site, which is shown when it is pointed at, and harmless invisible characters. `tests/seen.ts`
 asks the screen and not the DOM: text can stand in the DOM and still be cut off or covered.
 
-A link is followed by the site it opens. One whose text could part the two, by its length, a
-break or characters that turn the writing, is no link and is drawn as written.
+A link is followed by the site it opens, and nothing in its text can part the two: breaks,
+gaps and direction of writing are held off. If the text is long, the site stands in front too.
 
 Plain text alone can freeze a browser too. Every place that draws long text from others,
 the source included, uses `Text.svelte`, which cuts it where `pieces.ts` and `turns.ts` say.

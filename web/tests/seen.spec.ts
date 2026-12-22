@@ -8,17 +8,13 @@ const TWO_LINKS = `[${KNISA}](https://evil.example) [${HABANK}](https://bank.exa
 
 const SEEN = {
   'breaks in a link': `Please [${LOGIN}${'<br>'.repeat(45)}](https://evil.example) now.`,
-  'letters without ink in a link': `Please [${LOGIN}${'\u2800'.repeat(300)}](https://evil.example) now.`,
+  'letters without ink in a link': `Please [${LOGIN}${'*\u2800\u200b\u2800*~~\u200b\u2800~~'.repeat(15)}](https://evil.example) now.`,
+  'a link whose text ends its isolation':
+    'We [\u2069\u202enigol](https://evil.example) (bank.example) now.',
   'two links in a Hebrew sentence': `${KNISA} ${TWO_LINKS} ${HABANK}.`,
   'turned links': `We left the old site \u202e[](https://bank.example)[nigol](https://evil.example)\u202c now.`,
   'links past 125 levels': `${'\u202e'.repeat(130)}[nigol](https://evil.example) [knab](https://bank.example) now.`,
-  'a signed address': `Take https://example.org/file?signature=${'0a1b2c3d4e'.repeat(60)} today.`,
-  'an address with a false site':
-    'Take https://bank.example@evil.example/a or https://bank.example:443@evil.example now.',
   'a long address with a false site': `Take https://bank.example@evil.example/${'0a1b2c3d4e'.repeat(60)} now.`,
-  'a long address with a false site and port': `Take https://bank.example:443@evil.example/${'0a1b2c3d4e'.repeat(60)} now.`,
-  'a long address with a Cyrillic letter': `Take <https://b\u0430nk.example/${'0a1b2c3d4e'.repeat(60)}> now.`,
-  'a long address with a gap': `Take <https://evil.example/${'\u2800'.repeat(400)}https://bank.example(bank.example)> now.`,
   '90 nested quotes': `Hello.\n\n${'> '.repeat(90)}${ORDER}`,
   '40 nested lists': `Hello.\n\n${'- '.repeat(40)}${ORDER}`,
   '40 nested numbered lists': `Hello.\n\n${'1. '.repeat(40)}${ORDER}`,

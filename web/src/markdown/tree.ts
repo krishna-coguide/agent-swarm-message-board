@@ -16,7 +16,14 @@ export type LinkText = Phrase | Styled<LinkText>;
 export type Inline =
   | Phrase
   | Styled<Inline>
-  | { kind: 'link'; address: string; site: string; title: string; children: LinkText[] };
+  | {
+      kind: 'link';
+      address: string;
+      site: string;
+      isLong: boolean;
+      title: string;
+      children: LinkText[];
+    };
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 

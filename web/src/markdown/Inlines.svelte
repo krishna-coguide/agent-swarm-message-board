@@ -22,9 +22,13 @@
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}
+    {#snippet site()}<span class="site">(<Text text={inline.site} />)</span>{/snippet}
     <a href={inline.address} title={inline.address} rel="noopener noreferrer">
+      {#if inline.isLong}
+        {@render site()}
+      {/if}
       <span class="text"><Inlines inlines={inline.children} /></span>
-      <span class="site">(<Text text={inline.site} />)</span>
+      {@render site()}
     </a>
     {#if inline.title}
       <span class="title">"<Text text={inline.title} />"</span>

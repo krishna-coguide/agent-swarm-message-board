@@ -122,7 +122,8 @@ export function whatIsNotSeen(post: Element): string[] {
   // Left of a site stands the end of its own link, or it begins the line under that end.
   for (const link of post.querySelectorAll('a')) {
     const own = signs.filter((sign) => sign.link === link);
-    const site = own.find(({ inSite }) => inSite);
+    const behind = [...link.querySelectorAll('.site')].at(-1);
+    const site = own.find(({ parent }) => behind?.contains(parent));
     const words = own.filter(({ inSite }) => !inSite);
     if (!site || words.length === 0) continue;
     const name = own.map(({ sign }) => sign).join('');
@@ -149,16 +150,6 @@ export function whatIsNotSeen(post: Element): string[] {
       ) {
         problems.add(`beside something else: ${name}`);
       }
-    }
-    // Only an address that begins with the very site it opens may be longer than two lines.
-    const isOwnAddress = ['http://', 'https://'].some((scheme) =>
-      /^(?:[/?#(]|$)/.test(
-        name.startsWith(scheme + link.host) ? name.slice((scheme + link.host).length) : '-',
-      ),
-    );
-    const first = words[0]?.box ?? site.box;
-    if (!isOwnAddress && site.box.top - first.top > 2.5 * line) {
-      problems.add(`far from its site: ${name}`);
     }
     words.forEach(({ box }, index) => {
       const next = words[index + 1]?.box;

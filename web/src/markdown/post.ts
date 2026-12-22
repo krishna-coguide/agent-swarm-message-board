@@ -9,10 +9,12 @@ import type { Block, Cell, CodePart, Inline, LinkText, Phrase, Styled, Text } fr
 const NAME = /(?<![\p{L}\p{N}])@([a-z0-9-]+)(?![\p{L}\p{N}_])/u;
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
-// About two lines on a phone. Further down nobody sees which site a link opens.
-const MAX_LINK_TEXT = 80;
-// A line break, or a character that turns the direction of writing.
-const PARTS_LINK = /<br\s*\/?>| {2}\n|\\\n|[\u202a-\u202e\u2066-\u2069]/i;
+// Longer than this, the end of a link can be out of sight, and the site that stands there.
+const LONG_LINK = 300;
+// They have a width and no ink, and a browser does not close them up as it does spaces.
+const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
+// Between two spaces they would keep those apart.
+const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
@@ -176,33 +178,45 @@ export class Post {
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
     const url = webAddress(token);
-    if (!url || (partsLink(token.text) && !startsWithSite(token, url))) {
-      return this.text(token.raw);
-    }
-    this.bounds.addElements(token.title ? 3 : 2);
+    if (!url) return this.text(token.raw);
+    const isLong = token.text.length > LONG_LINK;
+    this.bounds.addElements(3 + (isLong ? 1 : 0) + (token.title ? 1 : 0));
     this.bounds.addCharacters(url.href.length + url.host.length);
-    const children = isLiteral(token) ? [this.text(token.text)] : this.readLinkText(token.tokens);
+    const children = isLiteral(token)
+      ? [this.text(withoutGaps(token.text))]
+      : this.readLinkText(token.tokens);
     if (token.type === 'image') children.unshift(this.text('image: '));
     return {
       kind: 'link',
       address: url.href,
       site: url.host,
+      isLong,
       title: token.title ? this.text(decode(token.title)).text : '',
       children,
     };
   }
 
+  // Nothing in it may part the link from the site behind it.
   private readLinkText(tokens: Token[]): LinkText[] {
-    return this.bounds.nested(() =>
+    const nodes = this.bounds.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] =>
-          // Nobody could point at its address, so it is shown as written.
-          token.type === 'link' || token.type === 'image'
-            ? [this.text(token.raw)]
-            : this.readPhrase(token, (children) => this.readLinkText(children)),
-        ),
+        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
+          switch (token.type) {
+            // Nobody could point at the address of a link in a link, so it is shown as written.
+            case 'link':
+            case 'image':
+            case 'html':
+              return [this.text(token.raw)];
+            case 'br':
+              return [this.text(' ')];
+            default:
+              return this.readPhrase(token, (children) => this.readLinkText(children));
+          }
+        }),
       ),
     );
+    for (const node of nodes) if ('text' in node) node.text = withoutGaps(node.text);
+    return nodes;
   }
 
   private readPhrase<Child>(
@@ -266,16 +280,9 @@ function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
 }
 
-/** A bare address of any length says first where it leads, if it is spelled as it is read. */
-function startsWithSite(token: Tokens.Link | Tokens.Image, url: URL): boolean {
-  if (!isLiteral(token) || !/^[!-~]+$/.test(token.text)) return false;
-  const start = `${url.protocol}//${url.host}`;
-  return token.text.startsWith(start) && /^(?:[/?#]|$)/.test(token.text.slice(start.length));
-}
-
-/** Its site must stand where the link is read. */
-function partsLink(text: string): boolean {
-  return text.length > MAX_LINK_TEXT || PARTS_LINK.test(text);
+function withoutGaps(text: string): string {
+  // The last one has no ink, but ends an isolation: the text could then turn the site round.
+  return text.replace(BLANK, ' ').replace(WITHOUT_WIDTH, '$1').replaceAll('\u2069', '');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {
