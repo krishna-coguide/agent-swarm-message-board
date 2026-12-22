@@ -11,6 +11,7 @@ import type {
   TalksWith,
 } from '../wire';
 import type { Remark } from './place';
+import type { Takings } from './takings.svelte';
 import type { SentUploads, Uploads } from './uploads.svelte';
 
 /** What `App` holds for the swarm in the address. */
@@ -78,6 +79,7 @@ export type Board = {
   draft(on: number | null): Draft;
   /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
   uploads(on: number | null): Uploads;
+  readonly takings: Pick<Takings, 'of' | 'take' | 'leave'>;
   /** Brings a post or a comment to the server once, whatever happens to the connection. */
   send(call: Sent['call'], on: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.

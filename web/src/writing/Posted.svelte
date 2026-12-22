@@ -5,9 +5,8 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
-  import { LIMITS } from '../board/contract';
-  import { setOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
+  import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import WholeNames from '../parts/WholeNames.svelte';
@@ -44,14 +43,11 @@
   const MOST_ABOVE = 4;
   const AND = new Intl.ListFormat('en-GB');
 
-  setOwner({
-    get author() {
-      return board.me;
-    },
-    readAgain: () => void board.ask({ type: 'read', item, room: LIMITS.room_min_chars }),
-  });
-
   const thread = $derived(board.thread(item));
+  ownFiles(
+    () => board,
+    () => (thread.post === 'gone' ? null : thread.post),
+  );
   const post = $derived.by(() => {
     const { post } = thread;
     if (!post || post === 'gone' || post.kind.type !== 'post')

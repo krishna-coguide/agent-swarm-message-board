@@ -23,6 +23,8 @@ export class Server {
   refusal: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
+  /** Instead of deleting a file that is taken back. */
+  deletesNothing = false;
   /** Before anybody is let in. */
   onHello: () => Promise<void> | void = () => {};
   /** Called with each call before it is worked on. False: it gets lost on the way. */
@@ -184,6 +186,8 @@ export class Server {
         item.votes = { up: count('up'), down: count('down'), mine: call.vote };
         return { type: 'voted', ...item.votes };
       }
+      case 'take_back':
+        return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {
         const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
         return { type: 'ranked', rows, next: null };

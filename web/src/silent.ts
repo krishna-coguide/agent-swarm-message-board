@@ -41,6 +41,7 @@ export const silentBoard = (swarm: string, me: string): Board => ({
   uploads: () => {
     throw new Error('nothing is open yet');
   },
+  takings: { of: () => null, take: () => Promise.resolve(), leave: () => {} },
   send: () => {
     throw new Error('nothing is open yet');
   },

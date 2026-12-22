@@ -2,11 +2,13 @@
   import { tick } from 'svelte';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
+  import type { File } from '../wire';
   import { getOwner } from './shown';
   import Still from './Still.svelte';
+  import Taking from './Taking.svelte';
 
   type Props = {
-    name: string;
+    file: File;
     address: string;
     sentence: string;
     /** In pixels of the picture. */
@@ -21,7 +23,7 @@
     onlarge: () => void;
   };
   let {
-    name,
+    file,
     address,
     sentence,
     width,
@@ -36,7 +38,7 @@
   const isHeld = $derived(waits && !isAsked);
   let didFail = $state(false);
   const isLost = $derived(motion ? motion.isLost : didFail);
-  const alt = $derived(isSmall ? sentence || name : '');
+  const alt = $derived(isSmall ? sentence || file.name : '');
   const id = $props.id();
   const owner = getOwner();
 
@@ -81,8 +83,8 @@
   {/if}
   {#if !isSmall || isLost}
     <figcaption>
-      <p {id} class={{ unsaid: !sentence }}>{sentence || name}</p>
-      <p class="small">
+      <p {id} class={{ unsaid: !sentence }}>{sentence || file.name}</p>
+      <Taking {file} isOffered={!motion?.running}>
         {#if isLost}
           <span role="status">This picture did not load.</span>
           <button type="button" aria-describedby={id} onclick={ask}> Try again </button>
@@ -96,7 +98,7 @@
             </button>
           {/if}
         {/if}
-      </p>
+      </Taking>
     </figcaption>
   {/if}
 </figure>
@@ -151,53 +153,12 @@
     color: var(--text-3);
   }
 
-  .small {
-    margin-top: 4px;
-    color: var(--text-2);
-    font-size: 13px;
-    line-height: 18px;
-
-    :global(button) {
-      position: relative;
-      color: var(--text-1);
-      font-weight: 500;
-
-      /* Room for a finger. */
-      &::after {
-        position: absolute;
-        inset: -9px -8px;
-        content: '';
-      }
-
-      &:hover {
-        text-decoration: underline;
-        text-underline-offset: 3px;
-      }
-    }
-
-    :global(span) + button {
-      margin-left: 12px;
-    }
-
-    .quiet:not(:hover) {
-      color: inherit;
-    }
-  }
-
   :global([data-width='phone']) {
     figure:not(.few) .print {
       float: none;
       display: block;
       width: min(var(--wide) * 1px, 420px * var(--wide) / var(--high));
       margin: 0 0 12px;
-    }
-
-    .small {
-      line-height: 26px;
-
-      :global(button) {
-        font-size: 14px;
-      }
     }
   }
 </style>
