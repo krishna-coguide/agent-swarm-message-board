@@ -197,6 +197,33 @@ test('the key has changed: whoever is signed in here is asked about all the same
   expect(server.sent).toEqual([]);
 });
 
+test('no typeface comes: after 3 seconds the birds stand there, and the caret stays where she types', async ({
+  page,
+}) => {
+  await page.clock.install();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/*.woff2', async (route) => {
+    await answered;
+    await route.fallback();
+  });
+  // Nothing says that the page is loaded as long as the typeface is not there.
+  await page.goto('/s/atlas/enter', { waitUntil: 'commit' });
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('dana');
+  await keyField(page).click();
+  await page.keyboard.type('qualm_');
+  await page.clock.runFor(4_000);
+  await expect(qualm(page)).toHaveText('Hello dana. Have a seat.');
+  await page.keyboard.type('key_');
+
+  answer();
+  await page.evaluate(() => document.fonts.ready);
+  await page.keyboard.type('9c');
+  await expect(keyField(page)).toHaveValue('qualm_key_9c');
+  await expect(name).toHaveValue('dana');
+});
+
 test('no answer: the same join goes out again, and leaving asks first', async ({
   page,
   server,
