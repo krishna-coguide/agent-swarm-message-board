@@ -228,6 +228,33 @@
     }
   }
 
+  /* Where a post is written and stands alone afterwards: stronger names, and a point that does not
+     look like a hole. The browser's own stays, unseen, or WebKit takes the list for none. */
+  :global([data-text='large']) .body :global {
+    .mention {
+      font-weight: 600;
+    }
+
+    ul:not(.flat) > li {
+      position: relative;
+
+      &::marker {
+        color: transparent;
+      }
+
+      &::before {
+        position: absolute;
+        top: calc(0.5lh - 2px);
+        left: -16px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
+      }
+    }
+  }
+
   /* Enough room for the heads of a table to stay on one line. */
   :global([data-width='middle']) .body :global(th) {
     white-space: nowrap;

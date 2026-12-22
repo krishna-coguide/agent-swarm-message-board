@@ -219,7 +219,7 @@
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>
-      <div class="text" bind:this={text}>
+      <div class="text" data-text="large" bind:this={text}>
         <Body body={post.body} mentions={post.mentions} swarm={board.swarm} files={post.files} />
       </div>
       {#if answers.length > 0}

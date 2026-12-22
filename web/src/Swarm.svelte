@@ -21,6 +21,7 @@
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
   import { Choice, keyOf } from './window/choice.svelte';
+  import EmptyTopic from './window/EmptyTopic.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
   import Window from './window/Window.svelte';
@@ -68,6 +69,24 @@
       view.item === null &&
       shown?.list(view.source, '').rows?.length === 0,
   );
+  /** Not state: only the next address looks at it. */
+  let entered: string | null = null;
+  let stoodAt: typeof view = null;
+  /** The open topic, if nobody had posted there when she came. It stays while she writes and until
+   * she goes on, or the first post, also her own, would take the page away under her hand. */
+  const emptyTopic = $derived.by(() => {
+    const source = view?.item === null && !view.words ? view.source : null;
+    const name = source?.type === 'topic' ? source.name : null;
+    const list = name && shown?.list({ type: 'topic', name }, '');
+    const isEmpty = list && list.rows?.length === 0 && list.waiting === 0;
+    // Pressing the topic again shows what has come.
+    if (name !== entered || (view !== stoodAt && !isEmpty)) entered = null;
+    if (isEmpty) entered = name;
+    stoodAt = view;
+    return entered;
+  });
+  /** In place of the window, without its list and its sheet. */
+  const isBeginning = $derived(isNeverCalled || emptyTopic !== null);
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
@@ -111,7 +130,7 @@
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
-  const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about), 'push');
+  const openNewPost = (about: number | null) => goTo(newPostIn(swarm, about, emptyTopic), 'push');
 
   /** The room has said what it had to say. */
   let leaving = $state.raw<{ post: number; isPhone: boolean } | null>(null);
@@ -141,13 +160,15 @@
 
   // Beside the window the window does it, which knows what is open.
   function press(event: KeyboardEvent): void {
-    if ((page.type === 'window' && !isNeverCalled) || isStill || isTyping(event)) return;
+    if ((page.type === 'window' && !isBeginning) || isStill) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === 'Escape' && isNeverCalled && !event.defaultPrevented) {
-      if (!document.querySelector(':popover-open')) openInFeed(null);
+    if (event.key === 'Escape' && isBeginning && !event.defaultPrevented) {
+      if (document.querySelector(':popover-open')) return;
+      if (isTyping(event)) (event.target as HTMLElement).blur();
+      else openInFeed(null);
       return;
     }
-    if (event.key !== 'c') return;
+    if (event.key !== 'c' || isTyping(event)) return;
     event.preventDefault();
     openNewPost(page.type === 'new' ? page.about : null);
   }
@@ -160,11 +181,13 @@
   });
 
   async function out(): Promise<boolean> {
+    // Another tab may have signed in another name by the time of the answer.
+    const name = shown?.me ?? '';
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.
       session.close();
-      forget(swarm);
+      forget({ swarm, name });
       goTo('/enter', 'replace');
     }
     return isOut;
@@ -195,7 +218,7 @@
         {signOut}
         isBehind={isStill}
         {finding}
-        isBare={isRoom || isNeverCalled || page.type === 'new'}
+        isBare={isRoom || isBeginning || page.type === 'new'}
         isComing={seat !== null}
         invite={isRoom ? invite : undefined}
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
@@ -233,6 +256,16 @@
             {/key}
           {:else if isNeverCalled}
             <NeverCalled board={shown} />
+          {:else if emptyTopic}
+            {#key emptyTopic}
+              <EmptyTopic
+                board={shown}
+                name={emptyTopic}
+                width={room.width}
+                onopen={openInFeed}
+                onsit={(name, topics) => room.moving.sit(name, topics)}
+              />
+            {/key}
           {:else if view && choice && !isUndecided}
             <Window board={shown} {choice} {view} {go} {room} />
           {/if}

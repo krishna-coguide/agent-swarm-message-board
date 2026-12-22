@@ -111,6 +111,6 @@ for (const act of ['showAnswers', 'leave'] as const) {
     keeper.leave();
     const loaded = thread.parts.flatMap((part) => (isHole(part) ? part.loaded : part));
     const numbers = loaded.map(({ item }) => item);
-    expect(numbers).toEqual(Array.from({ length: 51 }, (_, index) => index + 10));
+    expect(numbers).toEqual(Array.from({ length: 59 }, (_, index) => index + 2));
   });
 }

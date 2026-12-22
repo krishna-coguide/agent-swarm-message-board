@@ -202,15 +202,6 @@ test('one that is gone is added again under its name', async ({ server }) => {
   await expect.poll(() => server.states()).toBe('gone.txt there');
 });
 
-test('another name goes on with the files, on a line of its own', async ({ server }) => {
-  // Nobody answers the first line.
-  server.onPart = () => server.parts.length > 1;
-  await server.add({ 'one.txt': 40 });
-  await expect.poll(() => server.parts.length).toBe(1);
-  await server.page.evaluate(() => window.nextUplink());
-  await expect.poll(() => server.states()).toBe('one.txt there');
-});
-
 test('what the server has lost meanwhile comes once more for a text on its way', async ({
   server,
 }) => {

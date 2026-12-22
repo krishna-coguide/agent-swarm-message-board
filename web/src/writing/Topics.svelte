@@ -253,6 +253,11 @@
     margin-left: 4px;
   }
 
+  :global([data-size='phone']) .first {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+  }
+
   .field {
     position: relative;
     display: flex;

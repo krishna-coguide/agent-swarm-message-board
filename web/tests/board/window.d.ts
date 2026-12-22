@@ -9,8 +9,6 @@ declare global {
     draft: { body: string; files: readonly DraftFile[] };
     /** A text that came back with a draft, or a new one without files. */
     openUploads(files: DraftFile[]): void;
-    /** As if another name had signed in. */
-    nextUplink(): void;
     /** What another tab has. */
     openBoard(): Board;
   }

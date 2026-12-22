@@ -18,8 +18,6 @@ export type Session = {
   readonly board: Board | null;
   /** What she typed and sent, also while there is no board. It comes back with her. */
   readonly writing: Pick<Board, 'unsettled' | 'hasUnkept'> | null;
-  /** Since when there is no connection, in ms. Null while there is one, and before the first. */
-  readonly offlineSince: number | null;
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
@@ -30,7 +28,7 @@ export type Session = {
 export type Board = {
   readonly swarm: string;
   readonly me: string;
-  /** As in `Session`. */
+  /** Since when there is no connection, in ms. Null while there is one, and before the first. */
   readonly offlineSince: number | null;
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
@@ -98,6 +96,7 @@ export type List = {
   /** How many new ones wait. `many`: more than 200, and `letIn` starts the list anew. */
   readonly waiting: number | 'many';
   readonly hasMore: boolean;
+  /** It is `opened` with it. */
   letIn(): void;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
@@ -130,6 +129,8 @@ export type Gap = {
   /** The same as long as the gap is there, however it shrinks. */
   readonly id: string;
   readonly count: number;
+  /** All that is in it, if it is loaded and one press would show it. */
+  readonly items: readonly Item[] | null;
   /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
    * brings only these, each to its place. Null if there are none or if not everything was there at
    * once: then it does not come afterwards, and new ones do not raise it. */
