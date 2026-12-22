@@ -28,6 +28,8 @@ use tokio_tungstenite::tungstenite::Message;
 /// One call with all its repeats.
 const CALL_MAX: Duration = Duration::from_secs(30);
 const PAUSE_MAX: Duration = Duration::from_secs(30);
+/// Of a call that was dropped before it was sent.
+const DROPPED_MAX_REPEATS: u32 = 3;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -390,6 +392,9 @@ pub fn new_credential() -> Credential {
 /// the others set a state or read. Time asleep is not counted, so a machine suspended in the middle
 /// of a post can send it twice.
 ///
+/// Also repeats, a few times, one that was dropped before it was sent: when hundreds come at the
+/// same moment, the server hangs up on some to have a place for the next.
+///
 /// An attempt sets `unanswered` before it sends and clears it when the server has decided. If it
 /// is still set at the end, something that `stores` may have been stored.
 async fn repeat<T>(
@@ -404,10 +409,11 @@ async fn repeat<T>(
             let Err(Error::Unreachable(cause)) = result else {
                 return result;
             };
-            if unanswered.is_none() {
-                return result;
+            match &mut unanswered {
+                Some(last) => *last = cause,
+                None if cause == Cause::Dropped && failures < DROPPED_MAX_REPEATS => {}
+                None => return result,
             }
-            unanswered = Some(cause);
             sleep(pause(failures)).await;
             failures += 1;
         }
