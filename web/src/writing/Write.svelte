@@ -127,8 +127,11 @@
   const who = followTold(names, () => ({
     title: text.title,
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
+  /** Nobody hears of her own words. */
+  const isOther = (name: string) => name !== board.me;
   const people = () => {
     const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
     return likelyNames(board, [open?.author], spoke);
@@ -177,8 +180,9 @@
       isFileRefused,
       unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
-      told: who.told,
+      told: who.told.filter(isOther),
       nobody: who.nobody,
+      missed: who.missed.filter(isOther),
       above: aboutNow !== null && open && open.author !== board.me ? open.author : null,
     }),
   );

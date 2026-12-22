@@ -608,6 +608,7 @@
     {post}
     {people}
     {hasOthers}
+    commented={comments.map(({ author }) => author)}
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
