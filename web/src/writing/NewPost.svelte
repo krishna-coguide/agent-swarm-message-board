@@ -22,6 +22,8 @@
     board: Board;
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
+    /** The topic she stood in, if nobody has posted there. */
+    topic: string | null;
     width: Width;
     onclose: () => void;
     /** Shows a post or a comment in the window. */

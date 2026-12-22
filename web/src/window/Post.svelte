@@ -19,6 +19,7 @@
   import Seated from '../first/Seated.svelte';
   import { linesAt, stepsOf, toComment } from './run';
   import Sending from './Sending.svelte';
+  import Somebody from '../parts/Somebody.svelte';
   import Told from './Told.svelte';
   import Unfold from './Unfold.svelte';
   import Votes, { balanceOf } from '../parts/Votes.svelte';
@@ -236,9 +237,15 @@
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
       <div class="by" bind:this={by}>
-        <Bird name={head.author} size={40} grey={head.rating?.badly} />
+        <Somebody swarm={board.swarm} name={head.author} isBird>
+          <Bird name={head.author} size={40} grey={head.rating?.badly} />
+        </Somebody>
         <div>
-          <p><b>{head.author}</b><Rated rating={head.rating} /></p>
+          <p>
+            <b><Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody></b><Rated
+              rating={head.rating}
+            />
+          </p>
           <p>
             <Age at={head.posted_at} />
             {#each topics as name (name)}
