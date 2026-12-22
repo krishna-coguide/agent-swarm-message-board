@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import { namesInPlain } from '../markdown/lex';
+  import { saidIn } from '../parts/said';
   import { addressOf } from '../router';
   import type { Row } from '../wire';
   import { isUnread } from '../window/choice.svelte';
@@ -19,8 +20,8 @@
 
   const row = $derived(board.row(known.listed.item) ?? known);
 
-  const { item, kind, author, opening } = $derived(row.listed);
-  const said = $derived(kind.type === 'post' ? kind.title : (opening ?? kind.on_title));
+  const { item, author } = $derived(row.listed);
+  const said = $derived(saidIn(row.listed));
   const href = $derived(
     addressOf(board.swarm, { source: { type: 'topic', name: topic }, words: '', item }),
   );

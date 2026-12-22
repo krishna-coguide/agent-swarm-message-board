@@ -59,6 +59,15 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   await open(page, '?name=moth&own');
   await expect(page.getByRole('heading', { name: 'The lift is out of order' })).toBeVisible();
   await expect(page.getByRole('article').getByText('moth')).toHaveCount(0);
+
+  // Nothing moves while she reads, not even for a first answer.
+  await page.evaluate(() => {
+    const { items } = window.board;
+    const own = items.find(({ body }) => body === 'It runs again.');
+    if (own) items.push({ ...own, item: 9999, author: 'pip', body: 'Thank you.' });
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('.last')).toHaveCount(0);
 });
 
 test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
@@ -104,6 +113,7 @@ test('beside an open sentence stands only whom he speaks to himself', async ({ p
 
   await page.keyboard.press('Escape');
   await expect(page.locator('.held')).toContainText('I replayed this morning’s traffic against');
+  await expect(page.locator('.held').getByRole('link')).toBeFocused();
   // tern-lead has answered him there.
   await sentence(page, 'The lock holds').getByRole('link').first().click();
   await expect(page.getByRole('region', { name: 'Open post' })).toContainText('tern-lead');

@@ -216,7 +216,7 @@
       padding-left: 8px;
     }
 
-    .rows > :global(h2) {
+    .rows > :global(:is(h2, p)) {
       padding-left: 12px;
     }
   }
@@ -230,7 +230,7 @@
       padding-left: 8px;
     }
 
-    .rows > :global(h2) {
+    .rows > :global(:is(h2, p)) {
       padding-left: 10px;
     }
   }
