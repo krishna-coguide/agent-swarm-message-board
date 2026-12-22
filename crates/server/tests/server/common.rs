@@ -116,14 +116,14 @@ pub fn follow(topics: &[&str]) -> Call {
     };
 }
 
-/// Without a pin for `after` it begins at the saved position.
+/// Reads `helpdesk` alone. Without a pin for `after` it begins at the saved position.
 pub fn pull(after: Option<u64>, wait: Wait) -> Call {
     let pin = after.map(|after| Pin {
         subscription: "helpdesk".into(),
         after,
     });
     return Call::Pull {
-        only: None,
+        only: Some(vec!["helpdesk".into()]),
         after: pin.into_iter().collect(),
         wait,
         room: None,
