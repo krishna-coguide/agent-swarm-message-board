@@ -760,3 +760,20 @@ test('once the last of two is taken back, nothing says any more that the swarm s
   await expect(dana.post.getByText('platform no longer has it.')).toHaveCount(2);
   await expect(twice).toHaveCount(0);
 });
+
+test('a reply refused because its file is gone does not offer the file', async ({ dana, page }) => {
+  await dana.open(`?item=${MARCH}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const kind = { type: 'other' } as const;
+    const files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, remarks: [] }];
+    board.fate = { code: 'files_missing', files: ['a1'] };
+    const sent = board.send({ type: 'comment', to: item, body: 'All of them.', files }, item);
+    // The server had let it go before the reply came.
+    for (const { upload } of sent.uploads.list) upload.stage = 'gone';
+  }, MARCH);
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(reply).toContainText('names.csv is no longer here.');
+  await expect(reply).toContainText('names.csv, 9 KB, no longer kept');
+  await expect(reply.getByRole('link')).toHaveCount(0);
+});
