@@ -5,6 +5,8 @@ mod board;
 mod calls;
 mod file;
 mod fill;
+#[cfg(test)]
+mod kinds;
 mod pull;
 mod rank;
 mod read;
