@@ -5,6 +5,7 @@ import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
 import type { MergedBest, MergedList, PlacedRow, Together } from './board';
+import type { LiveBoard } from './board.svelte';
 import type { Held } from './held.svelte';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
@@ -27,6 +28,8 @@ export class LiveTogether implements Together {
   );
   readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
   private readonly closed = new AbortController();
+  /** The swarm at whose door she stands. */
+  private door: string | null = null;
   /** So that whoever has a list asks again. */
   private changes = $state(0);
   private readonly stopListening: () => void;
@@ -51,13 +54,14 @@ export class LiveTogether implements Together {
   });
 
   constructor() {
-    for (const { swarm } of swarms()) this.session(swarm);
     this.uploads.follow();
     this.stopFollowing = this.followSwarms();
     // Before `look`, which hears of the same.
     this.stopListening = onRemembered((swarm, isIn, name) => {
-      if (swarm !== null && isIn) this.session(swarm);
-      else for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) this.end(gone);
+      if (swarm !== null && isIn) {
+        if (swarm !== this.door) this.session(swarm);
+      } else
+        for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) this.end(gone);
       if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
     });
     const { signal } = this.closed;
@@ -92,6 +96,30 @@ export class LiveTogether implements Together {
         });
       });
     });
+  }
+
+  /** At first, and whenever she goes on to another page: null if that is no door. Every other swarm
+   * gets its line, also one that rests. Behind the door an answer to it could take away a new password
+   * that stands there. One that is open stays. */
+  standAt(door: string | null): void {
+    const left = this.door;
+    this.door = door;
+    untrack(() => {
+      for (const { swarm } of swarms()) {
+        if (swarm === door) continue;
+        const known = this.sessions.get(swarm);
+        if (known && !known.hasLine) void known.connect();
+        // Another tab may have signed in there meanwhile, and it was not listened to.
+        else if (!known || swarm === left) this.session(swarm);
+      }
+    });
+  }
+
+  /** The door has just signed somebody in. An open line would still be that of the name before. */
+  letIn(swarm: string): LiveSession {
+    const known = this.sessions.get(swarm);
+    if (known) void known.connect();
+    return known ?? this.session(swarm);
   }
 
   /** The same one however often it is asked for. One that let nobody in tries again. One that rests
@@ -146,6 +174,17 @@ export class LiveTogether implements Together {
     return isUnkept || this.anywhere.hasUnkept || this.uploads.isOnlyHere;
   }
 
+  get isOnItsWay(): boolean {
+    const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
+    return all.some(({ state }) => state.type !== 'refused');
+  }
+
+  get draftBoard(): LiveBoard | null {
+    const { place } = this.anywhere;
+    const board = place && this.sessions.get(place.swarm)?.mine;
+    return board && board.me === place.name ? board : null;
+  }
+
   /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
     this.draft.look();
@@ -153,9 +192,7 @@ export class LiveTogether implements Together {
   }
 
   private bringFiles(): void {
-    const { place } = this.anywhere;
-    const board = place && this.sessions.get(place.swarm)?.mine;
-    this.uploads.goTo(board && board.me === place.name ? board.uplink : null);
+    this.uploads.goTo(this.draftBoard?.uplink ?? null);
   }
 
   private get feed(): LiveMergedList {

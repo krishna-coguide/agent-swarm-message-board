@@ -318,6 +318,86 @@ test('as many are open as may be: that is the reason, and what is loaded stays',
   await expect(silent(page)).toHaveCount(0);
 });
 
+test('at its door a swarm gets no line, also when another tab signs in there', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  let knocks = 0;
+  support.onHello = () => (knocks += 1);
+  support.name = 'moss';
+  await page.goto('/together/?door=support');
+  await expect(page.getByText('In: dana in platform')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/together/index.html');
+  const later = page.waitForEvent('websocket');
+  await other.evaluate(() => {
+    localStorage.setItem('name/support', 'moss');
+    localStorage.setItem('name/later', 'moss');
+  });
+  await later;
+  expect(knocks).toBe(0);
+  await page.evaluate(() => window.together.standAt(null));
+  await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
+  // Only whoever opens it says so.
+  expect(await page.evaluate(() => localStorage.getItem('last'))).toBe('platform');
+});
+
+test('refused, and another tab signs in while she stands at the door: she is in once she goes on', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  support.refusal = { code: 'bad_credential' };
+  await page.goto('/together/');
+  await expect(silent(page)).toHaveText(/^support/);
+  await page.evaluate(() => window.together.standAt('support'));
+  support.refusal = null;
+  support.name = 'moss';
+  const other = await context.newPage();
+  await other.goto('/together/index.html');
+  await other.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
+  await expect(silent(page)).toHaveCount(1);
+  await page.evaluate(() => window.together.standAt(null));
+  await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
+});
+
+test('the door lets another name in while a line is open: nobody goes on as the one before', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  support.name = 'moss';
+  await page.evaluate(() => {
+    localStorage.setItem('name/support', 'moss');
+    window.together.standAt('support');
+    window.together.letIn('support');
+  });
+  await expect(page.getByText('In: dana in platform, moss in support')).toBeVisible();
+  await expect.poll(() => support.visitors).toBe(1);
+});
+
+test('a line that rests at the door comes back once she goes on, whichever way', async ({
+  page,
+  swarms: { support },
+}) => {
+  let knocks = 0;
+  support.onHello = () => (knocks += 1);
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(() => {
+    window.together.session('support').rest();
+    window.together.standAt('support');
+  });
+  await expect.poll(() => support.visitors).toBe(0);
+  await page.evaluate(() => window.together.standAt(null));
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  await page.evaluate(() => window.together.standAt(null));
+  expect(knocks).toBe(2);
+});
+
 test('only a swarm whose topics somebody looks at is asked for them by the clock', async ({
   page,
   swarms,
@@ -401,6 +481,26 @@ test('opened while the browser has no room: it does not count as new again', asy
     return list?.news;
   });
   expect(news).toBe(0);
+});
+
+test('something is on its way in one of them, until it is stored', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'mail-desk', 'Promises', T);
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  const isOnItsWay = () => page.evaluate(() => window.together.isOnItsWay);
+  expect(await isOnItsWay()).toBe(false);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => type !== 'comment' || promise;
+  await page.evaluate(() => {
+    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] } as const;
+    window.together.session('support').board?.send(call, 1);
+  });
+  expect(await isOnItsWay()).toBe(true);
+  resolve(true);
+  await expect.poll(isOnItsWay).toBe(false);
 });
 
 test('no connection from the first try on: nobody waits for it, and her words are known', async ({

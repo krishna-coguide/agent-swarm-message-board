@@ -225,13 +225,17 @@ test('another name comes in at its place: it goes nowhere under that one', async
 }) => {
   await open(page);
   await write(page, RELEASE_WORDS);
+  const board = () => page.evaluate(() => window.together.draftBoard?.swarm ?? null);
+  expect(await board()).toBe(null);
   await choose(page, 'support', 'release');
+  expect(await board()).toBe('support');
   support.name = 'moss';
   await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
   await support.cut();
   await page.clock.runFor(1_000);
   await expect(page.getByText('moss in support')).toBeVisible();
   await expect.poll(() => shown(page)).toEqual(RELEASE);
+  expect(await board()).toBe(null);
 });
 
 for (const isHere of [true, false])

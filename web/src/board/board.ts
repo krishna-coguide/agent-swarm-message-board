@@ -60,6 +60,9 @@ export type Together = {
   /** The New post that was begun while no swarm was open. It is posted on the board of its place. */
   readonly draft: Placeless;
   readonly uploads: Uploads;
+  /** The board of its place, also while that lets nobody in. Null without a place, and if she has
+   * another name there by now. */
+  readonly draftBoard: Board | null;
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
@@ -69,6 +72,8 @@ export type Together = {
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
   /** Closing the page would lose something of hers, in whatever swarm. */
   readonly hasUnkept: boolean;
+  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
+  readonly isOnItsWay: boolean;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };
