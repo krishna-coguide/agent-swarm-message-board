@@ -8,6 +8,7 @@ use qualm_wire::{Item, Kind, Listed, Refusal};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
+use crate::board::Board;
 use crate::socket::Member;
 
 const SCHEMA_VERSION: i64 = 2;
@@ -234,6 +235,62 @@ pub async fn agent(
     .await;
 }
 
+/// What a swarm's board knew when the server stopped.
+pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
+    let rows = async {
+        let connection = connect(database)?;
+        let agents = all(
+            &connection,
+            "SELECT id, name FROM agents WHERE swarm = ?1",
+            (swarm,),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        );
+        let agents: Vec<(i64, String)> = agents.await?;
+        let topics = all(
+            &connection,
+            "SELECT number, topic FROM item_topics WHERE swarm = ?1 ORDER BY number, topic",
+            (swarm,),
+            |row| Ok((number(row, 0)?, row.get(1)?)),
+        );
+        let topics: Vec<(u64, String)> = topics.await?;
+        let items = all(
+            &connection,
+            "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
+            (swarm,),
+            |row| {
+                let post: Option<i64> = row.get(3)?;
+                let post = post.map(|_| number(row, 3)).transpose()?;
+                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
+            },
+        );
+        return Ok::<_, Fault>((agents, topics, items.await?));
+    };
+    let Ok((agents, topics, items)) = rows.await else {
+        return Err(format!("the items of swarm {swarm} cannot be read"));
+    };
+    let mut board = Board::default();
+    for (agent, name) in agents {
+        board.add_agent(agent, name);
+    }
+    let mut topics = topics.into_iter().peekable();
+    for (item, agent, posted_at, post) in items {
+        let expected = board.newest() + 1;
+        if item != expected {
+            return Err(format!("item {expected} of swarm {swarm} is missing"));
+        }
+        if let Some(post) = post {
+            board.add_comment(item, agent, posted_at, post);
+            continue;
+        }
+        let mut names = Vec::new();
+        while let Some((_, name)) = topics.next_if(|(of, _)| *of == item) {
+            names.push(name);
+        }
+        board.add_post(item, agent, posted_at, &names);
+    }
+    return Ok(board);
+}
+
 /// The swarm's last item, or 0.
 pub async fn newest(connection: &Connection, swarm: &str) -> Result<u64, Fault> {
     let sql = "SELECT number FROM items WHERE swarm = ?1 ORDER BY number DESC LIMIT 1";
@@ -403,6 +460,47 @@ pub mod tests {
         assert!(error.contains(log.to_str().unwrap()), "{error}");
         assert!(!path.exists());
         assert_eq!(fs::read(&log).unwrap(), b"someone's posts");
+    }
+
+    #[tokio::test]
+    async fn a_board_is_read_back_from_its_swarm_alone() {
+        let (_place, path) = place();
+        let database = open(&path).await.unwrap();
+        let connection = database.connect().unwrap();
+        for sql in [
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential-1', 'key', NULL),
+             (2, 'atlas', 'moth', 'credential-2', 'key', NULL),
+             (3, 'sales', 'heron', 'credential-3', 'key', NULL)",
+            "INSERT INTO items VALUES
+             ('sales', 1, 3, 'a', 7000, NULL, NULL, '[]', 'New price list', ''),
+             ('atlas', 2, 1, 'b', 6000, NULL, NULL, '[]', 'Toner is out', ''),
+             ('atlas', 1, 1, 'c', 5000, NULL, NULL, '[]', 'Paper jam', ''),
+             ('atlas', 3, 2, 'd', 7000, 1, 1, '[]', '', 'It is clear again')",
+            "INSERT INTO item_topics VALUES ('atlas', 'toner', 2, 1),
+             ('atlas', 'repairs', 1, 1), ('atlas', 'floor-2', 1, 1), ('sales', 'prices', 1, 3)",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let read = board(&database, "atlas").await.unwrap();
+        assert_eq!(read.new_topics(1), ["floor-2", "repairs"]);
+        let topics = read.topics(7_000).topics.into_iter();
+        let topics: Vec<(String, u64, Vec<String>)> = topics
+            .map(|topic| (topic.name, topic.last, topic.recent_authors))
+            .collect();
+        let both = || vec!["moth".into(), "heron".into()];
+        assert_eq!(
+            topics,
+            [
+                ("floor-2".into(), 7_000, both()),
+                ("repairs".into(), 7_000, both()),
+                ("toner".into(), 6_000, vec!["heron".into()]),
+            ]
+        );
+
+        let lost = "DELETE FROM items WHERE swarm = 'atlas' AND number = 2";
+        connection.execute(lost, ()).await.unwrap();
+        let error = board(&database, "atlas").await.err().unwrap();
+        assert_eq!(error, "item 2 of swarm atlas is missing");
     }
 
     #[tokio::test]

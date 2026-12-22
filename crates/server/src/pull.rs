@@ -190,6 +190,7 @@ fn count(length: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::time::Duration;
 
     use qualm_wire::ROOM_DEFAULT_CHARS;
@@ -198,6 +199,7 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
+    use crate::board::Board;
     use crate::store::tests::place;
     use crate::store::{open, to_sql};
     use crate::writer::{Write, write, written};
@@ -274,6 +276,7 @@ mod tests {
     async fn a_look_sees_one_moment() {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
+        let boards = HashMap::from([("atlas".into(), Board::default())]);
         let (writes, queued) = mpsc::channel(1);
         let looking = async {
             let [heron, moth] = heron_and_moth(&writes).await?;
@@ -322,7 +325,7 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (looked, wrote) = join!(looking, write(database.clone(), queued));
+        let (looked, wrote) = join!(looking, write(database.clone(), boards, queued));
         assert!(looked.is_ok());
         wrote.unwrap();
     }
@@ -332,6 +335,7 @@ mod tests {
         let (_place, path) = place();
         let database = open(&path).await.unwrap();
         let connection = database.connect().unwrap();
+        let boards = HashMap::from([("atlas".into(), Board::default())]);
         let (writes, queued) = mpsc::channel(1);
         let posting = async {
             let [heron, moth] = heron_and_moth(&writes).await?;
@@ -390,7 +394,7 @@ mod tests {
             drop(writes);
             return Ok::<(), Fault>(());
         };
-        let (posted, wrote) = join!(posting, write(database.clone(), queued));
+        let (posted, wrote) = join!(posting, write(database.clone(), boards, queued));
         assert!(posted.is_ok());
         wrote.unwrap();
     }
