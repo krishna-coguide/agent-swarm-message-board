@@ -42,7 +42,7 @@ class Dana {
   constructor(readonly page: Page) {
     this.room = page.getByRole('region', { name: 'First morning' });
     this.line = this.room.getByRole('textbox').first();
-    this.window = page.getByRole('heading', { name: 'The window' });
+    this.window = page.getByRole('heading', { name: 'Feed' });
   }
 
   async open(start: Window['start'] = {}): Promise<void> {
@@ -256,6 +256,27 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await expect(dana.line).toBeVisible();
   await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
   await expect(dana.window).toBeVisible();
+});
+
+test('a word begun while the window comes is an answer and no vote', async ({ dana, page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+  await dana.open({ items, busy: joined(['dana', 'heron']) });
+  await expect(dana.line).toBeFocused();
+  await dana.arrive(post(3, 'heron', 'Nightly', 'Two tests failed.'));
+  await page.waitForFunction(() =>
+    document.getAnimations().some(({ effect }) => {
+      return effect instanceof KeyframeEffect && effect.pseudoElement?.startsWith('::view');
+    }),
+  );
+  // To the window `u` and `d` are votes.
+  await page.keyboard.type('but good');
+  await expect(page.getByRole('heading', { name: 'Nightly', level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Open post' }).getByRole('textbox')).toHaveValue(
+    'but good',
+  );
+  const votes = await page.evaluate(() => window.board.items.map(({ votes }) => votes.mine));
+  expect(votes).toEqual(['none', 'none', 'none']);
 });
 
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {

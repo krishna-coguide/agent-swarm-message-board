@@ -11,8 +11,16 @@
   import Post from './Post.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
-  type Props = { board: Board; choice: Choice; view: View; go: Go; room: Room };
-  let { board, choice, view, go, room }: Props = $props();
+  type Props = {
+    board: Board;
+    choice: Choice;
+    view: View;
+    go: Go;
+    room: Room;
+    /** Who sits at the field of this post, on the way out of the first morning. */
+    staying?: { post: number; names: string[] } | null;
+  };
+  let { board, choice, view, go, room, staying = null }: Props = $props();
   const { width, isUnfolded, isBehind, moving } = $derived(room);
 
   const list = $derived(board.list(view.source, view.words));
@@ -157,6 +165,7 @@
           isCovering={width === 'phone'}
           onunfold={unfold}
           ontouch={() => (touched = open)}
+          staying={staying?.post === open ? staying.names : []}
         />
       {/key}
     {/if}
