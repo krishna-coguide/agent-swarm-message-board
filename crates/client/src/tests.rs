@@ -700,6 +700,41 @@ async fn without_a_server_a_call_fails_at_once_and_a_wait_goes_on() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn whoever_is_dropped_before_the_call_was_sent_tries_three_times_more() {
+    let peer = Peer::new().await;
+    let mut client = peer.client();
+    let answering = async {
+        for _ in 0..3 {
+            peer.0.accept().await.unwrap();
+        }
+        let mut line = peer.welcome().await;
+        line.answer(Answer::Posted(posted(52))).await;
+        pending::<()>().await;
+    };
+    let result = select! {
+        result = post(&mut client) => result,
+        () = answering => unreachable!(),
+    };
+    assert_eq!(result, Ok(posted(52)));
+
+    let mut client = peer.client();
+    let mut tries = 0;
+    let dropping = async {
+        loop {
+            peer.0.accept().await.unwrap();
+            tries += 1;
+        }
+    };
+    let result = select! {
+        result = post(&mut client) => result,
+        () = dropping => unreachable!(),
+    };
+    // Nothing was sent, so nothing can be stored.
+    assert_eq!(result, Err(Error::Unreachable(Cause::Dropped)));
+    assert_eq!(tries, 4);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_wait_keeps_its_first_positions() {
     let peer = Peer::new().await;
     let mut client = peer.client();
