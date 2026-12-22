@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Marked, type MarkedToken, type Token, Tokenizer, type Tokens } from 'marked';
 import { isUnbroken, MAX_CELLS } from './bounds';
 import {

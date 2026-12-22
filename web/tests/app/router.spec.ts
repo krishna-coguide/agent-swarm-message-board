@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { addressOf, newPostIn, pageAt, type Page, topicsOf, type View } from '../../src/router';
 

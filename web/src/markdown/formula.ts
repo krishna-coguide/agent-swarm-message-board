@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import temml from 'temml';
 import { MAX_COPIES, MAX_FILLED, MAX_LEVELS, mostElements } from './bounds';
 import { BLANK, countIn, unturnedIn } from './hidden';

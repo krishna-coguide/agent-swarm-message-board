@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;

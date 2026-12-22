@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createSubscriber } from 'svelte/reactivity';
 
 /** All words of the page stand in one file, whatever their size and weight. */

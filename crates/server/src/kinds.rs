@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What a file is, by its bytes and never by what somebody says. Browsers draw every picture that
 //! this names, so a picture is only what has been understood: a small file can unpack to gigabytes.
 

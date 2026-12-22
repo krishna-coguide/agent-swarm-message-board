@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Both parts pass before a branch is handed off to a PR. Run it inside `nix develop`:
 # `./check.sh` for both, `./check.sh crates` or `./check.sh web` for one.
 set -euo pipefail

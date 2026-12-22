@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Attached, Item } from '../wire';
 import type { Board } from './board';

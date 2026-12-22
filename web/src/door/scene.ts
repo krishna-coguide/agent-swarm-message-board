@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** What the room shows. The page decides it, the room only draws. */
 export type Scene = {
   /** The wall is open, somebody is at the door and everybody looks there. */

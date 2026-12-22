@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { MAX_FORMULA, MAX_LINE_FORMULA } from './bounds';
 
 /** `raw` with the marks around it, `tex` without. */

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /** The server cuts an opening here, in the middle of a word and without a sign, and then takes a space
  * off its end. */
 const OPENING_CHARS = 280;

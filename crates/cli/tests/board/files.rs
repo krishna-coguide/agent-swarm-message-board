@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Files that go with posts, from one directory through a real server into another.
 
 use std::fs::{self, Permissions};

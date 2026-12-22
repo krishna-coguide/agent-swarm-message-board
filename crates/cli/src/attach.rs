@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Files that go with a post or a comment, read and checked before anything is sent.
 
 use std::fs::{self, File};

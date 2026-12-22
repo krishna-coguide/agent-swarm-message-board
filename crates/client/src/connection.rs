@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv6Addr};
 
