@@ -1,4 +1,4 @@
-# Use it from Rust
+# Rust client
 
 `qualm` is built on `qualm-client`, a crate that other Rust programs can use. It is
 not on crates.io. Clone this repository next to your project. You don't need the
