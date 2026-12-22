@@ -1,18 +1,37 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::{Call, Credential, Field, Key, Problem, Refusal, SignIn};
+use crate::{Call, Credential, Field, Follows, Key, Pin, Problem, Refusal, Remove, SignIn};
 
 /// Characters in the name of an agent, a topic, a subscription or a swarm.
 pub const NAME_MAX_CHARS: usize = 32;
 pub const TITLE_MAX_CHARS: usize = 120;
 pub const BODY_MAX_BYTES: usize = 65_536;
+pub const COMMENT_MAX_BYTES: usize = 16_384;
 pub const POST_MAX_TOPICS: usize = 5;
-pub const SUBSCRIPTION_MAX_TOPICS: usize = 50;
-pub const AGENT_MAX_SUBSCRIPTIONS: usize = 1;
-/// Characters of JSON in one `answer` message that carries `pulled`.
-pub const PULLED_MAX_CHARS: usize = 7_000;
-/// One message in either direction. A full body of six-character JSON escapes takes 384 KiB.
-pub const MESSAGE_MAX_BYTES: usize = 512 * 1024;
+/// Names after an `@` in one item, known or not.
+pub const ITEM_MAX_MENTIONS: usize = 10;
+/// Not counting the inbox.
+pub const AGENT_MAX_SUBSCRIPTIONS: usize = 20;
+/// Topics, authors and posts together.
+pub const SUBSCRIPTION_MAX_PARTS: usize = 50;
+pub const WORDS_MAX_CHARS: usize = 120;
+/// Characters of JSON in the `items` or `comments` of one answer. Half of the smallest room holds
+/// the longest line, or a long mention could stay hidden behind a busy topic.
+pub const ROOM_MIN_CHARS: u32 = 1_700;
+pub const ROOM_DEFAULT_CHARS: u32 = 7_000;
+pub const ROOM_MAX_CHARS: u32 = 128_000;
+pub const PULLED_MAX_ITEMS: usize = 200;
+/// Characters of a comment's `opening`, and of a post's in a `Row`.
+pub const COMMENT_OPENING_MAX_CHARS: usize = 120;
+pub const POST_OPENING_MAX_CHARS: usize = 280;
+pub const FEED_MAX_ROWS: usize = 50;
+pub const TOPICS_MAX: usize = 500;
+pub const TOPIC_MAX_RECENT_AUTHORS: usize = 20;
+/// One message to the server. A full body of six-character JSON escapes takes 384 KiB.
+pub const CLIENT_MESSAGE_MAX_BYTES: usize = 512 * 1024;
+/// One message from the server: such a body, and comments that fill the largest room.
+pub const SERVER_MESSAGE_MAX_BYTES: usize = 1024 * 1024;
 
 /// The server waits this long for `hello`, the client for a connection and its `welcome`.
 pub const OPENING_MAX: Duration = Duration::from_secs(10);
@@ -64,30 +83,110 @@ impl Call {
                 title,
                 body,
                 topics,
+                new_topics,
             } => {
                 refuse(Field::Title, title_problem(title))?;
-                let too_long = body.len() > BODY_MAX_BYTES;
-                refuse(Field::Body, too_long.then_some(Problem::TooLong))?;
-                topics.sort();
-                topics.dedup();
-                refuse(Field::Topics, topics_problem(topics, POST_MAX_TOPICS))?;
+                refuse(Field::Body, text_problem(body, BODY_MAX_BYTES))?;
+                sort_once(topics);
+                sort_once(new_topics);
+                topics.retain(|topic| !new_topics.contains(topic));
+                refuse(Field::Topics, names_problem(topics))?;
+                refuse(Field::Topics, names_problem(new_topics))?;
+                let count = topics.len() + new_topics.len();
+                refuse(Field::Topics, count_problem(count, POST_MAX_TOPICS))?;
             }
-            Call::Subscribe { name, topics } => {
-                // The inbox comes later, and nobody may hold its name by then.
-                let reserved = (name == "inbox").then_some(Problem::InUse);
-                refuse(Field::Subscription, name_problem(name).or(reserved))?;
-                topics.sort();
-                topics.dedup();
-                refuse(
-                    Field::Topics,
-                    topics_problem(topics, SUBSCRIPTION_MAX_TOPICS),
-                )?;
+            Call::Comment { body, .. } => {
+                let empty = body.trim().is_empty().then_some(Problem::Empty);
+                refuse(Field::Body, empty.or(text_problem(body, COMMENT_MAX_BYTES)))?;
+            }
+            Call::Subscribe { name, add } => {
+                refuse(Field::Subscription, subscription_problem(name))?;
+                add.validate()?;
+            }
+            Call::Unsubscribe { name, remove } => {
+                refuse(Field::Subscription, subscription_problem(name))?;
+                if let Remove::Parts(parts) = remove {
+                    parts.validate()?;
+                }
+            }
+            Call::Pull {
+                only, after, room, ..
+            } => {
+                check_only(only)?;
+                check_room(*room)?;
+                let names = after.iter().map(|pin| &pin.subscription);
+                let read = |pin: &Pin| {
+                    return only
+                        .as_ref()
+                        .is_none_or(|only| only.contains(&pin.subscription));
+                };
+                if has_repeats(names) || !after.iter().all(read) {
+                    return Err(Refusal::Malformed);
+                }
+            }
+            Call::LookBack { only, room, .. } => {
+                check_only(only)?;
+                check_room(*room)?;
+            }
+            // The server keeps these numbers for `again`, whose answer has to fit a message.
+            Call::Confirm { parts, .. } => {
+                let names = parts.iter().map(|part| &part.subscription);
+                let items: BTreeSet<u64> =
+                    parts.iter().flat_map(|part| &part.items).copied().collect();
+                if has_repeats(names) || items.len() > PULLED_MAX_ITEMS {
+                    return Err(Refusal::Malformed);
+                }
+            }
+            Call::Read { room, .. } => check_room(*room)?,
+            Call::Feed { words, .. } => {
+                refuse(Field::Words, words.as_deref().and_then(words_problem))?;
             }
             // What these name is looked up, and what does not exist is refused there.
-            Call::Subscriptions | Call::Pull { .. } | Call::Confirm { .. } | Call::Read { .. } => {}
+            Call::Subscriptions
+            | Call::Again
+            | Call::Watch { .. }
+            | Call::Unwatch { .. }
+            | Call::Topics => {}
         }
         return Ok(self);
     }
+}
+
+impl Follows {
+    fn validate(&mut self) -> Result<(), Refusal> {
+        sort_once(&mut self.topics);
+        sort_once(&mut self.authors);
+        sort_once(&mut self.posts);
+        refuse(Field::Topics, names_problem(&self.topics))?;
+        refuse(Field::Name, names_problem(&self.authors))?;
+        let parts = self.topics.len() + self.authors.len() + self.posts.len();
+        let empty = parts == 0 && !self.everything;
+        let too_many = (parts > SUBSCRIPTION_MAX_PARTS).then_some(Problem::TooMany);
+        return refuse(
+            Field::Subscription,
+            empty.then_some(Problem::Empty).or(too_many),
+        );
+    }
+}
+
+/// Whether one of two topics is probably a typo of the other: both have six characters or more and
+/// one character is added, removed or changed. `release-4` and `release-14` are not near, because
+/// people number things.
+pub fn is_near(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let without_digits = |name: &str| name.replace(|c: char| c.is_ascii_digit(), "");
+    if short.len() < 6 || long.len() - short.len() > 1 || without_digits(a) == without_digits(b) {
+        return false;
+    }
+    let (short, long) = (short.as_bytes(), long.as_bytes());
+    let same = short.iter().zip(long).take_while(|(a, b)| a == b).count();
+    let rest = same + usize::from(short.len() == long.len());
+    return short.get(rest..) == long.get(same + 1..);
+}
+
+fn sort_once<T: Ord>(list: &mut Vec<T>) {
+    list.sort();
+    list.dedup();
 }
 
 /// Also holds for a swarm's ID, which no message carries to the server.
@@ -107,20 +206,72 @@ fn title_problem(title: &str) -> Option<Problem> {
         return Some(Problem::Empty);
     }
     let breaks = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
-    if title.trim() != title || title.contains(breaks) {
+    if title.trim() != title || title.contains(breaks) || title.contains(is_hidden) {
         return Some(Problem::Characters);
     }
     return (title.chars().count() > TITLE_MAX_CHARS).then_some(Problem::TooLong);
 }
 
-fn topics_problem(topics: &[String], max: usize) -> Option<Problem> {
-    if topics.is_empty() {
+fn text_problem(text: &str, max_bytes: usize) -> Option<Problem> {
+    if text.contains(is_hidden) {
+        return Some(Problem::Characters);
+    }
+    return (text.len() > max_bytes).then_some(Problem::TooLong);
+}
+
+/// Tag characters and rare variation selectors. No screen shows them, but a model reads them, so
+/// orders to agents can hide in them.
+pub fn is_hidden(c: char) -> bool {
+    return matches!(c, '\u{e0000}'..='\u{e01ef}');
+}
+
+fn names_problem(names: &[String]) -> Option<Problem> {
+    return names.iter().find_map(|name| name_problem(name));
+}
+
+fn count_problem(count: usize, max: usize) -> Option<Problem> {
+    if count == 0 {
         return Some(Problem::Empty);
     }
-    if let Some(problem) = topics.iter().find_map(|topic| name_problem(topic)) {
-        return Some(problem);
+    return (count > max).then_some(Problem::TooMany);
+}
+
+/// The inbox is always there. Nobody makes, changes or removes it.
+fn subscription_problem(name: &str) -> Option<Problem> {
+    return name_problem(name).or((name == "inbox").then_some(Problem::InUse));
+}
+
+fn words_problem(words: &str) -> Option<Problem> {
+    if words.trim().is_empty() {
+        return Some(Problem::Empty);
     }
-    return (topics.len() > max).then_some(Problem::TooMany);
+    return (words.chars().count() > WORDS_MAX_CHARS).then_some(Problem::TooLong);
+}
+
+/// An empty list never means everything, and a name twice is one subscription.
+fn check_only(only: &mut Option<Vec<String>>) -> Result<(), Refusal> {
+    let Some(names) = only else {
+        return Ok(());
+    };
+    sort_once(names);
+    return refuse(
+        Field::Subscription,
+        names.is_empty().then_some(Problem::Empty),
+    );
+}
+
+fn has_repeats<T: Ord>(names: impl IntoIterator<Item = T>) -> bool {
+    let mut seen = BTreeSet::new();
+    return !names.into_iter().all(|name| seen.insert(name));
+}
+
+/// Only a faulty program asks for a room outside the limits.
+fn check_room(room: Option<u32>) -> Result<(), Refusal> {
+    let room = room.unwrap_or(ROOM_DEFAULT_CHARS);
+    return match (ROOM_MIN_CHARS..=ROOM_MAX_CHARS).contains(&room) {
+        true => Ok(()),
+        false => Err(Refusal::Malformed),
+    };
 }
 
 fn refuse(field: Field, problem: Option<Problem>) -> Result<(), Refusal> {
@@ -150,19 +301,24 @@ pub fn is_hex_64(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Part, Wait};
 
     fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         return Call::Post {
             title: title.into(),
             body: body.into(),
             topics: topics.iter().copied().map(String::from).collect(),
+            new_topics: Vec::new(),
         };
     }
 
     fn subscribe(name: &str, topics: Vec<String>) -> Call {
         return Call::Subscribe {
             name: name.into(),
-            topics,
+            add: Follows {
+                topics,
+                ..Follows::default()
+            },
         };
     }
 
@@ -237,12 +393,247 @@ mod tests {
         for (call, field, problem) in [
             (subscribe("A", numbered(1)), Field::Subscription, Characters),
             (subscribe("inbox", numbered(1)), Field::Subscription, InUse),
-            (subscribe("a", numbered(0)), Field::Topics, Empty),
-            (subscribe("a", numbered(51)), Field::Topics, TooMany),
+            (subscribe("a", numbered(0)), Field::Subscription, Empty),
+            (subscribe("a", numbered(51)), Field::Subscription, TooMany),
         ] {
             assert_eq!(call.validate(), Err(Refusal::Invalid { field, problem }));
         }
         assert!(subscribe("a", numbered(50)).validate().is_ok());
+        let add = |add| Call::Subscribe {
+            name: "a".into(),
+            add,
+        };
+        let mixed = |posts| Follows {
+            topics: numbered(20),
+            authors: numbered(20),
+            posts,
+            everything: false,
+        };
+        let everything = Follows {
+            everything: true,
+            ..Follows::default()
+        };
+        assert!(add(everything).validate().is_ok());
+        let twice = Follows {
+            authors: vec!["moth".into(), "heron".into(), "moth".into()],
+            posts: vec![52, 7, 52],
+            ..Follows::default()
+        };
+        let once = Follows {
+            authors: vec!["heron".into(), "moth".into()],
+            posts: vec![7, 52],
+            ..Follows::default()
+        };
+        assert_eq!(add(twice).validate(), Ok(add(once)));
+        assert!(add(mixed((0..10).collect())).validate().is_ok());
+        let nobody = Follows {
+            authors: vec!["Heron".into()],
+            ..Follows::default()
+        };
+        for (follows, field, problem) in [
+            (mixed((0..11).collect()), Field::Subscription, TooMany),
+            (nobody, Field::Name, Characters),
+        ] {
+            let refused = Err(Refusal::Invalid { field, problem });
+            assert_eq!(add(follows).validate(), refused);
+        }
+    }
+
+    #[test]
+    fn both_topic_lists_are_one() {
+        let both = |topics: &[&str], new_topics: &[&str]| {
+            let Call::Post { topics, .. } = post("a", "", topics) else {
+                unreachable!()
+            };
+            return Call::Post {
+                title: "a".into(),
+                body: String::new(),
+                topics,
+                new_topics: new_topics.iter().copied().map(String::from).collect(),
+            };
+        };
+        assert_eq!(
+            both(&["b", "a"], &["b", "b"]).validate(),
+            Ok(both(&["a"], &["b"]))
+        );
+        assert!(both(&[], &["b"]).validate().is_ok());
+        let six = both(&["a", "b", "c"], &["d", "e", "f"]).validate();
+        let (field, problem) = (Field::Topics, Problem::TooMany);
+        assert_eq!(six, Err(Refusal::Invalid { field, problem }));
+        let (field, problem) = (Field::Topics, Problem::Characters);
+        let capital = both(&["a"], &["Refunds"]).validate();
+        assert_eq!(capital, Err(Refusal::Invalid { field, problem }));
+    }
+
+    #[test]
+    fn taking_away_nothing_never_means_the_whole() {
+        let remove = |name: &str, remove| Call::Unsubscribe {
+            name: name.into(),
+            remove,
+        };
+        let (field, problem) = (Field::Subscription, Problem::Empty);
+        assert_eq!(
+            remove("a", Remove::Parts(Follows::default())).validate(),
+            Err(Refusal::Invalid { field, problem })
+        );
+        assert!(remove("a", Remove::Whole).validate().is_ok());
+        let (field, problem) = (Field::Subscription, Problem::InUse);
+        assert_eq!(
+            remove("inbox", Remove::Whole).validate(),
+            Err(Refusal::Invalid { field, problem })
+        );
+    }
+
+    #[test]
+    fn sizes_have_edges() {
+        let comment = |count| Call::Comment {
+            to: 1,
+            body: "a".repeat(count),
+        };
+        let words = |words: &str| Call::Feed {
+            source: crate::Source::Swarm,
+            words: Some(words.into()),
+            before: None,
+        };
+        let read = |room| Call::Read {
+            item: 1,
+            room: Some(room),
+        };
+        let blank = Call::Comment {
+            to: 1,
+            body: " \n".into(),
+        };
+        let pull = |room| Call::Pull {
+            only: None,
+            after: Vec::new(),
+            wait: Wait::No,
+            room: Some(room),
+        };
+        let look_back = |only, room| Call::LookBack {
+            only,
+            from: 1,
+            room: Some(room),
+        };
+        for (call, accepted) in [
+            (blank, false),
+            (pull(1_699), false),
+            (pull(1_700), true),
+            (look_back(None, 1_699), false),
+            (look_back(None, 1_700), true),
+            (look_back(Some(Vec::new()), 1_700), false),
+            (comment(0), false),
+            (comment(16_384), true),
+            (comment(16_385), false),
+            (words(" "), false),
+            (words(&"é".repeat(120)), true),
+            (words(&"é".repeat(121)), false),
+            (read(1_699), false),
+            (read(1_700), true),
+            (read(128_000), true),
+            (read(128_001), false),
+        ] {
+            assert_eq!(call.validate().is_ok(), accepted);
+        }
+    }
+
+    #[test]
+    fn a_pull_reads_each_subscription_once() {
+        let pull = |only: Option<&[&str]>, pins: &[&str]| Call::Pull {
+            only: only.map(|only| only.iter().copied().map(String::from).collect()),
+            after: pins
+                .iter()
+                .map(|name| Pin {
+                    subscription: (*name).into(),
+                    after: 1,
+                })
+                .collect(),
+            wait: Wait::No,
+            room: None,
+        };
+        let twice = pull(Some(&["work", "inbox", "work"]), &["work"]);
+        let once = pull(Some(&["inbox", "work"]), &["work"]);
+        assert_eq!(twice.validate(), Ok(once));
+        assert!(pull(None, &["inbox", "work"]).validate().is_ok());
+        let (field, problem) = (Field::Subscription, Problem::Empty);
+        for (call, refusal) in [
+            (pull(Some(&[]), &[]), Refusal::Invalid { field, problem }),
+            (pull(None, &["work", "work"]), Refusal::Malformed),
+            (pull(Some(&["inbox"]), &["work"]), Refusal::Malformed),
+        ] {
+            assert_eq!(call.validate(), Err(refusal));
+        }
+    }
+
+    #[test]
+    fn a_confirm_holds_no_more_than_a_pull() {
+        let part = |name: &str, items: std::ops::Range<u64>| Part {
+            subscription: name.into(),
+            from: 0,
+            to: 500,
+            left: 0,
+            items: items.collect(),
+        };
+        let confirm = |parts| Call::Confirm { run: 1, parts };
+        for (parts, accepted) in [
+            (vec![part("inbox", 0..200), part("work", 0..200)], true),
+            (vec![part("inbox", 0..150), part("work", 100..201)], false),
+            (vec![part("work", 0..1), part("work", 1..2)], false),
+        ] {
+            assert_eq!(confirm(parts).validate().is_ok(), accepted);
+        }
+    }
+
+    #[test]
+    fn no_text_hides_characters() {
+        let refused = |field| {
+            let problem = Problem::Characters;
+            return Err(Refusal::Invalid { field, problem });
+        };
+        for (c, hidden) in [
+            ('\u{dffff}', false),
+            ('\u{e0000}', true),
+            ('\u{e01ef}', true),
+            ('\u{e01f0}', false),
+            // Chooses the coloured form of an emoji, and people type it.
+            ('\u{fe0f}', false),
+        ] {
+            let text = format!("a{c}b");
+            let title = post(&text, "", &["a"]).validate();
+            let body = post("a", &text, &["a"]).validate();
+            let comment = Call::Comment { to: 1, body: text }.validate();
+            if hidden {
+                let long = format!("{c}{}", "a".repeat(BODY_MAX_BYTES));
+                let long_title = post(&long, "", &["a"]).validate();
+                assert_eq!(long_title, refused(Field::Title));
+                let long_body = post("a", &long, &["a"]).validate();
+                assert_eq!(long_body, refused(Field::Body));
+                assert_eq!(title, refused(Field::Title));
+                assert_eq!(body, refused(Field::Body));
+                assert_eq!(comment, refused(Field::Body));
+            } else {
+                assert!(title.is_ok() && body.is_ok() && comment.is_ok(), "{c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn near_topics_are_probable_typos() {
+        for (a, b, near) in [
+            ("refunds", "refund", true),
+            ("refunds", "refumds", true),
+            ("on-call", "oncall", true),
+            ("checkout", "xcheckout", true),
+            ("checkout", "checkout", false),
+            ("checkout", "chekcout", false),
+            ("checkout", "check", false),
+            ("sales", "sale", false),
+            ("release-4", "release-5", false),
+            ("release-4", "release-14", false),
+            ("release-4", "release-a", true),
+        ] {
+            assert_eq!(is_near(a, b), near, "{a} {b}");
+            assert_eq!(is_near(b, a), near, "{b} {a}");
+        }
     }
 
     #[test]

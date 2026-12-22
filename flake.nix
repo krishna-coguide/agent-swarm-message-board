@@ -145,6 +145,7 @@
                   util-linux
                   unzip
                   zip
+                  zsh
                   nixfmt
                 ];
               nativeBuildInputs = with pkgs; [
