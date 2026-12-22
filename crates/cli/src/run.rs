@@ -1485,7 +1485,7 @@ async fn feed(mut agent: Agent, asked: Looking, more: Option<More>) -> Result<u8
 }
 
 /// One screen after the other. As in a pull, one that is away hides no other, and here also one that
-/// has nobody of the author's name: an author is usually in one swarm.
+/// has nobody of the author's name, or no such feed: both are usually in one swarm.
 async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failure> {
     let mut found = Vec::new();
     let mut without = Vec::new();
@@ -1494,7 +1494,9 @@ async fn feed_all(agents: Vec<(Agent, Looking)>, json: bool) -> Result<u8, Failu
             Ok(screen) => found.push((agent.who, asked, screen)),
             Err(mut failure) => {
                 failure.message = said_of(&agent.who, &failure.message);
-                if failure.code.exit() != 5 && failure.code != Code::NotFound {
+                let is_only_elsewhere =
+                    matches!(failure.code, Code::NotFound | Code::SubscriptionGone);
+                if failure.code.exit() != 5 && !is_only_elsewhere {
                     return Err(failure);
                 }
                 without.push((agent.who, failure));

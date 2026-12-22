@@ -320,6 +320,23 @@ fn two_swarms_are_read_at_once_and_one_does_not_hide_the_other() {
     let nobody = "atlas/reviewer: Nobody here is called moth.\n";
     assert!(said.err.starts_with(nobody), "{}", said.err);
     assert_eq!(by("owl").code, Some(2));
+    // And a feed that only one of them has, with something in it or not.
+    let flour = ["subscribe", "empty", "--topic", "flour", "--as", "reviewer"];
+    shell.succeed(&flour);
+    let of = |name| shell.run(&[&feed[..], &[name]].concat());
+    assert_eq!(of("empty").code, Some(0));
+    assert_eq!(of("nobodys").code, Some(2));
+    let said = of("work");
+    assert_eq!(said.code, Some(0));
+    assert!(
+        said.out
+            .starts_with("Posts and comments in your feed work, best first, for atlas/reviewer.")
+    );
+    assert!(
+        said.err.starts_with("sales/lead: You have no feed work."),
+        "{}",
+        said.err
+    );
 
     shell.succeed(&["pull", "--skip", "--as", "reviewer"]);
     mention("Did the shop call back, @lead?");
