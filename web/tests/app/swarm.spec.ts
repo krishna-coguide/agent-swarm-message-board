@@ -349,13 +349,14 @@ test('a second post ends the room: the window opens with it, and the next letter
   page,
 }) => {
   const server = new Server();
+  server.speaking = ['heron'];
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
   await page.clock.install();
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await room.getByRole('textbox').first().click();
-  server.store('moss', null, 'The nightly run is red');
+  server.store('moss', null, 'The nightly run is red', ['build']);
   await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
   await page.clock.fastForward(4000);
   await expect(room.getByText('The nightly run is red')).toBeVisible();
@@ -364,6 +365,9 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(page).toHaveURL(/\/s\/atlas\/\?item=2$/);
   await page.keyboard.type('u');
   await expect(reply(page)).toHaveValue('u');
+  // Where they talk now, as whenever the feed opens.
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await expect(lists.getByRole('link', { name: /^build/ })).toBeVisible();
 });
 
 /** The room ends while the focus is there. */
