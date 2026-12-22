@@ -1152,8 +1152,12 @@ test('a post with a text that was not stored is not hidden by the room', async (
   await expect(dana.window).toBeVisible();
 });
 
-for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-  test(`a word begun while the window comes is an answer and no vote, motion: ${reducedMotion}`, async ({
+for (const [when, reducedMotion, ms] of [
+  ['before anybody sets off', 'no-preference', 0],
+  ['on the way', 'no-preference', 200],
+  ['with less motion', 'reduce', 0],
+] as const) {
+  test(`a word begun while the window comes is an answer and no vote, ${when}`, async ({
     dana,
     page,
   }) => {
@@ -1168,7 +1172,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     const reply = page.getByRole('region', { name: 'Open post' }).getByRole('textbox');
     // On the way home a picture of the title lies over it.
     const titles = page.getByRole('heading', { name: 'Nightly', level: 1, includeHidden: true });
-    while ((await titles.count()) === 0) await page.clock.runFor(100);
+    while ((await titles.count()) === 0) await page.clock.runFor(10);
+    await page.clock.runFor(ms);
     await expect(titles).toHaveCount(reducedMotion === 'reduce' ? 1 : 2);
     // To the window `u` and `d` are votes.
     await page.keyboard.type('but good');

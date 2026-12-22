@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { cubicInOut, linear } from 'svelte/easing';
   import { Tween } from 'svelte/motion';
   import { HOME_MS } from './ways';
@@ -14,7 +14,14 @@
   // Once everybody is home the window comes through.
   const FADE_MS = 150;
   const passed = new Tween(0, { duration: HOME_MS + FADE_MS, easing: linear });
-  void passed.set(HOME_MS + FADE_MS).then(() => onend());
+  // With the first frame the whole window is drawn, which can take long. The way begins after it, or
+  // nobody would see from where each one sets off.
+  onMount(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void passed.set(HOME_MS + FADE_MS).then(() => onend()));
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 </script>
 
 <!-- The window stands under it, whole and untouched, and hears every key and press: to take this away
