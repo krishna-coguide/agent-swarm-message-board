@@ -306,6 +306,11 @@
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
+    goToEnd();
+  }
+
+  /** The last comment stands above the field. */
+  function goToEnd(): void {
     const comments = scroll?.querySelector('.comments');
     if (!scroll || !comments) return;
     // It grows once more when its text is drawn.
@@ -315,6 +320,21 @@
     });
     watcher.observe(comments);
   }
+
+  /** She has asked for the newest, and they are not there yet. */
+  let isGoingToNewest = $state(false);
+  $effect(() => {
+    if (!isGoingToNewest || isOpenEnded) return;
+    isGoingToNewest = false;
+    goToEnd();
+    // What she pressed is gone, so the keyboard goes on from there. Not if she writes by now: the
+    // next letters would be keys.
+    if (document.activeElement !== document.body) return;
+    const newest = [...(scroll?.querySelectorAll<HTMLElement>('[data-comment]') ?? [])].at(-1);
+    if (!newest) return;
+    newest.tabIndex = -1;
+    newest.focus({ preventScroll: true });
+  });
 
   /** Runs once every text is drawn. */
   const triesRoom: Attachment = (element) => {
@@ -461,6 +481,10 @@
             where={whereIs(index)}
             asker={found?.author}
             lines={linesAt(steps, index)}
+            onnewest={() => {
+              isGoingToNewest = true;
+              part.readLast();
+            }}
           />
         {:else}
           <div {@attach (!isComment || isTried) && readOnceSeen(part)}>
@@ -667,10 +691,6 @@
 
     &:global([aria-pressed='true']) {
       color: var(--text-3);
-    }
-
-    &::after {
-      inset: -12px;
     }
   }
 

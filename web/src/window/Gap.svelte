@@ -9,8 +9,10 @@
     asker: string | undefined;
     /** The steps whose line runs past it, as in a comment. */
     lines: number[];
+    /** Loads the newest and goes there. */
+    onnewest: () => void;
   };
-  let { gap, where, asker, lines }: Props = $props();
+  let { gap, where, asker, lines, onnewest }: Props = $props();
 
   // One press brings so many at most.
   const NEAREST = 20;
@@ -41,7 +43,7 @@
   {/if}
   <hr />
   {#if where === 'later' && !words}
-    <button type="button" class="newest" onclick={() => gap.readLast()}>Go to the newest</button>
+    <button type="button" class="newest" onclick={onnewest}>Go to the newest</button>
   {/if}
 </div>
 
