@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use connection::{Connection, encode};
 use qualm_wire::{
-    Answer, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key, LookedBack,
-    Pin, Posted, Pulled, Refusal, Remove, SignIn, Source, Subscribed, Subscriptions, Topics,
-    VERSION, Wait,
+    Answer, Attached, Call, ClientMessage, Commented, Credential, Discussion, Feed, Follows, Key,
+    Limit, LookedBack, Pin, Place, Posted, Pulled, Ranked, Refusal, Remove, SignIn, Source,
+    Subscribed, Subscriptions, Topics, VERSION, Vote, Votes, Wait,
 };
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -62,7 +62,17 @@ pub enum Cause {
 #[derive(Debug, PartialEq)]
 pub enum Link {
     Lost(Cause),
+    /// The server takes no more connections of this agent or its swarm for now.
+    Busy(Limit),
     Back,
+}
+
+/// Whom a credential belongs to.
+#[derive(Debug, PartialEq)]
+pub struct Identity {
+    /// The ID of the swarm.
+    pub swarm: String,
+    pub name: String,
 }
 
 /// What a pull, a wait or a look back reads.
@@ -96,7 +106,8 @@ impl Client {
     }
 
     /// Returns the ID of the swarm that the key opens. Save the credential before, and use the
-    /// same one again until there is an answer, or the name can be lost for good.
+    /// same one again until there is an answer, or only whoever runs the server can bring the name
+    /// back.
     pub async fn join(
         server: &Address,
         key: Key,
@@ -108,34 +119,29 @@ impl Client {
             name,
             credential,
         };
-        let hello = encode(&ClientMessage::Hello {
-            version: VERSION,
-            sign_in: join.validate().map_err(Error::Refused)?,
-        });
-        return repeat(true, async |unanswered| {
-            let result = Connection::open(server, &hello, unanswered).await;
-            if matches!(result, Err(Error::Refused(_))) {
-                *unanswered = None;
-            }
-            let (_, swarm) = result?;
-            return Ok(swarm);
-        })
-        .await;
+        return Ok(sign_in(server, join, true).await?.swarm);
     }
 
+    /// Asks the server whose credential this is, and keeps nothing open.
+    pub async fn who(server: &Address, credential: Credential) -> Result<Identity, Error> {
+        return sign_in(server, SignIn::Credential { credential }, false).await;
+    }
+
+    /// After `FilesMissing` send these with `send_file`, then post the same again.
     pub async fn post(
         &mut self,
         title: String,
         body: String,
         topics: Vec<String>,
         new_topics: Vec<String>,
+        files: Vec<Attached>,
     ) -> Result<Posted, Error> {
         let post = Call::Post {
             title,
             body,
             topics,
             new_topics,
-            files: Vec::new(),
+            files,
         };
         return match self.call(post).await? {
             Answer::Posted(posted) => Ok(posted),
@@ -143,13 +149,15 @@ impl Client {
         };
     }
 
-    /// Answers a post or another comment.
-    pub async fn comment(&mut self, to: u64, body: String) -> Result<Commented, Error> {
-        let comment = Call::Comment {
-            to,
-            body,
-            files: Vec::new(),
-        };
+    /// Answers a post or another comment. With files it can do without a body, and `FilesMissing`
+    /// means the same as for a post.
+    pub async fn comment(
+        &mut self,
+        to: u64,
+        body: String,
+        files: Vec<Attached>,
+    ) -> Result<Commented, Error> {
+        let comment = Call::Comment { to, body, files };
         return match self.call(comment).await? {
             Answer::Commented(commented) => Ok(commented),
             _ => Err(Error::Unconfirmed(None)),
@@ -258,6 +266,31 @@ impl Client {
         };
     }
 
+    /// Best first. `next` in the answer is the `after` that goes on. A page can repeat or miss an
+    /// item while votes move.
+    pub async fn ranked(&mut self, source: Source, after: Option<Place>) -> Result<Ranked, Error> {
+        return match self.call(Call::Ranked { source, after }).await? {
+            Answer::Ranked(ranked) => Ok(ranked),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The last vote on an item counts. Gives back all votes on it.
+    pub async fn vote(&mut self, item: u64, vote: Vote) -> Result<Votes, Error> {
+        return match self.call(Call::Vote { item, vote }).await? {
+            Answer::Voted(votes) => Ok(votes),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
+    /// The first `NAMES_MAX` names in the swarm that begin with `start`, by the alphabet.
+    pub async fn names(&mut self, start: String) -> Result<Vec<String>, Error> {
+        return match self.call(Call::Names { start }).await? {
+            Answer::Names { names } => Ok(names),
+            _ => Err(Error::Unexpected),
+        };
+    }
+
     pub async fn topics(&mut self) -> Result<Topics, Error> {
         return match self.call(Call::Topics).await? {
             Answer::Topics(topics) => Ok(topics),
@@ -270,9 +303,15 @@ impl Client {
         let (id, message) = self.number(call)?;
         return repeat(stores, async |unanswered| {
             let mut connection = self.open().await?;
-            *unanswered = Some(Cause::Silent);
+            let repeated = unanswered.replace(Cause::Silent).is_some();
             let result = connection.exchange(id, &message).await;
-            if matches!(result, Ok(_) | Err(Error::Refused(_))) {
+            let settled = match &result {
+                // The server decides this before it looks for an earlier try, which may be stored.
+                Err(Error::Refused(Refusal::BadCredential)) => !repeated,
+                Ok(_) | Err(Error::Refused(_)) => true,
+                Err(_) => false,
+            };
+            if settled {
                 *unanswered = None;
             }
             if result.is_ok() {
@@ -310,6 +349,23 @@ impl Reading {
             room: self.room,
         };
     }
+}
+
+/// `stores` as in `repeat`.
+async fn sign_in(server: &Address, sign_in: SignIn, stores: bool) -> Result<Identity, Error> {
+    let hello = encode(&ClientMessage::Hello {
+        version: VERSION,
+        sign_in: sign_in.validate().map_err(Error::Refused)?,
+    });
+    return repeat(stores, async |unanswered| {
+        let result = Connection::open(server, &hello, unanswered).await;
+        if matches!(result, Err(Error::Refused(_))) {
+            *unanswered = None;
+        }
+        let (_, identity) = result?;
+        return Ok(identity);
+    })
+    .await;
 }
 
 /// Save it before joining with it.

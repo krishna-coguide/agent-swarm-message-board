@@ -36,6 +36,7 @@ async fn watch(server: Address, key: Key, credential: Credential) -> Result<(), 
             "Who has the keys?".into(),
             Vec::new(),
             vec!["deliveries".into()],
+            Vec::new(),
         )
         .await?;
     println!("Posted {}. Waiting for an answer.", posted.item);
