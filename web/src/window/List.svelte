@@ -35,11 +35,10 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { addressOf } from '../router';
+  import { addressOf, topicIn } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
-  import { emptyTopicIn } from '../parts/emptyTopic';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Find from '../frame/Find.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -253,7 +252,7 @@
   <NewPostLink
     swarm={board.swarm}
     about={open}
-    topic={emptyTopicIn(board, view)}
+    topic={topicIn(view)}
     isPale={!groups && !isWaiting}
     {isSign}
   />
@@ -357,10 +356,11 @@
             draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
             isOpen={row.listed.item === open}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
+            round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
             hasTopic={view.source.type !== 'topic'}
             lift={isFeed && isBest && name === ALL ? best?.reasonFor(row) : null}
-            text={texts.of(row.listed.item)}
+            texts={texts.of(row.listed.item)}
             onneed={() => texts.want(row.listed.item)}
           />
         {/if}

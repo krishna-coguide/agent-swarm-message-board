@@ -2,11 +2,12 @@ import type { Board } from '../board/board';
 import { LIMITS } from '../board/contract';
 import { plainOf } from '../markdown/plain';
 
-/** The texts, without their marks, of rows that were found for a word further down than a row
- * reaches. They are read one after the other, and only as long as the row is on view. */
+/** The texts, first without their marks and then with them, of rows that were found for a word
+ * further down than a row reaches. They are read one after the other, and only as long as the row
+ * is on view. */
 export class Texts {
   readonly #board: Board;
-  #texts = $state.raw<Record<number, string>>({});
+  #texts = $state.raw<Record<number, string[]>>({});
   #wanted: number[] = [];
   #isReading = false;
 
@@ -14,7 +15,7 @@ export class Texts {
     this.#board = board;
   }
 
-  of(item: number): string | undefined {
+  of(item: number): string[] | undefined {
     return this.#texts[item];
   }
 
@@ -36,7 +37,7 @@ export class Texts {
       const { body } = answer.item;
       // Without the reader, as after an update, the marks stand among the words.
       const text = await plainOf(answer.item, new AbortController().signal).catch(() => body);
-      this.#texts = { ...this.#texts, [item]: text };
+      this.#texts = { ...this.#texts, [item]: [text, body] };
     }
     this.#isReading = false;
   }

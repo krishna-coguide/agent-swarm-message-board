@@ -133,14 +133,43 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
-  // At the foot of the list, and under what she is writing.
-  await expect(page.getByText('Qualm was updated.')).toHaveCount(2);
+  // Said once: under what she is writing, and at the foot of the list while she writes nothing.
+  const said = page.getByText('Qualm was updated.').filter({ visible: true });
+  await expect(said).toHaveCount(1);
+  await expect(page.locator('form').filter({ has: said })).toBeVisible();
+  await reply(page).fill('');
+  await expect(said).toHaveCount(1);
+  await reply(page).fill('Half a line');
   await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
   server.refusal = null;
   await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Half a line');
+});
+
+test('after an update an open page still draws its first post, and says so if it cannot', async ({
+  page,
+  server,
+}) => {
+  const post = server.store('heron', null, 'What to do');
+  post.body = 'Ask **heron** first.';
+  const openPost = () =>
+    page.evaluate((item) => void navigation.navigate(`/s/atlas/?item=${item}`), post.item);
+  const text = page.getByRole('region', { name: 'Open post' }).locator('.markdown');
+
+  await page.goto('/enter');
+  await page.waitForLoadState('networkidle');
+  await page.route('**/assets/**', (route) => route.fulfill({ status: 404 }));
+  await openPost();
+  await expect(text.locator('strong')).toHaveText('heron');
+  await expect(page.getByText('Qualm was updated.')).toHaveCount(0);
+
+  await page.unroute('**/assets/**');
+  await page.route('**/worker-*.js', (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/s/atlas/?item=${post.item}`);
+  await expect(page.getByText('Qualm was updated.').first()).toBeVisible();
+  await expect(text).toHaveText('Ask **heron** first.');
 });
 
 test('without a cookie the door stands there at once, and says welcome back only to whom it knows', async ({

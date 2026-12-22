@@ -176,13 +176,19 @@
     }
 
     > div > p,
-    :global(.markdown > p:first-child) {
+    :global(.markdown > :is(p:first-child, .source)) {
       color: var(--text-1);
+      font-family: inherit;
       font-size: var(--letter-size);
       font-weight: 600;
       letter-spacing: var(--letter-track);
       line-height: var(--letter-line);
       text-wrap: wrap;
+    }
+
+    /* Here words are only words, whatever becomes of them. */
+    :global(.markdown > .undrawn) {
+      display: none;
     }
 
     :global(.markdown > * + *) {
@@ -191,6 +197,10 @@
 
     :global(.markdown > p:first-child + *) {
       margin-top: 8px;
+    }
+
+    :global(.markdown > p.undrawn + *) {
+      margin-top: 0;
     }
 
     :global(.markdown li + li) {

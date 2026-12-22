@@ -18,8 +18,7 @@ export type Page =
   | { type: 'window'; swarm: string; view: View; file?: number }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
-  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in, if
-   * nobody has posted there. */
+  /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in. */
   | { type: 'new'; swarm: string; about: number | null; topic: string | null }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
@@ -102,6 +101,10 @@ export function addressOf(swarm: string, { source, words, item }: View): string 
 
 export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
 
+/** The open topic. A new post begins with it. */
+export const topicIn = (view: View | null): string | null =>
+  view?.source.type === 'topic' && !view.words ? view.source.name : null;
+
 export function newPostIn(
   swarm: string,
   about: number | null,
@@ -141,6 +144,15 @@ export function followLinks(show: (url: URL) => void): () => void {
   };
   navigation.addEventListener('navigate', follow);
   return () => navigation.removeEventListener('navigate', follow);
+}
+
+/** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
+ * the next Back leads on instead of in again. */
+export function goBackTo(address: string): void {
+  const { href } = new URL(address, location.href);
+  const here = 'navigation' in window ? (navigation.currentEntry?.index ?? 0) : 0;
+  if (here > 0 && navigation.entries()[here - 1]?.url === href) navigation.back();
+  else goTo(address, 'push');
 }
 
 export function goTo(address: string, history: 'push' | 'replace'): void {
