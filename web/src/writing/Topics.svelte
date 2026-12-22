@@ -15,12 +15,26 @@
     isLocked: boolean;
     onadd: (name: string) => void;
     onremove: (name: string) => void;
+    /** Missing if the server takes no files. */
+    onfiles?: ((chosen: File[]) => void) | undefined;
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
   };
-  let { chosen, topics, offeredFirst, isFirst, isLocked, onadd, onremove, onenter, onsend }: Props =
-    $props();
+  let {
+    chosen,
+    topics,
+    offeredFirst,
+    isFirst,
+    isLocked,
+    onadd,
+    onremove,
+    onfiles,
+    onenter,
+    onsend,
+  }: Props = $props();
+
+  let input = $state<HTMLInputElement>();
 
   const MOST_OFFERED = 6;
   const id = $props.id();
@@ -183,6 +197,29 @@
     >
       <Icon name="plus" size={15} />Topic
     </button>
+  {/if}
+  {#if onfiles && !isLocked}
+    <!-- The caret stays in the text: there the file goes. -->
+    <button
+      type="button"
+      class="add"
+      data-part="leaves"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => input?.click()}
+    >
+      <Icon name="plus" size={15} />File
+    </button>
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      hidden
+      onchange={({ currentTarget }) => {
+        onfiles([...(currentTarget.files ?? [])]);
+        // Or the same one could not be chosen a second time.
+        currentTarget.value = '';
+      }}
+    />
   {/if}
   {#if isFirst}<span class="first">Nobody has spoken here yet. You are the first.</span>{/if}
 </div>

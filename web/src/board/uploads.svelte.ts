@@ -1,0 +1,419 @@
+import { withoutAvif } from './avif';
+import { Calls } from './calls';
+import { answerChecks } from './checks';
+import { Connection, type Heard, socketOf } from './connection';
+import { LIMITS } from './contract';
+import { joinPieces, splitPieces } from '../parts/fileLine';
+import type { DraftFile } from './board';
+import { fileNameFor, otherNames } from './fileName';
+import { sightOf } from './picture';
+import { isOtherPhoto, type Remark, withoutPlace } from './place';
+import type { File as Kept } from '../wire';
+
+/** The part of a draft that is needed here. The bytes are never kept in the browser. */
+type Holder = { body: string; files: readonly DraftFile[] };
+
+export type UploadState =
+  | 'waiting'
+  | 'sending'
+  | 'there'
+  /** The server has it no longer, and this page never had it or cannot read it any more. */
+  | 'gone'
+  /** The server does not take it, or got something else twice. */
+  | 'failed'
+  | 'too_large'
+  | 'empty'
+  /** More than a post can have. It goes up as soon as another one is taken out. */
+  | 'too_many';
+
+/** A line of its own, so that no vote waits behind a large file. It is open only while something
+ * goes up. */
+export class Uplink {
+  private readonly calls = new Calls();
+  private connection: Connection | undefined;
+  private jobs = $state.raw(0);
+  private last: Promise<void> = Promise.resolve();
+  /** By hash, everything this page has sent up, until its text is stored. */
+  private sources: readonly { file: string; source: Blob }[];
+
+  constructor(
+    private readonly swarm: string,
+    private readonly me: string,
+    /** The line of the name before, if the same person goes on. */
+    before: Uplink | null = null,
+  ) {
+    this.sources = before?.sources ?? [];
+  }
+
+  /** Something goes up, and closing the page would lose it. */
+  get isBusy(): boolean {
+    return this.jobs > 0;
+  }
+
+  source(file: string): Blob | null {
+    return this.sources.find((known) => known.file === file)?.source ?? null;
+  }
+
+  keep(file: string, source: Blob): void {
+    this.sources = [...this.sources.filter((known) => known.file !== file), { file, source }];
+  }
+
+  forget(files: readonly DraftFile[]): void {
+    this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
+  }
+
+  /** For a text on its way whose files the server has let go. False if one of them cannot come. */
+  async bring(hashes: readonly string[]): Promise<boolean> {
+    if (!hashes.every((file) => this.source(file))) return false;
+    for (const file of hashes) {
+      const upload = new Upload('', null, { name: '', size: 0, file }, this.source(file));
+      await upload.begin(this, () => {});
+      if (upload.stage !== 'there' || upload.hash !== file) return false;
+    }
+    return true;
+  }
+
+  /** One after the other: two at once would only share the way, and both be read into memory. */
+  run(job: () => Promise<void>): Promise<void> {
+    this.jobs += 1;
+    this.connect();
+    this.last = this.last.then(job).finally(() => {
+      this.jobs -= 1;
+      if (this.jobs === 0) this.close();
+    });
+    return this.last;
+  }
+
+  /** How much of the file the server has now. Null if it refuses. After a lost connection the same
+   * part goes out again: one that does not fit is not written. */
+  async send(file: string, size: number, from: number, bytes: Uint8Array): Promise<number | null> {
+    const call = { type: 'send_part', file, size, from, bytes: inBase64(bytes) } as const;
+    const reply = await this.calls.ask(call);
+    return reply !== 'lost' && reply.type === 'has' ? reply.has : null;
+  }
+
+  /** Also when somebody has been let in again: a refusal ends a connection for good. */
+  connect(): void {
+    if (this.connection || this.jobs === 0) return;
+    const connection = new Connection(socketOf(this.swarm), {
+      welcomed: (name) => {
+        // Another name has signed in, and nothing goes out under it that this one has chosen.
+        if (name !== this.me) this.close();
+        else this.calls.connected((id, call) => connection.call(id, call));
+      },
+      heard: (message) => this.heard(message),
+      lost: () => this.calls.disconnected(),
+      shutOut: () => {
+        this.connection = undefined;
+      },
+    });
+    this.connection = connection;
+    connection.open();
+  }
+
+  /** Also for good, with the board. */
+  close(): void {
+    this.connection?.close();
+    this.connection = undefined;
+  }
+
+  private heard(message: Heard): boolean {
+    if (message.type === 'answer' && answerChecks.send_part(message.answer)) {
+      this.calls.answered(message.id, message.answer);
+      return true;
+    }
+    if (message.type !== 'refused' || message.id === null) return false;
+    this.calls.answered(message.id, { type: 'refused', refusal: message.refusal });
+    return true;
+  }
+}
+
+type Chosen = { source: File; kind: Kept['kind']; remarks: readonly Remark[] };
+
+/** One file of a text. */
+export class Upload {
+  name = $state.raw('');
+  /** As it goes up, without the place. */
+  size = $state.raw(0);
+  sent = $state.raw(0);
+  /** As the server will say it. Null for one that came back with a draft. */
+  kind = $state.raw<Kept['kind'] | null>(null);
+  /** To be said beside it before it is sent, in this order. */
+  remarks = $state.raw<readonly Remark[]>([]);
+  /** Those that were known when it was chosen. */
+  private first: readonly Remark[] = [];
+  hash = $state.raw<string | null>(null);
+  stage = $state.raw<Exclude<UploadState, 'too_many'> | 'new'>('new');
+  /** Null for one that came back with a draft and that this page never had. */
+  source = $state.raw<Blob | null>(null);
+  /** Counts how often it was begun. A run that is not the last one ends. */
+  private run = 0;
+
+  constructor(
+    name: string,
+    /** Null for one that came back with a draft: its line in the text says it. */
+    readonly isPicture: boolean | null,
+    from: Chosen | DraftFile,
+    source: Blob | null = null,
+  ) {
+    this.name = name;
+    if ('source' in from) this.take(from);
+    else [this.size, this.hash, this.source] = [from.size, from.file, source];
+  }
+
+  /** Also another time, for one that is gone. */
+  take({ source, kind, remarks }: Chosen): void {
+    this.kind = kind;
+    this.run += 1;
+    this.source = source;
+    this.first = remarks;
+    this.remarks = remarks;
+    this.size = source.size;
+    this.sent = 0;
+    this.hash = null;
+    if (this.size === 0) this.stage = 'empty';
+    else this.stage = this.size > LIMITS.file_max_bytes ? 'too_large' : 'new';
+  }
+
+  get isWrong(): boolean {
+    return this.stage === 'empty' || this.stage === 'too_large';
+  }
+
+  begin(uplink: Uplink, changed: () => void): Promise<void> {
+    this.run += 1;
+    const { run } = this;
+    this.stage = 'waiting';
+    return uplink.run(async () => {
+      if (run !== this.run) return;
+      this.stage = 'sending';
+      const stage = await this.bring(uplink, () => run !== this.run, changed);
+      if (run !== this.run) return;
+      this.stage = stage;
+      changed();
+    });
+  }
+
+  stop(): void {
+    this.run += 1;
+    if (this.stage === 'waiting' || this.stage === 'sending') this.stage = 'new';
+  }
+
+  private async bring(
+    uplink: Uplink,
+    isOver: () => boolean,
+    changed: () => void,
+  ): Promise<'there' | 'gone' | 'failed'> {
+    // Read each time: ten of them are a quarter of a gigabyte. One that was changed on the disk
+    // meanwhile cannot be read any more.
+    const own = await this.source?.arrayBuffer().catch(() => null);
+    const cut = own ? withoutPlace(new Uint8Array(own)) : null;
+    if (this.source && !cut) return 'gone';
+    if (cut) {
+      this.remarks = cut.remark ? [...this.first, cut.remark] : this.first;
+      this.size = cut.bytes.length;
+      this.hash = await sha256(cut.bytes);
+      if (this.source) uplink.keep(this.hash, this.source);
+      if (!isOver()) changed();
+    }
+    const { hash, size } = this;
+    if (hash === null) return 'gone';
+    let from = 0;
+    let isAgain = false;
+    while (!isOver()) {
+      const part = cut?.bytes.subarray(from, from + LIMITS.file_part_max_bytes);
+      const has = await uplink.send(hash, size, from, part ?? new Uint8Array());
+      if (has === null) return 'failed';
+      this.sent = has;
+      if (has === size) return 'there';
+      if (!cut) return 'gone';
+      // The server got something else under this hash, or had to make room. Once more is enough.
+      if (has <= from && isAgain) return 'failed';
+      isAgain ||= has <= from;
+      from = has;
+    }
+    return 'failed';
+  }
+}
+
+/** The files of one text. Which of them go with it the text says by its lines, so taking one out,
+ * undo, and a line cut and pasted back are all the same to them. */
+export class Uploads {
+  /** Every file this text has had since the page was opened. */
+  private had = $state.raw<readonly Upload[]>([]);
+  private wanted = $state.raw<readonly string[]>([]);
+  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
+  adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
+
+  constructor(
+    private uplink: Uplink,
+    private readonly draft: Holder,
+  ) {}
+
+  /** Whose lines in the text are files. */
+  readonly names = $derived.by(() => {
+    const had = this.had.map(({ name }) => name);
+    return [
+      ...had,
+      ...this.draft.files.map(({ name }) => name).filter((name) => !had.includes(name)),
+    ];
+  });
+
+  /** In the order of the text. */
+  readonly list = $derived.by(() =>
+    this.wanted.flatMap((name, at) => {
+      const upload = this.find(name);
+      return upload ? [{ upload, state: stateOf(upload, at) }] : [];
+    }),
+  );
+
+  /** Nothing is on its way or in the way: it can be posted. */
+  readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
+
+  /** Those that can be shown as the others will see them. One that came back with a draft is known only
+   * to the server until it is posted. */
+  get shown(): Kept[] {
+    return this.list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
+      hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
+    );
+  }
+
+  /** What goes with the post, and what the draft keeps. */
+  get attached(): DraftFile[] {
+    return this.list.flatMap(({ upload: { name, size, hash } }) =>
+      hash ? [{ name, size, file: hash }] : [],
+    );
+  }
+
+  /** Gives the files back under the names they have in this text. They go up once it has their lines. */
+  async add(files: readonly File[]): Promise<Upload[]> {
+    const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
+    this.adding = [...this.adding, ...read];
+    const chosen = await Promise.all(files.map(asSent));
+    this.adding = this.adding.filter((file) => !read.includes(file));
+    return chosen.map((file) => {
+      const isTaken = (name: string) => this.names.includes(name);
+      const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
+      const upload = new Upload(name, file.kind.type === 'picture', file);
+      this.had = [...this.had, upload];
+      return upload;
+    });
+  }
+
+  /** The same person goes on under another name. What was on its way begins anew on that line. */
+  moveTo(uplink: Uplink): void {
+    this.uplink = uplink;
+    for (const upload of this.had) upload.stop();
+    this.start();
+  }
+
+  /** For one that is gone: under the same name, at the same place. */
+  async again(name: string, chosen: File): Promise<void> {
+    this.find(name)?.take(await asSent(chosen));
+    this.start();
+  }
+
+  /** Those whose lines the text has now, in its order. */
+  keep(names: readonly string[]): void {
+    const { uplink, draft } = this;
+    draft.files = draft.files.filter(({ name }) => names.includes(name));
+    const back = draft.files
+      .filter(({ name }) => !this.find(name))
+      .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
+    this.had = [...this.had, ...back];
+    this.wanted = names;
+    for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
+    this.start();
+  }
+
+  /** The text is on its way, and the next one begins without its files. */
+  startAnew(): void {
+    this.had = [];
+    this.wanted = [];
+    this.draft.files = [];
+  }
+
+  /** Before a refused text with files of these names comes back in front of this one. A text knows a
+   * file only by its name, so those of this one get others. */
+  giveWay(taken: readonly string[]): void {
+    const { names, draft } = this;
+    const given = otherNames(names, taken, LIMITS.title_max_chars);
+    if (given.size === 0) return;
+    const renamed = <T extends { name: string }>(file: T): T => ({
+      ...file,
+      name: given.get(file.name) ?? file.name,
+    });
+    const { texts, files } = splitPieces(draft.body, names);
+    draft.body = joinPieces({ texts, files: files.map(renamed) });
+    draft.files = draft.files.map(renamed);
+    for (const upload of this.had) upload.name = given.get(upload.name) ?? upload.name;
+    this.wanted = this.wanted.map((name) => given.get(name) ?? name);
+  }
+
+  private find(name: string): Upload | undefined {
+    return this.had.find((upload) => upload.name === name);
+  }
+
+  private start(): void {
+    for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
+      if (upload.stage === 'new') upload.begin(this.uplink, this.changed);
+    }
+    this.changed();
+  }
+
+  private readonly changed = () => {
+    // A refused text may have come back while nobody has looked at its lines yet.
+    const unseen = this.draft.files.filter(({ name }) => !this.find(name));
+    this.draft.files = [...unseen, ...this.attached];
+  };
+}
+
+export type SentUploads = Pick<Uploads, 'names' | 'list' | 'adding' | 'shown'>;
+
+/** The files of a text that is on its way or refused, only to be shown. */
+export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUploads {
+  const list = files.map((file) => {
+    const upload = new Upload(file.name, null, file, uplink.source(file.file));
+    upload.stage = 'there';
+    return { upload, state: upload.stage };
+  });
+  return { names: files.map(({ name }) => name), list, adding: [], shown: [] };
+}
+
+function stateOf(upload: Upload, at: number): UploadState {
+  if (upload.isWrong) return upload.stage as UploadState;
+  if (at >= LIMITS.item_max_files) return 'too_many';
+  return upload.stage === 'new' ? 'waiting' : upload.stage;
+}
+
+/** The file as the others can see it, if there is a way. */
+async function asSent(file: File): Promise<Chosen> {
+  const { file: source, hasStopped } = await withoutAvif(file);
+  const remarks: Remark[] = hasStopped ? ['stands_still'] : [];
+  const sight = await sightOf(source);
+  if (sight && sight !== 'too_large') return { source, kind: sight, remarks };
+  const head = await source
+    .slice(0, 12)
+    .arrayBuffer()
+    .catch(() => new ArrayBuffer());
+  if (sight) remarks.push(sight);
+  else if (source.type.startsWith('image/') || isOtherPhoto(new Uint8Array(head)))
+    remarks.push('only_saved');
+  return { source, kind: { type: source.name.endsWith('.md') ? 'markdown' : 'other' }, remarks };
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  // Never memory that is shared with a worker: they come from a file.
+  const own = bytes as Uint8Array<ArrayBuffer>;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', own));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function inBase64(bytes: Uint8Array): string {
+  // As many at once as a call can take arguments.
+  const STEP = 0x8000;
+  let text = '';
+  for (let at = 0; at < bytes.length; at += STEP) {
+    text += String.fromCharCode(...bytes.subarray(at, at + STEP));
+  }
+  return btoa(text);
+}

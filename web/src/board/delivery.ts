@@ -35,12 +35,15 @@ export class Delivery {
   /** How long the server takes the same text for the same item. One minute less, because a call
    * can be slow to arrive. */
   private readonly sameItemMs: number;
+  private hasBroughtFiles = false;
 
   constructor(
     readonly letter: Letter,
     private readonly calls: Pick<Calls, 'ask'>,
     private readonly limits: Pick<typeof LIMITS, 'same_item_within_seconds' | 'room_min_chars'>,
     private readonly newest: () => number,
+    /** Sends files once more, by their hashes. False if one of them cannot come. */
+    private readonly bringFiles: (files: readonly string[]) => Promise<boolean>,
     /** Also when the letter has changed, so keep it each time. */
     private readonly changed: (state: State) => void,
   ) {
@@ -92,9 +95,23 @@ export class Delivery {
     clearTimeout(clock);
     if (reply === 'lost') this.changed({ type: 'unconfirmed', refusal: this.refusal });
     else if (reply.type === 'refused') {
+      if (await this.hasBroughtMissing(reply.refusal)) return this.bring(Date.now() + BY_ITSELF_MS);
       this.letter.refusal = reply.refusal;
       this.changed(reply);
     } else this.changed({ type: 'stored', answer: reply });
+  }
+
+  /** The server may have let a file go before the text came. Only once, or two who need the same
+   * room would push each other out for ever. */
+  private async hasBroughtMissing(refusal: Refusal): Promise<boolean> {
+    if (refusal.code !== 'files_missing' || this.hasBroughtFiles) return false;
+    this.hasBroughtFiles = true;
+    if (!(await this.bringFiles(refusal.files))) return false;
+    // It is certain that nothing is stored, so the time begins anew.
+    this.letter.at = Date.now();
+    this.letter.after = this.newest();
+    this.changed({ type: 'sending' });
+    return true;
   }
 
   /** Looks among what this name has written since. */
