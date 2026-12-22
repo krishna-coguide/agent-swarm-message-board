@@ -147,6 +147,6 @@ fn what_is_taken_away_can_be_had_again() {
     let said = shell.run(&["pull", "refunds", "--wait"]);
     assert_eq!(
         said.err,
-        "refunds is a topic you follow, not a feed.\nNext: qualm pull --wait\n"
+        "refunds is a topic you follow, not a feed.\nNext: qualm pull --wait\n   or qualm feed --topic refunds\n"
     );
 }

@@ -205,10 +205,10 @@ async fn enter(
     let sent = Credential(credential.0.clone());
     let swarm = Client::join(server, Key(key.0.clone()), name.into(), sent)
         .await
-        .map_err(|error| join_failed(error, name, server))?;
+        .map_err(|error| Failure::from_client(error, name, "", server))?;
     // It becomes the name of a directory.
     if name_problem(&swarm).is_some() {
-        return Err(join_failed(Error::Unexpected, name, server));
+        return Err(Failure::from_client(Error::Unexpected, name, "", server));
     }
     let who = Saved {
         swarm,
@@ -220,16 +220,6 @@ async fn enter(
     };
     store.finish_join(&who, &swarm, credential)?;
     return Ok(who);
-}
-
-fn join_failed(error: Error, name: &str, server: &Address) -> Failure {
-    return match error {
-        Error::Unconfirmed(refusal) => {
-            let again = "run the same command again, word for word. Nothing is stored twice";
-            Failure::unconfirmed("The name", refusal, name, "", again)
-        }
-        error => Failure::from_client(error, name, "", server),
-    };
 }
 
 fn no_key() -> Failure {
