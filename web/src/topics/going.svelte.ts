@@ -12,6 +12,7 @@ export class Going {
   constructor(
     private readonly typing: Typing,
     private readonly isPhone: () => boolean,
+    private readonly isAtHead: () => boolean,
   ) {}
 
   readonly follow: Attachment<HTMLElement> = (box) => {
@@ -32,21 +33,31 @@ export class Going {
     const isHit = ({ dataset }: HTMLElement) => hits.includes(dataset.topic ?? '');
     if (!this.isPhone()) {
       box.scrollTop = placeFor(first, box);
-      return;
+      // Under one letter there can be more names than fit.
+      first.scrollIntoView({ block: 'nearest' });
+      if (!this.isAtHead()) return;
+      const found = Map.groupBy(links.filter(isHit), ({ dataset }) => dataset.topic ?? '');
+      this.typing.onPage = [...found.keys()];
+      return this.look(box, () => beyond(box, found, (name) => this.typing.light(name)));
     }
     // The list stands below everything else, so the last one of a name is the one in it.
     const letter = links.filter((link) => isHit(link) && sectionOf(link) === sectionOf(last));
     const lowest = Math.max(...letter.map((link) => link.getBoundingClientRect().bottom));
     box.scrollTop += lowest - box.getBoundingClientRect().bottom + ABOVE_FIELD;
     const listed = hits.flatMap((name) => placesOf(name).at(-1) ?? []);
-    const look = () => (this.typing.away = awayOf(box, listed));
+    return this.look(box, () => awayOf(box, listed));
+  };
+
+  private look(box: HTMLElement, away: () => Typing['away']): () => void {
+    const look = () => (this.typing.away = away());
     look();
     box.addEventListener('scroll', look);
     return () => {
       box.removeEventListener('scroll', look);
       this.typing.away = null;
+      this.typing.onPage = null;
     };
-  };
+  }
 }
 
 const sectionOf = (link: HTMLElement) => link.closest('section');
@@ -56,10 +67,32 @@ function placeFor(link: HTMLElement, box: HTMLElement): number {
   const from = (element: HTMLElement) =>
     element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   if (from(link) + link.offsetHeight < box.clientHeight) return 0;
-  return from(sectionOf(link) ?? link) - box.clientHeight * 0.3;
+  const letter = sectionOf(link);
+  return from(letter && box.contains(letter) ? letter : link) - box.clientHeight * 0.3;
 }
 
-function awayOf(box: HTMLElement, listed: HTMLElement[]) {
+/** Counted is what lies where the arrow points. A name can stand on the page twice. */
+function beyond(
+  box: HTMLElement,
+  found: Map<string, HTMLElement[]>,
+  light: (name: string) => void,
+): Typing['away'] {
+  const { top, bottom } = box.getBoundingClientRect();
+  const hidden = [...found].flatMap(([name, links]) => {
+    const places = links.map((link) => link.getBoundingClientRect());
+    const isSeen = places.some((at) => at.top >= top && at.bottom <= bottom);
+    return isSeen ? [] : { name, isBelow: places.some((at) => at.bottom > bottom) };
+  });
+  const below = hidden.filter(({ isBelow }) => isBelow);
+  const above = hidden.filter(({ isBelow }) => !isBelow);
+  const next = below[0] ?? above.at(-1);
+  if (!next) return null;
+  const count = below.length || above.length;
+  const says = hidden.length === 1 ? next.name : `${count} ${next.isBelow ? 'below' : 'above'}`;
+  return { says, arrow: next.isBelow ? '↓' : '↑', show: () => light(next.name) };
+}
+
+function awayOf(box: HTMLElement, listed: HTMLElement[]): Typing['away'] {
   const { top, bottom } = box.getBoundingClientRect();
   const edges = listed.map((link) => ({ link, at: link.getBoundingClientRect() }));
   const above = edges.filter(({ at }) => at.top < top).sort((a, b) => a.at.top - b.at.top);
@@ -68,9 +101,13 @@ function awayOf(box: HTMLElement, listed: HTMLElement[]) {
   if (!next) return null;
   const count = above.length + below.length;
   const arrow = above.length ? '↑' : '↓';
-  let says = `${count} more ${arrow}`;
-  if (count === 1) says = `${next.link.dataset.topic} ${arrow}`;
-  else if (!below.length) says = `${count} further up ${arrow}`;
-  else if (!above.length) says = `${count} further down ${arrow}`;
-  return { says, show: () => next.link.scrollIntoView({ block: 'center', behavior: 'smooth' }) };
+  let says = `${count} more`;
+  if (count === 1) says = next.link.dataset.topic ?? '';
+  else if (!below.length) says = `${count} further up`;
+  else if (!above.length) says = `${count} further down`;
+  return {
+    says,
+    arrow,
+    show: () => next.link.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+  };
 }
