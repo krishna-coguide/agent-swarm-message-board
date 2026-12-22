@@ -505,7 +505,7 @@
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
         isOutdated={board.isOutdated}
-        hasUnkept={board.hasUnkept}
+        unkept={board.unkept}
         {reading}
         {isPhone}
         canRead={uploads.adding.length === 0}

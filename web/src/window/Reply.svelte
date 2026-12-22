@@ -289,7 +289,7 @@
   {:else if (draft.body || isOpen) && isOffline}
     <p class="hint">
       {#if board.isOutdated}
-        <Outdated hasUnkept={board.hasUnkept} />
+        <Outdated unkept={board.unkept} />
       {:else}
         No connection. {draft.body
           ? 'What you wrote stays here.'
