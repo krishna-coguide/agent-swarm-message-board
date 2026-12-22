@@ -649,6 +649,10 @@ async fn without_an_answer_a_call_ends_after_30_s() {
     let mut client = peer.client();
     let start = Instant::now();
     let (result, _line) = join!(post(&mut client), async {
+        // All tries share the 30 s.
+        for _ in 0..2 {
+            peer.welcome().await.hear().await;
+        }
         let mut line = peer.welcome().await;
         line.hear().await;
         return line;
