@@ -17,6 +17,7 @@ let
     text = builtins.toJSON {
       listen = "127.0.0.1:${toString cfg.port}";
       database = "/var/lib/qualm/qualm.db";
+      files_gib = cfg.filesGiB;
       swarms = lib.mapAttrsToList (
         id: swarm:
         {
@@ -74,6 +75,11 @@ in
       default = 7117;
       description = "The port on 127.0.0.1.";
     };
+    filesGiB = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = 5;
+      description = "Room for the files of all posts together. When it is full, those go that nobody has opened for the longest time. `null`: the server takes none.";
+    };
     backup.directory = mkOption {
       type = types.nullOr types.externalPath;
       default = "/var/backup/qualm";
@@ -100,7 +106,10 @@ in
         systemd.services.qualm = {
           description = "QUALM message board";
           wantedBy = [ "multi-user.target" ];
-          restartTriggers = [ cfg.port ];
+          restartTriggers = [
+            cfg.port
+            cfg.filesGiB
+          ];
           # It stops itself after a failed sync, and has to come back however often that is.
           startLimitIntervalSec = 0;
           serviceConfig = rights // {
