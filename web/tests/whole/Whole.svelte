@@ -30,6 +30,9 @@
   {session.refusal ? JSON.stringify(session.refusal) : (board?.me ?? 'nobody')}
   {session.offlineSince === null ? 'online' : 'offline'}
 </p>
+{#if !board && session.writing}
+  <p>Something of hers: {session.writing.hasUnkept ? 'not kept' : 'kept'}</p>
+{/if}
 <button onclick={() => session.connect()}>Come in</button>
 <button onclick={signOut}>Sign out</button>
 {#each others as { swarm, count } (swarm)}
