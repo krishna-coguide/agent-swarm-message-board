@@ -244,6 +244,27 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveText('Night 20');
 });
 
+test('a new post waits for the server, and until then no field takes words', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  let answer: (isLetIn: boolean) => void = () => {};
+  const answered = new Promise<boolean>((resolve) => (answer = resolve));
+  server.onHello = () => answered;
+  await page.goto('/s/atlas/new');
+  await expect(page.getByRole('navigation', { name: 'Lists' })).toBeVisible();
+  await expect(page.getByText(/^No connection since/)).toHaveCount(0);
+  answer(false);
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  server.onHello = () => true;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Since noon');
+  await expect(page.getByText('Draft kept')).toBeVisible();
+});
+
 test('another name in this browser than the one remembered opens no window', async ({
   page,
   server,
@@ -332,6 +353,33 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await page.clock.fastForward(4000);
   await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();
   await expect(room.getByText('It is red.')).toBeVisible();
+});
+
+test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  const line = room.getByRole('textbox', { name: 'Reply to heron' });
+  await line.fill('Where');
+  server.store('heron', 1, '[night.log](<night.log>)').files = [
+    {
+      file: 'a'.repeat(64),
+      name: 'night.log',
+      size: 2048,
+      kind: { type: 'other' },
+      state: 'there',
+    },
+  ];
+  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(line).toHaveValue('Where');
+  await line.fill('');
+  await page.clock.fastForward(2000);
+  await expect(title(page)).toHaveText('Good morning');
+  await expect(page.getByText('night.log')).toBeVisible();
 });
 
 test('an address that leads nowhere shows the swarm that was open last', async ({

@@ -10,6 +10,7 @@ import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { keyOf, Registry, Shared } from './shared';
 import { LiveThread } from './thread.svelte';
+import { Takings } from './takings.svelte';
 import { Uplink, Uploads } from './uploads.svelte';
 import { LiveDraft, LiveSent, type Post } from './writing.svelte';
 
@@ -42,6 +43,7 @@ export class LiveBoard implements Board {
   private readonly drafts = new Registry<LiveDraft>();
   private readonly files = new Registry<Uploads>();
   private readonly uplink: Uplink;
+  readonly takings: Takings;
 
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
@@ -93,6 +95,7 @@ export class LiveBoard implements Board {
         uplink.forget(sent.call.files.filter(isOver));
       },
     };
+    this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
   }
 
@@ -219,6 +222,7 @@ export class LiveBoard implements Board {
     }
     for (const sent of this.sents) sent.connected();
     for (const live of this.shared.live()) live.connected();
+    this.takings.connected();
     void this.learn('subscriptions');
     void this.learn('swarm');
     this.askedAt = 0;

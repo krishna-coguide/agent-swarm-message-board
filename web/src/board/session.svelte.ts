@@ -7,6 +7,8 @@ import { Connection, socketOf } from './connection';
 export class LiveSession implements Session {
   board = $state.raw<LiveBoard | null>(null);
   refusal = $state.raw<Session['refusal']>(null);
+  /** Since when each try to come in has failed, in ms. A board says so itself. */
+  offlineSince = $state.raw<number | null>(null);
   /** The same as `board`. While nobody is let in it holds only what she typed. */
   private last = $state.raw<LiveBoard | null>(null);
   /** Of other names, for whose words this browser had no room. They wait here for them. */
@@ -30,6 +32,7 @@ export class LiveSession implements Session {
   connect(): void {
     this.connection?.close();
     this.refusal = null;
+    this.offlineSince = null;
     const connection = new Connection(socketOf(this.swarm), {
       welcomed: (name, takesFiles) => {
         const known = swarms().find(({ swarm }) => swarm === this.swarm);
@@ -49,10 +52,12 @@ export class LiveSession implements Session {
           this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;
+        this.offlineSince = null;
         this.board.connected(connection, takesFiles);
       },
       heard: (message) => this.last?.heard(message) ?? false,
       lost: () => this.last?.lost(),
+      unreached: () => (this.offlineSince ??= Date.now()),
       shutOut: (refusal) => {
         this.last?.shutOut(refusal);
         // A page that is too old says so beside what stands there.

@@ -123,12 +123,12 @@ test('of many pictures two stand with their sentence, and one that is gone keeps
 }) => {
   await post.open([
     shown('1.png', {}, 'The first.'),
-    shown('4.png', { state: 'taken_back' }, 'The fourth.'),
+    shown('4.png', { state: 'expired' }, 'The fourth.'),
     shown('2.png', {}, 'The second.'),
     shown('3.png', {}, 'The third.'),
     shown('5.png'),
   ]);
-  for (const words of ['The first.', 'The second.', 'The fourth.', '4.png, 240 KB, taken back'])
+  for (const words of ['The first.', 'The second.', 'The fourth.', '4.png, 240 KB, no longer kept'])
     await expect(page.getByText(words)).toBeVisible();
   await expect(page.getByText('The third.')).toHaveCount(0);
   for (const name of ['The third.', '5.png']) {
@@ -247,6 +247,54 @@ test('what is too much for one post waits for a press', async ({ page, post }) =
   await page.getByRole('button', { name: 'Show picture' }).click();
   await expect.poll(() => post.asked.length).toBe(4);
   await expect(page.getByRole('button', { name: 'Show picture' })).toHaveCount(0);
+});
+
+test('a file is taken back only on purpose, and the page says what the server has said', async ({
+  page,
+  post,
+}) => {
+  const pictures = ['a', 'b', 'c', 'd'].map((name) =>
+    shown(`${name}.png`, {}, `What ${name} shows.`),
+  );
+  await page.addInitScript(() => {
+    window.takeBack = () => new Promise((resolve) => (window.answer = resolve));
+  });
+  const [a, b, c, d] = pictures as [Shown, Shown, Shown, Shown];
+  await post.open(pictures, [a, b, { ...c, file: { ...c.file, state: 'taken_back' } }, d]);
+  await page.getByRole('button', { name: 'What c shows.' }).click();
+  const large = page.getByRole('dialog');
+  const offer = large.getByRole('button', { name: 'Take back c.png' });
+  await offer.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(offer).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(offer).toBeFocused();
+  expect(await page.evaluate(() => window.answer)).toBeUndefined();
+
+  await offer.click();
+  await large.getByRole('button', { name: 'Take back', exact: true }).click();
+  await expect(large.getByText('Not confirmed yet: others may still see it.')).toBeVisible();
+  await expect(page.getByText('taken back')).toHaveCount(0);
+
+  await page.evaluate(() => window.answer?.('refused'));
+  await expect(large).toHaveCount(0);
+  await expect(page.getByText('c.png, 240 KB, taken back')).toBeVisible();
+  const lines = page.locator(':focus');
+  await expect(lines).toContainText('platform still has it: it could not be deleted.');
+  await expect(lines).toContainText('Whoever in platform has the link can still open it.');
+  // Nothing small grows because another one has gone.
+  const small = await page.getByRole('img', { name: 'What d shows.' }).boundingBox();
+  expect(small?.height).toBe(76);
+
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Not confirmed yet')).toBeVisible();
+  await expect(large).toHaveCount(0);
+  await page.evaluate(() => window.answer?.('gone'));
+  await expect(lines).toHaveText(
+    /^platform\s+no longer has it\. Whoever has saved it still has it\./,
+  );
 });
 
 test('a size is said as people say it', () => {
