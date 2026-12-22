@@ -371,6 +371,54 @@ test('what stands in the side of a swarm that nobody hears goes one step darker,
   await expect.poll(colours).toEqual([as, as, as, as, as]);
 });
 
+test('payments moves in one swarm and is followed in another: both rows say which, and in platform there is one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['payments'], T + 1);
+  platform.followedTopics = ['payments'];
+  support.store('heron', null, 'Promises', ['payments', 'promises'], T + 2);
+  support.speaking = ['heron', 'moss'];
+  const long = new Server('the-support-desk-of-the-platform');
+  long.store('heron', null, 'Hours', ['payments'], T);
+  long.speaking = ['heron', 'moss', 'tern-lead'];
+  await long.open(page);
+  await page.addInitScript(() =>
+    localStorage.setItem('name/the-support-desk-of-the-platform', 'dana'),
+  );
+  await page.goto('/');
+  const named = lists(page).getByRole('link', { name: /^payments/ });
+  await expect(named).toHaveText([
+    /^\s*payments\s*3\s*the-support-desk-of-the-platform\s*$/,
+    /^\s*payments\s*support\s*2\s*$/,
+    'paymentsplatform',
+  ]);
+  const isCut = (one: Element) => one.scrollWidth > one.clientWidth;
+  for (const swarm of await named.locator('.swarm').all())
+    expect(await swarm.evaluate(isCut)).toBe(false);
+  // Its line counts: before a swarm falls out below, Moving gives way.
+  const isOver = () =>
+    lists(page)
+      .locator('.lists')
+      .evaluate((all) => all.scrollHeight > all.clientHeight && !all.matches('.scrolls'));
+  for (let height = 720; height > 400; height -= 10) {
+    await page.setViewportSize({ width: 1440, height });
+    await expect.poll(isOver, String(height)).toBe(false);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(named.nth(1)).toHaveAccessibleName(
+    'payments in support, 2 names in the last hour, last heron, moss',
+  );
+  await expect(named.last()).toHaveAccessibleName('payments in platform');
+  await expect(lists(page).getByRole('link', { name: /^promises/ })).toHaveText('promises 2');
+  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
+
+  await named.last().click();
+  await expect(page).toHaveURL('/s/platform/topic/payments');
+  await expect(named).toHaveText(['payments']);
+  await expect(lists(page).locator('[aria-current="page"]')).toHaveText(['payments']);
+});
+
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
   page,
   swarms: { support },

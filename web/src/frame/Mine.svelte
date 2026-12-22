@@ -10,7 +10,8 @@
   import type { SilenceWord } from '../parts/silence';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
-  import { followedIn } from './followed';
+  import Both from './Both.svelte';
+  import { followedIn, isTwice } from './followed';
   import { leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
@@ -43,16 +44,18 @@
   isHere: boolean,
   isQuiet: boolean,
   word?: SilenceWord,
+  swarm?: string,
 )}
+  {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   {const count = $derived(news === 'many' ? '50+' : news)}
   <a
-    class={{ row: true, quiet: isQuiet }}
+    class={{ row: true, quiet: isQuiet, tall: swarm }}
     {href}
-    aria-label={word ? `${name}, ${word}` : count ? `${name}, ${count} new` : name}
+    aria-label={word ? `${name}, ${word}` : count ? `${full}, ${count} new` : full}
     aria-current={isHere ? 'true' : undefined}
   >
     {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
-    <span class="name">{name}</span>
+    {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
     {#if word || count}<span class="count">{word ?? count}</span>{/if}
   </a>
 {/snippet}
@@ -85,7 +88,8 @@
   {/if}
   {#if followed.length}
     <h2>Following</h2>
-    {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
+    {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+      {const { board, source } = $derived(one)}
       {@render row(
         source.name,
         leadTo(board.swarm, source),
@@ -93,6 +97,8 @@
         board.list(source, '').news,
         false,
         swarms.some(({ name, word }) => word && name === board.swarm),
+        undefined,
+        isTwice(one, followed) ? board.swarm : undefined,
       )}
     {/each}
   {/if}
@@ -209,6 +215,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* It can have two lines. */
+  .row.tall {
+    align-items: flex-start;
+    height: auto;
+    min-height: 44px;
+    padding-block: 12px;
+
+    > :global(svg) {
+      margin-top: 1px;
+    }
   }
 
   .count {

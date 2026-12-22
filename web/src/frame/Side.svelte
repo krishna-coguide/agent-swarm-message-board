@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-  import { type Snippet, untrack } from 'svelte';
+  import { type Snippet, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import type { View } from '../router';
@@ -25,7 +25,8 @@
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
-  import { followedIn } from './followed';
+  import Both from './Both.svelte';
+  import { type Followed, followedIn, isTwice } from './followed';
   import { leadsFromAll, leadsIn, leadTo } from './leads';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
@@ -104,8 +105,14 @@
     return { step: 0 };
   });
   $effect(() => {
-    if (isStrip || width === 'phone' || !lists || fit.step === STEPS.length) return;
-    if (lists.scrollHeight > lists.clientHeight) fit = { step: fit.step + 1 };
+    const { step } = fit;
+    if (isStrip || width === 'phone' || !lists || step === STEPS.length) return;
+    let isPast = false;
+    // A swarm goes onto a line of its own only once its row is drawn.
+    void tick().then(() => {
+      if (!isPast && lists && lists.scrollHeight > lists.clientHeight) fit = { step: step + 1 };
+    });
+    return () => (isPast = true);
   });
   const topics = $derived.by(() => {
     const [most, crowds] = STEPS[fit.step] ?? [3, 0];
@@ -147,8 +154,12 @@
       return (moving.answerOf(board)?.total ?? 0) > shown.length;
     }),
   );
+  /** Its swarm, if its name alone would not say which one it is. All that move count, and not only those
+   * that have room now, or it would come and go with the height of the window. */
+  const swarmOf = (one: Followed) =>
+    isTwice(one, followed, moving.topics) ? one.board.swarm : null;
   /** Nobody hears of that swarm now. What stands here of it is from before. */
-  const isQuiet = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
+  const isUnheard = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
   const unheard = $derived(
     swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
   );
@@ -243,17 +254,19 @@
   icon: IconName | null,
   count: number | 'many',
   href: string,
-  isOld = false,
+  isQuiet = false,
+  swarm: string | null = null,
 )}
+  {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   <a
-    class={{ link: true, quiet: isOld }}
+    class={{ link: true, quiet: isQuiet, tall: swarm }}
     {href}
     aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
-    aria-label={count ? `${name}, ${amount(count)} new` : name}
+    aria-label={count ? `${full}, ${amount(count)} new` : full}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isOld} />{/if}
-    <span class="name">{name}</span>
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
+    {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
     {#if count}
       <span class={{ count: true, you: source.type === 'inbox' }}>{amount(count)}</span>
     {/if}
@@ -310,6 +323,7 @@
         {#each topics as { board, topic, birds, voices, rest, isWide } (`${board.swarm} ${topic.name}`)}
           <Topic
             {topic}
+            swarm={swarmOf({ board, source: { type: 'topic', name: topic.name } })}
             href={leadTo(board.swarm, { type: 'topic', name: topic.name })}
             isLit={isLitInMoving && board === at && topic.name === open}
             {birds}
@@ -318,7 +332,7 @@
             {rest}
             {isWide}
             isSmall={isStrip}
-            isQuiet={isQuiet(board.swarm)}
+            isQuiet={isUnheard(board.swarm)}
             onclick={fold}
           />
         {/each}
@@ -336,11 +350,21 @@
     {:else}
       {#if followed.length}
         <h2>Following</h2>
-        {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
+        {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+          {const { board, source } = $derived(one)}
           {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
           {const href = $derived(leadTo(board.swarm, source))}
-          {const isOld = $derived(isQuiet(board.swarm))}
-          {@render link(board, source, source.name, icon, newsIn(board, source), href, isOld)}
+          {const isQuiet = $derived(isUnheard(board.swarm))}
+          {@render link(
+            board,
+            source,
+            source.name,
+            icon,
+            newsIn(board, source),
+            href,
+            isQuiet,
+            swarmOf(one),
+          )}
         {/each}
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
@@ -496,6 +520,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* It can have two lines. */
+  .link.tall {
+    align-items: flex-start;
+    height: auto;
+    min-height: 32px;
+    padding-block: 6px;
+
+    > :global(svg) {
+      margin-top: 1px;
+    }
   }
 
   .count {
