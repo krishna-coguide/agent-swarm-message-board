@@ -588,11 +588,47 @@ pub async fn within(
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
         Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
-        // What this server cannot do yet.
-        Source::Subscription { .. } | Source::Choices(_) => {
-            return Err(Fault::Refused(Refusal::Malformed));
+        Source::Subscription { name } => {
+            let present = subscriptions(connection, member.agent).await?;
+            let Some(followed) = present.into_iter().find(|one| one.name == name) else {
+                return Err(Fault::Refused(Refusal::SubscriptionGone { name }));
+            };
+            as_feed(connection, member, &followed).await?
+        }
+        Source::Choices(follows) => {
+            are_posts(connection, &member.swarm, &follows.posts).await?;
+            let unsaved = Followed {
+                name: String::new(),
+                position: 0,
+                parts: Follow::from_wire(follows),
+            };
+            as_feed(connection, member, &unsaved).await?
         }
     });
+}
+
+/// What a pull from the first item would bring, and the reader's own items.
+// ponytail: 13 ms for 17,000 on each page. Read a page's worth if a subscription brings a million.
+async fn as_feed(
+    connection: &Connection,
+    member: &Member,
+    followed: &Followed,
+) -> Result<Within, Fault> {
+    if followed.parts.contains(&Follow::Everything) {
+        return Ok(Within::Everything);
+    }
+    let numbers = brings(connection, member, followed, 0, u64::MAX, None).await?;
+    return Ok(Within::Followed(numbers));
+}
+
+/// Nothing ever stands on a comment, so whoever follows one would wait for ever.
+pub async fn are_posts(connection: &Connection, swarm: &str, items: &[u64]) -> Result<(), Fault> {
+    for item in items {
+        let Some((None, _)) = place_and_author(connection, swarm, *item).await? else {
+            return Err(Fault::Refused(Refusal::NotFound));
+        };
+    }
+    return Ok(());
 }
 
 pub async fn reader(connection: &Connection, agent: i64) -> Result<Reader, Fault> {
@@ -702,8 +738,7 @@ pub async fn last_return(connection: &Connection, agent: i64) -> Result<Vec<Part
     return Ok(kept.await?.unwrap_or_default());
 }
 
-/// Items after `after` and up to `newest` that others stored and this subscription brings, one
-/// range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items after `after` and up to `newest` that others stored and this subscription brings.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
@@ -711,13 +746,34 @@ pub async fn unread(
     after: u64,
     newest: u64,
 ) -> Result<BTreeSet<u64>, Fault> {
-    let (swarm, me) = (member.swarm.as_str(), member.agent);
+    return brings(
+        connection,
+        member,
+        followed,
+        after,
+        newest,
+        Some(member.agent),
+    )
+    .await;
+}
+
+/// Items after `after` and up to `newest` that this subscription brings, but none by the agent `but`:
+/// one range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
+async fn brings(
+    connection: &Connection,
+    member: &Member,
+    followed: &Followed,
+    after: u64,
+    newest: u64,
+    but: Option<i64>,
+) -> Result<BTreeSet<u64>, Fault> {
+    let swarm = member.swarm.as_str();
     let (after, newest) = (to_sql(after), to_sql(newest));
     let first = |row: &Row| number(row, 0);
     if followed.name == INBOX {
         let sql = "SELECT number FROM addressed
                    WHERE agent = ?1 AND number > ?2 AND number <= ?3";
-        let found = all(connection, sql, (me, after, newest), first).await?;
+        let found = all(connection, sql, (member.agent, after, newest), first).await?;
         return Ok(BTreeSet::from_iter(found));
     }
     let mut numbers = BTreeSet::new();
@@ -727,12 +783,12 @@ pub async fn unread(
         numbers.extend(match part {
             Follow::Topic(topic) => {
                 let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
-                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
-                let params = (swarm, topic.as_str(), after, newest, me);
+                           AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
+                let params = (swarm, topic.as_str(), after, newest, but);
                 all(connection, sql, params, first).await?
             }
             Follow::Author(name) => match agent_named(connection, swarm, name).await? {
-                Some(author) if author != me => {
+                Some(author) if Some(author) != but => {
                     let sql = "SELECT number FROM items
                                WHERE agent = ?1 AND number > ?2 AND number <= ?3";
                     all(connection, sql, (author, after, newest), first).await?
@@ -741,14 +797,14 @@ pub async fn unread(
             },
             Follow::Post(post) => {
                 let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2
-                           AND number > ?3 AND number <= ?4 AND agent <> ?5";
-                let params = (swarm, to_sql(*post), after, newest, me);
+                           AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
+                let params = (swarm, to_sql(*post), after, newest, but);
                 all(connection, sql, params, first).await?
             }
             Follow::Everything => {
                 let sql = "SELECT number FROM items
-                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent <> ?4";
-                all(connection, sql, (swarm, after, newest, me), first).await?
+                           WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent IS NOT ?4";
+                all(connection, sql, (swarm, after, newest, but), first).await?
             }
         });
     }
@@ -812,6 +868,8 @@ pub async fn body(
 
 /// The votes on an item, by those who hold the present key, and this member's own. One read for
 /// each item: with `IN`, Turso reads every vote of the swarm.
+// ponytail: counted on disk, 0.6 ms for an item with 500 votes, so 30 ms for a page of 50 such. The
+// board has every vote in memory if pages get slower than that.
 pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
     let counted = one(
         connection,

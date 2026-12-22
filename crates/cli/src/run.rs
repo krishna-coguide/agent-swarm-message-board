@@ -15,7 +15,7 @@ use qualm_wire::{
 use tokio::task::{JoinSet, LocalSet};
 
 use crate::args::{Acting, Args, Command, Kept, Limit, More, Readers};
-use crate::failure::{Code, Failure, because};
+use crate::failure::{Code, Failure, because, reached};
 use crate::join;
 use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
@@ -1013,6 +1013,10 @@ async fn fetch(mut agent: Agent, pulling: Pulling, count: usize) -> Fetched {
                 Link::Lost(cause) => {
                     format!("{whose}{} Still trying.", because(cause, &agent.server))
                 }
+                Link::Busy(limit) => format!(
+                    "{whose}{} Still trying.",
+                    reached(limit, &agent.who.to_string())
+                ),
                 Link::Back => format!(
                     "{whose}The server answers now. The wait goes on, and what came meanwhile is not skipped."
                 ),

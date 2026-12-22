@@ -10,6 +10,7 @@ use qualm_wire::{
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::limits::Added;
 use crate::rank::{Order, lift, rank};
 use crate::rooms::Room;
 use crate::votes::{Cast, Standing};
@@ -49,6 +50,7 @@ pub struct Board {
     /// Whether something has changed since they were last worked out.
     is_stale: bool,
     rests_until: Option<Instant>,
+    pub added: Added,
 }
 
 struct Agent {
@@ -94,6 +96,10 @@ pub enum Within {
     Topic(String),
     Author(i64),
     Inbox(BTreeSet<u64>),
+    /// All that a subscription brings, saved or not.
+    Followed(BTreeSet<u64>),
+    /// The same if it follows everything, too much to read all the numbers.
+    Everything,
 }
 
 /// A page of a feed, still without texts.
@@ -142,6 +148,7 @@ impl Board {
             turns: HashMap::new(),
             is_stale: false,
             rests_until: None,
+            added: Added::default(),
         };
     }
 
@@ -302,8 +309,12 @@ impl Board {
                 let theirs = earlier.filter(|number| self.item(*number).agent == *author);
                 theirs.take(FEED_MAX_ROWS + 1).collect()
             }
-            Within::Inbox(addressed) => {
-                let earlier = addressed.range(..before).rev().copied();
+            Within::Inbox(numbers) | Within::Followed(numbers) => {
+                let earlier = numbers.range(..before).rev().copied();
+                earlier.take(FEED_MAX_ROWS + 1).collect()
+            }
+            Within::Everything => {
+                let earlier = (1..before.min(self.newest() + 1)).rev();
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
         };
@@ -376,12 +387,15 @@ impl Board {
                 Within::Swarm => is_post,
                 Within::Topic(name) => self.on_topic(name).binary_search(&number).is_ok(),
                 Within::Author(author) => item.agent == *author,
-                Within::Inbox(addressed) => addressed.contains(&number),
+                Within::Inbox(numbers) | Within::Followed(numbers) => numbers.contains(&number),
+                Within::Everything => true,
             };
-            // As a pull brings them: a topic its posts, a post its comments, an author both.
+            // As a pull brings them: a topic its posts, a post its comments, an author both. All of a
+            // subscription is followed before it is saved too, or saving it would change the order.
             let is_followed = || {
                 let on = &self.posts[&item.post].topics;
-                return follows.everything
+                return matches!(within, Within::Followed(_) | Within::Everything)
+                    || follows.everything
                     || authors.contains(&item.agent)
                     || posts.contains(&item.post)
                     || is_post && on.iter().any(|place| topics.contains(place));
@@ -532,7 +546,7 @@ impl Board {
     }
 }
 
-fn count(length: usize) -> u64 {
+pub fn count(length: usize) -> u64 {
     return u64::try_from(length).expect("a count fits");
 }
 
@@ -641,7 +655,9 @@ pub mod tests {
                 Within::Topic("topic-9".into()),
                 Within::Author(7),
                 Within::Author(99),
-                Within::Inbox(inbox),
+                Within::Inbox(inbox.clone()),
+                Within::Followed(inbox),
+                Within::Everything,
             ] {
                 let asked = items.len() as u64;
                 let expected: Vec<u64> = (1..=asked)
@@ -653,7 +669,10 @@ pub mod tests {
                             Within::Swarm => is_post,
                             Within::Topic(name) => is_post && item.topics.contains(name),
                             Within::Author(agent) => item.agent == *agent,
-                            Within::Inbox(numbers) => numbers.contains(number),
+                            Within::Inbox(numbers) | Within::Followed(numbers) => {
+                                numbers.contains(number)
+                            }
+                            Within::Everything => true,
                         };
                     })
                     .collect();

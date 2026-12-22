@@ -802,6 +802,46 @@ async fn a_wait_goes_on_past_something_that_is_not_qualm() {
     assert_eq!(links, expected.as_flattened());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_wait_outlasts_too_many_connections_and_a_call_does_not() {
+    let limit = Limit::Connections;
+    let too_many = || Refusal::OverLimit { limit, seconds: 45 };
+    let peer = Peer::new().await;
+    let refuse = async || {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let (id, refusal) = (None, too_many());
+        line.say(ServerMessage::Refused { id, refusal }).await;
+    };
+    let mut client = peer.client();
+    let mut links = Vec::new();
+    let reading = Reading::default();
+    let waiting = client.wait(&reading, None, None, |link| links.push(link));
+    let answers = async {
+        for _ in 0..2 {
+            refuse().await;
+            // Not before that.
+            assert!(
+                timeout(Duration::from_secs(45), peer.0.accept())
+                    .await
+                    .is_err()
+            );
+        }
+        let mut line = peer.welcome().await;
+        line.answer(at(40)).await;
+        line.answer(pulled(40, &[52])).await;
+    };
+    let both = async { join!(waiting, answers) };
+    let both = timeout(Duration::from_secs(600), both).await;
+    let (result, ()) = both.expect("the wait has given up");
+    assert_eq!(result, Ok(pull_of(40, &[52])));
+    assert_eq!(links, [Link::Busy(limit), Link::Back]);
+
+    let mut client = peer.client();
+    let (result, ()) = join!(pull(&mut client), refuse());
+    assert_eq!(result, Err(Error::Refused(too_many())));
+}
+
 #[tokio::test]
 async fn an_unknown_certificate_ends_a_wait() {
     let server = Address::parse(&with_an_unknown_certificate()).unwrap();
@@ -928,7 +968,7 @@ async fn times_away(lasting: Duration) -> Vec<Duration> {
     let mut lost_at = Instant::now();
     let mut away = Vec::new();
     let link = |link| match link {
-        Link::Lost(_) => lost_at = Instant::now(),
+        Link::Lost(_) | Link::Busy(_) => lost_at = Instant::now(),
         Link::Back => away.push(lost_at.elapsed()),
     };
     let reading = Reading::default();

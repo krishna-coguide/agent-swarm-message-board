@@ -36,13 +36,17 @@ pub async fn search(
             let posts = all(&moment, sql, (swarm, name.as_str()), |row| number(row, 0));
             posts.await?.into_iter().collect()
         }
-        Within::Swarm | Within::Author(_) | Within::Inbox(_) => BTreeSet::new(),
+        Within::Swarm
+        | Within::Author(_)
+        | Within::Inbox(_)
+        | Within::Followed(_)
+        | Within::Everything => BTreeSet::new(),
     };
     let oldest = match &within {
-        Within::Swarm | Within::Author(_) => Some(&0),
+        Within::Swarm | Within::Author(_) | Within::Everything => Some(&0),
         // Nothing on a topic is older than its first post.
         Within::Topic(_) => on_topic.first(),
-        Within::Inbox(addressed) => addressed.first(),
+        Within::Inbox(numbers) | Within::Followed(numbers) => numbers.first(),
     };
     let Some(oldest) = oldest else {
         return Ok(Vec::new());
@@ -71,10 +75,10 @@ pub async fn search(
         let post = some_number(&row, 1).map_err(unanswered)?.unwrap_or(item);
         let author: i64 = row.get(2).map_err(unanswered)?;
         let is_within = match &within {
-            Within::Swarm => true,
+            Within::Swarm | Within::Everything => true,
             Within::Topic(_) => on_topic.contains(&post),
             Within::Author(agent) => author == *agent,
-            Within::Inbox(addressed) => addressed.contains(&item),
+            Within::Inbox(numbers) | Within::Followed(numbers) => numbers.contains(&item),
         };
         if !is_within {
             continue;

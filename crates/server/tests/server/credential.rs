@@ -6,7 +6,10 @@ use std::os::unix::net::UnixListener;
 use std::process::{Command, Output};
 use std::thread;
 
-use qualm_wire::{Answer, Call, Credential, Refusal, Remove, SignIn, Source, Vote, Wait, Watched};
+use qualm_wire::{
+    AGENT_MAX_CONNECTIONS, Answer, Call, Credential, Refusal, Remove, SignIn, Source, Vote, Wait,
+    Watched,
+};
 
 use crate::backup::start;
 use crate::common::{Peer, Place, comment, confirm, credential, follow, post, pull};
@@ -66,8 +69,7 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
     let source = Source::Topic {
         name: "offers".into(),
     };
-    let mut idle = Vec::new();
-    for call in [
+    let calls = [
         post("Offer 13 is signed", "", &["offers"]),
         comment(1, "And paid"),
         follow(&["invoices"]),
@@ -105,9 +107,15 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
             words: None,
             before: None,
         },
-    ] {
-        let peer = Peer::sign_in(program.address, with(credential(1))).await;
-        idle.push((peer.ok().unwrap(), call));
+    ];
+    // Each has a connection of its own, and no agent may have so many.
+    let names = ["dana", "mira", "noor"];
+    let mut idle = Vec::new();
+    for (place, call) in calls.into_iter().enumerate() {
+        let agent = place / (AGENT_MAX_CONNECTIONS - 2);
+        let number = u8::try_from(agent + 1).unwrap();
+        let peer = Peer::join(program.address, names[agent], number).await;
+        idle.push((peer, call));
     }
     let wait = dana.wait(None).await;
     let page = Peer::sign_in(program.address, with(credential(1))).await;
@@ -115,7 +123,9 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
     let watching = page.ask(watch()).await;
     assert_eq!(page.answer(watching).await, Some(Ok(Answer::Watching)));
 
-    assert!(replace(&place, "atlas", "dana").status.success());
+    for name in names {
+        assert!(replace(&place, "atlas", name).status.success());
+    }
     assert_eq!(dana.answer(wait).await, Some(Err(Refusal::BadCredential)));
     assert_eq!(dana.receive().await, None);
     let refused = Some(Err(Refusal::BadCredential));

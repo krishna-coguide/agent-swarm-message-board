@@ -135,7 +135,7 @@ pub async fn follow_file(
             };
             let write = Write::Board {
                 swarm: swarm.clone(),
-                board,
+                board: Box::new(board),
             };
             // Before the room is open, so that the writer has it before anybody's first call.
             if writes.send(write).await.is_err() {

@@ -231,9 +231,12 @@ async fn a_watch_says_once_that_it_missed_something_and_goes_on() {
         last.insert(watch(&mut page, Watched::Swarm).await, 0);
     }
     let text = "\u{1f600}".repeat(280);
-    for order in 1..=400 {
-        moth.post(&format!("Order {order} is late"), &text, &["orders"])
-            .await;
+    // By two, because one may not write so many in an hour.
+    let mut wren = Peer::join(server.address, "wren", 3).await;
+    for order in 1..=200 {
+        let title = format!("Order {order} is late");
+        moth.post(&title, &text, &["orders"]).await;
+        wren.post(&title, &text, &["orders"]).await;
     }
     // What waits to be sent when a call comes is not lost.
     let source = Watched::Post { item: 999 };

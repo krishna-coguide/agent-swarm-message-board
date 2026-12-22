@@ -183,6 +183,8 @@ async fn feed(
     let swarm = member.swarm.clone();
     let page = match words {
         None => {
+            // Of two moments, the second could have an item that the first is missing further down.
+            // The rows are not read in it: the board may already know a later one.
             let moment = one_moment(&context.database, member).await?;
             let within = within(&moment, member, source).await?;
             drop(moment);
