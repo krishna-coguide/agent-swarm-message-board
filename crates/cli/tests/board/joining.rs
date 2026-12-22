@@ -580,7 +580,7 @@ fn a_change_of_the_secret_goes_on_wherever_it_stopped() {
         let (old, new) = &secrets[place];
         board.swap(&text(old), &text(new), is_used);
     }
-    board.replace_credential("lead", 5);
+    let given = board.replace_credential("lead", 5);
 
     let being_changed =
         "The secret of atlas/writer is being changed, and the old one can end at any moment.
@@ -621,13 +621,19 @@ Next: run the same command again
     ];
     assert_eq!(said, words);
 
-    // Whoever runs the server gave this name another one, so neither of the two will ever work.
-    let said = shells[4].run(&replace);
-    let words = "The server no longer accepts what is saved here for atlas/lead.\n";
-    assert_eq!(said.code, Some(4));
-    assert!(said.err.starts_with(words), "{}", said.err);
-    let old = &secrets[4].0;
-    let left = json!({"credential": old, "next": null});
+    // Whoever runs the server gave this name another one. Both stay until a person brings that one,
+    // because a server that lost its latest changes refuses them too.
+    let unfinished = file(&shells[4], "lead");
+    for _ in 0..2 {
+        let said = shells[4].run(&replace);
+        let words = "The name lead has another credential now.\nNext: do not take another name.";
+        assert_eq!(said.code, Some(4));
+        assert!(said.err.starts_with(words), "{}", said.err);
+        assert_eq!(file(&shells[4], "lead"), unfinished);
+    }
+    let said = shells[4].run_with_stdin(&["join", "lead", "--prompt"], &given);
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    let left = json!({"credential": given, "next": null});
     assert_eq!(file(&shells[4], "lead"), left);
 
     board.stop();
@@ -639,6 +645,67 @@ Next: run the same command again
     let joined = shells[3].with_key(&changed, &["join", "kestrel"]);
     assert_eq!(joined.code, Some(0), "{}", joined.err);
     shells[3].succeed(&["pull"]);
+}
+
+/// As when a person puts back a copy that was kept: first while the secret is being changed, then so
+/// slowly that all of a change fits in between.
+#[test]
+fn a_new_secret_stays_although_the_old_one_is_pasted() {
+    let board = Board::new("pasted");
+    let shell = board.shell("dana");
+    let through = || Line::Through(board.address);
+    let (holds_swap, swapped) = sync_channel(0);
+    let (holds_welcome, asked) = sync_channel(0);
+    let hold = |kept, held| Line::Held {
+        server: board.address,
+        kept,
+        held,
+    };
+    let mut lines = vec![through(), hold(1, holds_swap)];
+    lines.extend([through(), through(), through()]);
+    lines.push(hold(0, holds_welcome));
+    lines.extend([through(), through(), through()]);
+    let url = format!("http://{}", relay(lines));
+    shell.succeed(&["join", "dana", "--server", &url]);
+    let saved = || {
+        let file = shell.dir.join(".qualm/swarms/atlas/agents/dana.json");
+        return serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap();
+    };
+    let replace = ["credential", "--replace"];
+    let paste = ["join", "dana", "--prompt"];
+    let begin = |args: &[&str], typed: &Value| {
+        let mut command = shell.qualm(args);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
+        let typed = typed.as_str().unwrap();
+        child.stdin.take().unwrap().write_all(typed.as_bytes()).ok();
+        return child;
+    };
+
+    let old = saved()["credential"].clone();
+    let replacing = begin(&replace, &old);
+    // The server has the new one, and its answer waits.
+    swapped.recv().unwrap();
+    let both = saved();
+    let pasted = begin(&paste, &old).wait_with_output().unwrap();
+    assert_eq!(pasted.status.code(), Some(0));
+    assert_eq!(saved(), both);
+    swapped.recv().unwrap();
+    let said = Said::new(replacing.wait_with_output().unwrap());
+    assert_eq!(said.code, Some(0), "{}", said.err);
+    shell.succeed(&["pull"]);
+
+    let old = saved()["credential"].clone();
+    let pasting = begin(&paste, &old);
+    // The server has said whose it is, and that waits.
+    asked.recv().unwrap();
+    shell.succeed(&replace);
+    asked.recv().unwrap();
+    let said = Said::new(pasting.wait_with_output().unwrap());
+    let words =
+        "The secret of atlas/dana was changed while this ran.\nNext: run the same command again\n";
+    assert_eq!((said.code, said.err.as_str()), (Some(4), words));
+    shell.succeed(&["pull"]);
 }
 
 /// `Said` finds a secret in any other output.
