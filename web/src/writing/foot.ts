@@ -1,4 +1,4 @@
-import type { Sent } from '../board/board';
+import type { Queued, Sent } from '../board/board';
 import type { Limit, NearTopic, Refusal } from '../wire';
 
 /** What stands beside the button of a new post. One thing at a time, and first what stops her. */
@@ -8,7 +8,7 @@ export type Foot =
    * one at sign-in. */
   | { says: 'unconfirmed'; refusal: Refusal | null; canRetry: boolean }
   /** The server takes nothing now, and it goes out by itself later. */
-  | { says: 'queued'; wait: Extract<Sent['state'], { type: 'queued' }> }
+  | { says: 'queued'; wait: Queued }
   /** It has waited, and goes out no more by itself. */
   | { says: 'late'; limit: Limit; canRetry: boolean }
   /** `topic` was to be a new one and looks like `near`. */

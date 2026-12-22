@@ -74,12 +74,26 @@ test('another list opens its first post, but never in place of what the address 
   await expect(dana.title).toHaveText(/^Checkout failed/);
 });
 
+test('a list that comes while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.isListLate = true));
+  await dana.link(/^refunds/).click();
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
+});
+
 test('best first, the feed says why a post is lifted, and keeps who calls her on top', async ({
   dana,
 }) => {
   await dana.open(`?item=${numberOf('Refunds take nine days')}`);
   const headings = dana.list.getByRole('heading', { level: 2 });
   await expect(headings).toHaveText(['For you', 'Most agreed']);
+  await expect(dana.list.locator('.rows > :first-child')).toHaveText('For you');
   const best = dana.list.getByRole('button', { name: 'Best' });
   await best.click();
   await expect(headings).toHaveText(['For you']);
@@ -203,6 +217,9 @@ test('what is shown of a text begins with the sentence, or a little before the w
   const from = (text: string) => fromFirstFound(text, 'restore');
   expect(from('It ran. A backup nobody has restored.')).toBe('… A backup nobody has restored.');
   expect(from('Restore it.')).toBe('Restore it.');
+  // No space comes after it any more, nor shortly before it.
+  const file = '[Notes](<what-was-left-when-the-shop-was-restored.md>)';
+  expect(from(`Both are kept. ${file}`)).toBe('…restored.md>)');
   // A text of 64 KiB without the end of a sentence, and one full of the word.
   expect(from(`${'word '.repeat(13_000)}restored`)).toBe('… word word word word restored');
   expect(piecesOf(from('restore '.repeat(8_000)), 'restore')).toHaveLength(70);
@@ -322,6 +339,31 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   await expect(dana.list.locator('mark').last()).toBeInViewport({ ratio: 1 });
 });
 
+test('a post found by the name of its file shows the name, and none of the marks', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (!post) throw new Error('It is not in data.json.');
+    const kind = { type: 'other' } as const;
+    const names = ['old-harbour.png', 'quay.md'];
+    post.files = names.map((name) => ({ file: name, name, size: 9, kind, state: 'there' }));
+    const files = '![Map of all shops](<old-harbour.png>)\n\n[quay.md](<quay.md>)';
+    post.body = `${'Both are kept. '.repeat(40)}\n\n${files}`;
+  }, CHECKOUT);
+  const field = page.getByRole('textbox', { name: 'Search' });
+  const row = dana.list.getByRole('link', { name: /^Checkout failed/ });
+  await field.fill('harbour');
+  await expect(row.locator('mark')).toHaveText('harbour');
+  await expect(row).toHaveText(/old-harbour\s*\.png/);
+  await expect(row).not.toContainText('](<');
+  // Without a sentence its name stands among the words already, and once is enough.
+  await field.fill('quay');
+  await expect(row.locator('mark')).toHaveText('quay');
+});
+
 test('a search that finds nothing says which word is nowhere, and shows what has the others', async ({
   dana,
   page,
@@ -398,6 +440,21 @@ test('what is being read stays while a search is typed', async ({ dana, page }) 
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
   await expect(dana.title).toHaveText(/^Refunds take/);
+});
+
+test('what is found while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.fill('nightly');
+  await dana.list.locator('a[data-item]').first().click();
+  await page.evaluate(() => (window.board.isListLate = true));
+  await search.fill('refund');
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
 });
 
 test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
@@ -964,6 +1021,50 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
   await expect(fifty).toHaveCount(0);
 });
 
+test('a row says that most disagree once the list is made, and never under "Most agreed"', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const vote = (item: number, up: number, down: number) =>
+    page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [item, up, down] as const,
+    );
+  const comeBack = async () => {
+    await dana.link(/^Inbox/).click();
+    await dana.link(/^Feed/).click();
+  };
+  const row = (item: number) => dana.list.locator(`[data-item="${item}"] .facts`);
+  const EXPORT = numberOf('Three customers asked');
+  for (const [up, down, isSaid] of [
+    [1, 2, true],
+    [2, 2, false],
+    [2, 3, true],
+  ] as const) {
+    await vote(EXPORT, up, down);
+    await comeBack();
+    await expect(row(EXPORT)).toBeVisible();
+    await expect(row(EXPORT).getByText('Most disagree')).toHaveCount(isSaid ? 1 : 0);
+  }
+
+  const agreed = row(CHECKOUT);
+  const places = () =>
+    agreed
+      .locator('b, .topic, time')
+      .evaluateAll((all) => all.map((part) => JSON.stringify(part.getBoundingClientRect())));
+  const before = await places();
+  await vote(CHECKOUT, 14, 19);
+  await expect(agreed).toContainText('down5');
+  expect(await places()).toEqual(before);
+  await comeBack();
+  await expect(agreed).toContainText('down5');
+  await expect(agreed.getByText('Most disagree')).toHaveCount(0);
+});
+
 test('beside a rating the small line takes two at most, and the name stays whole', async ({
   dana,
   page,
@@ -1007,7 +1108,7 @@ test('what is hidden or broken in a line does not make the browser measure in a 
   await dana.open();
   await page.setViewportSize({ width: 820, height: 900 });
   await expect(dana.list.locator('[data-broken]')).not.toHaveCount(0);
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(dana.list.locator('.topic[hidden]')).not.toHaveCount(0);
 });
 

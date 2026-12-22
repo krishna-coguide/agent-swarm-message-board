@@ -58,23 +58,24 @@ function lookAround(): Before | null {
 
 /** Lets `present` put the window in the place of the room, with `post` open, or on the phone in the
  * list. Everybody goes home then: whoever has written it to his post, she to the field for her
- * reply, and the others to their faces at the left. */
-export async function flyInto(post: number, present: () => Promise<void>): Promise<void> {
+ * reply, and the others to their faces at the left. Without a post everything stands at once. */
+export async function flyInto(post: number | null, present: () => Promise<void>): Promise<void> {
   const before = lookAround();
 
   await present();
   // What she stood at in the room is gone with it. A word she begins now would be single keys to the
   // window, and vote.
   if (document.activeElement === document.body) {
-    (one('.post form textarea') ?? one('.list h1'))?.focus();
+    (one('.post form textarea') ?? one('.list h1'))?.focus({ preventScroll: true });
     const next = new AbortController();
     // A key still held down from the room is no letter.
     const press = (event: KeyboardEvent) => (event.repeat ? event.preventDefault() : next.abort());
     window.addEventListener('keydown', press, { capture: true, signal: next.signal });
   }
   const frame = one('.frame');
+  if (post === null || prefersReducedMotion.current || !before || !frame) return;
   // With the keyboard of a phone the room goes away under it, and there is nothing to be seen.
-  if (prefersReducedMotion.current || !before || !frame || frame.style.height) return;
+  if (frame.style.height) return;
 
   const ended = new AbortController();
   const { signal } = ended;

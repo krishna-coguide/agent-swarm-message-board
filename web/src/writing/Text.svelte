@@ -3,7 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
-  import { setOwner } from '../files/shown';
+  import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
@@ -84,13 +84,7 @@
     onfiles,
   }: Props = $props();
 
-  // What is read here is nobody's post yet.
-  setOwner({
-    author: '',
-    readAgain: () => {},
-    sourceOf: (name) =>
-      uploads.list.find(({ upload }) => upload.name === name)?.upload.source ?? null,
-  });
+  setUnsentOwner(() => uploads);
 
   let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);
@@ -100,6 +94,8 @@
   const pieces = $derived(splitPieces(text, files));
   const parts = $derived(partsOf(pieces));
   const read = $derived(readText(text));
+  /** WebKit leaves the caret in a field that is hidden, and she would write there unseen. */
+  const isStill = $derived(isLocked || reading);
 
   /** A selection that goes from one field into another, as places in the text. A field knows only
    * its own. The caret stands at `head`, and was put at `put`: from there the browser goes on. */
@@ -761,7 +757,7 @@
                 people={() => []}
                 find={null}
                 known={() => false}
-                {isLocked}
+                isLocked={isStill}
                 onwrite={(words) => typed(part, words)}
                 ontake={() => {}}
                 {onsend}
@@ -812,7 +808,7 @@
             {find}
             {known}
             {isTooMany}
-            {isLocked}
+            isLocked={isStill}
             {isOfferOutside}
             onwrite={(words) => typed(part, words)}
             ontake={(from, to, name) => {

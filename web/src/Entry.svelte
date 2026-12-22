@@ -9,20 +9,22 @@
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
   import { clearOver, lay } from './parts/over';
-  import { isMarked, onForgotten, openedLast, swarms } from './remembered';
+  import { isMarked, mark, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
 
   type Props = {
     page: Exclude<Page, { type: 'unknown' }>;
-    /** At the bare address, once the key has said which swarm it opens. */
+    /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
   };
   let { page, onfound }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
+  // An ordinary change of the password in another tab is over by then.
+  const WAIT_MS = 1000;
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
@@ -70,6 +72,17 @@
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
 
+  /** Another tab holds a new password, and nothing comes here before she has gone on there. */
+  let waitsForTab = $state(false);
+  $effect(() => {
+    if (!session?.isAway) return;
+    const timer = setTimeout(() => (waitsForTab = true), WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      waitsForTab = false;
+    };
+  });
+
   /** Who may have lost the only copy of her password. Whatever the address is, she is asked first, if
    * it is she whom the server lets in. */
   const marked = untrack(() => {
@@ -113,6 +126,11 @@
   async function makeNew(): Promise<Renewal | 'no answer' | 'failed'> {
     const made = (making ??= new Renewal());
     const line = session?.board;
+    if (line) {
+      const her = { swarm: line.swarm, name: line.me };
+      // It ends another one that she may have saved, also if she never sees this one.
+      if (isMarked(her, 'untried')) mark(her, 'unsaved', true);
+    }
     const answer = await made.ask((hash) => line?.swap(hash) ?? Promise.resolve('lost'));
     // She may have said Not now meanwhile.
     if (answer !== 'taken' || making !== made) return answer === 'failed' ? 'failed' : 'no answer';
@@ -268,6 +286,7 @@
         {inside}
         renewal={crowd ? null : (renewal ?? asked)}
         isAway={session?.isAway}
+        {waitsForTab}
       />
     {/key}
   </div>
@@ -275,7 +294,15 @@
 <!-- Whoever is not let in any more leaves nothing of the swarm behind the door. -->
 {#if isIn && session && !shutOut && !asked && !crowd && place.type !== 'door'}
   <div class={{ over: seat }}>
-    <Swarm page={place} {session} {morning} {renewing} {seat} uncover={() => (seat = null)} />
+    <Swarm
+      page={place}
+      {session}
+      {morning}
+      {renewing}
+      {waitsForTab}
+      {seat}
+      uncover={() => (seat = null)}
+    />
   </div>
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->

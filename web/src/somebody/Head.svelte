@@ -99,26 +99,35 @@
     margin-left: auto;
   }
 
+  /* One running text: what does not fit behind the name begins at its left edge. */
   .name {
-    display: flex;
     flex: 0 0 100%;
-    gap: 9px;
-    align-items: baseline;
     min-width: 0;
     margin-top: 8px;
     padding-left: 30px;
+    font-size: 13px;
+    line-height: 18px;
+    /* With the blank itself 9. */
+    word-spacing: 6px;
+
+    > :global(*) {
+      word-spacing: normal;
+    }
+
+    > :global(span) {
+      display: inline-block;
+    }
   }
 
   h1 {
-    overflow: hidden;
+    display: inline;
     outline: 0;
     color: var(--text-1);
     font-size: 22px;
     font-weight: 650;
     letter-spacing: -0.01em;
     line-height: 28px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   p {
@@ -131,11 +140,13 @@
   }
 
   .rating {
-    flex: none;
     color: var(--text-2);
-    font-size: 13px;
     font-weight: 500;
-    line-height: 18px;
+
+    /* Or without a rating a blank line could come. */
+    &:empty {
+      display: none;
+    }
   }
 
   :global([data-width='narrow']) header {

@@ -109,7 +109,8 @@ fn what_is_taken_away_can_be_had_again() {
     for _ in 0..2 {
         assert_eq!(
             shell.succeed(&less),
-            "As atlas/reviewer, work follows posts in refunds.\n"
+            "As atlas/reviewer, work follows posts in refunds.\n\
+             If you wrote 1 or commented there, new comments on it still come to your inbox.\n"
         );
     }
     let said = shell.run(&["subscribe", "work", "--topic", "refunds", "--remove"]);
@@ -135,6 +136,15 @@ fn what_is_taken_away_can_be_had_again() {
     assert_eq!(
         shell.succeed(&whole),
         "You have no feed work. Nothing was changed.\n"
+    );
+    shell.succeed(&["subscribe", "one", "--post", "1"]);
+    let said = shell.succeed(&["subscribe", "one", "--remove"]);
+    assert!(
+        said.ends_with(
+            "\nRemoved one as atlas/reviewer.\n\
+             If you wrote 1 or commented there, new comments on it still come to your inbox.\n"
+        ),
+        "{said}"
     );
     shell.succeed(&["subscribe", "work", "--topic", "refunds"]);
     assert_eq!(ids(&shell.succeed_json(&["pull", "--from", "2"])), [2]);

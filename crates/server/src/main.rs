@@ -53,7 +53,9 @@ async fn main() -> ExitCode {
 
 async fn copy(path: &str, target: &str) -> Result<(), String> {
     backup(&SwarmsFile::read(Path::new(path))?, Path::new(target)).await?;
-    return say(&format!("{target} is a whole copy of the board."));
+    return say(&format!(
+        "{target} is a copy of the board, without the files that were sent along with posts."
+    ));
 }
 
 fn tell(path: &str) -> Result<(), String> {

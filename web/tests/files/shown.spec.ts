@@ -139,6 +139,16 @@ test('what only calls itself a picture is a row: not asked for, not drawn, not r
   expect(post.asked).toEqual([]);
 });
 
+test('no hidden mark swaps the numbers of a name, and the file is saved under its own', async ({
+  page,
+  post,
+}) => {
+  const name = 'up \u2067100 - 1\u2069 coins.txt';
+  await post.open([shown(name, { kind: { type: 'other' } })]);
+  await expect(page.locator('b')).toHaveText('up 100 - 1 coins.txt');
+  await expect(page.locator('a[download]')).toHaveAttribute('download', name);
+});
+
 test('a picture that went while the post was open leaves its sentence', async ({ page, post }) => {
   post.missing.add('checkout.png');
   await post.open(

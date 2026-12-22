@@ -59,7 +59,12 @@
       Your password{isSeveral ? ` for ${swarm}` : ''} works until you use the new one.
     </p>
     {#if stage === 'no answer'}
-      <p class="quiet">No answer yet. Your password still works.</p>
+      <p class="quiet">
+        No answer yet.
+        {hasUntried
+          ? 'If you made one before and never used it, it may have ended.'
+          : 'Your password still works.'}
+      </p>
     {:else if stage === 'failed'}
       <p class="quiet">Something went wrong here. Your password still works.</p>
     {:else if hasUntried}

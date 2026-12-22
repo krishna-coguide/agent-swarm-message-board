@@ -19,6 +19,7 @@ import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 const ASK_AGAIN_MS = 3_000;
 // A quick answer comes first, so that the form does not flicker at every wrong key.
 const QUICK_MS = 250;
+const LATE_MS = 1000;
 const WALL_MS = 420;
 
 /** What the server said to the cookie of this browser, if it was asked and it was no yes. `foreign`:
@@ -47,12 +48,14 @@ type Step =
 type Stage =
   /** Both work until somebody uses the new one. `failed`: the server could not end the old one. */
   | { stage: 'both'; failed: boolean }
-  | { stage: 'ending'; slow: boolean }
+  /** `late`: the server may have ended the old one by now, and only its answer be on the way. */
+  | { stage: 'ending'; slow: boolean; late: boolean }
   /** No answer. The new one works, and the old one may have ended. */
   | { stage: 'cut' }
   | { stage: 'ended' }
-  /** Another one was made after it. */
-  | { stage: 'replaced' }
+  /** Another one was made after it. `isIn`: the server has let her in again since. `hasNewer`: as
+   * far as this browser knows, nobody has used that one. */
+  | { stage: 'replaced'; isIn: boolean; hasNewer: boolean }
   /** She may have lost the only copy: the page was loaded anew before she had saved it. */
   | { stage: 'unsaved' };
 
@@ -272,7 +275,10 @@ export class Visit {
           beside = 'only you fit in';
           says = SAYS.thereYouAre(name);
         }
-        if (step.stage === 'replaced') says = SAYS.dontKeep(name);
+        if (step.stage === 'replaced') {
+          says = SAYS.dontKeep(name);
+          if (!step.isIn) beside = '';
+        }
         break;
       case 'closed':
         says = SAYS.flown();
@@ -371,8 +377,8 @@ export class Visit {
   }
 
   stay(): void {
-    const swarm = this.#renewsIn ?? this.swarm ?? openedLast() ?? swarms()[0]?.swarm;
-    if (swarm !== undefined) this.enter(swarm, null);
+    const swarm = this.#renewsIn ?? this.swarm ?? openedLast();
+    if (swarm !== null) this.enter(swarm, null);
   }
 
   /** The same join once more. */
@@ -442,12 +448,8 @@ export class Visit {
 
   async makeNew(): Promise<void> {
     const { step, name } = this;
-    if (
-      step.at !== 'renewed' ||
-      !['replaced', 'unsaved'].includes(step.stage) ||
-      this.making === 'waiting'
-    )
-      return;
+    if (step.at !== 'renewed' || this.making === 'waiting') return;
+    if (step.stage !== 'unsaved' && !(step.stage === 'replaced' && step.isIn)) return;
     this.making = 'waiting';
     const made = await this.inside.make();
     if (this.#gone) return;
@@ -480,10 +482,14 @@ export class Visit {
   async #end(swarm: string): Promise<void> {
     const { name, credential } = this;
     const renewed = { at: 'renewed', swarm } as const;
-    this.step = { ...renewed, stage: 'ending', slow: false };
+    this.step = { ...renewed, stage: 'ending', slow: false, late: false };
     this.#later(QUICK_MS, () => {
       if (this.step.at === 'renewed' && this.step.stage === 'ending')
         this.step = { ...this.step, slow: true };
+    });
+    this.#later(LATE_MS, () => {
+      if (this.step.at === 'renewed' && this.step.stage === 'ending')
+        this.step = { ...this.step, late: true };
     });
     this.inside.rest();
     const others = this.#agreed ? [] : await this.#others(swarm);
@@ -504,8 +510,8 @@ export class Visit {
       if (reply.type === 'refused') {
         const meaning = meaningOf(reply.refusal);
         if (meaning === 'bad_password') {
-          // It ended nothing, and she may well have saved the newer one.
-          mark({ swarm, name }, 'unsaved', wasUnsaved);
+          // What she holds is dead, and whether she has the newer one nobody knows here.
+          mark({ swarm, name }, 'unsaved', true);
           return this.#replaced(swarm);
         }
         if (meaning === 'key_changed') {
@@ -537,19 +543,23 @@ export class Visit {
     }
   }
 
-  /** The new one is worth nothing any more. Whether she is still in, only the cookie says. */
+  /** The new one is worth nothing any more. Whether she is still in, only the cookie says, and that can
+   * take minutes: while another tab waits for its answer, this line waits for that tab. */
   async #replaced(swarm: string): Promise<void> {
     const { name } = this;
+    const replaced = { at: 'renewed', swarm, stage: 'replaced' } as const;
+    // At once, or its page would stand there with an empty field.
+    this.step = { ...replaced, isIn: false, hasNewer: false };
     this.credential = this.#unconfirmed = '';
     this.saved = this.askedToSave = false;
     this.#renewsIn = null;
-    mark({ swarm, name }, 'untried', false);
     // First, or this line would wait for its own page.
     this.#letGo();
     const refusal = await this.inside.open();
     if (this.#gone) return;
     if (refusal === null) {
-      this.step = { at: 'renewed', swarm, stage: 'replaced' };
+      const hasNewer = isMarked({ swarm, name }, 'untried');
+      this.step = { ...replaced, isIn: true, hasNewer };
       return;
     }
     this.step = { at: 'form', trouble: null };
@@ -574,6 +584,7 @@ export class Visit {
   goBack(): void {
     const { step, name } = this;
     if (step.at !== 'renewed' || this.isEnding || this.#leaving) return;
+    if (step.stage === 'replaced' && !step.isIn) return;
     // She says that it is saved, and is not asked again.
     if (step.stage === 'unsaved') mark({ swarm: step.swarm, name }, 'unsaved', false);
     this.#leave(step.swarm);
@@ -728,6 +739,8 @@ export class Visit {
     this.#sent = '';
     // The one refusal that also answers the first try: with its password the name would be ours.
     if (meaning === 'name_taken') this.#unconfirmed = '';
+    // The password on this page opens nothing any more, so no other page has to wait for it.
+    if (meaning === 'name_taken' || meaning === 'swarm_closed') this.#letGo();
     if (meaning === 'swarm_closed') {
       this.secret = this.credential = this.#password = this.#unconfirmed = '';
       this.step = { at: 'closed' };

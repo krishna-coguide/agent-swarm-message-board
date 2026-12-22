@@ -691,7 +691,7 @@ const there = (name: string, type: 'picture' | 'markdown' | 'too_large' | 'other
   kind: type === 'picture' ? { type, width: 1600, height: 840, moves: false } : { type },
   state: 'there',
 });
-const LAID: Record<string, { body: string; files: File[]; seen: string[] }> = {
+const LAID: Record<string, { body: string; files: File[]; seen: (string | RegExp)[] }> = {
   picture: {
     body: 'Red.\n\n![Two fail](a.png)',
     files: [there('a.png', 'picture')],
@@ -702,6 +702,11 @@ const LAID: Record<string, { body: string; files: File[]; seen: string[] }> = {
     body: 'Red.',
     files: [there('a.png', 'picture')],
     seen: ['Red.', 'a.png'],
+  },
+  'a name with brackets': {
+    body: '![Two fail](<shot \\[2\\](1) \\&amp;.png>)',
+    files: [there('shot [2](1) &amp;.png', 'picture')],
+    seen: [/^\s*Two fail\s*$/],
   },
   document: { body: '[a.log](a.log)', files: [there('a.log', 'other')], seen: ['a.log'] },
   'too large': {
@@ -1257,6 +1262,132 @@ test('what she says stands before all before the title of another post, and that
   await expect(title).toBeVisible();
   await page.clock.runFor(2000);
   await expect(page.getByRole('heading', { name: 'The nightly is red', level: 1 })).toBeVisible();
+});
+
+test('until the title of another post has sat down a letter still answers the sentence before', async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  const items = [post(1, 'heron', 'Good morning'), answer(2, 'moss', 'Anybody here?')];
+  await dana.open({ busy: joined(['dana', 'heron', 'moss']), items });
+  await page.clock.runFor(5000);
+  await dana.arrive(post(3, 'pip', 'Nightly'));
+  const title = dana.room.getByText('Nightly');
+  while (!(await title.count())) await page.clock.runFor(10);
+  await expect(dana.line).toHaveAccessibleName('Reply to moss');
+  await page.keyboard.type('I am');
+  await page.clock.runFor(10_000);
+  await expect(dana.line).toHaveAccessibleName('Reply to moss');
+  await page.keyboard.press('Control+Enter');
+  await expect
+    .poll(async () => (await dana.stored()).at(-1))
+    .toMatchObject({ words: 'I am', to: 2 });
+  // The title comes once hers is read.
+  await page.clock.runFor(4000);
+  await expect(title).toBeVisible();
+});
+
+/** What becomes of her text that the server takes later. */
+const turn = (page: Page, type: 'queued' | 'refused') =>
+  page.evaluate((type) => {
+    const limit = 'swarm_items';
+    const state =
+      type === 'queued'
+        ? { type, limit, until: Date.now() + 840_000, isAgain: false }
+        : { type, refusal: { code: 'over_limit', limit, seconds: 840 } };
+    Object.assign(window.board.unsettled[0] ?? {}, { state });
+  }, type);
+
+/** What she has answered, and where. */
+const answersOf = (page: Page) =>
+  page.evaluate(() =>
+    window.board.items.flatMap(({ kind, author, body }) =>
+      kind.type === 'comment' && author === window.board.me
+        ? [{ on: kind.on, to: kind.to, body }]
+        : [],
+    ),
+  );
+
+test('an answer that waits holds the room at its post, and goes there as it is', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
+  await dana.open({ items: [post(1, 'heron', 'Good morning')], busy: joined(['dana', 'heron']) });
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.line.fill('I am here.');
+  await page.keyboard.press('Control+Enter');
+  await turn(page, 'queued');
+  const before = await idsIn(page);
+  await dana.arrive(post(2, 'moss', 'Nightly'));
+  for (const type of ['queued', 'refused'] as const) {
+    await turn(page, type);
+    await page.clock.runFor(20_000);
+    await expect(dana.room.getByText('Good morning')).toBeVisible();
+    await expect(dana.room.getByText('Nightly')).toHaveCount(0);
+    await expect(dana.line).toHaveValue('I am here.');
+    expect(await idsIn(page)).toEqual(before);
+  }
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => answersOf(page)).toEqual([{ on: 1, to: 1, body: 'I am here.' }]);
+  // Hers is read first, and then the title comes.
+  await expect(dana.room.getByText('I am here.')).toBeVisible();
+  await page.clock.runFor(4000);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await page.clock.runFor(20_000);
+  await expect(dana.window).toBeVisible();
+});
+
+test('what she changes after the wait goes where it was written, also if another post has come', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
+  const items = [post(1, 'heron', 'Good morning'), answer(2, 'moss', 'Anybody here?')];
+  await dana.open({ busy: joined(['dana', 'heron', 'moss']), items });
+  await openLate(dana, 'I am');
+  await dana.arrive(post(3, 'heron', 'Nightly'));
+  await page.clock.runFor(20_000);
+  await page.keyboard.type(' here');
+  await page.clock.runFor(20_000);
+  await expect(dana.line).toHaveValue('I am here');
+  await expect(dana.line).toHaveAccessibleName('Reply to moss');
+  await expect(dana.room.getByText('Nightly')).toHaveCount(0);
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => answersOf(page)).toEqual([{ on: 1, to: 2, body: 'I am here' }]);
+});
+
+test('an answer to the title on the table waits there, and taken back it stays there', async ({
+  dana,
+  page,
+}) => {
+  await page.clock.install();
+  await dana.open({ items: [post(1, 'heron', 'Good morning')], busy: joined(['dana', 'heron']) });
+  await page.clock.runFor(4000);
+  await dana.arrive(post(2, 'heron', 'Nightly'));
+  await page.clock.runFor(3000);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await page.keyboard.type('Which?');
+  await page.keyboard.press('Control+Enter');
+  await turn(page, 'queued');
+  await dana.arrive(post(3, 'moss', 'The build is red'));
+  await page.clock.runFor(20_000);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await expect(dana.line).toHaveValue('Which?');
+  await dana.room.getByRole('button', { name: 'Take back' }).click();
+  await page.clock.runFor(20_000);
+  await expect(dana.room.getByText('Nightly')).toBeVisible();
+  await expect(dana.line).toHaveValue('Which?');
+  expect(await page.evaluate(() => window.board.draft(1).body)).toBe('');
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => answersOf(page)).toEqual([{ on: 2, to: 2, body: 'Which?' }]);
 });
 
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {

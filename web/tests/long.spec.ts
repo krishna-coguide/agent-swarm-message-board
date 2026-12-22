@@ -52,6 +52,8 @@ test('no font joins the signs of code or of a source', async ({ board }) => {
     { id: 'source', body: `${'> '.repeat(101)}<<` },
   );
   await expect(board.couldNotDraw('source')).toBeVisible();
+  await board.page.evaluate(() => window.showPaper({ text: 'A file: `<<`' }));
+  await expect(board.page.locator('[aria-busy="false"] code')).toBeVisible();
   for (const text of await board.page.locator('code, .source > span').all()) {
     await expect(text).toHaveCSS('font-variant-ligatures', 'none');
     await expect(text).toHaveCSS('font-kerning', 'none');

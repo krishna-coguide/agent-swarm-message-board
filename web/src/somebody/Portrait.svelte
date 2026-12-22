@@ -168,8 +168,8 @@
     max-width: calc(100% - 40px);
   }
 
+  /* Never cut: the end of a name is what tells two apart. */
   h1 {
-    overflow: hidden;
     outline: 0;
     margin-top: 10px;
     color: var(--text-1);
@@ -177,8 +177,8 @@
     font-weight: 650;
     letter-spacing: -0.018em;
     line-height: 33px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   /* If even one name is too long for it, only the name gives way. */

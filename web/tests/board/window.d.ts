@@ -1,8 +1,10 @@
 import type { Board, DraftFile } from '../../src/board/board';
+import type { LiveSession } from '../../src/board/session.svelte';
 import type { Uplink, Uploads } from '../../src/board/uploads.svelte';
 
 declare global {
   interface Window {
+    session: LiveSession;
     uplink: Uplink;
     uploads: Uploads;
     /** What it keeps. */

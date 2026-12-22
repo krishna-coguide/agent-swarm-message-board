@@ -15,18 +15,21 @@ export type Text = {
   readonly written: number;
   /** Done once it is known what became of it, also if that is `unconfirmed`. If the server is still
    * over its limit, it calls `refused` before. */
-  send(): Promise<void>;
+  send(waited: Wait): Promise<void>;
 };
 
 /** What everything that waits has in common. */
-export type Waits<T> = {
-  /** In the order they were written. Never empty. */
-  readonly texts: readonly T[];
+export type Wait = {
   readonly refusal: OverLimit;
   /** The full minute, in ms. */
   readonly until: number;
   /** One of them went out, and the server took nothing again. */
   readonly isAgain: boolean;
+};
+
+export type Waits<T> = Wait & {
+  /** In the order they were written. Never empty. */
+  readonly texts: readonly T[];
 };
 
 /**
@@ -85,11 +88,12 @@ export class Queue<T extends Text> {
   }
 
   private async sendFirst(): Promise<void> {
-    const first = this.waits?.texts[0];
-    if (!first) return;
+    const { waits } = this;
+    const first = waits?.texts[0];
+    if (!waits || !first) return;
     this.underWay = first;
     this.leave(first);
-    await first.send();
+    await first.send(waits);
     this.underWay = undefined;
     this.look();
   }

@@ -53,7 +53,11 @@ export class ThreadKeeper<T extends Named> {
   /** Written here, and not at their place by number. */
   private misplaced: T[] = [];
   private readonly wants = new Wants({
-    refresh: () => this.refresh(),
+    refresh: async () => {
+      const result = await this.refresh();
+      this.tellShown();
+      return result;
+    },
     ours: () => this.showOurs(),
     holes: () => this.fillHoles(),
   });
@@ -254,6 +258,14 @@ export class ThreadKeeper<T extends Named> {
     return 'done';
   }
 
+  /** At once: other calls can go before `showOurs`, and until then hers stands there twice. */
+  private tellShown(): void {
+    const { written } = this;
+    const shown = shownIn(this.thread.parts);
+    this.written = written.filter(({ mark }) => !shown.some(isOf(mark)));
+    for (const one of written) if (!this.written.includes(one)) one.shown();
+  }
+
   private async showOurs(): Promise<'done' | 'lost'> {
     const { thread, written } = this;
     for (let end = thread.parts.at(-1); isHole(end) && end.left > 0; end = thread.parts.at(-1)) {
@@ -263,8 +275,7 @@ export class ThreadKeeper<T extends Named> {
     const end = thread.parts.at(-1);
     this.written = this.written.filter((other) => !written.includes(other));
     if (isHole(end)) {
-      const isWritten = ({ item, posted_at }: T) =>
-        written.some(({ mark }) => mark.item === item && mark.posted_at === posted_at);
+      const isWritten = (comment: T) => written.some(({ mark }) => isOf(mark)(comment));
       const ours = end.loaded.filter(isWritten);
       const rest = end.loaded.filter((comment) => !isWritten(comment));
       this.change(end.id, (hole) => [...ours, ...asPart({ ...hole, loaded: rest })]);
@@ -330,6 +341,9 @@ export const isHole = <T extends Named>(part: T | Hole<T> | undefined): part is 
 
 export const shownIn = <T extends Named>(parts: readonly (T | Hole<T>)[]): T[] =>
   parts.flatMap((part) => (isHole(part) ? [] : [part]));
+
+const isOf = (mark: Mark) => (comment: Mark) =>
+  comment.item === mark.item && comment.posted_at === mark.posted_at;
 
 const isComment = ({ kind }: Named) => kind.type === 'comment';
 

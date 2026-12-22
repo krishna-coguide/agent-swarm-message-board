@@ -11,7 +11,7 @@ export class LiveSession implements Session {
   /** Since when each try to come in has failed, in ms. A board says so itself. */
   offlineSince = $state.raw<number | null>(null);
   crowd = $state.raw<Session['crowd']>(null);
-  /** Sent away, and not yet refused for good. */
+  /** Sent away, and the line waits for a page of this browser that holds a new password. */
   isAway = $state.raw(false);
   /** The same as `board`. While nobody is let in it holds only what she typed. */
   private last = $state.raw<LiveBoard | null>(null);
@@ -68,7 +68,6 @@ export class LiveSession implements Session {
         this.board = this.last;
         this.offlineSince = null;
         if (this.crowd) this.crowd = 'gone';
-        this.isAway = false;
         this.board.connected(connection, takesFiles);
         resolve(null);
       },
@@ -80,6 +79,7 @@ export class LiveSession implements Session {
         this.leave(null);
         this.isAway = true;
       },
+      waited: () => (this.isAway = false),
       unreached: () => (this.offlineSince ??= Date.now()),
       crowdedOut: (limit) => {
         // What is loaded already stays as it is.

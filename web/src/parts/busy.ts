@@ -1,9 +1,7 @@
-import type { Sent } from '../board/board';
+import type { Queued, Sent } from '../board/board';
 import { LIMITS } from '../board/contract';
 import type { Limit } from '../wire';
 import { clockOf } from './age';
-
-type Queued = Extract<Sent['state'], { type: 'queued' }>;
 
 type Whose = {
   swarm: string;
@@ -12,6 +10,13 @@ type Whose = {
   /** There is only a narrow place for it. */
   isShort?: boolean;
 };
+
+/** What a text waits for, also while the page tries it again by itself. Else all that says so would go
+ * and come if it is refused once more. */
+export function waitIn(state: Sent['state']): Queued | null {
+  const now = state.type === 'sending' ? state.waited : state;
+  return now?.type === 'queued' ? now : null;
+}
 
 const ownLimit = (isShort = false) => `${LIMITS.agent_max_items_an_hour}${isShort ? '' : ' times'}`;
 

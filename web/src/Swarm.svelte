@@ -15,6 +15,7 @@
   import Frame, { type Room } from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
+  import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
   import { forget, swarms } from './remembered';
   import {
@@ -48,12 +49,14 @@
     session: LiveSession;
     morning: Morning | null;
     renewing: Renewing;
+    /** Another tab holds a new password. */
+    waitsForTab: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, renewing, seat, uncover }: Props = $props();
+  let { page, session, morning, renewing, waitsForTab, seat, uncover }: Props = $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -62,7 +65,8 @@
   const { board, refusal } = $derived(session);
   let isSlow = $state(false);
   const shown = $derived(
-    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
+    board ??
+      (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
@@ -194,8 +198,12 @@
     if (!leaving) return;
     const { post, room } = leaving;
     leaving = null;
-    void flyInto(post, async () => {
-      if (room.width !== 'phone' && 'navigation' in window) {
+    const isPhone = room.width === 'phone';
+    // There the title on the table flies to its row, and an answer of hers has none.
+    const last = morning?.said.at(-1);
+    const isHers = last?.kind.type === 'comment' && last.author === shown?.me;
+    void flyInto(isPhone && isHers ? null : post, async () => {
+      if (!isPhone && 'navigation' in window) {
         go({ source: { type: 'swarm' }, words: '', item: post }, 'replace');
       }
       if (morning) morning.isSeen = false;
@@ -268,6 +276,10 @@
 
 <svelte:window onkeydown={press} />
 
+<!-- Nobody hears what stands in the window while it is still. -->
+<p class="spoken" role="status">
+  {#if waitsForTab}<Elsewhere />{/if}
+</p>
 {#if shown}
   {#key shown}
     <div inert={isStill}>
@@ -288,7 +300,9 @@
         onnewpost={isRoom && morning?.said.length ? () => openNewPost(null) : undefined}
       >
         {#snippet children(room)}
-          {#if page.type === 'new' && isStill}
+          {#if page.type === 'new' && isStill && waitsForTab}
+            <div class="held"><p><Elsewhere /></p></div>
+          {:else if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
             <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
           {:else if page.type === 'new'}
@@ -363,5 +377,39 @@
     align-items: center;
     height: 60px;
     padding: 0 24px;
+  }
+
+  .held {
+    container-type: size;
+    height: 100%;
+    color: var(--text-3);
+
+    /* Where the title of the new post will stand: see Write.svelte. */
+    p {
+      --bird: 148px;
+      --pad: 50px;
+      --card: min(690px, 100cqw - var(--bird) - 54px);
+
+      margin: calc(max(8px, 50cqh - 164px) + 46px) 0 0
+        calc((100cqw + 22px + var(--bird) - var(--card)) / 2 + var(--pad));
+      line-height: 33px;
+    }
+
+    @container (width < 1020px) {
+      p {
+        --bird: 92px;
+      }
+    }
+
+    @container (width < 836px) {
+      p {
+        --pad: 32px;
+      }
+    }
+
+    :global([data-width='phone']) & p {
+      margin: 0 24px;
+      line-height: 60px;
+    }
   }
 </style>
