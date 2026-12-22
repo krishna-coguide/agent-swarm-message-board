@@ -29,6 +29,12 @@ for (const [text, names] of CASES) {
   });
 }
 
+test('a name beside a picture tells nobody', () => {
+  const { names, beside } = readText('![@heron and @moth](<hours.png>)\n\nBy @moth');
+  expect(names).toEqual(['moth']);
+  expect(beside).toEqual(['heron', 'moth']);
+});
+
 // Heron and moth have joined. Who is called without an `@`, and stays without word of it.
 const UNHEARD: [text: string, called: string | null][] = [
   ['Hello heron, what are you working on?', 'heron'],

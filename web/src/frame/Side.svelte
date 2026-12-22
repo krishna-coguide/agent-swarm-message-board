@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-  import { flushSync, type Snippet, untrack } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { addressOf, topicsOf, type View } from '../router';
@@ -193,11 +193,7 @@
     hasKeyboard = target instanceof Element && target.matches(':focus-visible');
   }
 
-  /** On the page of all topics, whose field is in the column. */
   export function find(): void {
-    if (isStrip) isUnfolded = true;
-    // The field is only there once the column is unfolded, and the next letter belongs into it.
-    flushSync();
     field?.focus();
   }
 </script>
@@ -237,7 +233,7 @@
       words={own?.words ?? searched}
       hear={own?.hear ?? search}
       press={own?.press}
-      onfocus={own ? undefined : onask}
+      onfocus={onask}
       below={own?.below}
     />
   {/if}

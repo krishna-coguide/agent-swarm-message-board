@@ -1,10 +1,26 @@
 <script lang="ts">
+  import type { Taking } from '../../src/board/takings.svelte';
   import Files from '../../src/files/Files.svelte';
   import { setOwner } from '../../src/files/shown';
 
   let width = $state(innerWidth);
   let shown = $state.raw(window.shown ?? []);
-  setOwner({ author: 'tern-lead', readAgain: () => (shown = window.now?.() ?? shown) });
+  const readAgain = () => (shown = window.now?.() ?? shown);
+  const takings = $state<Record<string, Taking>>({});
+  setOwner({
+    author: 'tern-lead',
+    swarm: 'platform',
+    readAgain,
+    takeBack:
+      window.takeBack &&
+      (async (file) => {
+        takings[file.name] = 'asked';
+        const taking = (await window.takeBack?.(file)) ?? 'asked';
+        readAgain();
+        takings[file.name] = taking;
+      }),
+    taking: ({ name }) => takings[name] ?? null,
+  });
 </script>
 
 <svelte:window bind:innerWidth={width} />

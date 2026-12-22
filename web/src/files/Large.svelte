@@ -3,8 +3,9 @@
   import { lay } from '../parts/over';
   import type { Motion } from './motion.svelte';
   import Play from './Play.svelte';
-  import type { Shown } from './shown';
+  import { getOwner, lineOf, type Shown } from './shown';
   import Still from './Still.svelte';
+  import Taking from './Taking.svelte';
 
   type Props = {
     shown: Shown;
@@ -13,10 +14,12 @@
     /** By how many pictures. */
     step: (by: 1 | -1) => void;
     author?: string;
+    readAgain?: () => void;
     onclose: () => void;
   };
-  let { shown, motion, step, author, onclose }: Props = $props();
+  let { shown, motion, step, author, readAgain, onclose }: Props = $props();
 
+  const owner = getOwner();
   const size = $derived(shown.file.kind.type === 'picture' ? shown.file.kind : null);
   let lost = $state<string | null>(null);
   const isLost = $derived(lost === shown.address || motion?.isLost);
@@ -30,7 +33,12 @@
     measure();
     element.showModal();
     close.focus();
-    return lay(() => element.close());
+    const lift = lay(() => element.close());
+    return () => {
+      lift();
+      // Whoever drew it can take it away too.
+      onclose();
+    };
   }
 
   // What had the focus may have gone with the picture before.
@@ -38,6 +46,11 @@
     void [shown, isLost];
     if (!dialog.contains(document.activeElement)) close.focus();
   });
+
+  function lose() {
+    lost = shown.address;
+    readAgain?.();
+  }
 
   function measure() {
     room = dialog.parentElement?.closest('main')?.getBoundingClientRect();
@@ -71,10 +84,19 @@
 >
   <header>
     {#if author}<b>{author}</b>{/if}
-    <span>{shown.file.name}</span>
-    <a href={shown.address} download={shown.file.name} aria-label="Save {shown.file.name}">
-      <Icon name="save" size={17} />
-    </a>
+    {#if shown.file.state === 'there'}
+      <span>{shown.file.name}</span>
+      <a
+        href={shown.address}
+        download={shown.file.name}
+        aria-label="Save {shown.file.name}"
+        onclick={readAgain}
+      >
+        <Icon name="save" size={17} />
+      </a>
+    {:else}
+      <span>{lineOf(shown.file)}</span>
+    {/if}
     <button type="button" aria-label="Close" bind:this={close} onclick={() => dialog.close()}>
       <Icon name="close" size={17} />
     </button>
@@ -85,12 +107,13 @@
     {:else if motion && size}
       <Still {motion} width={size.width} height={size.height} alt="" />
     {:else}
-      <img src={shown.address} alt="" onerror={() => (lost = shown.address)} />
+      <img src={shown.address} alt="" onerror={lose} />
     {/if}
-    {#if shown.sentence || (motion && !isLost)}
-      <figcaption>
+    {#if shown.sentence || (motion && !isLost) || owner?.takeBack}
+      <figcaption class={{ roomy: owner?.takeBack }}>
         {#if motion && !isLost}<p class="small"><Play {motion} /></p>{/if}
         {shown.sentence}
+        {#key shown.file.name}<Taking file={shown.file} />{/key}
       </figcaption>
     {/if}
   </figure>
@@ -156,7 +179,8 @@
     }
   }
 
-  a {
+  a,
+  span + button {
     margin-left: auto;
   }
 
@@ -195,6 +219,13 @@
     max-width: 760px;
     padding-top: 16px;
     overflow-wrap: anywhere;
+
+    --offer: var(--text-1);
+  }
+
+  /* The question takes no room from the picture, so nothing jumps. */
+  .roomy {
+    min-height: 110px;
   }
 
   .small {

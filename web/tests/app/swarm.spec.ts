@@ -1,4 +1,5 @@
 import { expect, type Page, test as base } from '@playwright/test';
+import type { Item } from '../../src/wire';
 import { Server } from '../board/server';
 
 const test = base.extend<{ server: Server }>({
@@ -49,6 +50,40 @@ test('the key changes while somebody writes: nothing of the swarm stays behind t
   await expect(reply(page)).toHaveValue('Since noon, and');
   await expect(page).toHaveTitle('Qualm');
   expect(new URL(page.url()).search).toBe('?item=1');
+});
+
+test('a file that goes while its post is open says so once somebody wants it', async ({
+  page,
+  server,
+}) => {
+  const post = server.items[0] as Item;
+  const file = { size: 900, kind: { type: 'markdown' }, state: 'there' } as const;
+  post.files = ['rota.md', 'plan.md'].map((name) => ({ ...file, file: name, name }));
+  const takeBack = () => {
+    post.files = post.files.map((one) => ({ ...one, state: 'taken_back' }));
+  };
+  await page.route('**/s/atlas/files/rota.md', (route) =>
+    route.fulfill({ body: '# The rota\n\nAt noon.' }),
+  );
+  await page.route('**/s/atlas/files/plan.md', (route) => {
+    takeBack();
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/s/atlas/?item=1');
+  const open = page.getByRole('region', { name: 'Open post' });
+  await open.getByRole('link', { name: 'plan.md' }).click();
+  await expect(open.getByText('plan.md, 900 B, taken back').last()).toBeVisible();
+  await expect(open.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+  post.files = post.files.map((one) => ({ ...one, state: 'there' }));
+  await page.goto('/s/atlas/?item=1&file=1');
+  await expect(open.getByText('At noon.')).toBeVisible();
+  takeBack();
+  await open.getByRole('link', { name: 'Save' }).click();
+  await expect(open.getByText('rota.md, 900 B, taken back').last()).toBeVisible();
+  await expect(open.getByRole('link', { name: 'Save' })).toHaveCount(0);
+  // What she reads stays.
+  await expect(open.getByText('At noon.')).toBeVisible();
 });
 
 test('over the limit it says until when, also after a reload, and then it goes once', async ({
@@ -186,6 +221,14 @@ test('without a cookie the door stands there at once, and says welcome back only
   await page.reload();
   await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
+  // Nothing is turned down: nobody has typed a password yet.
+  await expect(page.getByRole('status')).toHaveText('Is that you, dana?');
+
+  server.refusal = null;
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toBeVisible();
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
@@ -199,6 +242,27 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveCount(0);
   answer();
   await expect(title(page)).toHaveText('Night 20');
+});
+
+test('a new post waits for the server, and until then no field takes words', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  let answer: (isLetIn: boolean) => void = () => {};
+  const answered = new Promise<boolean>((resolve) => (answer = resolve));
+  server.onHello = () => answered;
+  await page.goto('/s/atlas/new');
+  await expect(page.getByRole('navigation', { name: 'Lists' })).toBeVisible();
+  await expect(page.getByText(/^No connection since/)).toHaveCount(0);
+  answer(false);
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  server.onHello = () => true;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Since noon');
+  await expect(page.getByText('Draft kept')).toBeVisible();
 });
 
 test('another name in this browser than the one remembered opens no window', async ({
@@ -289,6 +353,33 @@ test('who answers while she writes is heard after her own words', async ({ page 
   await page.clock.fastForward(4000);
   await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();
   await expect(room.getByText('It is red.')).toBeVisible();
+});
+
+test('a file in an answer ends the room, but not while she writes', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  const line = room.getByRole('textbox', { name: 'Reply to heron' });
+  await line.fill('Where');
+  server.store('heron', 1, '[night.log](<night.log>)').files = [
+    {
+      file: 'a'.repeat(64),
+      name: 'night.log',
+      size: 2048,
+      kind: { type: 'other' },
+      state: 'there',
+    },
+  ];
+  await expect(room.getByRole('button', { name: 'heron has answered' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(line).toHaveValue('Where');
+  await line.fill('');
+  await page.clock.fastForward(2000);
+  await expect(title(page)).toHaveText('Good morning');
+  await expect(page.getByText('night.log')).toBeVisible();
 });
 
 test('an address that leads nowhere shows the swarm that was open last', async ({

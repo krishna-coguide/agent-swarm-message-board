@@ -12,14 +12,17 @@ type Reading = {
   lines: Piece[][];
   /** Whom it names, each once, whether anybody has the name or not. Code names nobody. */
   names: string[];
+  /** Whom the words of a picture name. Nobody is told of it there. */
+  beside: string[];
 };
 
 export function readText(body: string): Reading {
   const looks = new Array<Look | undefined>(body.length);
   const mentions: Mention[] = [];
+  const beside = new Set<string>();
   const places = Array.from({ length: body.length }, (_, place) => place);
   try {
-    new Painter(looks, mentions).paint(lex(body), places, undefined);
+    new Painter(looks, mentions, beside).paint(lex(body), places, undefined);
   } catch {
     // Nested too deep for marked. The letters are there, only without their looks.
   }
@@ -34,7 +37,7 @@ export function readText(body: string): Reading {
     start += text.length + 1;
     return pieces;
   });
-  return { lines, names: [...new Set(mentions.map(({ name }) => name))] };
+  return { lines, names: [...new Set(mentions.map(({ name }) => name))], beside: [...beside] };
 }
 
 /** `words` stand in place of what was from `start` to `end`, and the caret behind them. */
@@ -154,6 +157,7 @@ class Painter {
   constructor(
     private readonly looks: (Look | undefined)[],
     private readonly mentions: Mention[],
+    private readonly beside: Set<string>,
   ) {}
 
   paint(tokens: Token[], places: Places, look: Look | undefined): void {
@@ -217,6 +221,10 @@ class Painter {
         case 'html':
           this.fill(own, look);
           this.paintNames({ text: token.raw, places: own });
+          break;
+        case 'image':
+          this.fill(own, look);
+          for (const { name } of namesInPlain(token.text)) this.beside.add(name);
           break;
         default:
           this.fill(own, look);

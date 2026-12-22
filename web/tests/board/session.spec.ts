@@ -1,4 +1,5 @@
 import { expect, type Page, test as base } from '@playwright/test';
+import type { Item } from '../../src/wire';
 import { Server } from './server';
 
 const test = base.extend<{ server: Server }>({
@@ -316,4 +317,31 @@ test('a browser without any room lets her in all the same, and signs no other ta
   await page.reload();
   await expect(page.getByRole('status')).toHaveText('moss online');
   expect(await nameIn()).toBe(null);
+});
+
+test('a file the server could not delete is asked for again with each connection, never in another post', async ({
+  page,
+  server,
+}) => {
+  const [post, comment] = server.items as [Item, Item];
+  const mark = (on: Item, at = on.posted_at) => `of/atlas/dana/taking/${on.item}/${at}/abc`;
+  const marks = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/taking/')));
+  const asked = () =>
+    server.calls.flatMap((call) => (call.type === 'take_back' ? [call.item] : []));
+  // After a power cut another comment has the number.
+  const old = mark(comment, comment.posted_at - 9);
+  await page.evaluate(
+    (keys) => keys.forEach((key) => localStorage.setItem(key, '"refused"')),
+    [mark(post), old],
+  );
+  server.deletesNothing = true;
+  await page.reload();
+  await expect.poll(marks).toEqual([mark(post)]);
+  await expect.poll(asked).toEqual([post.item]);
+
+  server.deletesNothing = false;
+  await server.cut();
+  await expect.poll(marks).toEqual([]);
+  expect(asked()).toEqual([post.item, post.item]);
 });

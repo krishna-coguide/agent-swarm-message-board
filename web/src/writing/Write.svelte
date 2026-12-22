@@ -127,8 +127,11 @@
   const who = followTold(names, () => ({
     title: text.title,
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
+  /** Nobody hears of her own words. */
+  const isOther = (name: string) => name !== board.me;
   const people = () => {
     const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
     return likelyNames(board, [open?.author], spoke);
@@ -151,8 +154,6 @@
     if (!isPhone || isLocked) return null;
     const name = field?.offered();
     if (name) return { bird: name, words: name, take: () => field?.takeOffer() };
-    const takeOut = field?.takesOut();
-    if (takeOut) return { bird: null, words: 'Take out', take: takeOut, isPlain: true };
     const isAtRest = left === null && thrownAway === null;
     if (asked && aboutNow === null && isAtRest)
       return { bird: null, words: 'Write about this', take };
@@ -177,8 +178,9 @@
       isFileRefused,
       unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
-      told: who.told,
+      told: who.told.filter(isOther),
       nobody: who.nobody,
+      missed: who.missed.filter(isOther),
       above: aboutNow !== null && open && open.author !== board.me ? open.author : null,
     }),
   );
@@ -821,14 +823,14 @@
 
     /* Beside her large bird, or beside the small one. */
     .title {
-      width: 236px;
+      margin-right: 34px;
       margin-left: 84px;
       font-size: 24px;
       line-height: 30px;
     }
 
     .asked .title {
-      width: auto;
+      margin-right: 0;
       margin-left: 44px;
     }
 

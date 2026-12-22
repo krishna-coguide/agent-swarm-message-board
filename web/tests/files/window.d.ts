@@ -1,4 +1,6 @@
+import type { Taking } from '../../src/board/takings.svelte';
 import type { Shown } from '../../src/files/shown';
+import type { File } from '../../src/wire';
 
 declare global {
   interface Window {
@@ -6,5 +8,9 @@ declare global {
     shown?: Shown[];
     /** What the server says of them when the post is read again. */
     now?: () => Shown[];
+    /** The post is hers. What the server answers. */
+    takeBack?: (file: File) => Promise<Taking>;
+    /** Lets that answer come. */
+    answer?: (taking: Taking) => void;
   }
 }

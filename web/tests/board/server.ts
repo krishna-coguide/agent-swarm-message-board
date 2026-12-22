@@ -23,8 +23,10 @@ export class Server {
   refusal: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
-  /** Before anybody is let in. */
-  onHello: () => Promise<void> | void = () => {};
+  /** Instead of deleting a file that is taken back. */
+  deletesNothing = false;
+  /** Before anybody is let in. False: the line breaks. */
+  onHello: () => unknown = () => true;
   /** Called with each call before it is worked on. False: it gets lost on the way. */
   onCall: (call: AnyCall) => boolean | Promise<boolean> = () => true;
   /** False: the answer gets lost on the way. */
@@ -100,7 +102,7 @@ export class Server {
 
   private async hear(line: Line, message: Message): Promise<void> {
     if (message.type === 'hello') {
-      await this.onHello();
+      if ((await this.onHello()) === false) return line.route.close();
       const { refusal, name } = this;
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
       this.lines.push(line);
@@ -184,6 +186,8 @@ export class Server {
         item.votes = { up: count('up'), down: count('down'), mine: call.vote };
         return { type: 'voted', ...item.votes };
       }
+      case 'take_back':
+        return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {
         const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
         return { type: 'ranked', rows, next: null };

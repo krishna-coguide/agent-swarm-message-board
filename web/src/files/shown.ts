@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import type { Taking } from '../board/takings.svelte';
 import type { File } from '../wire';
 
 /** A file at its place in a text. */
@@ -14,10 +15,19 @@ export type Shown = {
 /** The post or comment with the files, if whoever draws it has said so. */
 type Owner = {
   readonly author: string;
+  readonly swarm?: string;
   /** The address where the page shows this file, where there is a place for it. */
   pageOf?: (file: File) => string;
-  /** A file that did not come may be gone. */
+  /** A file that did not come may be gone. A browser does not tell the page that a download broke
+   * off, so this is called with every one. */
   readAgain: () => void;
+  /** Only for the author. */
+  readonly takeBack?: ((file: File) => void) | undefined;
+  /** What became of that. */
+  taking?: (file: File) => Taking | null;
+  /** The one she took back last. The focus goes with it. */
+  pressed?: string;
+  readonly isOffline?: boolean;
 };
 
 const OWNER = Symbol('owner of files');
@@ -33,8 +43,8 @@ export const getPlace = (): Place | undefined => getContext(PLACE);
 
 /** What is longer is only to be saved. */
 const READ_MAX_BYTES = 1024 ** 2;
-export const isReadable = ({ kind, size, state }: File) =>
-  kind.type === 'markdown' && size <= READ_MAX_BYTES && state === 'there';
+export const isReadable = ({ kind, size }: File) =>
+  kind.type === 'markdown' && size <= READ_MAX_BYTES;
 
 export function addressOf(swarm: string, { file }: { file: string }): string {
   return `/s/${swarm}/files/${file}`;
@@ -62,22 +72,34 @@ export function sizeOf(bytes: number): string {
   return `${megabytes < 9.95 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`;
 }
 
+const GONE = { there: '', expired: ', no longer kept', taken_back: ', taken back' };
+
+/** Its name and size, and what became of it. */
+export const lineOf = ({ name, size, state }: File) => `${name}, ${sizeOf(size)}${GONE[state]}`;
+
 type Piece = { first: Shown; small: Shown[] | null };
 
 /** Files directly after one another. The first two pictures stand beside their sentences, the rest
- * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. */
+ * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. One
+ * that was taken back still counts, or a small one would grow, and stands below the line. */
 export function inPieces(run: Shown[]): Piece[] {
   const pieces: Piece[] = [];
   let pictures = 0;
+  let line: Shown[] | null = null;
   for (const shown of run) {
     const { kind, state } = shown.file;
-    const isSeen = kind.type === 'picture' && state === 'there' && !shown.waits;
-    if (kind.type !== 'picture') pictures = 0;
-    else if (isSeen) pictures += 1;
-    const isSmall = isSeen && pictures > 2;
-    const line = pieces.at(-1)?.small;
-    if (isSmall && line) line.push(shown);
-    else pieces.push({ first: shown, small: isSmall ? [shown] : null });
+    const isPicture = kind.type === 'picture';
+    const isSeen = isPicture && state === 'there' && !shown.waits;
+    if (!isPicture) {
+      pictures = 0;
+      line = null;
+    } else if (isSeen || state === 'taken_back') pictures += 1;
+    if (pictures > 2 && !line) {
+      line = [];
+      pieces.push({ first: shown, small: line });
+    }
+    if (isSeen && line) line.push(shown);
+    else pieces.push({ first: shown, small: null });
   }
-  return pieces;
+  return pieces.filter(({ small }) => small?.length !== 0);
 }

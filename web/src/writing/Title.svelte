@@ -17,6 +17,8 @@
   let field: HTMLTextAreaElement;
   let isComposing = $state(false);
 
+  const asks = $derived(isFirst ? 'Say the first thing' : 'Say it in one sentence');
+
   // Spaces before it are taken off when it is sent, and do not count.
   const start = $derived(text.length - text.trimStart().length);
   const fits = $derived(
@@ -37,13 +39,15 @@
 
 <!-- As in Field.svelte: the copy has the height, and shows what is too much. -->
 <div class={{ pale: isPale, plain: isComposing }}>
-  <p aria-hidden="true">{fits}<span>{text.slice(fits.length)}</span>&#8203;</p>
+  <p aria-hidden="true">
+    {#if text}{fits}<span>{text.slice(fits.length)}</span>{:else}<i>{asks}</i>{/if}&#8203;
+  </p>
   <textarea
     bind:this={field}
     bind:value={() => text, (next) => (text = next.replace(/[\n\t\u2028\u2029]+/g, ' '))}
     rows="1"
     readonly={isLocked}
-    placeholder={isFirst ? 'Say the first thing' : 'Say it in one sentence'}
+    placeholder={asks}
     aria-label="Title"
     {onkeydown}
     oncompositionstart={() => (isComposing = true)}
@@ -68,6 +72,12 @@
 
   span {
     color: var(--text-3);
+  }
+
+  /* The field shows it. Here it only takes its room, or a second line of it would be cut. */
+  i {
+    visibility: hidden;
+    font-style: normal;
   }
 
   textarea {
