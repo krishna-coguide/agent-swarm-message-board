@@ -716,7 +716,7 @@ async fn whoever_is_dropped_before_the_call_was_sent_tries_three_times_more() {
     let mut tries = 0;
     let dropping = async {
         loop {
-            peer.0.accept().await.unwrap();
+            peer.accept().await.hear().await;
             tries += 1;
         }
     };
