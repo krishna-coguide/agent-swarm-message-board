@@ -17,16 +17,25 @@ export interface Styled<Child> {
   children: Child[];
 }
 
+// Parts of a paragraph, or of the words of a link, in which something can turn. `isBlock`: one of
+// several, each laid out by itself.
+export interface Turning<Child> {
+  kind: 'turning';
+  isBlock: boolean;
+  children: Child[];
+}
+
 // What nobody sees in the words, the title and the address of a link, a picture or a file. It is taken
 // out of them, because it could part a link from its site.
 type Hiding = { hidden?: string | undefined };
 
 // A link inside a link is not valid, so the text of a link has a type without links.
-export type LinkText = Phrase | Styled<LinkText>;
+export type LinkText = Phrase | Styled<LinkText> | Turning<LinkText>;
 
 export type Inline =
   | Phrase
   | Styled<Inline>
+  | Turning<Inline>
   | ({
       kind: 'link';
       address: string;
