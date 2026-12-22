@@ -74,6 +74,19 @@ test('another list opens its first post, but never in place of what the address 
   await expect(dana.title).toHaveText(/^Checkout failed/);
 });
 
+test('a list that comes while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate(() => (window.board.isListLate = true));
+  await dana.link(/^refunds/).click();
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.title).toHaveText(/^Checkout failed/);
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
+});
+
 test('best first, the feed says why a post is lifted, and keeps who calls her on top', async ({
   dana,
 }) => {
@@ -426,6 +439,21 @@ test('what is being read stays while a search is typed', async ({ dana, page }) 
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
   await expect(dana.title).toHaveText(/^Refunds take/);
+});
+
+test('what is found while she answers leaves her the post', async ({ dana, page }) => {
+  await dana.open();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.fill('nightly');
+  await dana.list.locator('a[data-item]').first().click();
+  await page.evaluate(() => (window.board.isListLate = true));
+  await search.fill('refund');
+  await dana.post.getByRole('textbox').click();
+  await page.keyboard.type('Can you ');
+  await page.evaluate(() => (window.board.isListLate = false));
+  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await page.keyboard.type('undo it?');
+  await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
 });
 
 test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
