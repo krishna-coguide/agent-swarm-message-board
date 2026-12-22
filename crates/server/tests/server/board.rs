@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, pause, resume, sleep, timeout};
 
 use crate::common::{
     Peer, Place, Server, comment, confirm, credential, follow, items, join, key, post, pull, tick,
@@ -1195,13 +1195,15 @@ async fn dead_connections_are_dropped() {
     tokio::spawn(tick());
     let place = Place::new();
     let server = Server::start(&place.file()).await;
+    // By the real clock. On the paused one it takes seconds when the machine is busy.
+    resume();
     let start = Instant::now();
     let mut mute = Peer::connect(server.address).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    pause();
     assert_eq!(mute.receive().await, None);
     assert_eq!(start.elapsed().as_secs(), 10);
 
-    let mut heron = Peer::join(server.address, "heron", 1).await;
-    let start = Instant::now();
     for (expected, at) in [
         (Some(ServerMessage::Beat), 20),
         (Some(ServerMessage::Beat), 40),
