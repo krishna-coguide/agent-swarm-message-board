@@ -35,16 +35,21 @@ export function lay(close: () => void): () => void {
 
 export const popoverOver: Attachment<HTMLElement> = (element) => {
   let gone: (() => void) | null = null;
-  const hear = ({ newState }: ToggleEvent) => {
+  // At once, or Back could be pressed after it is seen and before its entry stands there.
+  const open = ({ newState }: ToggleEvent) => {
     if (newState === 'open') gone ??= lay(() => element.hidePopover());
-    else {
-      gone?.();
-      gone = null;
-    }
   };
-  element.addEventListener('toggle', hear);
+  // A moment later, or going back would undo the link beside it whose press has closed it.
+  const close = ({ newState }: ToggleEvent) => {
+    if (newState === 'open') return;
+    gone?.();
+    gone = null;
+  };
+  element.addEventListener('beforetoggle', open);
+  element.addEventListener('toggle', close);
   return () => {
-    element.removeEventListener('toggle', hear);
+    element.removeEventListener('beforetoggle', open);
+    element.removeEventListener('toggle', close);
     gone?.();
   };
 };
